@@ -11603,7 +11603,7 @@ function canonicalHostedHubUrl() {
   return url;
 }
 
-function syncWorkspaceUrl({ push } = {}) {
+function syncWorkspaceUrl({ push = false } = {}) {
   if (!state.workspaceId || state.workspaceApplyingHistory) return;
   if (IS_HOSTED_REVIEW) {
     const file = state.page === "file" && hostedReviewManifestEntry(state.selected) ? state.selected : "";
@@ -11686,8 +11686,8 @@ function syncWorkspaceUrl({ push } = {}) {
   state.workspaceSyncedUrl = url.href;
   // A new place (home, project, doc, proposal, settings) is a new history entry, so Back steps through each.
   const place = (href) => { const q = new URL(href).searchParams; return ["project", "view", "file", "proposal", "settings"].map((key) => q.get(key) || (key === "view" ? "hub" : "")).join("|"); };
-  // An explicit push: false (inline proposal Back) still replaces.
-  if (push === undefined) push = !document.body.classList.contains("app-booting") && place(url.href) !== place(window.location.href);
+  // Only a caller that did not choose follows the place rule: push: false (inline proposal Back) still replaces.
+  if (arguments[0]?.push === undefined && !document.body.classList.contains("app-booting") && place(url.href) !== place(window.location.href)) push = true;
   window.history[push ? "pushState" : "replaceState"](window.history.state, "", url);
 }
 
