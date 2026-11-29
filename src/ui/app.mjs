@@ -12126,11 +12126,7 @@ function startWorkspacePresenceDrain() {
       const entry = state.workspacePresenceQueued;
       state.workspacePresenceQueued = null;
       if (entry.deferred) {
-        // A merged boot update sends the state of now, not the one from 300 ms ago.
-        if (document.visibilityState !== "visible" && !entry.allowHidden) {
-          settleWorkspacePresenceEntry(entry, null);
-          continue;
-        }
+        if (document.visibilityState !== "visible" && !entry.allowHidden) { settleWorkspacePresenceEntry(entry, null); continue; }
         entry.payload = buildWorkspacePresencePayload();
         entry.serialized = JSON.stringify(entry.payload);
       }
@@ -12170,7 +12166,6 @@ async function publishSessionState({ allowHidden = false, required = false } = {
   const payload = buildWorkspacePresencePayload();
   const serialized = JSON.stringify(payload);
   const sent = state.workspacePresenceSent;
-  // Skip a repeat only when the last finished POST is still what the server holds.
   if (!required && !state.workspacePresenceQueued && !state.workspacePresenceActive && sent?.serialized === serialized && Date.now() - sent.at < 2000) return sent.result;
   return new Promise((resolve, reject) => {
     const waiter = { resolve, reject };
@@ -12186,7 +12181,6 @@ async function publishSessionState({ allowHidden = false, required = false } = {
     } else {
       state.workspacePresenceQueued = { payload, serialized, waiters: [waiter], deferred: !required, allowHidden };
     }
-    // Boot changes the title and project several times: merge those into one POST.
     if (required) startWorkspacePresenceDrain();
     else setTimeout(startWorkspacePresenceDrain, 300);
   });
