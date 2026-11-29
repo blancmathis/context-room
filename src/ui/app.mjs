@@ -7657,7 +7657,7 @@ function contextHubSinceLastVisitText() {
     changed.set(title, (changed.get(title) || 0) + 1);
   }
   const settled = [...before.keys()].filter((id) => !currentIds.has(id)).length;
-  if (!added && !updated && !settled) return "Since your last visit: nothing new to review.";
+  if (!added && !updated && !settled) return "Since your last visit: no new change.";
   const parts = [];
   if (added) parts.push(added + " new review" + (added === 1 ? "" : "s"));
   if (updated) parts.push(updated + " updated");
@@ -8434,62 +8434,9 @@ function refreshReviewCachesAfterBulkReview(projectId, path = "") {
   }).catch(() => {});
 }
 
-async function showTrustCurrentVersionsDialog(projectId, projectTitle = "", { afterAdd = false, trigger = null } = {}) {
-  if (!projectId || IS_HOSTED_CONTEXT_ROOM) return;
-  if (trigger?.getAttribute("aria-busy") === "true") return;
-  // Listing a large project takes seconds: the button says so and cannot be pressed twice.
-  const triggerLabel = trigger?.textContent || "";
-  if (trigger) { trigger.disabled = true; trigger.setAttribute("aria-busy", "true"); trigger.textContent = "Listing files…"; }
-  let preview;
-  try {
-    preview = await api("/api/context-hub/trust-current?projectId=" + encodeURIComponent(projectId));
-  } catch (error) {
-    if (!afterAdd) setStatus(error.message || "The list of files could not be read.");
-    return;
-  } finally {
-    if (trigger?.isConnected) { trigger.disabled = false; trigger.removeAttribute("aria-busy"); trigger.textContent = triggerLabel; }
-  }
-  if (preview?.reason === "too_many_files") {
-    setStatus("This project has " + preview.count + " files waiting, more than the " + preview.maxFiles + " one trust can take. Register a smaller folder, or review the files one by one.");
-    return;
-  }
-  if (!preview?.offered || !preview.items?.length) {
-    if (!afterAdd) setStatus(preview?.reason === "has_accepted_versions" ? "This project already has accepted versions. Review its files one by one." : "No file is waiting for a first acceptance.");
-    return;
-  }
-  const count = preview.items.length;
-  const plural = count === 1 ? "" : "s";
-  const requestId = crypto.randomUUID();
-  showConfirmDialog({
-    title: "Trust the current versions?",
-    body: (afterAdd ? "Project added. " : "") + count + " file" + plural + (projectTitle ? " in " + projectTitle : "") + (count === 1 ? " has" : " have") + " no accepted version yet, so agents get none of them. "
-      + "Trusting accepts each file below exactly as it is now. One receipt records it, and you can undo it from Recent decisions for 30 days. "
-      + "Later changes still go to review." + (preview.excluded?.length ? " " + preview.excluded.length + " file(s) with different staged content are left for review." : ""),
-    listItems: preview.items.map((item) => item.path),
-    listLabel: count + " file" + plural + " to trust",
-    confirmLabel: "Trust " + count + " file" + plural,
-    confirmPendingLabel: "Trusting…",
-    confirmVariant: "primary",
-    focusCancel: true,
-    onConfirm: async () => {
-      await settleReviewFlowSavesBeforeBulkReview();
-      try {
-        await api("/api/context-hub/trust-current", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ projectId, items: preview.items, requestId }),
-        });
-      } catch (error) {
-        if (error?.code === "trust_current_stale") throw new Error("Files changed since this list was shown. Nothing was trusted. Cancel, then open it again to see the new list.");
-        if (error?.code === "review_control_file_too_large") throw new Error("This project has too many files to trust in one step. Nothing was trusted. Review its files one by one, or register a smaller folder.");
-        throw error;
-      }
-      state.reviewHistoryStale = true;
-      setStatus("Trusted " + count + " current version" + plural + " · undo from Recent decisions");
-      refreshReviewCachesAfterBulkReview(projectId);
-      await refreshContextHubReviewQueueAfterUndo();
-    },
-  });
+// Loads with the project page's own module.
+async function showTrustCurrentVersionsDialog(...args) {
+  return (await import("/assets/ui/project-more.mjs")).showTrustCurrentVersionsDialog(...args);
 }
 
 // Only the queue and its counts: no Git rescan and no Shared sync, unlike the full Hub refresh.
@@ -9861,7 +9808,7 @@ function renderContextRoomGlobalReviewQueue() {
   summary.innerHTML = cleanQueue
     ? '<div class="review-summary-item"><strong>All clear</strong><span>no review pending</span></div>'
     : hubReady
-      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && localReviewCoverageConfirmed ? localReviewCount : "—") + '</strong><span>file' + (localReviewCount === 1 ? "" : "s") + (localReviewCoverageConfirmed ? "" : " · " + contextHubLocalCoverage().inspected + "/" + contextHubLocalCoverage().total + " inspected") + '</span></div>')
+      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && localReviewCoverageConfirmed ? localReviewCount : "—") + '</strong><span>file' + (localReviewCount === 1 ? "" : "s") + (localReviewCoverageConfirmed ? "" : " · " + contextHubLocalCoverage().inspected + " of " + contextHubLocalCoverage().total + " projects checked") + '</span></div>')
       + '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed ? sharedReviewCount : "—") + '</strong><span>proposal' + (sharedReviewCount === 1 ? "" : "s") + '</span></div>'
       : '<div class="review-summary-item"><strong>…</strong><span>loading reviews</span></div>';
   queueElement.classList.toggle("batch-open", showDeletionBatch && state.deletionBatchExpanded);
@@ -11685,7 +11632,7 @@ function syncWorkspaceUrl({ push = false } = {}) {
   // The Files view is gone (R12): an old link's place leaves the URL once it has been read.
   url.searchParams.delete("explorerProject");
   url.searchParams.delete("explorerDir");
-  if (state.selected) url.searchParams.set("file", state.selected);
+  if (state.selected && view !== "hub") url.searchParams.set("file", state.selected);
   else url.searchParams.delete("file");
   if (state.pathFilters?.[0]) url.searchParams.set("folder", state.pathFilters[0]);
   else url.searchParams.delete("folder");
@@ -11737,6 +11684,10 @@ function syncWorkspaceUrl({ push = false } = {}) {
     return;
   }
   state.workspaceSyncedUrl = url.href;
+  // A new place (home, project, doc, proposal, settings) is a new history entry, so Back steps through each.
+  const place = (href) => { const q = new URL(href).searchParams; return ["project", "view", "file", "proposal", "settings"].map((key) => q.get(key) || (key === "view" ? "hub" : "")).join("|"); };
+  // Only a caller that did not choose follows the place rule: push: false (inline proposal Back) still replaces.
+  if (arguments[0]?.push === undefined && !document.body.classList.contains("app-booting") && place(url.href) !== place(window.location.href)) push = true;
   window.history[push ? "pushState" : "replaceState"](window.history.state, "", url);
 }
 
@@ -17741,6 +17692,12 @@ function reviewStatusForPath(path) {
   return item?.review?.current ? item.review.status || null : null;
 }
 
+// R5: in the file header, a doc in « To review » is accepted or rejected from its banner, never marked verified.
+// The review flow keeps its own Accept.
+function headerReviewAction(action) {
+  return !IS_HOSTED_CONTEXT_ROOM && docAwaitingReview(state.selected) ? null : action;
+}
+
 function reviewActionForSelectedFile() {
   if (!state.selected || state.reviewModePath !== state.selected) return null;
   if (state.reviewModeStatus === "verified") return null;
@@ -22110,7 +22067,7 @@ function renderViewer() {
       ? renderFileActionsLoading()
       : externalChange && !conflict
       ? renderExternalReviewActions(externalChange, { fileActionOptions: externalReviewFileActionOptions() })
-      : renderFileActionButtons({ reviewAction: reviewActionForSelectedFile(), secondaryReviewAction: secondaryReviewActionForSelectedFile(), nextReviewAction: nextReviewActionForSelectedFile(), dirty: state.dirty, templateState, blockedByConflict: Boolean(conflict || externalChange), readOnly: Boolean(state.selectedStartupContext?.readOnly || state.selectedReadOnly), deletable: !isStartupFile && !state.selectedReadOnly, modeToggle: !isHtmlDocument && !isImageDocument && !(state.selectedStartupContext?.readOnly || state.selectedReadOnly) ? state.mode === "edit" ? "view" : "edit" : null });
+      : renderFileActionButtons({ reviewAction: headerReviewAction(reviewActionForSelectedFile()), secondaryReviewAction: headerReviewAction(secondaryReviewActionForSelectedFile()), nextReviewAction: nextReviewActionForSelectedFile(), dirty: state.dirty, templateState, blockedByConflict: Boolean(conflict || externalChange), readOnly: Boolean(state.selectedStartupContext?.readOnly || state.selectedReadOnly), deletable: !isStartupFile && !state.selectedReadOnly, modeToggle: !isHtmlDocument && !isImageDocument && !(state.selectedStartupContext?.readOnly || state.selectedReadOnly) ? state.mode === "edit" ? "view" : "edit" : null });
   const conflictMarkup = conflict ? renderConflictPanel(conflict, text) : "";
   const editorMarkup = loadError
     ? renderFileLoadError(loadError)
@@ -22128,8 +22085,8 @@ function renderViewer() {
           ? renderDocumentEditor(text, file.path)
           : renderDocumentView(text, file.path);
   const annotationMarkup = !isStartupFile && !isImageDocument && !conflict ? renderAgentAnnotations(state.selected) : "";
-  const initialReviewNotice = initialReviewNoticeForSelectedFile()
-    || (state.mode === "view" && !IS_HOSTED_CONTEXT_ROOM && state.reviewModePath !== file.path && !conflict && !externalChange && !loadError && !loadingFile && !state.selectedReadOnly && docAwaitingReview(file.path) ? docReviewBannerMarkup(file.path, hasDiff && diff) : "");
+  // R5: the banner shows wherever the doc was opened from (URL, reload, the queue).
+  const initialReviewNotice = (state.mode === "view" && !IS_HOSTED_CONTEXT_ROOM && !conflict && !externalChange && !loadError && !loadingFile && !state.selectedReadOnly && docAwaitingReview(file.path) ? docReviewBannerMarkup(file.path, hasDiff && diff) : initialReviewNoticeForSelectedFile());
   const riskNotice = externalChange && !conflict && !loadError && !openingFile && !isImageDocument
     ? reviewRiskNoticeMarkup(externalReviewBaseContent(externalChange), externalChange.diskContent || "") + reviewDocumentChecksMarkup(externalChange.documentChecks)
     : "";
@@ -22223,6 +22180,18 @@ function scheduleDocFilesRefresh(now = false) {
 function docAwaitingReview(path) {
   const item = reviewQueueItemForPath(selectedStartupContextReviewPath(path) || path);
   return Boolean(item && !(item.review?.status === "verified" && item.review.current) && !(state.reviewModePath === path && state.reviewModeStatus === "verified"));
+}
+// The queue can arrive after the doc is shown (a direct link, a reload): the banner follows it.
+function refreshDocReviewBanner() {
+  const path = state.selected;
+  if (state.page !== "file" || state.mode !== "view" || state.dirty || state.openingFilePath || IS_HOSTED_CONTEXT_ROOM || state.selectedReadOnly || activeFileConflict() || activeExternalChange()) return;
+  // A review hint in the top bar ends with the review.
+  if (!docAwaitingReview(path) && /^(no unresolved diff|last_verified synced ·)/.test(el("status")?.textContent || "")) setStatus("");
+  if (!document.querySelector("[data-doc-review-banner]") === !docAwaitingReview(path)) return;
+  const viewState = captureEditorViewState();
+  renderViewer();
+  updateHeader();
+  restoreEditorViewState(viewState);
 }
 // R5: a doc in « To review » shows one line, wherever it is opened from: what changed and Accept / Reject.
 // The Git diff no longer opens by itself (it stays behind « Show Git diff »). The choice runs in an on-demand module.
@@ -22826,7 +22795,7 @@ function renderDocumentsMap() {
   }));
   if (!parts.length) parts.push('<div class="issue">No accepted document yet.</div>');
   const waiting = Number(value.excluded?.unreviewed || 0);
-  if (waiting) parts.push('<p class="docs-map-note">' + waiting + (waiting === 1 ? ' document waits' : ' documents wait') + ' for review and ' + (waiting === 1 ? 'is' : 'are') + ' not listed.</p>');
+  if (waiting) parts.push('<p class="docs-map-note">' + waiting + (waiting === 1 ? ' document waits' : ' documents wait') + ' in « To review ». ' + (waiting === 1 ? 'It shows' : 'They show') + ' here once accepted.</p>');
   body.innerHTML = parts.join("");
 }
 
@@ -24759,8 +24728,8 @@ function replaceExternalReviewActionsInPlace(text = "") {
   if (!actions) return;
   const templateState = !state.selectedStartupContext && !activeFileConflict() ? templateStateForContent(text) : null;
   actions.outerHTML = renderFileActionButtons({
-    reviewAction: reviewActionForSelectedFile(),
-    secondaryReviewAction: secondaryReviewActionForSelectedFile(),
+    reviewAction: headerReviewAction(reviewActionForSelectedFile()),
+    secondaryReviewAction: headerReviewAction(secondaryReviewActionForSelectedFile()),
     nextReviewAction: nextReviewActionForSelectedFile(),
     dirty: state.dirty,
     templateState,
@@ -26103,7 +26072,7 @@ function applyChangedFileInlineReview(path, diff, review, requestId = state.sele
     state.diffCollapsed = true;
     if (ignoredMetadataOnly && state.selectedDiff) state.selectedDiff = { ...state.selectedDiff, changed: false, additions: 0, deletions: 0, patch: "" };
     el("editor").value = state.saved;
-    setStatus(ignoredMetadataOnly ? "last_verified synced · ready for verification" : "no unresolved diff blocks · mark the file verified when ready");
+    setStatus(ignoredMetadataOnly ? "last_verified synced · ready for verification" : "no unresolved diff blocks · accept the file when ready");
     return false;
   }
   const previousSession = state.reviewSessions?.[path] || null;
@@ -26677,6 +26646,7 @@ async function refreshBackgroundReports(options = {}) {
       if (reportsChanged || settingsChanged) renderDocQaDashboard();
     } else if (reportsChanged || settingsChanged) {
       updateHeader();
+      refreshDocReviewBanner();
     }
   } finally {
     if (state.backgroundRefreshController === controller) state.backgroundRefreshController = null;

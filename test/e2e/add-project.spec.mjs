@@ -302,3 +302,32 @@ test("Codex: no « Create AGENTS.md here » at a level that has AGENTS.override.
     await hub.close();
   }
 });
+
+test("Trust from the project page survives a Hub refresh and leaves the page current without a reload", async ({ page }) => {
+  const hub = await emptyHub({ registered: true });
+  const failed = [];
+  page.on("response", (response) => { if (response.status() >= 400) failed.push(response.status() + " " + response.url()); });
+  try {
+    await page.goto(hub.origin + "/?hub=1&view=hub");
+    await projectRow(page, "Existing Docs").click({ timeout: 30_000 });
+    const offer = page.locator("#projectTrust");
+    const button = offer.getByRole("button", { name: "Trust the current versions…" });
+    await expect(button).toBeVisible({ timeout: 30_000 });
+    // A Hub refresh lands between press and release: the same button must stay under the pointer.
+    await page.evaluate(() => { window.trustButtonBefore = document.querySelector("[data-pp-trust]"); });
+    await page.evaluate(() => refreshContextHubReviewQueueAfterUndo());
+    expect(await page.evaluate(() => document.querySelector("[data-pp-trust]") === window.trustButtonBefore)).toBe(true);
+    await button.click();
+    // A large Hub takes seconds to rescan after a trust: the page must not wait for it.
+    await page.route(/\/api\/context-hub(\/refresh)?(\?.*)?$/, async (route) => { await new Promise((resolve) => setTimeout(resolve, 8_000)); await route.continue().catch(() => {}); });
+    const trust = page.getByRole("dialog", { name: "Trust the current versions?" });
+    await trust.getByRole("button", { name: /^Trust \d+ files?$/ }).click();
+    await expect(page.locator("#status")).toContainText("Trusted");
+    // No reload: the offer and the count follow the trust at once.
+    await expect(offer).toBeHidden({ timeout: 3_000 });
+    await expect(page.locator("#projectPageHead .pp-count")).toHaveText("Nothing to review", { timeout: 3_000 });
+    expect(failed).toEqual([]);
+  } finally {
+    await hub.close();
+  }
+});
