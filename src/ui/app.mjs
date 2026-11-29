@@ -8434,62 +8434,9 @@ function refreshReviewCachesAfterBulkReview(projectId, path = "") {
   }).catch(() => {});
 }
 
-async function showTrustCurrentVersionsDialog(projectId, projectTitle = "", { afterAdd = false, trigger = null } = {}) {
-  if (!projectId || IS_HOSTED_CONTEXT_ROOM) return;
-  if (trigger?.getAttribute("aria-busy") === "true") return;
-  // Listing a large project takes seconds: the button says so and cannot be pressed twice.
-  const triggerLabel = trigger?.textContent || "";
-  if (trigger) { trigger.disabled = true; trigger.setAttribute("aria-busy", "true"); trigger.textContent = "Listing files…"; }
-  let preview;
-  try {
-    preview = await api("/api/context-hub/trust-current?projectId=" + encodeURIComponent(projectId));
-  } catch (error) {
-    if (!afterAdd) setStatus(error.message || "The list of files could not be read.");
-    return;
-  } finally {
-    if (trigger?.isConnected) { trigger.disabled = false; trigger.removeAttribute("aria-busy"); trigger.textContent = triggerLabel; }
-  }
-  if (preview?.reason === "too_many_files") {
-    setStatus("This project has " + preview.count + " files waiting, more than the " + preview.maxFiles + " one trust can take. Register a smaller folder, or review the files one by one.");
-    return;
-  }
-  if (!preview?.offered || !preview.items?.length) {
-    if (!afterAdd) setStatus(preview?.reason === "has_accepted_versions" ? "This project already has accepted versions. Review its files one by one." : "No file is waiting for a first acceptance.");
-    return;
-  }
-  const count = preview.items.length;
-  const plural = count === 1 ? "" : "s";
-  const requestId = crypto.randomUUID();
-  showConfirmDialog({
-    title: "Trust the current versions?",
-    body: (afterAdd ? "Project added. " : "") + count + " file" + plural + (projectTitle ? " in " + projectTitle : "") + (count === 1 ? " has" : " have") + " no accepted version yet, so agents get none of them. "
-      + "Trusting accepts each file below exactly as it is now. One receipt records it, and you can undo it from Recent decisions for 30 days. "
-      + "Later changes still go to review." + (preview.excluded?.length ? " " + preview.excluded.length + " file(s) with different staged content are left for review." : ""),
-    listItems: preview.items.map((item) => item.path),
-    listLabel: count + " file" + plural + " to trust",
-    confirmLabel: "Trust " + count + " file" + plural,
-    confirmPendingLabel: "Trusting…",
-    confirmVariant: "primary",
-    focusCancel: true,
-    onConfirm: async () => {
-      await settleReviewFlowSavesBeforeBulkReview();
-      try {
-        await api("/api/context-hub/trust-current", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ projectId, items: preview.items, requestId }),
-        });
-      } catch (error) {
-        if (error?.code === "trust_current_stale") throw new Error("Files changed since this list was shown. Nothing was trusted. Cancel, then open it again to see the new list.");
-        if (error?.code === "review_control_file_too_large") throw new Error("This project has too many files to trust in one step. Nothing was trusted. Review its files one by one, or register a smaller folder.");
-        throw error;
-      }
-      state.reviewHistoryStale = true;
-      setStatus("Trusted " + count + " current version" + plural + " · undo from Recent decisions");
-      refreshReviewCachesAfterBulkReview(projectId);
-      await refreshContextHubReviewQueueAfterUndo();
-    },
-  });
+// Loads with the project page's own module.
+async function showTrustCurrentVersionsDialog(...args) {
+  return (await import("/assets/ui/project-more.mjs")).showTrustCurrentVersionsDialog(...args);
 }
 
 // Only the queue and its counts: no Git rescan and no Shared sync, unlike the full Hub refresh.
