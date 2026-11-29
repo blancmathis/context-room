@@ -17679,6 +17679,12 @@ function reviewStatusForPath(path) {
   return item?.review?.current ? item.review.status || null : null;
 }
 
+// R5: in the file header, a doc in « To review » is accepted or rejected from its banner, never marked verified.
+// The review flow keeps its own Accept.
+function headerReviewAction(action) {
+  return !IS_HOSTED_CONTEXT_ROOM && docAwaitingReview(state.selected) ? null : action;
+}
+
 function reviewActionForSelectedFile() {
   if (!state.selected || state.reviewModePath !== state.selected) return null;
   if (state.reviewModeStatus === "verified") return null;
@@ -22048,7 +22054,7 @@ function renderViewer() {
       ? renderFileActionsLoading()
       : externalChange && !conflict
       ? renderExternalReviewActions(externalChange, { fileActionOptions: externalReviewFileActionOptions() })
-      : renderFileActionButtons({ reviewAction: reviewActionForSelectedFile(), secondaryReviewAction: secondaryReviewActionForSelectedFile(), nextReviewAction: nextReviewActionForSelectedFile(), dirty: state.dirty, templateState, blockedByConflict: Boolean(conflict || externalChange), readOnly: Boolean(state.selectedStartupContext?.readOnly || state.selectedReadOnly), deletable: !isStartupFile && !state.selectedReadOnly, modeToggle: !isHtmlDocument && !isImageDocument && !(state.selectedStartupContext?.readOnly || state.selectedReadOnly) ? state.mode === "edit" ? "view" : "edit" : null });
+      : renderFileActionButtons({ reviewAction: headerReviewAction(reviewActionForSelectedFile()), secondaryReviewAction: headerReviewAction(secondaryReviewActionForSelectedFile()), nextReviewAction: nextReviewActionForSelectedFile(), dirty: state.dirty, templateState, blockedByConflict: Boolean(conflict || externalChange), readOnly: Boolean(state.selectedStartupContext?.readOnly || state.selectedReadOnly), deletable: !isStartupFile && !state.selectedReadOnly, modeToggle: !isHtmlDocument && !isImageDocument && !(state.selectedStartupContext?.readOnly || state.selectedReadOnly) ? state.mode === "edit" ? "view" : "edit" : null });
   const conflictMarkup = conflict ? renderConflictPanel(conflict, text) : "";
   const editorMarkup = loadError
     ? renderFileLoadError(loadError)
@@ -22066,8 +22072,8 @@ function renderViewer() {
           ? renderDocumentEditor(text, file.path)
           : renderDocumentView(text, file.path);
   const annotationMarkup = !isStartupFile && !isImageDocument && !conflict ? renderAgentAnnotations(state.selected) : "";
-  const initialReviewNotice = initialReviewNoticeForSelectedFile()
-    || (state.mode === "view" && !IS_HOSTED_CONTEXT_ROOM && state.reviewModePath !== file.path && !conflict && !externalChange && !loadError && !loadingFile && !state.selectedReadOnly && docAwaitingReview(file.path) ? docReviewBannerMarkup(file.path, hasDiff && diff) : "");
+  // R5: the banner shows wherever the doc was opened from (URL, reload, the queue).
+  const initialReviewNotice = (state.mode === "view" && !IS_HOSTED_CONTEXT_ROOM && !conflict && !externalChange && !loadError && !loadingFile && !state.selectedReadOnly && docAwaitingReview(file.path) ? docReviewBannerMarkup(file.path, hasDiff && diff) : initialReviewNoticeForSelectedFile());
   const riskNotice = externalChange && !conflict && !loadError && !openingFile && !isImageDocument
     ? reviewRiskNoticeMarkup(externalReviewBaseContent(externalChange), externalChange.diskContent || "") + reviewDocumentChecksMarkup(externalChange.documentChecks)
     : "";
@@ -22161,6 +22167,18 @@ function scheduleDocFilesRefresh(now = false) {
 function docAwaitingReview(path) {
   const item = reviewQueueItemForPath(selectedStartupContextReviewPath(path) || path);
   return Boolean(item && !(item.review?.status === "verified" && item.review.current) && !(state.reviewModePath === path && state.reviewModeStatus === "verified"));
+}
+// The queue can arrive after the doc is shown (a direct link, a reload): the banner follows it.
+function refreshDocReviewBanner() {
+  const path = state.selected;
+  if (state.page !== "file" || state.mode !== "view" || state.dirty || state.openingFilePath || IS_HOSTED_CONTEXT_ROOM || state.selectedReadOnly || activeFileConflict() || activeExternalChange()) return;
+  // A review hint in the top bar ends with the review.
+  if (!docAwaitingReview(path) && /^(no unresolved diff|last_verified synced ·)/.test(el("status")?.textContent || "")) setStatus("");
+  if (!document.querySelector("[data-doc-review-banner]") === !docAwaitingReview(path)) return;
+  const viewState = captureEditorViewState();
+  renderViewer();
+  updateHeader();
+  restoreEditorViewState(viewState);
 }
 // R5: a doc in « To review » shows one line, wherever it is opened from: what changed and Accept / Reject.
 // The Git diff no longer opens by itself (it stays behind « Show Git diff »). The choice runs in an on-demand module.
@@ -24697,8 +24715,8 @@ function replaceExternalReviewActionsInPlace(text = "") {
   if (!actions) return;
   const templateState = !state.selectedStartupContext && !activeFileConflict() ? templateStateForContent(text) : null;
   actions.outerHTML = renderFileActionButtons({
-    reviewAction: reviewActionForSelectedFile(),
-    secondaryReviewAction: secondaryReviewActionForSelectedFile(),
+    reviewAction: headerReviewAction(reviewActionForSelectedFile()),
+    secondaryReviewAction: headerReviewAction(secondaryReviewActionForSelectedFile()),
     nextReviewAction: nextReviewActionForSelectedFile(),
     dirty: state.dirty,
     templateState,
@@ -26041,7 +26059,7 @@ function applyChangedFileInlineReview(path, diff, review, requestId = state.sele
     state.diffCollapsed = true;
     if (ignoredMetadataOnly && state.selectedDiff) state.selectedDiff = { ...state.selectedDiff, changed: false, additions: 0, deletions: 0, patch: "" };
     el("editor").value = state.saved;
-    setStatus(ignoredMetadataOnly ? "last_verified synced · ready for verification" : "no unresolved diff blocks · mark the file verified when ready");
+    setStatus(ignoredMetadataOnly ? "last_verified synced · ready for verification" : "no unresolved diff blocks · accept the file when ready");
     return false;
   }
   const previousSession = state.reviewSessions?.[path] || null;
@@ -26615,6 +26633,7 @@ async function refreshBackgroundReports(options = {}) {
       if (reportsChanged || settingsChanged) renderDocQaDashboard();
     } else if (reportsChanged || settingsChanged) {
       updateHeader();
+      refreshDocReviewBanner();
     }
   } finally {
     if (state.backgroundRefreshController === controller) state.backgroundRefreshController = null;

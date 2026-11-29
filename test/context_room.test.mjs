@@ -7670,7 +7670,7 @@ test("normal and startup files open directly editable while review mode owns ver
   assert.match(html, /writeSelectedDiskFile\(content, state\.selected, \{ keepalive: options\.keepalive && new Blob\(\[JSON\.stringify\(content\)\]\)\.size < 60000 \}\)/);
   assert.match(html, /api\("\/api\/startup-context\/file", \{/);
   assert.match(html, /api\("\/api\/startup-skills\/file", \{/);
-  assert.match(html, /reviewAction: reviewActionForSelectedFile\(\)/);
+  assert.match(html, /reviewAction: headerReviewAction\(reviewActionForSelectedFile\(\)\)/);
   assert.match(html, /deletable: !isStartupFile && !state\.selectedReadOnly/);
   assert.match(html, /el\("viewer"\)\.hidden = false;\s*el\("editor"\)\.hidden = true;\s*renderPlanetSystem\(\);/);
   assert.doesNotMatch(html, /data-file-mode-toggle/);
@@ -8379,7 +8379,7 @@ test("verification actions are limited to files opened from the review queue", (
   assert.match(html, /await selectFile\(item\.path, \{ reviewMode: true \}\);/);
   assert.match(html, /state\.reviewModePath = options\.reviewMode \? path : null;/);
   assert.match(html, /state\.reviewModePath = options\.reviewMode \? finalPath : null;/);
-  assert.match(html, /renderFileActionButtons\(\{ reviewAction: reviewActionForSelectedFile\(\), secondaryReviewAction: secondaryReviewActionForSelectedFile\(\), nextReviewAction: nextReviewActionForSelectedFile\(\)/);
+  assert.match(html, /renderFileActionButtons\(\{ reviewAction: headerReviewAction\(reviewActionForSelectedFile\(\)\), secondaryReviewAction: headerReviewAction\(secondaryReviewActionForSelectedFile\(\)\), nextReviewAction: nextReviewActionForSelectedFile\(\)/);
   assert.match(html, /function reviewActionForSelectedFile\(\)/);
   assert.match(html, /if \(!state\.selected \|\| state\.reviewModePath !== state\.selected\) return null;/);
   assert.match(html, /if \(state\.reviewModeStatus === "verified"\) return null;/);
@@ -8720,7 +8720,7 @@ test("review queue opens changed files with the inline segment review engine", (
   assert.match(html, /const ignoredMetadataOnly = onlyIgnoredReviewMetadataChanged\(baseContent, diskContent\);/);
   assert.match(html, /if \(baseContent === diskContent \|\| ignoredMetadataOnly\) \{/);
   assert.match(html, /last_verified synced · ready for verification/);
-  assert.match(html, /no unresolved diff blocks · mark the file verified when ready/);
+  assert.match(html, /no unresolved diff blocks · accept the file when ready/);
   assert.match(html, /review\.changeKind === "renamed" \? "renamed file waiting for review"/);
   assert.match(html, /if \(activeExternalChange\(\)\?\.source === "review"\) \{[\s\S]*state\.selectedDiff = await readSelectedDiff\(previousSelected\);[\s\S]*return;[\s\S]*\}/);
   assert.doesNotMatch(html, /function activeBlockingExternalChange\(\)/);
