@@ -161,6 +161,7 @@ import {
   registerContextHubProject,
   registerContextHubSharedRepository,
   CONTEXT_HUB_NOTEBOOK_SPACE,
+  describeProjectLinkTarget,
   setContextHubProjectOrder,
   setContextHubReviewSnoozes,
   unregisterContextHubSharedRepository,
@@ -970,14 +971,37 @@ export function isAllowedMemoryPath(relPath, settings = defaultMemoryWebappSetti
   if (settings.integrations?.hermes && isCronJobVirtualPath(normalized)) return true;
   if (settings.integrations?.hermes && isCronJobMarkdownPath(normalized)) return true;
   if (normalized.startsWith("~")) return isAllowedExternalMemoryPath(normalized, settings) && isEditableTextFile(normalized);
-  const allowed = sanitizePathList(settings.allowedPaths || ALLOWED_PREFIXES);
-  return allowed.some((pattern) => pathMatchesSetting(normalized, pattern) || normalized.startsWith(pattern.replace(/\/$/, "") + "/")) && isEditableTextFile(normalized);
+  return pathListMatcher(settings.allowedPaths || ALLOWED_PREFIXES)(normalized) && isEditableTextFile(normalized);
+}
+
+// A project can allow ~1 000 paths and list as many files: matching each file
+// against every sanitized pattern was quadratic and blocked the server for
+// seconds. The matcher keeps the sanitized patterns in a Set and walks the
+// path's own folders instead. It is cached per list and rebuilt if the list
+// changes in place.
+const pathListMatchers = new WeakMap();
+function pathListMatcher(list) {
+  if (!Array.isArray(list)) return () => false;
+  const cached = pathListMatchers.get(list);
+  if (cached && cached.items.length === list.length && cached.items.every((item, index) => item === list[index])) return cached.match;
+  const patterns = new Set(sanitizePathList(list).map((pattern) => normalizeRelPath(pattern).replace(/\/$/, "")).filter(Boolean));
+  const match = (relPath) => {
+    const normalized = normalizeRelPath(String(relPath || "")).replace(/\/$/, "");
+    if (!normalized) return false;
+    if (patterns.has(normalized)) return true;
+    for (let index = normalized.lastIndexOf("/"); index > 0; index = normalized.lastIndexOf("/", index - 1)) {
+      if (patterns.has(normalized.slice(0, index))) return true;
+    }
+    return false;
+  };
+  pathListMatchers.set(list, { items: [...list], match });
+  return match;
 }
 
 export function isReadOnlyMemoryPath(relPath, settings = defaultMemoryWebappSettings()) {
   const normalized = normalizeRelPath(String(relPath || ""));
   if (!normalized) return false;
-  return sanitizePathList(settings.readOnlyPaths || []).some((pattern) => pathMatchesSetting(normalized, pattern));
+  return pathListMatcher(settings.readOnlyPaths || [])(normalized);
 }
 
 function pathContainsReadOnlyMemoryPath(relPath, settings = defaultMemoryWebappSettings()) {
@@ -2903,6 +2927,12 @@ function managedProjectRootIdentity(root, { requireCanonical = false } = {}) {
   const stats = fs.lstatSync(projectRoot, { bigint: true });
   if (stats.isSymbolicLink() || !stats.isDirectory()
     || (requireCanonical && fs.realpathSync(projectRoot) !== projectRoot)) {
+    // Say what the human sees on disk and what to do (A-bugs n° 2).
+    if (stats.isSymbolicLink()) {
+      throw Object.assign(managedProjectControlFileError(projectRoot, "project root identity changed or is now a symbolic link"), {
+        message: `${projectRoot} is now a link to ${describeProjectLinkTarget(projectRoot)}. Context Room does not follow links. Move the folder back, or hide this project.`,
+      });
+    }
     throw managedProjectControlFileError(projectRoot, "project root identity changed or is now a symbolic link");
   }
   return { dev: stats.dev.toString(), ino: stats.ino.toString() };
@@ -16309,10 +16339,7 @@ function matchingWatchRule(relPath, watchAllowOrSettings = [], watchRules = []) 
   if (!normalized) return null;
   const settings = normalizeWatchSettingsInput(watchAllowOrSettings, watchRules);
   const candidates = [];
-  for (const rawPattern of settings.watchAllow) {
-    const pattern = normalizeRelPath(String(rawPattern || ""));
-    const rootPath = pattern.replace(/\/$/, "");
-    if (!rootPath || !pathMatchesSetting(normalized, pattern)) continue;
+  for (const { pattern, rootPath } of legacyWatchAllowIndex(settings.watchAllow)(normalized)) {
     candidates.push({ path: pattern, rootPath, mode: "recursive-live", legacy: true, exact: normalized === rootPath });
   }
   for (const rule of sanitizeWatchRules(settings.watchRules)) {
@@ -16326,6 +16353,35 @@ function matchingWatchRule(relPath, watchAllowOrSettings = [], watchRules = []) 
   if (match.mode === "recursive-live") return { ...match, watched: true };
   if (match.mode === "direct-live") return { ...match, watched: parentPathForWatch(normalized) === match.rootPath };
   return { ...match, watched: (match.files || []).includes(normalized) };
+}
+
+// A scope signed file by file holds ~1 000 watchAllow entries; testing each
+// one per file made reports quadratic (Sillage: 2.7 s, A-bugs n° 3). Index the
+// patterns once and walk the path's ancestors instead. Same matches, in list order.
+const legacyWatchAllowIndexes = new WeakMap();
+function legacyWatchAllowIndex(watchAllow) {
+  const cached = legacyWatchAllowIndexes.get(watchAllow);
+  if (cached && cached.items.length === watchAllow.length && cached.items.every((item, index) => item === watchAllow[index])) return cached.find;
+  const byClean = new Map();
+  watchAllow.forEach((rawPattern, index) => {
+    const pattern = normalizeRelPath(String(rawPattern || ""));
+    const rootPath = pattern.replace(/\/$/, "");
+    const clean = normalizeRelPath(pattern).replace(/\/$/, "");
+    if (!rootPath || !clean) return;
+    if (!byClean.has(clean)) byClean.set(clean, []);
+    byClean.get(clean).push({ index, pattern, rootPath });
+  });
+  const find = (normalized) => {
+    const probe = normalizeRelPath(normalized).replace(/\/$/, "");
+    const found = [...(byClean.get(probe) || [])];
+    for (let index = probe.lastIndexOf("/"); index > 0; index = probe.lastIndexOf("/", index - 1)) {
+      const entries = byClean.get(probe.slice(0, index));
+      if (entries) found.push(...entries);
+    }
+    return found.sort((left, right) => left.index - right.index);
+  };
+  legacyWatchAllowIndexes.set(watchAllow, { items: [...watchAllow], find });
+  return find;
 }
 
 function isWatchedPath(relPath, settings = defaultMemoryWebappSettings()) {
@@ -16526,6 +16582,7 @@ function hostedSharedBackgroundWorkerGroup(repositoryId) {
 function backgroundWorkerGroup(task, payload = {}) {
   if (task === "reports") return "reports";
   if (task === "context-hub") return "hub";
+  if (task === "docs-navigation") return "navigation";
   if (task === "hosted-shared-repository") return hostedSharedBackgroundWorkerGroup(payload.repositoryId);
   if (DOCUMENT_CHECK_TASKS.has(task)) return "checks";
   return "files";
@@ -18079,15 +18136,14 @@ function contextHubUiStateOffThread(root, options = {}) {
   return runContextHubProcessTask(root, options);
 }
 
-async function contextHubLocalLocationsAsync(root) {
-  return contextHubLocalLocationsFromState(await contextHubUiStateOffThread(root));
-}
-
-function contextHubLocalLocationsFromState(hub) {
-  return (hub.projects || [])
-    .filter((project) => project.available && project.mode !== "shared")
-    .flatMap((project) => (project.worktrees?.length ? project.worktrees : [project]).map((location) => ({ ...location, title: project.title || location.title })))
-    .filter((location) => location.root && location.available !== false);
+// One registered location by id, from the registry alone. Building the full Hub
+// state for this scanned every project first (trust-current: 10.7 s for a
+// 3-file project, A-bugs n° 4b). Same entries as the Hub state locations.
+async function contextHubLocalLocationByIdAsync(projectId) {
+  const id = String(projectId || "");
+  if (!id) return null;
+  return (await listContextHubProjectsAsync({ readOnly: true }))
+    .find((entry) => entry.id === id && entry.available && entry.root) || null;
 }
 
 function reviewCleanupCandidates(root) {
@@ -24947,7 +25003,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     if (hostedSharedProvider) throw sharedRequestError("Undo is available only for local file reviews", 400, "review_undo_local_only");
     const body = await readJsonBody(req, { maxBytes: 4_000 });
     assertExactObjectKeys(body, ["projectId", "receiptId", "requestId"], "Review undo");
-    const location = (await contextHubLocalLocationsAsync(root)).find((entry) => entry.id === String(body.projectId || ""));
+    const location = await contextHubLocalLocationByIdAsync(body.projectId);
     if (!location) throw sharedRequestError("This project location is not available.", 404, "review_undo_project_unavailable");
     const result = undoDocReviewAcceptance(location.root, {
       receiptId: String(body.receiptId || ""),
@@ -24968,7 +25024,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const body = req.method === "POST" ? await readJsonBody(req, { maxBytes: 2_000_000 }) : null;
     if (body) assertExactObjectKeys(body, ["projectId", "items", "requestId"], "Trust current versions");
     const projectId = String((body ? body.projectId : url.searchParams.get("projectId")) || "");
-    const location = (await contextHubLocalLocationsAsync(root)).find((entry) => entry.id === projectId);
+    const location = await contextHubLocalLocationByIdAsync(projectId);
     if (!location) throw sharedRequestError("This project location is not available.", 404, "trust_current_project_unavailable");
     const expectedRootIdentity = location.rootIdentity || managedProjectRootIdentity(location.root);
     if (!body) {
@@ -25933,8 +25989,18 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/docs/navigation") {
-    const { buildDocumentationNavigation } = await import("./documentation.mjs");
-    sendJson(res, 200, buildDocumentationNavigation(root, { readOnly: true }));
+    // A large scope takes seconds to walk; keep the HTTP loop free (A-bugs n° 3).
+    // A Shared-linked project needs its repository clone lock, which no worker owns:
+    // build that one here, as before.
+    let navigation;
+    try {
+      navigation = await runBackgroundTask("docs-navigation", root);
+    } catch (error) {
+      if (error?.code !== "filesystem_lock_worker_unsupervised") throw error;
+      const { buildDocumentationNavigation } = await import("./documentation.mjs");
+      navigation = buildDocumentationNavigation(root, { readOnly: true });
+    }
+    sendJson(res, 200, navigation);
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/graph") {

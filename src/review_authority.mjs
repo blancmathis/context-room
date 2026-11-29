@@ -341,9 +341,34 @@ function entryCovers(cover, target) {
   return right.startsWith(left);
 }
 
+// The folders that contain an entry, as entries ("a/b/c" -> "a/b/", "a/").
+function ancestorFolderEntries(entry) {
+  const folders = [];
+  for (let index = entry.lastIndexOf("/", entry.length - 2); index >= 0; index = entry.lastIndexOf("/", index - 1)) {
+    folders.push(entry.slice(0, index + 1));
+    if (index === 0) break;
+  }
+  return folders;
+}
+
+// Same answer as `covers.some((cover) => entryCovers(cover, target))`, in the
+// depth of the target instead of the length of the list: a scope of ~1 000
+// paths was compared pair by pair and blocked the server for seconds.
+function coverIndex(covers = []) {
+  const entries = new Set(covers.map(normalizeEntry).filter(Boolean));
+  return (target) => {
+    const entry = normalizeEntry(target);
+    if (!entry) return false;
+    return entries.has(entry) || ancestorFolderEntries(entry).some((folder) => entries.has(folder));
+  };
+}
+
 function relevantAllowedPaths(settings = {}, watchAllow = [], watchRules = []) {
-  const watched = [...watchAllow, ...watchRules.map((rule) => rule.path)];
-  return normalizePathList(settings.allowedPaths || []).filter((allowed) => watched.some((item) => entryCovers(allowed, item) || entryCovers(item, allowed)));
+  const watched = [...watchAllow, ...watchRules.map((rule) => rule.path)].map(normalizeEntry).filter(Boolean);
+  const coveredByWatched = coverIndex(watched);
+  // An allowed folder covers a watched item when it is that item or one of its folders.
+  const watchedAndFolders = new Set(watched.flatMap((item) => [item, ...ancestorFolderEntries(item)]));
+  return normalizePathList(settings.allowedPaths || []).filter((allowed) => watchedAndFolders.has(allowed) || coveredByWatched(allowed));
 }
 
 function normalizeStartup(value = {}, kind = "context") {
@@ -1533,12 +1558,15 @@ function ruleCovers(candidate, required) {
 function scopeReductions(protectedScope, settings) {
   const current = ownerReviewScopeFromSettings(settings);
   const reductions = [];
+  const allowedCovers = coverIndex(current.allowedPaths || []);
   for (const required of protectedScope.allowedPaths || []) {
-    if (!(current.allowedPaths || []).some((candidate) => entryCovers(candidate, required))) reductions.push({ field: "allowedPaths", value: required });
+    if (!allowedCovers(required)) reductions.push({ field: "allowedPaths", value: required });
   }
+  const watchAllowCovers = coverIndex(current.watchAllow || []);
+  const liveRuleCovers = coverIndex((current.watchRules || []).filter((candidate) => LIVE_MODES.has(candidate.mode)).map((candidate) => candidate.path));
   for (const required of protectedScope.watchAllow || []) {
-    const coveredByPath = (current.watchAllow || []).some((candidate) => entryCovers(candidate, required));
-    const coveredByRule = (current.watchRules || []).some((candidate) => entryCovers(candidate.path, required) && LIVE_MODES.has(candidate.mode));
+    const coveredByPath = watchAllowCovers(required);
+    const coveredByRule = liveRuleCovers(required);
     if (!coveredByPath && !coveredByRule) reductions.push({ field: "watchAllow", value: required });
   }
   for (const required of protectedScope.watchRules || []) {

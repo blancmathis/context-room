@@ -9,6 +9,7 @@ import {
   refreshReviewDocumentIndexes,
   withReviewDocumentChecks,
 } from "./context_room.mjs";
+import { buildDocumentationNavigation } from "./documentation.mjs";
 import { readLocalProposalFile } from "./local_proposals.mjs";
 
 const REVIEW_INDEX_REFRESH_MS = 30_000;
@@ -23,6 +24,7 @@ function runTask(task, root, payload = {}) {
   if (task === "hosted-shared-repository") {
     throw new Error("Hosted Shared repository refresh requires the supervised process transport");
   }
+  if (task === "docs-navigation") return buildDocumentationNavigation(root, { readOnly: true });
   if (task === "file-diff") return readFileDiff(root, payload.path || "", { readOnly: true });
   if (task === "review-base") return readReviewBaseFile(root, payload.path || "", { readOnly: true });
   // Advisory documentation checks: only the "checks" worker builds and keeps the document index.
