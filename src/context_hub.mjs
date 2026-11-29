@@ -501,6 +501,53 @@ function storedGitDiscoveryMatches(root, membership, gitRoot) {
   return gitDir === membership.gitDir && commonDir === membership.commonDir;
 }
 
+// Names the real cause of a "different" location so the UI can say what to do (A-bugs n° 2).
+export function describeProjectLinkTarget(linkPath) {
+  try {
+    return fs.realpathSync(linkPath);
+  } catch {
+    try {
+      return `${fs.readlinkSync(linkPath)} (not reachable)`;
+    } catch {
+      return "an unreachable place";
+    }
+  }
+}
+
+// The true cause behind a location that no longer matches its record, with
+// the action left to the human (A-bugs n° 2). The record never follows a
+// moved folder or a link by itself: only a human confirmation may.
+export function describeChangedProjectLocation(entry) {
+  const root = path.resolve(String(entry?.root || ""));
+  const hide = "Move it back, or hide this project";
+  try {
+    if (fs.lstatSync(root).isSymbolicLink()) {
+      return `project folder is now a link to ${describeProjectLinkTarget(root)}. Context Room does not follow it. ${hide}`;
+    }
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR"].includes(error?.code)) return "folder missing";
+    if (["EACCES", "EPERM"].includes(error?.code)) return "permission denied";
+  }
+  const membership = normalizedWorktreeMembershipIdentity(entry?.worktreeIdentity);
+  if (membership?.kind === "git") {
+    const relativeRoot = String(membership.relativeRoot || ".");
+    const gitRoot = relativeRoot === "." ? root : path.resolve(root, ...relativeRoot.split("/").map(() => ".."));
+    const gitEntry = path.join(gitRoot, ".git");
+    try {
+      const stats = fs.lstatSync(gitEntry);
+      if (stats.isSymbolicLink()) {
+        return `Git folder moved: ${gitEntry} is now a link to ${describeProjectLinkTarget(gitEntry)}. ${hide}`;
+      }
+      if (membership.commonDir && !fs.existsSync(membership.commonDir)) {
+        return `Git folder moved: ${membership.commonDir} is gone. ${hide}`;
+      }
+    } catch (error) {
+      if (["ENOENT", "ENOTDIR"].includes(error?.code)) return `Git folder missing at ${gitEntry}. ${hide}`;
+    }
+  }
+  return "folder identity changed";
+}
+
 // Compares a registry entry with the disk using lstat only: listing never
 // spawns Git. A complete durable record decides alone. Without one, only exact
 // dev:ino values keep the location; the same inodes under a new device need a
@@ -2101,7 +2148,28 @@ function prepareHubSharedTransactionLocked(projectRoot, operation, requestedShar
   return transaction;
 }
 
-function normalizedRegistry(raw = {}, { refreshGit = false } = {}) {
+function gitIdentityPrefetchKey(root, entry) {
+  return `${root}\0${JSON.stringify(entry)}`;
+}
+
+// Git identity takes five `git` processes per project. Run them before the
+// registry lock: a Hub refresh held the lock 2.2 s for 18 projects and every
+// page request waited behind it (A-bugs n° 3). Inside the lock, an entry that
+// changed since this read is recomputed.
+function prefetchGitWorktreeIdentities() {
+  const prefetched = new Map();
+  const raw = readJson(registryPath(), {});
+  for (const entry of Array.isArray(raw.projects) ? raw.projects : []) {
+    try {
+      const root = path.resolve(String(entry.root || ""));
+      if (!normalizedProjectRootIdentity(entry.rootIdentity)) continue;
+      prefetched.set(gitIdentityPrefetchKey(root, entry), gitWorktreeIdentity(root, entry));
+    } catch {}
+  }
+  return prefetched;
+}
+
+function normalizedRegistry(raw = {}, { refreshGit = false, prefetchedGit = null } = {}) {
   const projects = Array.isArray(raw.projects) ? raw.projects.flatMap((entry) => {
     try {
       const root = path.resolve(String(entry.root || ""));
@@ -2121,7 +2189,8 @@ function normalizedRegistry(raw = {}, { refreshGit = false } = {}) {
       };
       if (refreshGit && rootAvailable) {
         try {
-          const live = gitWorktreeIdentity(root, entry);
+          const prefetchKey = gitIdentityPrefetchKey(root, entry);
+          const live = prefetchedGit?.has(prefetchKey) ? prefetchedGit.get(prefetchKey) : gitWorktreeIdentity(root, entry);
           if (entry.rootDurableIdentity
             ? sameDurableWorktreeIdentity(entry.worktreeIdentity, live.membershipIdentity)
             : sameWorktreeMembershipIdentity(entry.worktreeIdentity, live.membershipIdentity)) identity = live;
@@ -2182,11 +2251,11 @@ function normalizedRegistry(raw = {}, { refreshGit = false } = {}) {
   };
 }
 
-function readContextHubRegistryRaw({ refreshGit = false } = {}) {
+function readContextHubRegistryRaw({ refreshGit = false, prefetchedGit = null } = {}) {
   const raw = readJson(registryPath(), {});
   // Reading old bytes cannot establish continuity with the directory now here.
   // Enrollment alone records durable evidence; do not use the legacy migration.
-  return normalizedRegistry(raw, { refreshGit });
+  return normalizedRegistry(raw, { refreshGit, prefetchedGit });
 }
 
 export function readContextHubRegistry({ refreshGit = false } = {}) {
@@ -2694,8 +2763,9 @@ export function withContextHubProjectSharedDisconnection(root, operation) {
 }
 
 export function listContextHubProjects({ refreshGit = false, readOnly = false } = {}) {
+  const prefetchedGit = refreshGit && registryLockDepth === 0 ? prefetchGitWorktreeIdentities() : null;
   const readProjects = () => {
-    const registry = readContextHubRegistryRaw({ refreshGit, readOnly });
+    const registry = readContextHubRegistryRaw({ refreshGit, readOnly, prefetchedGit });
     const recoveryByLogicalProject = new Map(readHubSharedTransactionsLocked({ readOnly })
       .filter((transaction) => transaction.recoveryRequired)
       .map((transaction) => [transaction.logicalProjectId, {
@@ -2738,7 +2808,7 @@ export function listContextHubProjects({ refreshGit = false, readOnly = false } 
         if (evidence.status === "unconfirmed") {
           unavailableReason = "identity to confirm";
         } else if (evidence.status === "different") {
-          unavailableReason = "folder identity changed";
+          unavailableReason = describeChangedProjectLocation(entry);
         } else {
           unavailableReason = "project configuration unavailable";
           available = assertContextHubProjectControlFiles(entry.root, evidence.current);
@@ -2750,7 +2820,10 @@ export function listContextHubProjects({ refreshGit = false, readOnly = false } 
       } catch (error) {
         if (["EACCES", "EPERM"].includes(error?.code)) unavailableReason = "permission denied";
         else if (["ENOENT", "ENOTDIR"].includes(error?.code)) unavailableReason ||= "folder missing";
-        else unavailableReason ||= "folder identity changed";
+        else if (!unavailableReason || unavailableReason === "project configuration unavailable") {
+          unavailableReason = describeChangedProjectLocation(entry);
+          if (unavailableReason.startsWith("folder identity changed")) unavailableReason = `project configuration unavailable: ${String(error?.message || "unreadable").slice(0, 200)}`;
+        }
       }
       const logicalProjectId = entry.logicalProjectId || entry.id;
       const sharedRecovery = recoveryByLogicalProject.get(logicalProjectId) || globalSharedRecovery;

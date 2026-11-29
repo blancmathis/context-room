@@ -9815,7 +9815,7 @@ function renderContextRoomGlobalReviewQueue() {
     !(state.contextHub?.repositoryErrors || []).length
     && (state.contextHub?.sharedRepositories || []).every((repository) => repository.status?.online === true)
   );
-  const localReviewCoverageConfirmed = (state.contextHub?.projects || []).every(contextHubLocalReviewsConfirmed);
+  const localReviewCoverageConfirmed = (state.contextHub?.projects || []).every((p) => p.projectKey !== state.sharedProposalProject && state.sharedProposalProject || contextHubLocalReviewsConfirmed(p));
   // Counts depend on coverage, not freshness: a refresh or cached snapshot keeps known counts.
   const reviewSnapshotConfirmed = Boolean(state.contextHubReviewQueueReady);
   const reviewStateConfirmedFresh = Boolean(
@@ -12135,6 +12135,7 @@ function startWorkspacePresenceDrain() {
           body: entry.serialized,
           signal: controller.signal,
         });
+        state.workspacePresenceSent = { serialized: entry.serialized, result, at: Date.now() };
         settleWorkspacePresenceEntry(entry, result);
       } catch (error) {
         settleWorkspacePresenceEntry(entry, null, error);
@@ -12159,6 +12160,8 @@ async function publishSessionState({ allowHidden = false, required = false } = {
   if (document.visibilityState !== "visible" && !allowHidden) return null;
   const payload = buildWorkspacePresencePayload();
   const serialized = JSON.stringify(payload);
+  const sent = state.workspacePresenceSent;
+  if (!required && !state.workspacePresenceQueued && sent?.serialized === serialized && Date.now() - sent.at < 2000) return sent.result;
   return new Promise((resolve, reject) => {
     const waiter = { resolve, reject };
     if (state.workspacePresenceQueued) {
@@ -12170,7 +12173,9 @@ async function publishSessionState({ allowHidden = false, required = false } = {
     } else {
       state.workspacePresenceQueued = { payload, serialized, waiters: [waiter] };
     }
-    startWorkspacePresenceDrain();
+    // Boot changes the title and project several times: merge those into one POST.
+    if (required) startWorkspacePresenceDrain();
+    else setTimeout(startWorkspacePresenceDrain, 300);
   });
 }
 
