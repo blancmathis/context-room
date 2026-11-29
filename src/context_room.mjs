@@ -25990,7 +25990,17 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   }
   if (req.method === "GET" && url.pathname === "/api/docs/navigation") {
     // A large scope takes seconds to walk; keep the HTTP loop free (A-bugs n° 3).
-    sendJson(res, 200, await runBackgroundTask("docs-navigation", root));
+    // A Shared-linked project needs its repository clone lock, which no worker owns:
+    // build that one here, as before.
+    let navigation;
+    try {
+      navigation = await runBackgroundTask("docs-navigation", root);
+    } catch (error) {
+      if (error?.code !== "filesystem_lock_worker_unsupervised") throw error;
+      const { buildDocumentationNavigation } = await import("./documentation.mjs");
+      navigation = buildDocumentationNavigation(root, { readOnly: true });
+    }
+    sendJson(res, 200, navigation);
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/graph") {

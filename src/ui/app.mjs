@@ -12125,6 +12125,15 @@ function startWorkspacePresenceDrain() {
     while (!state.workspaceRuntimeStopped && !state.workspaceUnloadPending && state.workspacePresenceQueued) {
       const entry = state.workspacePresenceQueued;
       state.workspacePresenceQueued = null;
+      if (entry.deferred) {
+        // A merged boot update sends the state of now, not the one from 300 ms ago.
+        if (document.visibilityState !== "visible" && !entry.allowHidden) {
+          settleWorkspacePresenceEntry(entry, null);
+          continue;
+        }
+        entry.payload = buildWorkspacePresencePayload();
+        entry.serialized = JSON.stringify(entry.payload);
+      }
       state.workspacePresenceActive = entry;
       const controller = new AbortController();
       state.workspacePresenceControllers.add(controller);
@@ -12164,14 +12173,17 @@ async function publishSessionState({ allowHidden = false, required = false } = {
   if (!required && !state.workspacePresenceQueued && sent?.serialized === serialized && Date.now() - sent.at < 2000) return sent.result;
   return new Promise((resolve, reject) => {
     const waiter = { resolve, reject };
-    if (state.workspacePresenceQueued) {
-      state.workspacePresenceQueued.payload = payload;
-      state.workspacePresenceQueued.serialized = serialized;
-      state.workspacePresenceQueued.waiters.push(waiter);
+    const queued = state.workspacePresenceQueued;
+    if (queued) {
+      queued.payload = payload;
+      queued.serialized = serialized;
+      queued.waiters.push(waiter);
+      queued.deferred &&= !required;
+      queued.allowHidden ||= allowHidden;
     } else if (state.workspacePresenceActive?.serialized === serialized) {
       state.workspacePresenceActive.waiters.push(waiter);
     } else {
-      state.workspacePresenceQueued = { payload, serialized, waiters: [waiter] };
+      state.workspacePresenceQueued = { payload, serialized, waiters: [waiter], deferred: !required, allowHidden };
     }
     // Boot changes the title and project several times: merge those into one POST.
     if (required) startWorkspacePresenceDrain();
