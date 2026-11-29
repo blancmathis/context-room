@@ -12170,7 +12170,8 @@ async function publishSessionState({ allowHidden = false, required = false } = {
   const payload = buildWorkspacePresencePayload();
   const serialized = JSON.stringify(payload);
   const sent = state.workspacePresenceSent;
-  if (!required && !state.workspacePresenceQueued && sent?.serialized === serialized && Date.now() - sent.at < 2000) return sent.result;
+  // Skip a repeat only when the last finished POST is still what the server holds.
+  if (!required && !state.workspacePresenceQueued && !state.workspacePresenceActive && sent?.serialized === serialized && Date.now() - sent.at < 2000) return sent.result;
   return new Promise((resolve, reject) => {
     const waiter = { resolve, reject };
     const queued = state.workspacePresenceQueued;
