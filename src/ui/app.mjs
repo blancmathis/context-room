@@ -11685,7 +11685,7 @@ function syncWorkspaceUrl({ push = false } = {}) {
   // The Files view is gone (R12): an old link's place leaves the URL once it has been read.
   url.searchParams.delete("explorerProject");
   url.searchParams.delete("explorerDir");
-  if (state.selected) url.searchParams.set("file", state.selected);
+  if (state.selected && view !== "hub") url.searchParams.set("file", state.selected);
   else url.searchParams.delete("file");
   if (state.pathFilters?.[0]) url.searchParams.set("folder", state.pathFilters[0]);
   else url.searchParams.delete("folder");
@@ -11737,6 +11737,9 @@ function syncWorkspaceUrl({ push = false } = {}) {
     return;
   }
   state.workspaceSyncedUrl = url.href;
+  // A new place (home, project, doc, proposal, settings) is a new history entry, so Back steps through each.
+  const place = (href) => { const q = new URL(href).searchParams; return ["project", "view", "file", "proposal", "settings"].map((key) => q.get(key) || (key === "view" ? "hub" : "")).join("|"); };
+  if (!document.body.classList.contains("app-booting") && place(url.href) !== place(window.location.href)) push = true;
   window.history[push ? "pushState" : "replaceState"](window.history.state, "", url);
 }
 
