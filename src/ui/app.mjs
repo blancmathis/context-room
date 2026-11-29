@@ -7657,7 +7657,7 @@ function contextHubSinceLastVisitText() {
     changed.set(title, (changed.get(title) || 0) + 1);
   }
   const settled = [...before.keys()].filter((id) => !currentIds.has(id)).length;
-  if (!added && !updated && !settled) return "Since your last visit: nothing new to review.";
+  if (!added && !updated && !settled) return "Since your last visit: no new change.";
   const parts = [];
   if (added) parts.push(added + " new review" + (added === 1 ? "" : "s"));
   if (updated) parts.push(updated + " updated");
@@ -9808,7 +9808,7 @@ function renderContextRoomGlobalReviewQueue() {
   summary.innerHTML = cleanQueue
     ? '<div class="review-summary-item"><strong>All clear</strong><span>no review pending</span></div>'
     : hubReady
-      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && localReviewCoverageConfirmed ? localReviewCount : "—") + '</strong><span>file' + (localReviewCount === 1 ? "" : "s") + (localReviewCoverageConfirmed ? "" : " · " + contextHubLocalCoverage().inspected + "/" + contextHubLocalCoverage().total + " inspected") + '</span></div>')
+      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && localReviewCoverageConfirmed ? localReviewCount : "—") + '</strong><span>file' + (localReviewCount === 1 ? "" : "s") + (localReviewCoverageConfirmed ? "" : " · " + contextHubLocalCoverage().inspected + " of " + contextHubLocalCoverage().total + " projects checked") + '</span></div>')
       + '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed ? sharedReviewCount : "—") + '</strong><span>proposal' + (sharedReviewCount === 1 ? "" : "s") + '</span></div>'
       : '<div class="review-summary-item"><strong>…</strong><span>loading reviews</span></div>';
   queueElement.classList.toggle("batch-open", showDeletionBatch && state.deletionBatchExpanded);
@@ -22782,7 +22782,7 @@ function renderDocumentsMap() {
   }));
   if (!parts.length) parts.push('<div class="issue">No accepted document yet.</div>');
   const waiting = Number(value.excluded?.unreviewed || 0);
-  if (waiting) parts.push('<p class="docs-map-note">' + waiting + (waiting === 1 ? ' document waits' : ' documents wait') + ' for review and ' + (waiting === 1 ? 'is' : 'are') + ' not listed.</p>');
+  if (waiting) parts.push('<p class="docs-map-note">' + waiting + (waiting === 1 ? ' document waits' : ' documents wait') + ' in « To review ». ' + (waiting === 1 ? 'It shows' : 'They show') + ' here once accepted.</p>');
   body.innerHTML = parts.join("");
 }
 

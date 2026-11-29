@@ -534,7 +534,7 @@ test("@smoke the home says what changed in reviews since the last visit", async 
 
   await page.reload();
   await bootWithFullReviews();
-  await expect(since).toHaveText("Since your last visit: nothing new to review.");
+  await expect(since).toHaveText("Since your last visit: no new change.");
 
   // Pretend the last visit saw one review fewer and one review that is now gone.
   const visit = await page.evaluate(() => JSON.parse(localStorage.getItem("context-room:last-visit:v2")));

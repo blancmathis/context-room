@@ -439,7 +439,7 @@ export function createProjectPage() {
     if (!pages.has(project.projectKey)) void load(project);
     const all = (state.contextHub?.projects || []).reduce((sum, item) => sum + reviewCount(item), 0);
     setHead('<button class="secondary pp-back" type="button" data-pp-home>‹ To review' + (all ? ' · ' + all : '') + '</button><h2>' + escapeHtml(project.title || project.id) + '</h2>'
-      + '<span class="pp-count">' + (toReview ? toReview + ' to review' : 'Nothing to review') + '</span>'
+      + '<span class="pp-count">' + (toReview ? toReview + ' to review' : project.localReviewCount == null && project.available !== false ? 'Checking…' : 'Nothing to review') + '</span>'
       + '<button class="secondary pp-end" type="button" data-pp-tools aria-expanded="' + toolsOpen + '">Skills &amp; MCP ›</button>'
       + '<button class="secondary" type="button" data-pp-agents aria-expanded="' + String(Boolean(state.projectAgentsOpen)) + '">What agents load ›</button>');
     const list = tilesOf(project);
