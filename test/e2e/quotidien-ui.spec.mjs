@@ -25,7 +25,7 @@ function watchErrors(page, data) {
 const atlasUrl = (data, query = "") => `${data.origin}/?hub=1&project=${encodeURIComponent(data.projects.atlas.id)}${query}`;
 const params = (page) => Object.fromEntries(["project", "view", "file"].map((key) => [key, new URL(page.url()).searchParams.get(key)]));
 
-test("n° 1: Back and Forward step through home, project and doc, with one workspace id", async ({ page }) => {
+test("@daily n° 1: Back and Forward step through home, project and doc, with one workspace id", async ({ page }) => {
   const data = fixture();
   const errors = watchErrors(page, data);
   await page.goto(data.origin + "/?hub=1");
@@ -55,7 +55,7 @@ test("n° 1: Back and Forward step through home, project and doc, with one works
   expect(errors).toEqual([]);
 });
 
-test("n° 5: a doc waiting for review shows Accept and Reject by URL, after a reload and never Mark verified", async ({ page }) => {
+test("@daily n° 5: a doc waiting for review shows Accept and Reject by URL, after a reload and never Mark verified", async ({ page }) => {
   const data = fixture();
   const errors = watchErrors(page, data);
   await page.goto(atlasUrl(data, "&view=file&file=AGENTS.md"));

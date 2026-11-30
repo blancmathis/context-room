@@ -63,7 +63,7 @@ test('a changed doc in review reads as rendered Markdown, with OK / x on each bl
   } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
 });
 
-test('Reject in the bottom card brings back the accepted text and says so', async ({ page }) => {
+test('@daily Reject in the bottom card brings back the accepted text and says so', async ({ page }) => {
   const f = await assistantFixture();
   try {
     await openReview(page, f, AGENT);
@@ -85,7 +85,7 @@ test('Reject in the bottom card brings back the accepted text and says so', asyn
   } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
 });
 
-test('Accept in the bottom card keeps the new text', async ({ page }) => {
+test('@daily Accept in the bottom card keeps the new text', async ({ page }) => {
   const f = await assistantFixture();
   try {
     await openReview(page, f, AGENT);
@@ -105,7 +105,7 @@ const backups = (f) => {
   return fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).filter((rel) => String(rel).endsWith('New.md')) : [];
 };
 
-test('Reject on a new file asks first; Cancel keeps it, Remove removes it and keeps a copy', async ({ page }) => {
+test('@daily Reject on a new file asks first; Cancel keeps it, Remove removes it and keeps a copy', async ({ page }) => {
   const f = await assistantFixture();
   try {
     await openReview(page, f, NEW_FILE, 'docs/New.md');
@@ -132,7 +132,7 @@ test('Reject on a new file asks first; Cancel keeps it, Remove removes it and ke
   } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
 });
 
-test('In the flow, R alone does not remove a new file; the second gesture does', async ({ page }) => {
+test('@daily In the flow, R alone does not remove a new file; the second gesture does', async ({ page }) => {
   const f = await assistantFixture();
   try {
     await openReview(page, f, NEW_FILE, 'docs/New.md');

@@ -5,6 +5,7 @@ name: PR gate
 on:
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -61,6 +62,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Boot the app and check JS/CSS brotli budgets
         run: npm run test:perf
+      - name: Daily-use flows (Back/Forward, review card, new-file removal, hidden projects)
+        run: npm run test:daily
       - name: Upload Browser QA artifacts
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -232,7 +232,7 @@ test("@smoke the project page lists its notebooks, and ⋯ hides the project and
 
 // Lot H (2026-11-30): hidden projects are Hub state. An agent hides one by the CLI; a list kept in the browser
 // before moves to the Hub once, then leaves the browser (other fields stay).
-test("a project hidden by the CLI leaves the list after a reload; a list hidden in the browser moves to the Hub", async ({ page }) => {
+test("@daily a project hidden by the CLI leaves the list after a reload; a list hidden in the browser moves to the Hub", async ({ page }) => {
   const hub = await emptyHub({ registered: true });
   try {
     await page.goto(hub.origin + "/?hub=1&view=hub");
