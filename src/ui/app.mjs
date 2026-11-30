@@ -8508,14 +8508,17 @@ async function openContextHubProjectDestination(projectKey, destination) {
 }
 
 function revealDocumentsMap(projectKey) {
-  const panel = el("documentsMapPanel").hidden ? el("projectDocs") : el("documentsMapPanel");
+  // The map shows once its index has loaded: until then "All docs" is the target.
+  const target = () => (el("documentsMapPanel").hidden ? el("projectDocs") : el("documentsMapPanel"));
   const page = el("home");
+  const panel = target();
   if (!panel || panel.hidden || !page) return;
   panel.scrollIntoView({ block: "start", behavior: "smooth" });
   // The map and the review queue above it both finish loading after the click and push the map down.
   // Keep it in view while the page settles (bounded), unless the user scrolls on their own.
   const keep = () => {
-    if (state.globalExplorerProjectKey === projectKey && !panel.hidden) panel.scrollIntoView({ block: "start" });
+    const now = target();
+    if (state.globalExplorerProjectKey === projectKey && now && !now.hidden) now.scrollIntoView({ block: "start" });
   };
   const observer = typeof ResizeObserver === "function" ? new ResizeObserver(keep) : null;
   const userEvents = ["wheel", "touchstart", "keydown", "pointerdown"];
