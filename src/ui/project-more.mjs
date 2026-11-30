@@ -2,8 +2,7 @@
 // project is accepted, the project's notebooks, and a ⋯ button (hide the project, the internal Hub folder, Trust…).
 // Loaded on demand with the first project page; it calls the page's own functions and `state`.
 
-/* global state, IS_HOSTED_HUB, IS_HOSTED_CONTEXT_ROOM, escapeHtml, setStatus, globalProjectSelectedWorktree, api, showConfirmDialog,
-   settleReviewFlowSavesBeforeBulkReview, refreshReviewCachesAfterBulkReview, refreshContextHubReviewQueueAfterUndo, syncProjectPage,
+/* global state, IS_HOSTED_HUB, escapeHtml, setStatus, globalProjectSelectedWorktree, api, showSettingsPage, openSettingsSearchItem,
    captureNotebookApi, openContextRoomNotebook, openGlobalExplorerContextMenu, applyContextHubAttentionState, renderGlobalProjectExplorer,
    projectListPrefs, projectListHidden, saveProjectListPrefs */
 
@@ -53,8 +52,9 @@ export function createProjectMore(head, docsBox) {
     trust.hidden = !offer;
     // A Hub refresh must not replace the button under a click.
     if (offer && !trust.firstChild) {
-      trust.innerHTML = '<p><strong>No file of this project has an accepted version yet.</strong> Agents get none of them until they are accepted.</p>'
-        + '<button class="primary" type="button" data-pp-trust>Trust the current versions…</button>';
+      trust.innerHTML = '<p><strong>No file of this project has an accepted version yet.</strong> Agents get none of them until they are accepted. '
+        + 'Trust shows the list first, then accepts each file as it is now. You can undo it for 30 days. To trust fewer files, shorten Documents to review first.</p>'
+        + '<button class="primary" type="button" data-pp-trust>Trust the current versions…</button><button class="secondary" type="button" data-pp-scope>Documents to review ›</button>';
     }
     const list = shown ? notebooks.get(project.projectKey) : null;
     notes.hidden = !list?.length;
@@ -85,11 +85,27 @@ export function createProjectMore(head, docsBox) {
   head.addEventListener('click', (event) => {
     const project = current();
     if (project && event.target.closest('[data-pp-more]')) openGlobalExplorerContextMenu(event, { scope: 'project', kind: 'project', path: '', projectKey: project.projectKey });
+    // « All docs » in the header: the list comes into view and the cursor is in its filter.
+    if (!project || !event.target.closest('[data-pp-docs]')) return;
+    if (docsBox.hidden) return setStatus('This project has no local copy on this device');
+    docsBox.scrollIntoView({ block: 'start' });
+    docsBox.querySelector('[data-pd-filter]')?.focus({ preventScroll: true });
   });
+  // « Documents to review » is the list Trust takes: Settings opens on it. The settings of the project load first.
+  const scope = (tries) => {
+    if (state.page !== 'settings') return;
+    const ready = document.getElementById('watchAllow');
+    if (ready || tries === 50) openSettingsSearchItem('watched-paths');
+    if (!ready && tries) setTimeout(scope, 100, tries - 1);
+  };
   trust.addEventListener('click', (event) => {
     const project = current();
     const trigger = event.target.closest('[data-pp-trust]');
-    if (project && trigger) void showTrustCurrentVersionsDialog(worktreeOf(project).id, project.title || project.id, { trigger });
+    if (project && trigger) void showTrustCurrentVersionsDialog(worktreeOf(project).id, project.title || project.id, { trigger }).catch((error) => setStatus(error.message));
+    if (project && event.target.closest('[data-pp-scope]')) {
+      showSettingsPage();
+      scope(50);
+    }
   });
   notes.addEventListener('click', (event) => {
     const project = current();
@@ -102,73 +118,8 @@ export function createProjectMore(head, docsBox) {
   return { show };
 }
 
-// The page's own Trust (the banner, ⋯, a new project) opens here too.
-export async function showTrustCurrentVersionsDialog(projectId, projectTitle = "", { afterAdd = false, trigger = null } = {}) {
-  if (!projectId || IS_HOSTED_CONTEXT_ROOM) return;
-  if (trigger?.getAttribute("aria-busy") === "true") return;
-  // Listing a large project takes seconds: the button says so and cannot be pressed twice.
-  const triggerLabel = trigger?.textContent || "";
-  if (trigger) { trigger.disabled = true; trigger.setAttribute("aria-busy", "true"); trigger.textContent = "Listing files…"; }
-  let preview;
-  try {
-    preview = await api("/api/context-hub/trust-current?projectId=" + encodeURIComponent(projectId));
-  } catch (error) {
-    if (!afterAdd) setStatus(error.message || "The list of files could not be read.");
-    return;
-  } finally {
-    if (trigger?.isConnected) { trigger.disabled = false; trigger.removeAttribute("aria-busy"); trigger.textContent = triggerLabel; }
-  }
-  if (preview?.reason === "too_many_files") {
-    setStatus("This project has " + preview.count + " files waiting, more than the " + preview.maxFiles + " one trust can take. Register a smaller folder, or review the files one by one.");
-    return;
-  }
-  if (!preview?.offered || !preview.items?.length) {
-    if (!afterAdd) setStatus(preview?.reason === "has_accepted_versions" ? "This project already has accepted versions. Review its files one by one." : "No file is waiting for a first acceptance.");
-    return;
-  }
-  const count = preview.items.length;
-  const plural = count === 1 ? "" : "s";
-  const requestId = crypto.randomUUID();
-  showConfirmDialog({
-    title: "Trust the current versions?",
-    body: (afterAdd ? "Project added. " : "") + count + " file" + plural + (projectTitle ? " in " + projectTitle : "") + (count === 1 ? " has" : " have") + " no accepted version yet, so agents get none of them. "
-      + "Trusting accepts each file below exactly as it is now. One receipt records it, and you can undo it from Recent decisions for 30 days. "
-      + "Later changes still go to review." + (preview.excluded?.length ? " " + preview.excluded.length + " file(s) with different staged content are left for review." : ""),
-    listItems: preview.items.map((item) => item.path),
-    listLabel: count + " file" + plural + " to trust",
-    confirmLabel: "Trust " + count + " file" + plural,
-    confirmPendingLabel: "Trusting…",
-    confirmVariant: "primary",
-    focusCancel: true,
-    onConfirm: async () => {
-      await settleReviewFlowSavesBeforeBulkReview();
-      try {
-        await api("/api/context-hub/trust-current", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ projectId, items: preview.items, requestId }),
-        });
-      } catch (error) {
-        if (error?.code === "trust_current_stale") throw new Error("Files changed since this list was shown. Nothing was trusted. Cancel, then open it again to see the new list.");
-        if (error?.code === "review_control_file_too_large") throw new Error("This project has too many files to trust in one step. Nothing was trusted. Review its files one by one, or register a smaller folder.");
-        throw error;
-      }
-      state.reviewHistoryStale = true;
-      setStatus("Trusted " + count + " current version" + plural + " · undo from Recent decisions");
-      // A large Hub rescans for seconds: the page follows the trust now.
-      const hub = state.contextHub || {}, trusted = new Set(preview.items.map((item) => item.path));
-      for (const project of hub.projects || []) {
-        const places = [project, ...project.worktrees || []];
-        if (!places.some((place) => place.id === projectId)) continue;
-        for (const place of places) if (place === project || place.id === projectId) Object.assign(place, { trustOffered: false, localReviewCount: Math.max(0, Number(place.localReviewCount || 0) - count) });
-      }
-      hub.items = hub.items?.filter((item) => item.projectId !== projectId || !trusted.has(item.path));
-      syncProjectPage();
-      refreshReviewCachesAfterBulkReview(projectId);
-      await refreshContextHubReviewQueueAfterUndo();
-    },
-  });
-}
+// The Trust dialog is its own module (lot T); the banner, ⋯ and a new project open it here.
+export const showTrustCurrentVersionsDialog = (...args) => import('/assets/ui/project-trust.mjs').then((module) => module.showTrustCurrentVersionsDialog(...args));
 
 // Hidden projects are Hub state (lot H, 2026-11-30): an agent hides one with `context-room project hide`.
 export async function setProjectHidden(projectKeys, hidden) {

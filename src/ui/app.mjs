@@ -7434,9 +7434,12 @@ function renderContextHubHomeProjects() {
   }
   renderNotebookSpace();
   // The Notebooks space has its own section above; it is not a project.
-  const projects = contextHubPrioritizedProjects((state.contextHub.projects || []).filter((project) => project.space !== "notebooks"));
+  const known = (state.contextHub.projects || []).filter((project) => project.space !== "notebooks");
+  // A hidden project stays out of this list too (lot T): the Explorer closed shows the same projects as open.
+  const projects = contextHubPrioritizedProjects(known.filter(projectListShows));
+  const hiddenCount = known.filter((project) => projectListHidden().includes(project.projectKey)).length;
   const { inspected, total } = contextHubLocalCoverage(projects);
-  coverage.textContent = projects.length + " project" + (projects.length === 1 ? "" : "s")
+  coverage.textContent = projects.length + " project" + (projects.length === 1 ? "" : "s") + (hiddenCount ? " · " + hiddenCount + " hidden" : "")
     + (total ? " · " + inspected + "/" + total + " local inspected" : "") + (state.contextHub.freshness?.refreshing ? " · updating…" : "");
   const sinceLastVisit = el("contextHubSinceLastVisit");
   if (sinceLastVisit) {
@@ -7444,10 +7447,10 @@ function renderContextHubHomeProjects() {
     sinceLastVisit.hidden = !sinceLastVisit.textContent;
   }
   const welcome = el("contextHubWelcome");
-  if (welcome) welcome.hidden = IS_HOSTED_HUB || projects.length > 0;
-  el("notebookSpacePanel")?.setAttribute("data-no-projects", String(projects.length === 0));
+  if (welcome) welcome.hidden = IS_HOSTED_HUB || projects.length + hiddenCount > 0;
+  el("notebookSpacePanel")?.setAttribute("data-no-projects", String(projects.length + hiddenCount === 0));
   if (!projects.length) {
-    updateGlobalExplorerMarkup(list, '<div class="global-project-explorer-empty">No project yet.</div>');
+    updateGlobalExplorerMarkup(list, '<div class="global-project-explorer-empty">' + (hiddenCount ? "Every project is hidden. A search or ⌘K still finds them." : "No project yet.") + '</div>');
     return;
   }
   // Same markup cache and pointer hold as the Explorer list: a refresh must

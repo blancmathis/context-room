@@ -255,7 +255,7 @@ test("more files than one trust can take are refused at the list, with a plain s
   assert.ok(preview.count > 5_000);
   assert.throws(() => trustCurrentDocVersions(root, { items: [{ path: "docs/README.md", contentHash: "0".repeat(64) }] }), (error) => {
     assert.equal(error.code, "trust_current_unavailable");
-    assert.match(error.message, /smaller folder/);
+    assert.match(error.message, /Shorten Documents to review in Settings/);
     return true;
   });
 });

@@ -111,27 +111,14 @@ ICONS.all = ICONS.folder;
    openGlobalProjectInspection, openContextHubProjectPicker, returnToGlobalContextHubHome, globalProjectSelectedWorktree,
    globalProjectExplorerPageKey, globalProjectExpandedFolderKey, loadGlobalProjectExplorerPage, isExplorerCollapsed,
    isExplorerDesktopViewport, setExplorerCollapsedFromUser, applyExplorerCollapsed, agentContextProvider, AGENT_PROVIDER_LABELS,
-   formatTokenEstimate, contextHubReviewItems, contextHubProjectForItem, openGlobalProjectExplorer,
+   contextHubReviewItems, contextHubProjectForItem, openGlobalProjectExplorer,
    contextHubPrioritizedProjects */
 
 // A copy on an unmounted disk keeps its root but is not available: no request goes to it.
 const mounted = (worktree) => Boolean(worktree?.root) && worktree.available !== false;
 const reviewCount = (project) => Number(project?.localReviewCount || 0) + Number(project?.sharedProposalCount || 0);
-const LEVEL_NAMES = { global: 'Global', root: 'Project root' };
 const fileRow = (file, detail, right = '') => '<li>' + (file.path ? '<button type="button" class="pp-link" data-pp-open="' + escapeHtml(file.path) + '">' + escapeHtml(file.name) + '</button>' : '<span>' + escapeHtml(file.name) + '</span>')
   + '<small>' + escapeHtml(detail) + '</small>' + (right ? '<span>' + escapeHtml(right) + '</span>' : '') + '</li>';
-// Hooks show their events; « Create … here » makes the instruction file a level lacks.
-const fileDetail = (file) => file.kind === 'hook' ? 'Hook · ' + (file.event ? file.event + ' · ' : '') + (file.path || file.locator) + (file.unproven ? ' · may not run' : '') : (file.kind === 'skill' ? 'Skill · ' : file.kind === 'document' ? 'Doc · ' : '') + (file.path || file.locator);
-const fileCost = (file) => file.kind === 'hook' ? (file.addsOutput ? 'can add its output' : '') : file.kind === 'document' ? formatTokenEstimate(file.onDemandTokens) + ' on request' : formatTokenEstimate(file.startupTokens);
-const levelMarkup = (level, provider) => {
-  const named = Object.hasOwn(LEVEL_NAMES, level.level);
-  const name = provider === 'claude-code' ? 'CLAUDE.md' : 'AGENTS.md';
-  const target = (named ? '' : level.level.replace(/^\.\//, '') + '/') + name;
-  return '<details class="pp-level" data-pp-level="' + escapeHtml(level.level) + '"' + (level.level === 'global' ? '' : ' open') + '><summary><strong>' + escapeHtml(named ? LEVEL_NAMES[level.level] : level.level + '/') + '</strong><span>'
-    + level.files.length + (level.files.length === 1 ? ' file' : ' files') + ' · ' + (named ? '' : 'adds ') + formatTokenEstimate(level.startupTokens) + ' tokens at start' + (level.onDemandTokens ? ' · ' + formatTokenEstimate(level.onDemandTokens) + ' on demand' : '') + (level.documentTokens ? ' · ' + formatTokenEstimate(level.documentTokens) + ' in PLAN/CONTEXT, read on request' : '') + '</span></summary><ul class="pp-list">'
-    + (level.files.length ? level.files.map((file) => fileRow(file, fileDetail(file), fileCost(file))).join('') : '<li class="pp-empty">No agent file here.</li>')
-    + (level.level === 'global' || level.files.some((file) => file.path === target || file.kind === 'instruction' && (file.name === name || name === 'AGENTS.md' && file.name === 'AGENTS.override.md')) ? '' : '<li><button type="button" class="pp-link" data-pp-create="' + escapeHtml(target) + '">Create ' + name + ' here</button></li>') + '</ul></details>';
-};
 
 export function createProjectPage() {
   const style = document.createElement('style');
@@ -165,6 +152,8 @@ export function createProjectPage() {
   // A reply after a close is dropped.
   let generation = 0;
   let levelsShown = '';
+  // The markup of one level (project-levels.mjs) comes with the first open of the panel.
+  let levelMarkup = null;
   let recent = null;
   let entered = '';
   const pages = new Map();
@@ -201,12 +190,15 @@ export function createProjectPage() {
         revisions.set(key, data.revision || '');
         if (pages.get(key)?.loading) pages.set(key, data);
       } catch (error) {
-        pages.delete(key);
+        // No new read from here (it was an endless loop): the page says so and offers Retry.
+        pages.set(key, { page: {}, failed: 1 });
+        editing = false;
         setStatus(error.message);
       }
       sync();
     });
   }
+  const failed = (project) => pages.get(project.projectKey)?.failed;
 
   function save(project, next) {
     const key = project.projectKey;
@@ -327,8 +319,8 @@ export function createProjectPage() {
       levels.set(key, null);
       const asked = generation;
       const keep = (data) => { if (asked === generation) levels.set(key, data); };
-      api('/api/context-hub/project-agents?projectId=' + encodeURIComponent(worktree.id) + '&provider=' + encodeURIComponent(provider))
-        .then(keep, (error) => keep({ error: error.message }))
+      Promise.all([api('/api/context-hub/project-agents?projectId=' + encodeURIComponent(worktree.id) + '&provider=' + encodeURIComponent(provider)), import('/assets/ui/project-levels.mjs')])
+        .then(([data, module]) => { levelMarkup = module.levelMarkup; keep(data); }, (error) => keep({ error: error.message }))
         .finally(sync);
     }
     const data = levels.get(key);
@@ -337,7 +329,7 @@ export function createProjectPage() {
     if (shown === levelsShown) return;
     levelsShown = shown;
     levelsBox.innerHTML = '<h3>Per level · ' + escapeHtml(AGENT_PROVIDER_LABELS[provider] || provider) + '</h3>'
-      + (!data ? '<p class="pp-empty">Reading agent files…</p>' : data.error ? '<p class="pp-empty">' + escapeHtml(data.error) + '</p>' : data.levels.map((level) => levelMarkup(level, provider)).join(''));
+      + (!data ? '<p class="pp-empty">Reading agent files…</p>' : data.error ? '<p class="pp-empty">' + escapeHtml(data.error) + '</p>' : data.levels.map((level) => levelMarkup(level, provider, fileRow)).join(''));
   }
 
   // « Skills & MCP » is its own module (skills-mcp.mjs), fetched on the first press and placed under the shortcuts.
@@ -435,18 +427,21 @@ export function createProjectPage() {
     if (entered !== project.projectKey) {
       entered = project.projectKey;
       if (!isExplorerDesktopViewport()) applyExplorerCollapsed(true);
+      if (failed(project)) pages.delete(entered);
     }
     if (!pages.has(project.projectKey)) void load(project);
     const all = (state.contextHub?.projects || []).reduce((sum, item) => sum + reviewCount(item), 0);
     setHead('<button class="secondary pp-back" type="button" data-pp-home>‹ To review' + (all ? ' · ' + all : '') + '</button><h2>' + escapeHtml(project.title || project.id) + '</h2>'
       + '<span class="pp-count">' + (toReview ? toReview + ' to review' : project.localReviewCount == null && project.available !== false ? 'Checking…' : 'Nothing to review') + '</span>'
-      + '<button class="secondary pp-end" type="button" data-pp-tools aria-expanded="' + toolsOpen + '">Skills &amp; MCP ›</button>'
+      + '<button class="secondary pp-end" type="button" data-pp-docs>All docs</button>'
+      + '<button class="secondary" type="button" data-pp-tools aria-expanded="' + toolsOpen + '">Skills &amp; MCP ›</button>'
       + '<button class="secondary" type="button" data-pp-agents aria-expanded="' + String(Boolean(state.projectAgentsOpen)) + '">What agents load ›</button>');
     const list = tilesOf(project);
     const keys = new Set(list.map(projectTileKey));
     const addable = [{ type: 'agents' }, { type: 'all' }, { type: 'recent' }, ...(rootFolders(project) || []).map((path) => ({ type: 'folder', path }))]
       .filter((tile) => !keys.has(projectTileKey(tile)));
-    tiles.innerHTML = '<div class="pp-tiles-head"><h2 id="projectTilesHeading">Shortcuts</h2><button class="secondary" type="button" data-tiles-edit aria-pressed="' + editing + '">' + (editing ? 'Done' : 'Edit') + '</button></div>'
+    tiles.innerHTML = '<div class="pp-tiles-head"><h2 id="projectTilesHeading">Shortcuts</h2>' + (failed(project) ? '<span class="pp-empty">The shortcuts of this project could not be read.</span><button class="secondary" type="button" data-tiles-retry>Retry'
+      : '<button class="secondary" type="button" data-tiles-edit aria-pressed="' + editing + '">' + (editing ? 'Done' : 'Edit')) + '</button></div>'
       + (list.length ? '<ul class="pp-grid">' + list.map((tile, index) => tileMarkup(tile, index, list.length)).join('') + '</ul>' : '<p class="pp-empty">No shortcut. Edit adds one; ⋯ › Pin to project page in the tree pins a file or a folder.</p>')
       + (editing && addable.length ? '<div class="pp-add">Add: ' + addable.map((tile) => '<button class="secondary" type="button" data-tile-add="' + escapeHtml(JSON.stringify(tile)) + '">' + escapeHtml(tileName(tile)) + '</button>').join('') + '</div>' : '')
       + recentMarkup(project);
@@ -561,9 +556,13 @@ export function createProjectPage() {
     if (!project) return;
     const button = event.target.closest('button');
     if (!button) return;
-    if (button.matches('[data-tiles-edit]')) {
-      editing = !editing;
+    const retry = button.matches('[data-tiles-retry]');
+    if (retry) pages.delete(project.projectKey);
+    if (retry || button.matches('[data-tiles-edit]')) {
+      editing = !retry && !editing;
       sync();
+      // The keyboard stays on the button that replaces Retry (Edit, or Retry again).
+      if (retry) void load(project).then(() => tiles.querySelector('.pp-tiles-head button')?.focus());
       return;
     }
     if (button.dataset.ppOpen) return openFile(project, button.dataset.ppOpen);
@@ -590,7 +589,10 @@ export function createProjectPage() {
     sync,
     /** Pins a file or a folder of the tree (⋯ › Pin to project page). */
     async pin(project, target) {
+      // A pin never replaces shortcuts that were not read: it reads them again first.
+      if (failed(project)) pages.delete(project.projectKey);
       await load(project);
+      if (failed(project)) return;
       const list = tilesOf(project);
       const next = addProjectTile(list, { type: target.kind === 'folder' ? 'folder' : 'file', path: target.path, size: 'half' });
       if (next === list) return setStatus('Already on the project page');

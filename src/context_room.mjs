@@ -7296,7 +7296,7 @@ function atomicWriteReviewControlFile(root, relPath, content) {
   const normalized = normalizeRelPath(relPath);
   const bytes = Buffer.byteLength(content, "utf8");
   if (bytes > MAX_REVIEW_CONTROL_FILE_BYTES) {
-    throw sharedRequestError("The review records of this project would grow past 8 MB. Nothing was written. Register a smaller folder, or review fewer files at once.", 413, "review_control_file_too_large", { path: normalized, bytes, maximumBytes: MAX_REVIEW_CONTROL_FILE_BYTES });
+    throw sharedRequestError("The review records of this project would grow past 8 MB. Nothing was written. Shorten Documents to review in Settings, or review fewer files at once.", 413, "review_control_file_too_large", { path: normalized, bytes, maximumBytes: MAX_REVIEW_CONTROL_FILE_BYTES });
   }
   const absolute = path.join(path.resolve(root), normalized);
   assertManagedProjectPath(root, absolute, normalized);
@@ -9506,7 +9506,7 @@ export function previewTrustCurrentDocVersions(root = process.cwd(), { expectedR
 
 function normalizeTrustCurrentRequestItems(items) {
   if (!Array.isArray(items) || !items.length) throw sharedRequestError("The exact list of files to trust is required.", 400, "trust_current_items_required");
-  if (items.length > TRUST_CURRENT_MAX_FILES) throw sharedRequestError(`One trust takes at most ${TRUST_CURRENT_MAX_FILES} files. Register a smaller folder, or review the files one by one.`, 400, "trust_current_limit");
+  if (items.length > TRUST_CURRENT_MAX_FILES) throw sharedRequestError(`One trust takes at most ${TRUST_CURRENT_MAX_FILES} files. Shorten Documents to review in Settings, or review the files one by one.`, 400, "trust_current_limit");
   const byPath = new Map();
   for (const entry of items) {
     const relPath = typeof entry?.path === "string" ? entry.path : "";
@@ -9548,7 +9548,7 @@ export function trustCurrentDocVersions(root, { items, requestId = null, expecte
         has_accepted_versions: "This project already has accepted versions. Review its files one by one.",
         nothing_to_trust: "No file is waiting for a first acceptance.",
         review_evidence_untrusted: "Review evidence is not trusted. Nothing was trusted.",
-        too_many_files: `More than ${TRUST_CURRENT_MAX_FILES} files wait for a first acceptance: too many for one trust. Register a smaller folder, or review the files one by one.`,
+        too_many_files: `More than ${TRUST_CURRENT_MAX_FILES} files wait for a first acceptance: too many for one trust. Shorten Documents to review in Settings, or review the files one by one.`,
       };
       throw sharedRequestError(messages[current.reason] || "Trusting the current versions is not available here.", 409, "trust_current_unavailable", { reason: current.reason });
     }
@@ -24533,20 +24533,22 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       return;
     }
     if (url.pathname.endsWith("/project-docs")) {
-      // Every doc of this project for « All docs » (R9): path, date, and the first « # » heading of a Markdown doc,
-      // read from its first 2 KB and only for the first 2 000 Markdown docs (a huge project still answers fast).
+      // Every doc of this project for « All docs » (R9): path, date, and the first « # » heading of a Markdown doc or
+      // the <title> of an HTML page, read from its first 2 KB and only for the first 2 000 (a huge project still answers fast).
       let titled = 0;
       const files = listMemoryFiles(project.root, { readOnly: true, metadataOnly: true, expectedRootIdentity: project.rootIdentity })
         .filter((file) => file.exists && !file.path.startsWith("~") && !file.path.startsWith(".context-room/") && !resolveExternalPath(file.path))
         .map((file) => {
           const doc = { path: file.path, updatedAt: file.updatedAt || "" };
-          if (/\.(md|mdx|markdown)$/i.test(file.path) && titled++ < 2000) {
+          const page = /\.html?$/i.test(file.path);
+          if ((page || /\.(md|mdx|markdown)$/i.test(file.path)) && titled++ < 2000) {
             try {
               const handle = fs.openSync(path.join(project.root, file.path), "r");
               const head = Buffer.alloc(2048);
               const read = fs.readSync(handle, head, 0, head.length, 0);
               fs.closeSync(handle);
-              const title = head.subarray(0, read).toString("utf8").match(/^#[ \t]+(.+)$/m)?.[1]?.replace(/[#*_`]+/g, "").trim();
+              const text = head.subarray(0, read).toString("utf8");
+              const title = page ? text.match(/<title[^>]*>([^<]+)</i)?.[1]?.replace(/\s+/g, " ").trim() : text.match(/^#[ \t]+(.+)$/m)?.[1]?.replace(/[#*_`]+/g, "").trim();
               if (title) doc.title = title.slice(0, 120);
             } catch {}
           }

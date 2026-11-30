@@ -129,6 +129,8 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   // 7 900 -> 8 400 after the PR #165 review (band from the real queue, groups in project order with true counts): 7 597, limit +10 %.
   // 8 400 -> 8 800 on 2026-11-16 for decision 11 (hooks per level, « Create … here »): 8 357 before, about 8 760 after.
   // 8 800 -> 8 900 on 2026-11-29: « Checking… » until the project's count is known (A-bugs n° 6): 8 792.
+  // 2026-11-30 (lot T): the markup of one level left for project-levels.mjs; with « All docs » in the header and
+  // Retry after a failed read the page is at 8 534. The limit stays.
   expect(zlib.brotliCompressSync(projectPage.body).length).toBeLessThan(8_900);
   // The Markdown editor core (undo, pointer selection, caret, find) moved out of the main script in R7 and loads with
   // the first Markdown doc: 4 333 on 2026-11-13 (the main script lost 3 282), limit +10 %.
@@ -182,6 +184,7 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
     response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
   }).on("error", reject));
   expect(projectDocs.status).toBe(200);
+  // 2026-11-30 (lot T): HTML pages are docs, and the list is read again on a return to the page: 3 352. The limit stays.
   expect(zlib.brotliCompressSync(projectDocs.body).length).toBeLessThan(3_400);
   // R12: Trust the current versions, the project's notebooks and ⋯ load with the project page: 1 733 on 2026-11-16, limit +10 %.
   const projectMore = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/project-more.mjs", samples[0].jsUrls[0]), (response) => {
@@ -193,7 +196,25 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   // 1 900 -> 3 500 on 2026-11-29: the Trust dialog moved here out of the main script (main -1 155): 3 170.
   // 3 500 -> 3 900 on 2026-11-30 (lot H): hiding a project became Hub state; its route call, its status text and
   // the one-time move of the browser list to the Hub live here, not in the main script (main stays under 263 000): 3 570.
-  expect(zlib.brotliCompressSync(projectMore.body).length).toBeLessThan(3_900);
+  // 3 900 -> 3 100 on 2026-11-30 (lot T): the Trust dialog left for project-trust.mjs; the banner says what Trust
+  // does and links to « Documents to review », and « All docs » of the header is handled here: 2 816, limit +10 %.
+  expect(zlib.brotliCompressSync(projectMore.body).length).toBeLessThan(3_100);
+  // Lot T (2026-11-30): the Trust dialog, with the reason of each file left out, loads on the first press: 1 856, limit +10 %.
+  const projectTrust = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/project-trust.mjs", samples[0].jsUrls[0]), (response) => {
+    const chunks = [];
+    response.on("data", (chunk) => chunks.push(chunk));
+    response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
+  }).on("error", reject));
+  expect(projectTrust.status).toBe(200);
+  expect(zlib.brotliCompressSync(projectTrust.body).length).toBeLessThan(2_050);
+  // Lot T (2026-11-30): the markup of one level of « What agents load » loads when the panel opens: 902, limit +10 %.
+  const projectLevels = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/project-levels.mjs", samples[0].jsUrls[0]), (response) => {
+    const chunks = [];
+    response.on("data", (chunk) => chunks.push(chunk));
+    response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
+  }).on("error", reject));
+  expect(projectLevels.status).toBe(200);
+  expect(zlib.brotliCompressSync(projectLevels.body).length).toBeLessThan(1_000);
 
   // Lot I (2026-11-30): the cr-* styles of HTML previews left the main script (262 947 -> 254 458) and load with
   // the first HTML page: 7 735, limit +10 %.
