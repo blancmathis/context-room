@@ -6293,7 +6293,8 @@ function contextHubProjectAttentionLabel(project) {
   if (project?.shared && project.sharedStatus?.online === false) {
     return [project.sharedStatus?.revision ? "Offline · cached snapshot" : "Offline · cache unavailable", ...work].join(" · ");
   }
-  if (state.contextHub?.freshness?.refreshing) return ["Refreshing…", ...work].join(" · ");
+  // Lot I: the Hub re-reads every project after 30 s. Rows keep what is known; the list head says « updating ».
+  if (state.contextHub?.freshness?.refreshing) return work.join(" · ") || ("Checked " + reviewHistoryWhen(state.contextHub.freshness.generatedAt || state.contextHub.generatedAt)).replace(/ $/, "");
   if (state.contextHub?.freshness?.fresh === false) return ["Cached snapshot", ...work].join(" · ");
   return work.join(" · ") || "Up to date";
 }
@@ -6313,6 +6314,7 @@ function contextHubHomeReviewItems(needle = "", visibility = "active", { ignoreU
     .filter((item) => {
       if (["clean", "merged", "unavailable"].includes(item.reviewStatus)) return false;
       const project = contextHubProjectForItem(item);
+      if (IS_GLOBAL_CONTEXT_ROOM && homeHides(project)) return false;
       const source = item.type === "shared" || project?.mode === "shared" ? "shared" : "local";
       const snoozed = Boolean(contextRoomReviewSnooze(item));
       return (
@@ -6460,7 +6462,7 @@ function renderContextHubLocationNotice(project, worktrees = contextHubLocations
 
 // Hub-wide list of locations waiting for the one-time human confirmation.
 function renderContextHubLocationsToConfirm() {
-  const pending = (state.contextHub?.projects || []).flatMap((project) => contextHubLocationsToConfirm(project).map((worktree) => ({ project, worktree })));
+  const pending = (state.contextHub?.projects || []).filter((project) => !homeHides(project)).flatMap((project) => contextHubLocationsToConfirm(project).map((worktree) => ({ project, worktree })));
   if (!pending.length) return "";
   return '<section class="context-hub-recovery-panel context-hub-location-panel context-hub-location-list" role="status" aria-label="Locations to confirm">'
     + '<div class="context-hub-recovery-copy"><span class="context-hub-recovery-badge">' + pending.length + ' location' + (pending.length === 1 ? '' : 's') + ' to confirm</span>'
@@ -7383,7 +7385,7 @@ function updateGlobalExplorerMarkup(node, markup) {
   if (id) node.querySelector("[" + id.name + '="' + CSS.escape(id.value) + '"]')?.focus({ preventScroll: true });
 }
 
-function contextHubLocalCoverage(projects = state.contextHub?.projects || []) {
+function contextHubLocalCoverage(projects = (state.contextHub?.projects || []).filter((project) => !homeHides(project))) {
   const local = projects.filter((project) => project.mode !== "shared");
   return { inspected: local.filter(contextHubLocalReviewsConfirmed).length, total: local.length };
 }
@@ -7391,7 +7393,7 @@ function contextHubLocalCoverage(projects = state.contextHub?.projects || []) {
 // Names the local projects behind an "inspected" shortfall, e.g. " (be-productive)".
 function contextHubUninspectedLocalNames() {
   const names = (state.contextHub?.projects || [])
-    .filter((project) => project.mode !== "shared" && !contextHubLocalReviewsConfirmed(project))
+    .filter((project) => project.mode !== "shared" && !homeHides(project) && !contextHubLocalReviewsConfirmed(project))
     .map((project) => project.title || project.id);
   if (!names.length) return "";
   return " (" + names.slice(0, 3).join(", ") + (names.length > 3 ? " and " + (names.length - 3) + " more" : "") + ")";
@@ -7422,7 +7424,7 @@ function renderContextHubHomeProjects() {
   const projects = contextHubPrioritizedProjects((state.contextHub.projects || []).filter((project) => project.space !== "notebooks"));
   const { inspected, total } = contextHubLocalCoverage(projects);
   coverage.textContent = projects.length + " project" + (projects.length === 1 ? "" : "s")
-    + (total ? " · " + inspected + "/" + total + " local inspected" : "");
+    + (total ? " · " + inspected + "/" + total + " local inspected" : "") + (state.contextHub.freshness?.refreshing ? " · updating…" : "");
   const sinceLastVisit = el("contextHubSinceLastVisit");
   if (sinceLastVisit) {
     sinceLastVisit.textContent = contextHubSinceLastVisitText();
@@ -8547,6 +8549,8 @@ function projectListPrefs() {
   } catch { return {}; }
 }
 const projectListHidden = () => state.contextHub?.attention?.hiddenProjects || [];
+// Lot I: a hidden project stays out of every home banner and list, unless it is the project open now.
+const homeHides = (project) => Boolean(project && project.projectKey !== state.sharedProposalProject && projectListHidden().includes(project.projectKey));
 const isInternalHubProject = (project) => /\/\.context-room\/hub\/host\/?$/.test(String(project?.root || "").replaceAll("\\", "/")) || project?.title === "Context Room Hub";
 const projectMore = () => import("/assets/ui/project-more.mjs");
 function saveProjectListPrefs(prefs) {
@@ -9170,7 +9174,8 @@ function renderContextRoomReviewRow(item) {
     ? '<span class="review-path">' + escapeHtml(reviewFolder) + '</span>' + reviewName
     : reviewName + (reviewTitle === reviewDescription ? "" : '<span class="review-path">' + escapeHtml(reviewDescription) + '</span>');
   const localNeedsChanges = item.localReview?.reviewStatus === "needs_changes";
-  const worktreeLabel = item.localReview?.worktreeLabel || "";
+  // Lot I: the checkout name only tells rows apart when the project has several checkouts.
+  const worktreeLabel = (project?.worktrees || []).length > 1 ? item.localReview?.worktreeLabel || "" : "";
   const localSelectionAttributes = selectionMode
     ? ' aria-pressed="' + String(selected) + '" aria-label="' + escapeHtml(selected ? "Remove " + reviewTitle + " from selection" : "Add " + reviewTitle + " to selection") + '"'
     : '';
@@ -9770,7 +9775,7 @@ function renderContextRoomGlobalReviewQueue() {
     !(state.contextHub?.repositoryErrors || []).length
     && (state.contextHub?.sharedRepositories || []).every((repository) => repository.status?.online === true)
   );
-  const localReviewCoverageConfirmed = (state.contextHub?.projects || []).every((p) => p.projectKey !== state.sharedProposalProject && state.sharedProposalProject || contextHubLocalReviewsConfirmed(p));
+  const localReviewCoverageConfirmed = (state.contextHub?.projects || []).every((p) => p.projectKey !== state.sharedProposalProject && state.sharedProposalProject || homeHides(p) || contextHubLocalReviewsConfirmed(p));
   // Counts depend on coverage, not freshness: a refresh or cached snapshot keeps known counts.
   const reviewSnapshotConfirmed = Boolean(state.contextHubReviewQueueReady);
   const reviewStateConfirmedFresh = Boolean(
@@ -9787,7 +9792,7 @@ function renderContextRoomGlobalReviewQueue() {
     ? (hub.projects || []).find((project) => project.projectKey === state.sharedProposalProject) || null
     : currentProject;
   const drafts = (hub.workingDrafts || []).filter(draft => IS_GLOBAL_CONTEXT_ROOM
-      ? !state.sharedProposalProject || draft.projectKey === state.sharedProposalProject
+      ? (!state.sharedProposalProject && !homeHides({ projectKey: draft.projectKey })) || draft.projectKey === state.sharedProposalProject
       : currentProject && draft.projectKey === currentProject.projectKey);
   const draftsPanel = el("contextRoomWorkingDrafts");
   if (draftsPanel) {
