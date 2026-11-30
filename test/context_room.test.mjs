@@ -3300,7 +3300,7 @@ test("generated agent guide includes repository setup instructions and the canon
   assert.match(guide, /`context-room setup`, `context-room init`, and `context-room start`/);
   assert.match(guide, /Read the root README, every applicable `AGENTS\.md`/);
   assert.match(guide, /Do not copy paths or state from another Context Room/);
-  assert.match(guide, /second separate, unambiguous yes/i);
+  assert.match(guide, /never accepts, rejects, verifies, trusts, or finalizes[^]*even when the user says yes/i);
   assert.equal(fs.existsSync(copiedProductModel), true);
   assert.deepEqual(fs.readFileSync(copiedProductModel), canonicalProductModel);
 
@@ -8400,8 +8400,8 @@ test("verification actions are limited to files opened from the review queue", (
   assert.doesNotMatch(html, /VERIFY_CONFIRM_STORAGE_KEY/);
   assert.doesNotMatch(html, /Do not ask again/);
   assert.match(html, /function showHumanReviewDecisionDialog\(/);
-  assert.match(html, /HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY/);
-  assert.match(html, /const checkboxLabel = "If an agent is operating, the user separately confirmed this exact action a second time"/);
+  assert.match(html, /HUMAN_REVIEW_DECISION_POLICY/);
+  assert.match(html, /const checkboxLabel = "I am deciding this myself; an agent never decides a review"/);
   assert.match(html, /checkboxLabel: additionalAcknowledgement \? checkboxLabel/);
   assert.match(html, /checkboxRequired: true/);
   const singleFileDecisionSource = html.slice(html.indexOf("async function requestReviewDecision"), html.indexOf("function renderPlanetSystem"));

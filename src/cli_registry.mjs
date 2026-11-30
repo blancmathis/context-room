@@ -1,11 +1,11 @@
-import { HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY } from "./review_authority.mjs";
+import { HUMAN_REVIEW_DECISION_POLICY } from "./review_authority.mjs";
 
 const CLI_HUMAN_DECISION_POLICY = Object.freeze({
-  confirmationsRequired: HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.confirmationsRequired,
-  instruction: HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.instruction,
+  agentMayDecide: HUMAN_REVIEW_DECISION_POLICY.agentMayDecide,
+  instruction: HUMAN_REVIEW_DECISION_POLICY.instruction,
 });
 
-export const CLI_REGISTRY_SCHEMA_VERSION = "context-room.cli-registry/4";
+export const CLI_REGISTRY_SCHEMA_VERSION = "context-room.cli-registry/5";
 export const CLI_MACHINE_SCHEMA_VERSION = "context-room.cli/1";
 export const CLI_MACHINE_SCHEMA_VERSION_V2 = "context-room.cli/2";
 export const CLI_OUTPUT_FORMATS = Object.freeze(["human", "json"]);

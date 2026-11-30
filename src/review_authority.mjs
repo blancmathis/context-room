@@ -29,14 +29,14 @@ const MAX_LEGACY_AUTHORITY_DIRECTORY_ENTRIES = 65_536;
 const MAX_LEGACY_AUTHORITY_SCAN_FILES = 32_768;
 const MAX_LEGACY_AUTHORITY_SCAN_BYTES = 512 * 1024 * 1024;
 
-export const HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY = Object.freeze({
-  confirmationsRequired: 2,
-  appliesTo: Object.freeze(["multi-file-batch", "proposal-terminal"]),
-  singleFileDecision: "direct-human-ui",
-  firstConfirmation: "Ask the user explicitly whether they want the exact multi-file batch or terminal proposal decision.",
-  secondConfirmation: "After the first yes, restate the exact action, project, proposal or file scope, and effects, then ask again.",
-  mutationRule: "Do nothing unless the user gives a second separate, unambiguous yes.",
-  instruction: "Before a multi-file batch or terminal proposal decision, an agent must ask the user explicitly. After the first yes, it must restate the exact action, project, proposal or file scope, and effects, ask again, and do nothing without a second separate, unambiguous yes. Single-file decisions stay in the direct human UI and never become agent-facing commands.",
+// Mathis, 2026-11-30: an agent never accepts a proposal; a human checks.
+// No confirmation from the user turns an agent into a reviewer.
+export const HUMAN_REVIEW_DECISION_POLICY = Object.freeze({
+  agentMayDecide: false,
+  decidedBy: "human-ui",
+  appliesTo: Object.freeze(["single-file", "multi-file-batch", "proposal-terminal", "trust-current"]),
+  agentMay: Object.freeze(["prepare-changes", "watch-add", "hide-project", "annotate", "open-review"]),
+  instruction: "An agent never accepts, rejects, verifies, trusts, or finalizes a file review, a batch, or a proposal, even when the user says yes. A human decides in the Context Room UI. The agent may prepare changes, watch more files, hide projects, and annotate, then point the user to the review.",
 });
 
 function terminalDecisionChallengeError(code, message, statusCode = 403) {

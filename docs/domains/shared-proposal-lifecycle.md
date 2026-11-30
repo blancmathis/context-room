@@ -104,4 +104,4 @@ Rejection archives the exact head, atomically records terminal state, verifies b
 
 ## Human authority
 
-The decision is human-owned. Agent assistance requires two separate explicit confirmations for the same action and scope. Technical challenges bind the final request but do not prove physical human presence against same-user automation.
+The decision is human-owned. An agent never makes it, even when the user says yes. Technical challenges bind the final request but do not prove physical human presence against same-user automation.
