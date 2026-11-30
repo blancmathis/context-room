@@ -35,10 +35,12 @@ import {
   contextHubRepositoryIdentity,
   contextHubRegistrationWarning,
   listContextHubProjects,
+  readContextHubAttention,
   readContextHubRegistry,
   readContextHubRuntime,
   recordContextHubProjectOpened,
   registerContextHubProject,
+  setContextHubProjectsHidden,
 } from "./context_hub.mjs";
 
 function sameSharedRepository(left, right) {
@@ -616,6 +618,39 @@ export function listCliProjects({ query = "", recent = false } = {}) {
     });
   }
   return { projects: [...groups.values()], locations: selected.length };
+}
+
+// Projects hidden from the Hub's Projects list (lot H, 2026-11-30). The Hub page reads the same
+// list. Hiding removes nothing: the registry, the review queue, the scope and Shared stay as they are.
+const cliProjectKey = (location) => `local:${location.logicalProjectId || location.id}`;
+
+function cliHiddenProjectTarget(selector, hidden, locations, hiddenKeys) {
+  const value = String(selector || "").trim();
+  const folder = value && fs.existsSync(value) ? stablePath(value) : "";
+  const inside = (root) => folder && (folder === stablePath(root) || folder.startsWith(stablePath(root) + path.sep));
+  const match = locations.find((location) => [location.logicalProjectId, location.id, cliProjectKey(location)].includes(value))
+    || locations.filter((location) => inside(location.root)).sort((left, right) => right.root.length - left.root.length)[0];
+  if (match) return { projectKey: cliProjectKey(match), id: match.logicalProjectId || match.id, title: match.title || "" };
+  // A project no longer registered can still be shown again, by its id.
+  const known = !hidden && [value, "local:" + value].find((key) => hiddenKeys.includes(key));
+  if (known) return { projectKey: known, id: known.replace(/^local:/, ""), title: "" };
+  throw new ContextRoomCliError("project-not-found", `No registered project matches ${value || "an empty name"}. Use an id from context-room project list, or the project's folder.`, { exitCode: 2 });
+}
+
+export function listCliHiddenProjects() {
+  const titles = new Map(listContextHubProjects({ refreshGit: false }).map((location) => [cliProjectKey(location), location.title || ""]));
+  const keys = readContextHubAttention().hiddenProjects || [];
+  return { hiddenProjects: keys.map((projectKey) => ({ projectKey, id: projectKey.replace(/^local:/, ""), title: titles.get(projectKey) || "", registered: titles.has(projectKey) })) };
+}
+
+export function setCliProjectsHidden(selectors = [], { hidden = true } = {}) {
+  if (!selectors.length) throw new ContextRoomCliError("project-required", "Name at least one project: its id from context-room project list, or its folder.", { exitCode: 2 });
+  const locations = listContextHubProjects({ refreshGit: false });
+  const hiddenKeys = readContextHubAttention().hiddenProjects || [];
+  const projects = selectors.map((selector) => cliHiddenProjectTarget(selector, hidden, locations, hiddenKeys));
+  const attention = setContextHubProjectsHidden(projects.map((project) => project.projectKey), hidden);
+  appendContextRoomEvent("settings.changed", { resource: { scope: "device", key: "hub.hiddenProjects" }, data: { projectCount: attention.hiddenProjects?.length || 0 } });
+  return { effect: "reversible-local", hidden, projects, ...listCliHiddenProjects() };
 }
 
 export function registerCliProject({ root = process.cwd(), title = "" } = {}) {

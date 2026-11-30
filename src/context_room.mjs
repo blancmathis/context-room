@@ -163,6 +163,7 @@ import {
   CONTEXT_HUB_NOTEBOOK_SPACE,
   describeProjectLinkTarget,
   setContextHubProjectOrder,
+  setContextHubProjectsHidden,
   setContextHubReviewSnoozes,
   unregisterContextHubSharedRepository,
   withContextHubProjectSharedDisconnection,
@@ -23797,6 +23798,23 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     if (unknown.length) throw sharedRequestError("Project priority contains unknown projects", 400, "unknown_project_priority", { projectIds: unknown });
     const attention = setContextHubProjectOrder(requested, { expectedRevision: String(body.expectedRevision || "") });
     appendContextRoomEvent("settings.changed", { resource: { scope: "device", key: "hub.projectOrder" }, data: { projectCount: attention.projectOrder.length } });
+    sendJson(res, 200, attention);
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/context-hub/hidden-projects") {
+    // Hide or show projects in the Projects list. Not a review decision: nothing is accepted.
+    const body = await readJsonBody(req);
+    const hidden = body.hidden !== false;
+    const keys = Array.isArray(body.projectKeys) ? [...new Set(body.projectKeys.map(String))] : [];
+    if (!keys.length) throw sharedRequestError("Name at least one project to hide or show", 400, "project_keys_required");
+    if (hidden) {
+      const current = await readFastContextHubStateAsync(root);
+      const known = new Set((current.projects || []).map((project) => project.projectKey));
+      const unknown = keys.filter((key) => !known.has(key));
+      if (unknown.length) throw sharedRequestError("Only a project of this Hub can be hidden", 400, "unknown_project", { projectKeys: unknown });
+    }
+    const attention = setContextHubProjectsHidden(keys, hidden);
+    appendContextRoomEvent("settings.changed", { resource: { scope: "device", key: "hub.hiddenProjects" }, data: { projectCount: attention.hiddenProjects?.length || 0 } });
     sendJson(res, 200, attention);
     return;
   }

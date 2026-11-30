@@ -13,6 +13,7 @@ import {
   buildAgentPrepare,
   buildAgentPrepareCached,
   classifyAgentChanges,
+  listCliHiddenProjects,
   listCliProjects,
   listCliReviews,
   planAgentHandoff,
@@ -20,11 +21,12 @@ import {
   registerCliProject,
   resolveCliProjectReference,
   resolveCliTarget,
+  setCliProjectsHidden,
 } from "../src/agent_cli.mjs";
 import { cliCapabilities, cliEnvelope, cliErrorEnvelope, ContextRoomCliError, projectCliData } from "../src/cli_contract.mjs";
 import { appendContextRoomEvent, contextRoomEventJournalPath, readContextRoomEvents } from "../src/event_journal.mjs";
 import { initializeContextRoomProject, readMemoryWebappSettings, writeDocReviewDecision, writeMemoryWebappSettings } from "../src/context_room.mjs";
-import { listContextHubProjects } from "../src/context_hub.mjs";
+import { listContextHubProjects, readContextHubAttention } from "../src/context_hub.mjs";
 import { fitToTokenBudget } from "../src/agent_budget.mjs";
 import { estimateTokens } from "../src/documentation.mjs";
 
@@ -446,4 +448,43 @@ test("project register --title refuses a folder without project config", (t) => 
   const bare = path.join(parent, "bare");
   fs.mkdirSync(bare);
   assert.throws(() => registerCliProject({ root: bare, title: "Nope" }), (error) => error.code === "title-needs-project-config");
+});
+
+// Lot H (2026-11-30): an agent hides a project from the Projects list. It removes nothing and accepts nothing.
+test("project hide / unhide / hidden by id or folder, in Hub state", (t) => {
+  const { root } = fixture(t);
+  const registered = registerCliProject({ root, title: "Hide me" });
+  const key = "local:" + (registered.logicalProjectId || registered.id);
+  assert.deepEqual(listCliHiddenProjects().hiddenProjects, []);
+  const byFolder = setCliProjectsHidden([path.join(root, "docs", "feature")], { hidden: true });
+  assert.equal(byFolder.effect, "reversible-local");
+  assert.deepEqual(byFolder.projects.map((project) => project.projectKey), [key]);
+  assert.deepEqual(readContextHubAttention().hiddenProjects, [key]);
+  assert.deepEqual(listCliHiddenProjects().hiddenProjects.map((project) => [project.projectKey, project.title, project.registered]), [[key, "Hide me", true]]);
+  assert.ok(fs.existsSync(path.join(root, "docs", "guide.md")));
+  assert.ok(listContextHubProjects().some((project) => project.id === registered.id));
+  assert.ok(readContextRoomEvents({ types: ["settings.changed"] }).events.some((event) => event.resource?.key === "hub.hiddenProjects"));
+  setCliProjectsHidden([registered.id], { hidden: false });
+  assert.equal(readContextHubAttention().hiddenProjects, undefined);
+  assert.throws(() => setCliProjectsHidden(["no-such-project"], { hidden: true }), (error) => error.code === "project-not-found");
+  assert.throws(() => setCliProjectsHidden([], { hidden: true }), (error) => error instanceof ContextRoomCliError);
+});
+
+test("context-room project hide prints JSON and the list follows", (t) => {
+  const { root, parent } = fixture(t);
+  registerCliProject({ root, title: "Hide CLI" });
+  const run = (...args) => spawnSync(process.execPath, [path.resolve("bin/context-room.mjs"), ...args], {
+    cwd: fs.realpathSync(root), encoding: "utf8", timeout: 120_000,
+    env: { ...process.env, CONTEXT_ROOM_SHARED_HOME: path.join(parent, "shared") },
+  });
+  const hidden = run("project", "hide", ".");
+  assert.equal(hidden.status, 0, hidden.stderr || hidden.stdout);
+  assert.equal(JSON.parse(hidden.stdout).data.hidden, true);
+  const listed = run("project", "hidden");
+  assert.equal(listed.status, 0, listed.stderr || listed.stdout);
+  assert.equal(JSON.parse(listed.stdout).data.hiddenProjects[0].title, "Hide CLI");
+  const shown = run("project", "unhide", ".");
+  assert.equal(shown.status, 0, shown.stderr || shown.stdout);
+  assert.deepEqual(JSON.parse(run("project", "hidden").stdout).data.hiddenProjects, []);
+  assert.equal(run("project", "hide", "nowhere-xyz").status, 2);
 });

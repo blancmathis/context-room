@@ -191,7 +191,9 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   }).on("error", reject));
   expect(projectMore.status).toBe(200);
   // 1 900 -> 3 500 on 2026-11-29: the Trust dialog moved here out of the main script (main -1 155): 3 170.
-  expect(zlib.brotliCompressSync(projectMore.body).length).toBeLessThan(3_500);
+  // 3 500 -> 3 900 on 2026-11-30 (lot H): hiding a project became Hub state; its route call, its status text and
+  // the one-time move of the browser list to the Hub live here, not in the main script (main stays under 263 000): 3 570.
+  expect(zlib.brotliCompressSync(projectMore.body).length).toBeLessThan(3_900);
 
   await page.waitForTimeout(2_000);
   const idleStartedAt = Date.now();

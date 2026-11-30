@@ -36,6 +36,7 @@ import {
   registerContextHubSharedRepository,
   removeContextHubReviewSnoozes,
   setContextHubProjectOrder,
+  setContextHubProjectsHidden,
   setContextHubReviewSnoozes,
   unregisterContextHubProject,
   unregisterContextHubSharedRepository,
@@ -3768,6 +3769,25 @@ test("Context Hub attention keeps project order and exact-version snoozes privat
   const returned = removeContextHubReviewSnoozes(["local:project:file:docs/README.md"], { expectedRevision: snoozed.revision });
   assert.equal(returned.snoozes["local:project:file:docs/README.md"], undefined);
   assert.ok(returned.snoozes["shared:repo:proposal/example"]);
+});
+
+// Lot H (2026-11-30): hidden projects are Hub state, next to the project order.
+test("Context Hub hidden projects are a sorted set in attention state; an empty set leaves no field", (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-hub-hidden-"));
+  const hubHome = path.join(base, "hub");
+  withHubHome(t, hubHome);
+  const initial = readContextHubAttention();
+  assert.equal("hiddenProjects" in initial, false);
+  const hidden = setContextHubProjectsHidden(["local:b", "local:a", "local:b", ""], true);
+  assert.deepEqual(hidden.hiddenProjects, ["local:a", "local:b"]);
+  assert.notEqual(hidden.revision, initial.revision);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(hubHome, "attention.json"), "utf8")).hiddenProjects, ["local:a", "local:b"]);
+  assert.equal(fs.statSync(path.join(hubHome, "attention.json")).mode & 0o777, 0o600);
+  assert.deepEqual(setContextHubProjectsHidden(["local:a"], true).hiddenProjects, ["local:a", "local:b"]);
+  assert.deepEqual(setContextHubProjectsHidden(["local:b"], false).hiddenProjects, ["local:a"]);
+  const shown = setContextHubProjectsHidden(["local:a"], false);
+  assert.equal("hiddenProjects" in shown, false);
+  assert.equal(shown.revision, initial.revision);
 });
 
 test("Context Hub attention revision is a cross-process compare-and-swap", async (t) => {

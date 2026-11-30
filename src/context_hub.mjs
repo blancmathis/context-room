@@ -325,7 +325,12 @@ function normalizedAttention(raw = {}) {
       };
     }
   }
-  return { version: CONTEXT_HUB_ATTENTION_VERSION, projectOrder, snoozes };
+  // Projects hidden from the Projects list (lot H, 2026-11-30). The field is written only when
+  // the list has a project, so a Hub that never hid one keeps its file and revision unchanged.
+  const hiddenProjects = Array.isArray(raw.hiddenProjects)
+    ? [...new Set(raw.hiddenProjects.map(cleanAttentionId).filter(Boolean))].sort()
+    : [];
+  return { version: CONTEXT_HUB_ATTENTION_VERSION, projectOrder, snoozes, ...(hiddenProjects.length ? { hiddenProjects } : {}) };
 }
 
 function attentionRevision(attention) {
@@ -357,6 +362,16 @@ function writeContextHubAttentionPreferences(update, { expectedRevision = "" } =
 
 export function setContextHubProjectOrder(projectOrder, { expectedRevision = "" } = {}) {
   return writeContextHubAttentionPreferences((current) => ({ ...current, projectOrder }), { expectedRevision });
+}
+
+// Hides or shows projects in the Projects list. It removes nothing: the registry, the review
+// queue, the scope and Shared stay as they are.
+export function setContextHubProjectsHidden(projectKeys = [], hidden = true) {
+  const keys = projectKeys.map(cleanAttentionId).filter(Boolean);
+  return writeContextHubAttentionPreferences((current) => {
+    const rest = (current.hiddenProjects || []).filter((key) => !keys.includes(key));
+    return { ...current, hiddenProjects: hidden ? [...rest, ...keys] : rest };
+  });
 }
 
 export function setContextHubReviewSnoozes(entries = [], { expectedRevision = "" } = {}) {
