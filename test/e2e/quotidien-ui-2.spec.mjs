@@ -55,3 +55,41 @@ test("n° 12: the Go to header says how many projects match, not « 1 of 27 proj
   await expect(status).not.toContainText(/ of \d+ projects/);
   expect(errors).toEqual([]);
 });
+
+test("n° 15: a doc page keeps Settings in the top bar; the Local graph icon and the Discuss caret are laid out", async ({ page }) => {
+  const data = fixture();
+  const errors = watchErrors(page, data);
+  await page.goto(atlasUrl(data, "&view=file&file=docs/operations.md"));
+  await waitForBoot(page);
+  await expect(page.locator("#settingsButton")).toBeVisible();
+  const graph = page.locator("#graphLocal");
+  await expect(graph).toBeVisible({ timeout: 15_000 });
+  const icon = await graph.locator("svg").boundingBox();
+  const label = await graph.locator("span").boundingBox();
+  expect(label.x - (icon.x + icon.width)).toBeGreaterThanOrEqual(4);
+  const discuss = page.locator("[data-file-conversation]");
+  await expect(discuss).toBeVisible();
+  const caret = await page.locator('summary[aria-label="More ways to discuss"]').boundingBox();
+  const main = await discuss.boundingBox();
+  expect(Math.abs((caret.y + caret.height / 2) - (main.y + main.height / 2))).toBeLessThanOrEqual(3);
+  // Settings still opens from the doc page.
+  await page.locator("#settingsButton").click();
+  await expect(page.locator(".settings-tabs")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("n° 16: « All docs » is inset like the other sections; the Documents map shows only when an index orders it", async ({ page }) => {
+  const data = fixture();
+  const errors = watchErrors(page, data);
+  await page.goto(atlasUrl(data, "&view=hub"));
+  await waitForBoot(page);
+  const docs = page.locator("#projectDocs");
+  await expect(docs).toBeVisible({ timeout: 20_000 });
+  const box = await docs.boundingBox();
+  const heading = await docs.locator("h2").boundingBox();
+  expect(heading.x - box.x).toBeGreaterThanOrEqual(12);
+  // Atlas has no docs/index.md: the second list would only repeat « All docs ».
+  await expect.poll(() => page.evaluate(() => Boolean(state.docNavigation?.value))).toBe(true);
+  await expect(page.locator("#documentsMapPanel")).toBeHidden();
+  expect(errors).toEqual([]);
+});

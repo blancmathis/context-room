@@ -48,7 +48,7 @@ export function filterDocs(docs, query) {
 }
 
 const CSS = `
-.pd{display:grid;gap:10px}
+.pd{display:grid;gap:10px;padding:12px 20px}
 .pd-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .pd-head h2{margin:0;font-size:15px}
 .pd-head input{flex:1 1 260px;min-width:0;min-height:34px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--text);font:inherit}

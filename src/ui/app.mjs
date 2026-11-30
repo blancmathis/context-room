@@ -627,7 +627,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     }
     .workspace-page { width: 100%; height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
     .workspace-dock { border: 1px solid var(--line); background: var(--surface-floating-soft); backdrop-filter: blur(18px); box-shadow: 0 16px 48px rgba(0,0,0,0.22); }
-    .dock-button { display: inline-flex; align-items: center; justify-content: center; min-width: var(--control-height); min-height: var(--control-height); border: 1px solid rgba(148,163,184,0.22); border-radius: 12px; background: rgba(255,255,255,0.06); color: var(--text); padding: 0 var(--space-3); font-weight: 850; line-height: 1; white-space: nowrap; cursor: pointer; }
+    .dock-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: var(--control-height); min-height: var(--control-height); border: 1px solid rgba(148,163,184,0.22); border-radius: 12px; background: rgba(255,255,255,0.06); color: var(--text); padding: 0 var(--space-3); font-weight: 850; line-height: 1; white-space: nowrap; cursor: pointer; }
     .workspace-dock .dock-button[hidden] { display: none !important; }
     #back.dock-button, #forward.dock-button { padding: 0; }
     .dock-button:hover { transform: translateY(-1px); background: rgba(139,211,255,0.12); }
@@ -1487,7 +1487,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .file-header-copy .diff-meta { white-space: normal; line-height: 1.35; }
     .file-actions { display: flex; gap: 8px; align-items: center; flex: 0 0 auto; }
     .file-menu { position: relative; }
-    .file-menu > summary { display: block; list-style: none; }
+    .file-menu > summary { display: flex; align-items: center; justify-content: center; list-style: none; }
     .file-menu > summary::-webkit-details-marker { display: none; }
     .file-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; display: grid; gap: 2px; min-width: 180px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-floating); box-shadow: 0 12px 32px rgba(0,0,0,.28); }
     .file-menu-list .file-action { border-color: transparent; background: none; text-align: left; }
@@ -3788,7 +3788,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
             <section id="documentsMapPanel" class="docqa-panel documents-map-panel" aria-labelledby="documentsMapHeading" hidden>
               <header>
                 <div>
-                  <h2 id="documentsMapHeading" tabindex="-1">Documents</h2>
+                  <h2 id="documentsMapHeading" tabindex="-1">Reading order</h2>
                   <div id="documentsMapSource" class="muted"></div>
                 </div>
               </header>
@@ -8505,7 +8505,7 @@ async function openContextHubProjectDestination(projectKey, destination) {
 }
 
 function revealDocumentsMap(projectKey) {
-  const panel = el("documentsMapPanel");
+  const panel = el("documentsMapPanel").hidden ? el("projectDocs") : el("documentsMapPanel");
   const page = el("home");
   if (!panel || panel.hidden || !page) return;
   panel.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -21001,7 +21001,7 @@ function updateActionBanner() {
     brandHome.title = returnUrl || IS_HOSTED_REVIEW ? "Back to main Context Room" : "Home";
     brandHome.setAttribute("aria-label", brandHome.title);
   }
-  el("settingsButton").hidden = state.page !== "hub";
+  el("settingsButton").hidden = state.page !== "hub" && state.page !== "file";
   const workspaceTitle = el("workspaceTitle");
   if (workspaceTitle) {
     const proposal = state.sharedContext?.mode === "review"
@@ -22775,6 +22775,8 @@ function renderDocumentsMap() {
   scheduleDocNavigationLoad();
   const navigation = state.docNavigation;
   const value = navigation.value;
+  // Without an index the map only repeats « All docs » (the project page): it shows when an index orders the docs.
+  if (value && !value.index) { panel.hidden = true; return; }
   if (source) source.textContent = value ? (value.index ? "In the order of " + value.index : "No index yet") : "";
   if (!value) {
     body.innerHTML = '<div class="issue">' + escapeHtml(navigation.error || "Loading the documentation map…") + '</div>';
