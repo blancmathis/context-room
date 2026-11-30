@@ -1353,6 +1353,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     ::highlight(markdown-editor-selection) { background: color-mix(in srgb, var(--file-h2) 34%, transparent); }
     .markdown-editor-highlight .markdown-line { margin: 0; padding: 0; border: 0; min-height: 1.7em; overflow-wrap: break-word; word-break: normal; font-size: inherit; line-height: inherit; font-weight: inherit; letter-spacing: 0; }
     .markdown-editor-highlight .markdown-line.h1, .markdown-editor-highlight .markdown-line.h2, .markdown-editor-highlight .markdown-line.h3, .markdown-editor-highlight .markdown-line.h4 { margin: 0; padding: 0; border: 0; font-size: inherit; line-height: inherit; font-weight: inherit; }
+    .markdown-editor-highlight .markdown-line:is(.h1, .h2, .h3, .h4) { background: color-mix(in srgb, currentColor 9%, transparent); }
     .markdown-editor-highlight .markdown-line.h1 { color: var(--file-h1); }
     .markdown-editor-highlight .markdown-line.h2 { color: var(--file-h2); }
     .markdown-editor-highlight .markdown-line.h3 { color: var(--file-h3); }
@@ -1479,7 +1480,8 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     @media (max-width: 639px) { .external-review-actions { flex-wrap: wrap; justify-content: flex-start; } .external-review-block-controls { position: static; width: fit-content; margin: 4px 0 2px 8px; opacity: 1; } .external-review-line::before { left: -1.05em; } }
     .file-header-copy { min-width: 0; display: grid; gap: var(--space-1); }
     .file-header-copy .file-title { min-width: 0; margin: 0; overflow: hidden; color: inherit; font: inherit; text-overflow: ellipsis; white-space: nowrap; }
-    .file-title.unsaved::after { content: " ●"; color: var(--muted); }
+    .file-title.saved-now::after { content: " · Saved"; color: var(--muted); font-size: 12px; font-weight: 400; }
+    .file-title.unsaved::after { content: " ●"; color: var(--muted); font-size: inherit; font-weight: inherit; }
     #docReader[data-tap-edit] .markdown-line, #docReader[data-tap-edit].plain-text-view { cursor: text; }
     .doc-save-failed { margin: 0; padding: 6px 12px; color: var(--danger, #b42318); }
     .doc-save-failed button { border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
@@ -26425,6 +26427,9 @@ async function saveCurrent(options = {}) {
     resetConflictState();
     resetExternalChangeState();
     state.saveError = "";
+    const savedTitle = document.querySelector(".file-panel .file-title");
+    savedTitle?.classList.add("saved-now");
+    window.setTimeout(() => savedTitle?.classList.remove("saved-now"), 3000);
     // While the caret is in the text, saving leaves the view alone: caret, keyboard and undo history stay (R2).
     const rebuild = state.mode !== "edit" || options.forceConflict || options.forceExternalChange;
     if (rebuild) {
