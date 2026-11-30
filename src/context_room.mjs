@@ -26286,8 +26286,9 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   }
   if (req.method === "POST" && url.pathname === "/api/docqa/review-baseline") {
     const body = await readJsonBody(req);
-    if (body.expectedContentHash != null && typeof body.expectedContentHash !== "string") throw sharedRequestError("expectedContentHash must be a string", 400, "review_revision_required");
-    sendJson(res, 200, writeDocReviewBaseline(root, body.path, { note: body.note, expectedContentHash: body.expectedContentHash ?? null, expectedRootIdentity }));
+    // The base is the version the reviewer saw: without its hash, a newer agent write could become it.
+    if (typeof body.expectedContentHash !== "string" || !body.expectedContentHash) throw sharedRequestError("expectedContentHash is required: the version you reviewed", 400, "review_revision_required");
+    sendJson(res, 200, writeDocReviewBaseline(root, body.path, { note: body.note, expectedContentHash: body.expectedContentHash, expectedRootIdentity }));
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/file") {

@@ -8706,11 +8706,11 @@ test("review queue opens changed files with the inline segment review engine", (
   assert.match(html, /function clearReviewSession\(path\)/);
   assert.match(html, /function resetExternalChangeState\(options = \{\}\)/);
   assert.match(html, /if \(options\.discardReview\) clearReviewSession\(path\);/);
-  assert.match(html, /async function recordSelectedReviewBaseline\(path = state\.selected, note = ""\)/);
+  assert.match(html, /async function recordSelectedReviewBaseline\(path = state\.selected, note = "", expectedContentHash = ""\)/);
   assert.match(html, /function selectedStartupContextReviewPath\(path = state\.selected\)/);
   assert.match(html, /\/api\/docqa\/review-baseline/);
   assert.match(html, /const shouldRecordReviewBaseline = change\.source === "review" \|\| change\.source === "disk";/);
-  assert.match(html, /if \(shouldRecordReviewBaseline\) await recordSelectedReviewBaseline\(change\.path, "inline review applied"\);/);
+  assert.match(html, /if \(shouldRecordReviewBaseline\) await recordSelectedReviewBaseline\(change\.path, "inline review applied", result\.contentHash\);/);
   assert.match(html, /const previousQueue = state\.docqa\?\.queue \|\| \[\];/);
   assert.match(html, /const rejected = !diskContentAlreadyCurrent && merged === externalReviewBaseContent\(change\);/);
   assert.match(html, /await applyReviewDecision\(change\.path, "verified", \{ previousQueue, rejected \}\);/);
@@ -8889,7 +8889,7 @@ test("disk changes stay pending for review instead of silently reloading the ope
   assert.doesNotMatch(html, /const bulkActions = summary\.pending &&/);
   assert.match(html, /buildExternalReviewBlocks/);
   assert.match(html, /chooseExternalReviewBlock/);
-  assert.match(html, /function chooseAllExternalReviewBlocks\(decision\)/);
+  assert.match(html, /function chooseAllExternalReviewBlocks\(decision, whole = false\)/);
   assert.doesNotMatch(html, /function wireExternalReviewAllButtons/);
   assert.match(html, /if \(soloReviewChange\(\)\) requestAllExternalReviewBlocksDecision\(action\);/);
   assert.match(html, /function wireExternalReviewJumpButtons\(root = document\)/);
