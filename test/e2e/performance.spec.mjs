@@ -195,6 +195,16 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   // the one-time move of the browser list to the Hub live here, not in the main script (main stays under 263 000): 3 570.
   expect(zlib.brotliCompressSync(projectMore.body).length).toBeLessThan(3_900);
 
+  // Lot I (2026-11-30): the cr-* styles of HTML previews left the main script (262 947 -> 254 458) and load with
+  // the first HTML page: 7 735, limit +10 %.
+  const visualStyles = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/visual-document-styles.mjs", samples[0].jsUrls[0]), (response) => {
+    const chunks = [];
+    response.on("data", (chunk) => chunks.push(chunk));
+    response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
+  }).on("error", reject));
+  expect(visualStyles.status).toBe(200);
+  expect(zlib.brotliCompressSync(visualStyles.body).length).toBeLessThan(8_500);
+
   await page.waitForTimeout(2_000);
   const idleStartedAt = Date.now();
   await page.waitForTimeout(4_000);

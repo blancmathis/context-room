@@ -8156,13 +8156,15 @@ test("HTML files open as sandboxed visual previews without source editing", () =
   assert.match(html, /default-src 'none'; script-src 'none'; style-src 'unsafe-inline'/);
   assert.match(html, /function contextRoomVisualDocumentStyles\(\)/);
   assert.match(html, /getComputedStyle\(document\.documentElement\)/);
-  assert.match(html, /\["--cr-bg", token\("--file-bg"/);
-  assert.match(html, /\.cr-comparison/);
-  assert.match(html, /\.cr-flow/);
-  assert.match(html, /\.cr-flow \{ display: grid; grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
-  assert.match(html, /@media \(max-width: 760px\)[^\n]*\.cr-flow \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
-  assert.match(html, /\.cr-metrics/);
-  assert.match(html, /\.cr-callout/);
+  // Lot I: the cr-* styles load with the first HTML page (visual-document-styles.mjs), out of the main script.
+  const visualStyles = fs.readFileSync(new URL("../src/ui/visual-document-styles.mjs", import.meta.url), "utf8");
+  assert.match(visualStyles, /\["--cr-bg", token\("--file-bg"/);
+  assert.match(visualStyles, /\.cr-comparison/);
+  assert.match(visualStyles, /\.cr-flow/);
+  assert.match(visualStyles, /\.cr-flow \{ display: grid; grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
+  assert.match(visualStyles, /@media \(max-width: 760px\)[^\n]*\.cr-flow \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(visualStyles, /\.cr-metrics/);
+  assert.match(visualStyles, /\.cr-callout/);
   assert.match(html, /theme\.setAttribute\("data-context-room-visual-system", currentFileThemeId\(\)\)/);
   assert.match(html, /doc\.documentElement\.dataset\.contextRoomTheme = currentFileThemeId\(\)/);
   assert.match(html, /function applyFileTheme\(themeId = currentFileThemeId\(\), colorMode = currentColorModePreference\(\)\)[\s\S]*document\.querySelector\("iframe\.html-preview-frame"\)[\s\S]*renderViewer\(\);/);
@@ -8313,7 +8315,8 @@ test("recurring theme refresh keeps an unchanged HTML preview iframe alive", () 
 });
 
 test("visual HTML registry keeps forty data patterns and five diagram templates", () => {
-  const html = renderAppHtml();
+  // Lot I: the injected cr-* styles live in the on-demand visual-document-styles.mjs.
+  const html = fs.readFileSync(new URL("../src/ui/visual-document-styles.mjs", import.meta.url), "utf8");
   const groups = VISUAL_DOCUMENT_PATTERNS.reduce((result, pattern) => {
     (result[pattern.group] ||= []).push(pattern);
     return result;
