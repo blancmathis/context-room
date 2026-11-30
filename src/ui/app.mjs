@@ -8927,7 +8927,7 @@ function renderContextHubProjectPicker() {
   const openPurpose = state.contextHubProjectPickerPurpose === "open";
   const gotoCount = choices.filter((item) => item?.gotoKind === "file" || item?.gotoKind === "text").length;
   status.textContent = state.contextHubProjectPickerQuery.trim()
-    ? projects.length + " of " + totalProjects + " projects" + (openPurpose && gotoCount ? " · " + gotoCount + (gotoCount === 1 ? " document" : " documents") : "") + (openPurpose && state.gotoSearch.loading ? " · Searching…" : openPurpose && state.gotoSearch.failed ? " · Search unavailable" : openPurpose && state.gotoSearch.exhausted ? " · Gave up, type again to retry" : openPurpose && state.gotoSearch.truncated ? " · Partial results" : "")
+    ? projects.length + (projects.length === 1 ? " project matches" : " projects match") + (openPurpose && gotoCount ? " · " + gotoCount + (gotoCount === 1 ? " document" : " documents") : "") + (openPurpose && state.gotoSearch.loading ? " · Searching…" : openPurpose && state.gotoSearch.failed ? " · Search unavailable" : openPurpose && state.gotoSearch.exhausted ? " · Gave up, type again to retry" : openPurpose && state.gotoSearch.truncated ? " · Partial results" : "")
     : totalProjects + " project" + (totalProjects === 1 ? "" : "s");
   list.setAttribute("aria-label", openPurpose ? "Results" : "Projects");
   const optionMarkup = choices.length
@@ -14752,7 +14752,7 @@ async function loadInitialDirectSharedContext() {
 
 async function loadFiles(options = {}) {
   const reviewScopeAtStart = state.contextRoomReviewDocumentScope;
-  setStatus("chargement...");
+  setStatus("loading...");
   if (options.initial) state.bootMilestones.requestsStarted = Date.now() - state.bootStartedAt;
   if (IS_HOSTED_CONTEXT_ROOM) {
     await loadHostedContextRoom(options);
