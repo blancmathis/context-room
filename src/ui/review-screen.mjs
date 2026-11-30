@@ -1,8 +1,5 @@
-// Review screen (R-revue, 2026-11-30), loaded by app.mjs when a review opens.
-// One place decides a whole file: the card at the bottom (Accept, Reject, Later).
-// Each changed block keeps « OK / x » for a partial decision. The top bar only says what is left.
-// The changed document reads as rendered Markdown: the same line engine as the reader
-// (renderMarkdownLine in app.mjs), another dressing. The engine stays in app.mjs.
+// Review screen, loaded by app.mjs when a review opens. The bottom card decides a whole file;
+// each changed block keeps « OK / x ». Markdown uses the reader's engine (renderMarkdownLine in app.mjs).
 
 const CSS = `
 .external-choice { border-radius: 999px; font: 700 13px/1 Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: 0; }
@@ -31,7 +28,8 @@ html[data-reading-size] .external-review-doc.review-rendered { font-size: var(--
 .review-flow-gap { flex: 1 1 auto; }
 .review-flow-bar .review-flow-actions button { min-height: 48px; }
 .review-flow-busy { color: var(--muted); font-size: 12px; }
-body:has(.review-flow-bar:not([hidden])) :is(.external-review-doc, #docReader) { padding-bottom: 200px; }
+body:has(.review-flow-bar:not([hidden])) .review-workspace { box-sizing: border-box; padding-bottom: var(--review-card-space, 160px); }
+body:has(.review-flow-bar:not([hidden])) :is(.external-review-doc, #docReader) { padding-bottom: 24px; }
 /* In a flow the card decides: the banner keeps its sentence, not a second pair of buttons. */
 body:has(.review-flow-bar:not([hidden]) [data-review-flow="accept"]) [data-doc-review-banner] button { display: none; }
 @media (pointer: coarse) { .external-review-block-controls .external-choice { min-width: 44px; min-height: 44px; } }
@@ -192,5 +190,12 @@ export function createReviewScreen(app) {
       + '</div>';
   }
 
-  return { removeAsk: removeNewFileAsk, actions, document: documentMarkup, blocks: blocksMarkup, block: blockMarkup, flowBar };
+  // Lot I: the reading area ends above the card.
+  function reserve(bar) {
+    const set = () => document.body.style.setProperty("--review-card-space", (bar.hidden ? 0 : Math.ceil(innerHeight - bar.getBoundingClientRect().top + 8)) + "px");
+    new ResizeObserver(set).observe(bar);
+    addEventListener("resize", set);
+  }
+
+  return { reserve, removeAsk: removeNewFileAsk, actions, document: documentMarkup, blocks: blocksMarkup, block: blockMarkup, flowBar };
 }

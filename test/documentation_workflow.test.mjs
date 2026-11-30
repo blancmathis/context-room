@@ -285,7 +285,7 @@ test("docs tidy turns each finding into a short deterministic order for the user
 });
 
 test("docs visual-guide gives exact examples that use only styled cr-* classes, and an HTML read costs its text", (t) => {
-  const styled = new Set(fs.readFileSync(path.resolve("src/ui/app.mjs"), "utf8").match(/\.cr-[a-z0-9-]+/g).map((name) => name.slice(1)));
+  const styled = new Set((fs.readFileSync(path.resolve("src/ui/app.mjs"), "utf8") + fs.readFileSync(path.resolve("src/ui/visual-document-styles.mjs"), "utf8")).match(/\.cr-[a-z0-9-]+/g).map((name) => name.slice(1)));
   const guide = visualGuide();
   assert.equal(guide.patterns.length, 45);
   for (const entry of guide.patterns) {

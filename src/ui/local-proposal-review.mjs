@@ -51,7 +51,9 @@ export async function openLocalProposalReview({ item, api, scopeKey, onChange })
     .local-proposal-review .local-proposal-blocks p { margin: 0 0 8px; color: var(--muted, #9a9a9a); }
     .local-proposal-review .local-proposal-blocks h4 { margin: 12px 0 8px; font-size: 14px; }
     .local-proposal-review .local-proposal-blocks pre { min-height: 0; max-height: 30dvh; margin-bottom: 8px; border-left: 4px solid var(--muted, #9a9a9a); }
-    .local-proposal-review [data-block-group=removed] pre { border-left-style: dashed; }
+    .local-proposal-review [data-block-group=removed] :is(pre, .local-proposal-block) { border-left-style: dashed; }
+    .local-proposal-review .local-proposal-block { max-height: 30dvh; overflow: auto; margin-bottom: 8px; padding: 4px 12px; border-left: 4px solid var(--muted, #9a9a9a); }
+    .local-proposal-review [data-block-group=removed] .local-proposal-block { opacity: .75; }
   `;
   dialog.append(styles);
   const header = element("header");
@@ -260,7 +262,14 @@ export async function openLocalProposalReview({ item, api, scopeKey, onChange })
       const holder = element("div");
       holder.dataset.blockGroup = group;
       holder.append(element("h4", `${label} (${list.length})`));
-      for (const block of list) holder.append(element("pre", block.text));
+      // Lot I: a Markdown block reads with the review screen's rendering (renderMarkdownLines in app.mjs).
+      const markdown = /\.(md|markdown)$/i.test(file.path) && typeof renderMarkdownLines === "function";
+      for (const block of list) {
+        if (!markdown) { holder.append(element("pre", block.text)); continue; }
+        const view = element("div", "", "local-proposal-block markdown-view");
+        view.innerHTML = renderMarkdownLines(block.text);
+        holder.append(view);
+      }
       blocksPanel.append(holder);
     }
   }

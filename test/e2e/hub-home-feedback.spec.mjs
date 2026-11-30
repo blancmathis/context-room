@@ -124,7 +124,7 @@ test("@smoke Documents on a project row reveals that project's documentation map
   // The home project rows show only while the Explorer is collapsed.
   await page.evaluate(() => setExplorerCollapsedFromUser(true));
   await page.locator("#contextHubHomeProjectList").getByRole("button", { name: "Documents · Beacon", exact: true }).click();
-  const map = page.locator("#documentsMapPanel");
-  await expect(map).toBeVisible();
-  await expect(map).toBeInViewport();
+  // Beacon has no docs/index.md: the map hides once its answer arrives (A-bugs n° 15) and « All docs » is the target.
+  await expect(page.locator("#documentsMapPanel")).toBeHidden();
+  await expect(page.locator("#projectDocs")).toBeInViewport();
 });
