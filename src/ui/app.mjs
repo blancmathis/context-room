@@ -8245,7 +8245,7 @@ function renderReviewFlowPanel() {
     return;
   }
   if (flow && (flow.index > 0 || Object.keys(flow.results).length)) {
-    setReviewFlowMarkup(panel, '<strong>Review in progress</strong><p>' + (flow.index + 1) + ' of ' + flow.items.length + '.</p>'
+    setReviewFlowMarkup(panel, '<strong>Review in progress</strong><p>' + (flow.index >= flow.items.length ? 'Saving your last decisions…' : (flow.index + 1) + ' of ' + flow.items.length + '.') + '</p>'
       + '<div class="review-flow-actions"><button type="button" class="primary" data-review-flow-panel="continue">Continue</button>'
       + '<button type="button" class="quiet-button" data-review-flow-panel="stop">Stop</button></div>');
     panel.hidden = false;
@@ -9808,8 +9808,8 @@ function renderContextRoomGlobalReviewQueue() {
   summary.innerHTML = cleanQueue
     ? '<div class="review-summary-item"><strong>All clear</strong><span>no review pending</span></div>'
     : hubReady
-      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && localReviewCoverageConfirmed ? localReviewCount : "—") + '</strong><span>file' + (localReviewCount === 1 ? "" : "s") + (localReviewCoverageConfirmed ? "" : " · " + contextHubLocalCoverage().inspected + " of " + contextHubLocalCoverage().total + " projects checked") + '</span></div>')
-      + '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed ? sharedReviewCount : "—") + '</strong><span>proposal' + (sharedReviewCount === 1 ? "" : "s") + '</span></div>'
+      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && localReviewCoverageConfirmed ? localReviewCount : "…") + '</strong><span>file' + (localReviewCount === 1 ? "" : "s") + (localReviewCoverageConfirmed ? "" : " · " + contextHubLocalCoverage().inspected + " of " + contextHubLocalCoverage().total + " projects checked") + '</span></div>')
+      + '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed ? sharedReviewCount : "…") + '</strong><span>proposal' + (sharedReviewCount === 1 ? "" : "s") + '</span></div>'
       : '<div class="review-summary-item"><strong>…</strong><span>loading reviews</span></div>';
   queueElement.classList.toggle("batch-open", showDeletionBatch && state.deletionBatchExpanded);
   const modeWarning = renderContextRoomModeWarning(selectedProject);
@@ -10122,7 +10122,7 @@ function renderContextHubOverview(item) {
     el("sharedProposalChangeSummary").textContent = "No local folder connected";
   } else {
     openButton.textContent = item.localFile ? "Review this file" : "Select this project";
-    el("sharedProposalChangeSummary").textContent = item.localFile || (!contextHubLocalReviewsConfirmed(project) ? "— files · review coverage incomplete" : fileCount ? fileCount + " file" + (fileCount === 1 ? "" : "s") + " in the local review queue" : "Local review queue clear");
+    el("sharedProposalChangeSummary").textContent = item.localFile || (!contextHubLocalReviewsConfirmed(project) ? "Checking the local review queue…" : fileCount ? fileCount + " file" + (fileCount === 1 ? "" : "s") + " in the local review queue" : "Local review queue clear");
   }
   contextHubHideFrames();
   empty.hidden = false;

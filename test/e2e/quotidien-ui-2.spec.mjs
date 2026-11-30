@@ -106,3 +106,19 @@ test("n° 18: Settings explains where docs are kept without jargon", async ({ pa
   expect(text).not.toMatch(/canonical documentation|accepted documentation source|Projects and shared contexts/);
   expect(errors).toEqual([]);
 });
+
+test("n° 6: the review counts never show a dash while they load", async ({ page }) => {
+  const data = fixture();
+  await page.addInitScript(() => {
+    window.summaryTexts = [];
+    new MutationObserver(() => {
+      const text = document.querySelector("#reviewSummary")?.textContent || "";
+      if (text && window.summaryTexts.at(-1) !== text) window.summaryTexts.push(text);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  await page.goto(data.origin + "/?hub=1");
+  await waitForBoot(page);
+  await expect.poll(() => page.evaluate(() => window.summaryTexts.length)).toBeGreaterThan(0);
+  const texts = await page.evaluate(() => window.summaryTexts);
+  expect(texts.filter((text) => text.includes("—"))).toEqual([]);
+});
