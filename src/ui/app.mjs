@@ -11817,6 +11817,8 @@ async function applyWorkspaceUrlState({ reason = "history", force = false } = {}
       state.navigationRestoreAttempted = true;
       state.globalExplorerProjectKey = "";
       const project = requestedProject;
+      // The Explorer row marks sharedProposalProject: Back to no project clears it too.
+      if (!project) state.sharedProposalProject = "";
       if (project) {
         state.globalExplorerProjectKey = project.projectKey;
         state.globalExplorerMode = "project";
@@ -15380,6 +15382,7 @@ async function selectFile(path, options = {}) {
   const previousSelected = state.selected;
   const preserveViewer = Boolean(options.preserveViewer && state.page === "file" && previousSelected && previousSelected !== path && el("viewer")?.children.length);
   state.selected = path;
+  state.selectedProjectId = state.activeProjectLocationId || "";
   state.selectedReadOnly = Boolean(state.files.find((item) => item.path === path)?.readOnly);
   state.openingFilePath = path;
   state.fileContentReadyPath = null;
@@ -15544,6 +15547,7 @@ async function selectStartupContextFile(order, options = {}) {
   const selectedKey = "startup-context-" + order;
   const pendingFile = (state.startupContextFiles || []).find((file) => String(file.startupContext.order) === String(order));
   state.selected = selectedKey;
+  state.selectedProjectId = state.activeProjectLocationId || "";
   state.openingFilePath = selectedKey;
   state.fileContentReadyPath = null;
   state.fileLoadError = null;
@@ -15635,6 +15639,7 @@ async function selectStartupSkillFile(folderOrder, skillName, options = {}) {
   const requestId = ++state.selectionRequest;
   const selectedKey = "startup-skill-" + folderOrder + "-" + skillName;
   state.selected = selectedKey;
+  state.selectedProjectId = state.activeProjectLocationId || "";
   state.openingFilePath = selectedKey;
   state.fileContentReadyPath = null;
   state.fileLoadError = null;
@@ -15728,6 +15733,7 @@ async function selectStartupHookFile(order, options = {}) {
   const selectedKey = "startup-hook-" + order;
   const pendingFile = (state.startupHookFiles || []).find((file) => String(file.startupContext.order) === String(order));
   state.selected = selectedKey;
+  state.selectedProjectId = state.activeProjectLocationId || "";
   state.openingFilePath = selectedKey;
   state.fileContentReadyPath = null;
   state.fileLoadError = null;
@@ -21092,7 +21098,7 @@ function renderDocumentContextPanel() {
     holder.innerHTML = '<div class="document-context-row">Loading document context…</div>';
     return;
   }
-  const inspection = state.documentInspectionPath === state.selected ? state.documentInspection : null;
+  const inspection = state.documentInspectionPath === documentInspectionKey() ? state.documentInspection : null;
   if (!inspection) {
     holder.innerHTML = '<div class="document-context-row">Document context is unavailable.</div>';
     return;
@@ -21182,16 +21188,19 @@ function renderDocumentContextPanel() {
   });
 }
 
+// Lot N: the inspection is kept per project + path; two projects often share README.md.
+function documentInspectionKey() {
+  return (state.activeProjectLocationId || globalProjectSelectedWorktree(workspaceSelectedProject())?.id || "") + "\0" + state.selected;
+}
 async function loadDocumentContextPanel({ force = false } = {}) {
   if (!state.selected || state.page !== "file") return;
-  if (!force && state.documentInspectionPath === state.selected && state.documentInspection) {
+  const key = documentInspectionKey();
+  if (!force && state.documentInspectionPath === key && state.documentInspection) {
     renderDocumentContextPanel();
     return;
   }
   const requestedPath = state.selected;
-  const project = workspaceSelectedProject();
-  const worktree = globalProjectSelectedWorktree(project);
-  const locationId = state.activeProjectLocationId || worktree?.id || "";
+  const locationId = key.slice(0, key.indexOf("\0"));
   state.documentInspectionLoading = true;
   renderDocumentContextPanel();
   try {
@@ -21201,15 +21210,15 @@ async function loadDocumentContextPanel({ force = false } = {}) {
       params.set("locationId", locationId);
     }
     const data = await api("/api/context-hub/document-inspect?" + params);
-    if (requestedPath !== state.selected) return;
+    if (key !== documentInspectionKey()) return;
     state.documentInspection = data;
-    state.documentInspectionPath = requestedPath;
+    state.documentInspectionPath = key;
   } catch (error) {
-    if (requestedPath !== state.selected) return;
+    if (key !== documentInspectionKey()) return;
     state.documentInspection = { health: [{ type: "inspection_unavailable", message: error.message }] };
-    state.documentInspectionPath = requestedPath;
+    state.documentInspectionPath = key;
   } finally {
-    if (requestedPath === state.selected) {
+    if (key === documentInspectionKey()) {
       state.documentInspectionLoading = false;
       renderDocumentContextPanel();
     }
@@ -21869,10 +21878,13 @@ function homeAction(action) {
   focusExplorer();
 }
 
+// Lot N: a file step is project + path; an old saved step (a bare path) stays in the current project.
+const historyStep = (step) => typeof step === "string" ? { path: step, projectId: null } : step || {};
 function pushHistory(path) {
-  if (state.history[state.historyIndex] === path) return;
+  const projectId = state.selectedProjectId ?? state.activeProjectLocationId ?? "", last = historyStep(state.history[state.historyIndex]);
+  if (last.path === path && (last.projectId ?? projectId) === projectId) return;
   state.history = state.history.slice(0, state.historyIndex + 1);
-  state.history.push(path);
+  state.history.push({ path, projectId });
   state.historyIndex = state.history.length - 1;
 }
 
@@ -21888,8 +21900,16 @@ async function goHistory(delta) {
   const nextIndex = state.page === "hub" && delta < 0 ? state.historyIndex : state.historyIndex + delta;
   if (nextIndex < 0 || nextIndex >= state.history.length) return;
   await waitForReviewFinalizationBeforeNavigation();
+  const { path, projectId } = historyStep(state.history[nextIndex]);
+  if (IS_GLOBAL_CONTEXT_ROOM && projectId && projectId !== state.activeProjectLocationId) {
+    if (state.dirty) await flushAutosave();
+    if (state.dirty) return setStatus("Unsaved changes kept · finish or discard them first");
+    state.historyIndex = nextIndex;
+    window.history.pushState({}, "", workspaceProjectHref(projectId, path));
+    return void await applyWorkspaceUrlState({ reason: "file-history" });
+  }
   state.historyIndex = nextIndex;
-  await selectFile(state.history[state.historyIndex], { pushHistory: false });
+  await selectFile(path, { pushHistory: false });
 }
 
 function goHub({ replaceProposalHistory = false, restoreProposalFocus = false } = {}) {
@@ -25699,9 +25719,12 @@ async function writeSelectedDiskFile(content, path = state.selected, options = {
   if (!expectedContentHash) throw new Error("Refresh this file before saving it.");
   const startup = startupSelectionRequest();
   const keepalive = Boolean(options.keepalive);
+  // Lot N: the text goes to the project it was opened in, even after a switch.
+  const targetProjectId = state.selectedProjectId ?? undefined;
   if (startup?.type === "startup-context") {
     return api("/api/startup-context/file", {
       keepalive,
+      targetProjectId,
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ order: startup.order, content, expectedContentHash }),
@@ -25710,6 +25733,7 @@ async function writeSelectedDiskFile(content, path = state.selected, options = {
   if (startup?.type === "startup-skill") {
     return api("/api/startup-skills/file", {
       keepalive,
+      targetProjectId,
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ folder: startup.folder, skill: startup.skill, content, expectedContentHash }),
@@ -25718,6 +25742,7 @@ async function writeSelectedDiskFile(content, path = state.selected, options = {
   if (startup?.type === "startup-hook") {
     return api("/api/startup-hooks/file", {
       keepalive,
+      targetProjectId,
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ order: startup.order, content, expectedContentHash }),
@@ -25725,6 +25750,7 @@ async function writeSelectedDiskFile(content, path = state.selected, options = {
   }
   return api("/api/file/save-reviewed", {
     keepalive,
+    targetProjectId,
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ path, content, expectedContentHash }),
