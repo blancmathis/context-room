@@ -8529,7 +8529,7 @@ function revealDocumentsMap(projectKey) {
   };
   const timer = window.setTimeout(stop, 3000);
   for (const type of userEvents) page.addEventListener(type, stop, { capture: true, passive: true });
-  if (observer) for (const child of page.querySelector(".docqa-grid")?.children || []) observer.observe(child);
+  if (observer) for (const child of [...(page.querySelector(".docqa-grid")?.children || []), el("documentsMapPanel"), el("projectDocs")]) if (child) observer.observe(child);
 }
 
 // Hidden projects and the internal Hub folder (R12): kept in the browser, under the key the Files view used.
