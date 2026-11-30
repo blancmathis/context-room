@@ -122,3 +122,17 @@ test("n° 6: the review counts never show a dash while they load", async ({ page
   const texts = await page.evaluate(() => window.summaryTexts);
   expect(texts.filter((text) => text.includes("—"))).toEqual([]);
 });
+
+test("n° 17: at 800 px the project page has no link or folder toggle under 32 px", async ({ page }) => {
+  const data = fixture();
+  const errors = watchErrors(page, data);
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto(atlasUrl(data, "&view=hub"));
+  await waitForBoot(page);
+  await expect(page.locator("#projectDocs")).toBeVisible({ timeout: 20_000 });
+  const small = await page.evaluate(() => [...document.querySelectorAll("#projectPage .pp-link, #projectDocs summary")]
+    .map((e) => ({ name: e.className + e.textContent.slice(0, 20), box: e.getBoundingClientRect() }))
+    .filter((e) => e.box.width && e.box.height && e.box.height < 32).map((e) => e.name + " " + Math.round(e.box.height)));
+  expect(small).toEqual([]);
+  expect(errors).toEqual([]);
+});

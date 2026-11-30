@@ -93,7 +93,7 @@ const CSS = `
 .pp-list{display:grid;gap:2px;margin:0;padding:0;list-style:none}
 .pp-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-height:36px}
 .pp-list li>span:last-child{margin-left:auto;color:var(--muted)}
-.pp-link{border:0;background:none;color:var(--accent);font:inherit;padding:4px 0;cursor:pointer;text-align:left}
+.pp-link{border:0;background:none;color:var(--accent);font:inherit;padding:4px 0;min-height:32px;cursor:pointer;text-align:left}
 @media (max-width:980px){#projectPageHead .pp-back{display:inline-flex}}
 @media (max-width:639px){.pp-grid>li.pp-half{grid-column:span 2}}
 @media (pointer:coarse){.pp-edit button,.pp-add button,#projectPageHead button,.pp-tiles-head button,.pp-link,.pp-group button{min-height:44px;min-width:44px}}

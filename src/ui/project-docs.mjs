@@ -55,7 +55,7 @@ const CSS = `
 .pd-head label{display:flex;align-items:center;gap:6px;color:var(--muted)}
 .pd-head select{min-height:34px}
 .pd-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:4px 24px;align-items:start}
-.pd-cols details>summary{display:flex;gap:6px;padding:8px 0 4px;cursor:pointer;font-weight:600}
+.pd-cols details>summary{display:flex;gap:6px;padding:8px 0;cursor:pointer;font-weight:600}
 .pd-cols summary span,.pd-list small,.pd-list time{color:var(--muted);font-weight:400}
 .pd-list{display:grid;margin:0;padding:0;list-style:none}
 .pd-list li{display:grid;grid-template-columns:12px minmax(0,auto) minmax(0,1fr) auto;align-items:baseline;gap:6px;min-height:32px}
