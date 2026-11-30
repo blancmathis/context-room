@@ -1,0 +1,161 @@
+import fs from "node:fs";
+import path from "node:path";
+import { test, expect } from "@playwright/test";
+import { setCliProjectsHidden } from "../../src/agent_cli.mjs";
+import { lotHub } from "./lot-t-hub.mjs";
+
+// Lot T (2026-11-30): the project page. Each test runs on its own temporary Hub.
+test.use({ serviceWorkers: "block", viewport: { width: 1280, height: 800 } });
+
+async function openNotes(page, hub) {
+  await page.goto(hub.page(hub.notes.id));
+  await expect(page.locator("#projectPageHead h2")).toHaveText("Field Notes", { timeout: 30_000 });
+}
+
+test("the Trust banner says what Trust does, leads to Documents to review, and the dialog gives the reason of each file left out", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await openNotes(page, hub);
+    const offer = page.locator("#projectTrust");
+    await expect(offer).toContainText("No file of this project has an accepted version yet", { timeout: 30_000 });
+    // The effect of the button, before a press.
+    await expect(offer).toContainText("Trust shows the list first, then accepts each file as it is now");
+    await expect(offer.getByRole("button", { name: "Trust the current versions…" })).toBeVisible();
+
+    // The dialog names each file it leaves out, with its own reason (the list is the server's; here a made one).
+    const preview = { offered: true, reason: "", count: 1, items: [{ path: "docs/guide.md", contentHash: "0".repeat(64) }], revision: "r", excluded: [
+      { path: "docs/staged.md", reason: "staged_content_differs" },
+      { path: "docs/locked.md", reason: "unreadable" },
+      { path: "docs/above.md", reason: "accepted_at_git_top_level" },
+    ] };
+    let answer = preview;
+    await page.route("**/api/context-hub/trust-current?*", (route) => route.request().method() === "GET" ? route.fulfill({ json: answer }) : route.fallback());
+    await offer.getByRole("button", { name: "Trust the current versions…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Trust the current versions?" });
+    await expect(dialog.getByRole("list", { name: "1 file to trust" })).toContainText("docs/guide.md");
+    await expect(dialog).toContainText("3 files are left out");
+    await expect(dialog).toContainText("docs/staged.md: its staged content differs");
+    await expect(dialog).toContainText("docs/locked.md: it cannot be read");
+    await expect(dialog).toContainText("docs/above.md: it is already accepted from the top folder of its Git repository");
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    // Too many files: the way out is the list of documents to review, not another folder.
+    answer = { offered: false, reason: "too_many_files", count: 6000, maxFiles: 5000, items: [], excluded: [], revision: null };
+    await offer.getByRole("button", { name: "Trust the current versions…" }).click();
+    await expect(page.locator("#status")).toContainText("Shorten Documents to review in Settings");
+    await expect(page.locator("#status")).not.toContainText("smaller folder");
+    await page.unroute("**/api/context-hub/trust-current?*");
+
+    // The direct link: Settings opens on « Documents to review » of this project.
+    await offer.getByRole("button", { name: "Documents to review" }).click();
+    await expect(page.locator("#settingsPage")).toBeVisible();
+    await expect(page.locator("#watchAllow")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("#watchAllow")).toHaveValue(/docs\//);
+    await expect(page.locator("#watchAllow")).toBeFocused();
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily « All docs » in the project header puts the cursor in the filter", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await openNotes(page, hub);
+    const filter = page.locator("#projectDocs [data-pd-filter]");
+    await expect(page.locator("#projectDocs")).toContainText("guide.md", { timeout: 30_000 });
+    const button = page.locator("#projectPageHead").getByRole("button", { name: "All docs" });
+    await expect(button).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await button.click();
+    await expect(filter).toBeFocused();
+    await expect(filter).toBeInViewport();
+    // What is typed next filters the docs.
+    await page.keyboard.type("plan");
+    await expect(page.locator("#projectDocs [data-pd-open]")).toHaveText(["plan.md"]);
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily « All docs » lists HTML pages, finds them, and shows a doc written while another page was open", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await openNotes(page, hub);
+    const docs = page.locator("#projectDocs");
+    // The HTML page is a doc: counted, listed with its title, and found by the filter.
+    await expect(docs.getByRole("heading", { name: "All docs · 4" })).toBeVisible({ timeout: 30_000 });
+    await expect(docs.locator("[data-pd-others]")).toHaveCount(0);
+    await docs.locator("[data-pd-filter]").fill("launch");
+    await expect(docs.locator("[data-pd-open]")).toHaveText(["index.html"]);
+    await docs.locator("[data-pd-filter]").fill("");
+
+    // A doc opens; meanwhile an agent writes a new one. Back on the project page, the list has it.
+    await docs.getByRole("button", { name: "guide.md" }).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe("docs/guide.md");
+    fs.writeFileSync(path.join(hub.notes.folder, "docs", "fresh.md"), "# Fresh from an agent\n");
+    await page.goBack();
+    await expect(page.locator("#projectPageHead h2")).toHaveText("Field Notes");
+    await expect(docs.getByRole("button", { name: /^fresh\.md/ })).toBeVisible({ timeout: 30_000 });
+    await expect(docs.getByRole("heading", { name: "All docs · 5" })).toBeVisible();
+  } finally {
+    await hub.close();
+  }
+});
+
+test("a hidden project stays out of the Projects list of the home page when the Explorer is closed", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    setCliProjectsHidden([hub.trial.folder], { hidden: true });
+    await page.goto(hub.origin + "/?hub=1&view=hub&explorer=collapsed");
+    const list = page.locator("#contextHubHomeProjectList");
+    await expect(list).toContainText("Field Notes", { timeout: 30_000 });
+    await expect(page.locator(".app")).toHaveClass(/sidebar-collapsed/);
+    await expect(list).toBeVisible();
+    await expect(list).not.toContainText("Old Trial");
+    await expect(page.locator("#contextHubProjectCoverage")).toContainText("1 project · 1 hidden");
+    // Hiding removes nothing: the project is still in the Hub and on the disk.
+    expect(await page.evaluate(() => state.contextHub.projects.some((project) => project.title === "Old Trial"))).toBe(true);
+    expect(fs.existsSync(path.join(hub.trial.folder, "docs", "readme.md"))).toBe(true);
+
+    // Every project hidden: the page says so, and does not offer « Add your first project ».
+    setCliProjectsHidden([hub.notes.folder], { hidden: true });
+    await page.reload();
+    await expect(list).toContainText("Every project is hidden", { timeout: 30_000 });
+    await expect(page.locator("#contextHubProjectCoverage")).toContainText("0 projects · 2 hidden");
+    await expect(page.locator("#contextHubWelcome")).toBeHidden();
+  } finally {
+    await hub.close();
+  }
+});
+
+test("a project page that cannot be read asks once, says so, and Retry reads it again", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    let reads = 0;
+    let broken = true;
+    await page.route("**/api/context-hub/project-page?*", (route) => {
+      reads += 1;
+      return broken ? route.fulfill({ status: 500, json: { error: "The shortcuts file is damaged" } }) : route.fallback();
+    });
+    await openNotes(page, hub);
+    const tiles = page.locator("#projectTiles");
+    await expect(tiles).toContainText("The shortcuts of this project could not be read", { timeout: 30_000 });
+    const once = reads;
+    await page.waitForTimeout(1500);
+    expect(reads).toBe(once);
+    expect(once).toBeLessThanOrEqual(2);
+    // No Edit on a page that was not read: a change would replace the saved shortcuts.
+    await expect(tiles.getByRole("button", { name: "Edit" })).toHaveCount(0);
+    // The rest of the page still works.
+    await expect(page.locator("#projectDocs")).toContainText("guide.md");
+
+    broken = false;
+    await tiles.getByRole("button", { name: "Retry" }).click();
+    await expect(tiles.getByRole("button", { name: "Edit" })).toBeFocused();
+    await expect(tiles).not.toContainText("could not be read");
+    expect(reads).toBe(once + 1);
+  } finally {
+    await hub.close();
+  }
+});

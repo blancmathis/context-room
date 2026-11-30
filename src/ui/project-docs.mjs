@@ -4,14 +4,14 @@
 
 /* global escapeHtml, api, setStatus, globalProjectSelectedWorktree, contextHubReviewItems */
 
-const DOC = /\.(md|mdx|markdown|txt)$/i;
+const DOC = /\.(md|mdx|markdown|txt|html?)$/i;
 const FOLDER_ROWS = 12;
 
 export const fold = (text) => String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const nameOf = (path) => path.slice(path.lastIndexOf('/') + 1);
 export const folderOf = (path) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
 
-/** Docs (Markdown and text) and the other files of the index, each list kept apart. */
+/** Docs (Markdown, text and HTML pages) and the other files of the index, each list kept apart. */
 export function splitDocs(files) {
   const docs = [];
   const others = [];
@@ -90,6 +90,9 @@ export function createProjectDocs(box, open) {
   let id = '';
   let drawn = '';
   let shown = [];
+  // An older reply never replaces a newer one.
+  let reads = 0;
+  let away = false;
 
   const when = (value) => {
     if (!value) return '';
@@ -112,9 +115,10 @@ export function createProjectDocs(box, open) {
   function draw(project) {
     const data = cache.get(id);
     const review = new Set(contextHubReviewItems().filter((item) => item.type === 'local' && item.projectId === id).map((item) => item.path));
-    const key = JSON.stringify([id, Boolean(data), input.value, sort.value, [...more], [...review]]);
+    const key = JSON.stringify([id, data?.read, input.value, sort.value, [...more], [...review]]);
     if (key === drawn) return;
     drawn = key;
+    if (!data?.files) heading.textContent = 'All docs';
     if (!data) return void (list.innerHTML = '<p class="pd-empty">Reading the docs…</p>');
     if (data.error) return void (list.innerHTML = '<p class="pd-empty">' + escapeHtml(data.error) + '</p>');
     const { docs, others } = splitDocs(data.files);
@@ -150,25 +154,31 @@ export function createProjectDocs(box, open) {
 
   let current = null;
   return {
-    /** Called on each sync of the project page; reads the list once per visit of a project. */
+    /** Called on each sync of the project page; reads the list on each entry and on each return to the page. */
     show(project) {
       const worktree = project && globalProjectSelectedWorktree(project);
       const next = worktree?.root && worktree.available !== false ? worktree.id : '';
       box.hidden = !next;
       current = project;
       if (!next) return void (id = '');
+      // Back from another page (a doc, Settings): an agent may have written a doc. The old list shows meanwhile.
+      const back = away && box.offsetParent;
+      away = !box.offsetParent;
       if (next !== id) {
-        id = next;
         input.value = '';
         more.clear();
         opened.clear();
-        cache.delete(next);
+      }
+      if (next !== id || back) {
+        id = next;
+        const read = reads += 1;
         api('/api/context-hub/project-docs?projectId=' + encodeURIComponent(next))
-          .then((data) => cache.set(next, data), (error) => {
-            cache.set(next, { error: error.message });
-            setStatus(error.message);
-          })
-          .finally(() => { if (id === next) draw(current); });
+          .then((data) => ({ ...data, read }), (error) => (setStatus(error.message), !cache.get(next)?.files && { error: error.message, read }))
+          .then((data) => {
+            if (!data || cache.get(next)?.read > read) return;
+            cache.set(next, data);
+            if (id === next) draw(current);
+          });
       }
       draw(project);
     },
