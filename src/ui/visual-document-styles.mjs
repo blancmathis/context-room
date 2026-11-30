@@ -434,12 +434,13 @@ export function inlineLinkedStyles(doc, filePath = state.selected) {
   for (const link of doc.querySelectorAll("link[rel~=stylesheet]")) {
     const href = link.getAttribute("href") || "";
     const path = !IS_HOSTED_REVIEW && filePath && !/^(?:[a-z]+:|\/|#)/i.test(href) ? normalizedDocumentLinkPath(filePath, href) : "";
-    const known = path && linked.get(path);
+    // Lot N: the same path in two projects is two stylesheets.
+    const project = state.activeProjectLocationId || "", key = project + "\0" + path, known = path && linked.get(key);
     if (path && (!known || Date.now() - known.at > 30_000)) {
-      linked.set(path, { at: Date.now(), css: known?.css ?? null });
-      api("/api/file?path=" + encodeURIComponent(path)).then((file) => file?.content || "", () => "").then((css) => {
-        linked.set(path, { at: Date.now(), css });
-        if (css !== (known?.css ?? null) && state.selected === filePath) { const view = captureEditorViewState(); renderViewer(); restoreEditorViewState(view); }
+      linked.set(key, { at: Date.now(), css: known?.css ?? null });
+      api("/api/file?path=" + encodeURIComponent(path), { targetProjectId: project || undefined }).then((file) => file?.content || "", () => "").then((css) => {
+        linked.set(key, { at: Date.now(), css });
+        if (css !== (known?.css ?? null) && state.selected === filePath && (state.activeProjectLocationId || "") === project) { const view = captureEditorViewState(); renderViewer(); restoreEditorViewState(view); }
       });
     }
     const css = known?.css;
