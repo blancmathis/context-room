@@ -7541,10 +7541,11 @@ test("rendered app supports selectable file themes and colored markdown reading"
   assert.match(html, /\.markdown-editor-highlight \.markdown-line\.list \.markdown-marker, \.markdown-editor-highlight \.markdown-path\s*\{\s*color:\s*var\(--file-list\)/);
   assert.match(html, /\.markdown-editor-highlight \.markdown-inline-code\s*\{\s*color:\s*var\(--file-code\)/);
   assert.match(html, /\.markdown-editor-highlight \.markdown-inline-code\.markdown-path\s*\{\s*color:\s*var\(--file-list\)/);
-  assert.match(html, /\.external-review-doc\.editor-metrics \.markdown-line\s*\{[^}]*padding:\s*0;[^}]*font-size:\s*inherit/);
-  assert.match(html, /\.external-review-doc\.editor-metrics \.markdown-line\.h1, \.external-review-doc\.editor-metrics \.markdown-line\.h2, \.external-review-doc\.editor-metrics \.markdown-line\.h3, \.external-review-doc\.editor-metrics \.markdown-line\.h4\s*\{[^}]*border:\s*0/);
-  assert.match(html, /\.external-review-doc\.editor-metrics \.markdown-line\.list\s*\{\s*padding-left:\s*0/);
-  assert.match(html, /\.external-review-doc\.editor-metrics \.markdown-inline-code\s*\{\s*color:\s*var\(--file-code\);[^}]*background:\s*transparent/);
+  // R-revue: the changed document reads as rendered Markdown; its dressing is in the on-demand review screen.
+  const reviewSource = fs.readFileSync(new URL("../src/ui/review-screen.mjs", import.meta.url), "utf8");
+  assert.match(reviewSource, /\.external-review-doc\.review-rendered \{ font: 17px\/1\.7 system-ui, sans-serif; white-space: normal; \}/);
+  assert.doesNotMatch(reviewSource, /\.review-rendered[^{]*\.h[1-4][^{]*\{[^}]*font-(size|weight)/);
+  assert.doesNotMatch(html, /editor-metrics/);
   assert.doesNotMatch(html, /\.external-review-doc \.markdown-line\s*\{[^}]*padding:\s*0/);
   assert.doesNotMatch(html, /\.external-review-doc \.markdown-line\.list\s*\{\s*padding-left:\s*0/);
   assert.doesNotMatch(html, /\.external-review-final-lines \.markdown-line\.h1, \.external-review-line-content \.markdown-line\.h1/);
@@ -8170,9 +8171,8 @@ test("HTML files open as sandboxed visual previews without source editing", () =
   assert.match(html, /isHtmlDocument\s*\? renderHtmlDocumentPreview\(text, file\.path\)/);
   // T-html-diff: a changed HTML page is reviewed as a page by html-review.mjs (both versions sanitized there).
   assert.match(html, /externalChange[\s\S]*isHtmlDocument[\s\S]*"<div data-html-review><\/div>"/);
-  assert.match(html, /const visualHtmlReview = isHtmlDocumentPath\(change\.path\);/);
-  assert.match(html, /const jumpAction = summary\.pending && !visualHtmlReview/);
-  assert.match(html, /const bulkActions = summary\.pending\s*\?/);
+  assert.match(html, /reviewScreen\.actions\(change, summarizeExternalReviewBlocks\(blocks\), isHtmlDocumentPath\(change\.path\), items\)/);
+  assert.match(fs.readFileSync(new URL("../src/ui/review-screen.mjs", import.meta.url), "utf8"), /const jump = summary\.pending && !visualHtml/);
   assert.doesNotMatch(html, /savable:/);
   assert.match(html, /function docTapEditable\(\)[\s\S]{0,600}!isHtmlDocumentPath\(path\)/);
 });
@@ -8709,7 +8709,9 @@ test("review queue opens changed files with the inline segment review engine", (
   assert.match(html, /const shouldRecordReviewBaseline = change\.source === "review" \|\| change\.source === "disk";/);
   assert.match(html, /if \(shouldRecordReviewBaseline\) await recordSelectedReviewBaseline\(change\.path, "inline review applied"\);/);
   assert.match(html, /const previousQueue = state\.docqa\?\.queue \|\| \[\];/);
-  assert.match(html, /await applyReviewDecision\(change\.path, "verified", \{ previousQueue \}\);/);
+  assert.match(html, /const rejected = !diskContentAlreadyCurrent && merged === externalReviewBaseContent\(change\);/);
+  assert.match(html, /await applyReviewDecision\(change\.path, "verified", \{ previousQueue, rejected \}\);/);
+  assert.match(html, /if \(!noteReviewFlowDecision\(change\.path, "removed"\)\) await advanceAfterInlineReviewRemoval/);
   assert.match(html, /await advanceAfterInlineReviewRemoval\(change\.path, previousQueue, "new file rejected · no more docs to review"\);/);
   assert.match(html, /nextReviewAction: nextReviewActionForSelectedFile\(\)/);
   assert.match(html, /replaceExternalReviewActionsInPlace\(merged\);/);
@@ -8720,7 +8722,8 @@ test("review queue opens changed files with the inline segment review engine", (
   assert.match(html, /const ignoredMetadataOnly = onlyIgnoredReviewMetadataChanged\(baseContent, diskContent\);/);
   assert.match(html, /if \(baseContent === diskContent \|\| ignoredMetadataOnly\) \{/);
   assert.match(html, /last_verified synced · ready for verification/);
-  assert.match(html, /no unresolved diff blocks · accept the file when ready/);
+  assert.match(html, /no changed lines here · accept the file to close its review/);
+  assert.doesNotMatch(html, /no unresolved diff/);
   assert.match(html, /review\.changeKind === "renamed" \? "renamed file waiting for review"/);
   assert.match(html, /if \(activeExternalChange\(\)\?\.source === "review"\) \{[\s\S]*state\.selectedDiff = await readSelectedDiff\(previousSelected\);[\s\S]*return;[\s\S]*\}/);
   assert.doesNotMatch(html, /function activeBlockingExternalChange\(\)/);
@@ -8855,32 +8858,35 @@ test("rendered app exposes agent collaboration hooks without human review bypass
 
 test("disk changes stay pending for review instead of silently reloading the open file", () => {
   const html = renderAppHtml();
+  // R-revue: the markup of the review screen is in an on-demand module; the decisions stay in the app.
+  const reviewSource = fs.readFileSync(new URL("../src/ui/review-screen.mjs", import.meta.url), "utf8");
 
   assert.match(html, /externalChange: null/);
   assert.match(html, /openingFilePath: null/);
   assert.match(html, /function activeExternalChange\(\)/);
   assert.match(html, /external-review-doc/);
-  assert.match(html, /external-review-block change/);
+  assert.match(reviewSource, /external-review-block change/);
   assert.match(html, /external-review-line/);
-  assert.match(html, /Document with file changes highlighted/);
-  assert.match(html, /data-external-block-decision="accept"/);
-  assert.match(html, /data-external-block-decision="reject"/);
-  assert.match(html, /data-external-block-id/);
-  assert.match(html, /data-external-review-all="accept"/);
-  assert.match(html, /data-external-review-all="reject"/);
-  assert.match(html, /data-external-review-jump="first"/);
-  assert.match(html, />OK<\/button>/);
-  assert.match(html, />x<\/button>/);
-  assert.match(html, />First change<\/button>/);
-  assert.match(html, />Accept all<\/button>/);
-  assert.match(html, />Reject all<\/button>/);
-  assert.match(html, /const bulkActions = summary\.pending\s*\?/);
+  assert.match(reviewSource, /Document with file changes highlighted/);
+  assert.match(reviewSource, /data-external-block-decision="accept"/);
+  assert.match(reviewSource, /data-external-block-decision="reject"/);
+  assert.match(reviewSource, /data-external-block-id/);
+  assert.match(reviewSource, /data-external-review-jump="first"/);
+  assert.match(reviewSource, />OK<\/button>/);
+  assert.match(reviewSource, />x<\/button>/);
+  assert.match(reviewSource, />First change<\/button>/);
+  // One place decides a whole file: the card at the bottom. No « Accept all / Reject all » at the top.
+  assert.doesNotMatch(html + reviewSource, /data-external-review-all|Accept all|Reject all/);
+  assert.match(reviewSource, /button\("accept", "Accept", "A"/);
+  assert.match(reviewSource, /button\("reject", "Reject", "R"/);
+  assert.match(html, /\{ a: "accept", r: "reject", l: "later", p: "previous" \}/);
+  assert.match(html, /import\("\/assets\/ui\/review-screen\.mjs"\)/);
   assert.doesNotMatch(html, /const bulkActions = summary\.pending &&/);
   assert.match(html, /buildExternalReviewBlocks/);
   assert.match(html, /chooseExternalReviewBlock/);
   assert.match(html, /function chooseAllExternalReviewBlocks\(decision\)/);
-  assert.match(html, /function wireExternalReviewAllButtons\(root = document\)/);
-  assert.match(html, /requestAllExternalReviewBlocksDecision\(event\.currentTarget\.dataset\.externalReviewAll\)/);
+  assert.doesNotMatch(html, /function wireExternalReviewAllButtons/);
+  assert.match(html, /if \(soloReviewChange\(\)\) requestAllExternalReviewBlocksDecision\(action\);/);
   assert.match(html, /function wireExternalReviewJumpButtons\(root = document\)/);
   assert.match(html, /if \(focusFirstExternalReviewChange\(\)\) setStatus\("showing first change"\);/);
   assert.match(html, /updateExternalReviewBlockInPlace\(blocks, blockId, viewState\)/);
@@ -8903,10 +8909,10 @@ test("disk changes stay pending for review instead of silently reloading the ope
   assert.match(html, /function renderExternalReviewBlocks\(blocks\)/);
   assert.match(html, /function externalReviewFinalLineStart\(blocks, blockId\)/);
   assert.match(html, /function finalLineDecorations\(rows, finalLineStart = null\)/);
-  assert.match(html, /external-review-block context markdown-view[\s\S]*renderMarkdownLines\(block\.rows\.map\(\(row\) => row\.line\)\.join\("\\n"\), \{ lineDecorations: finalLineDecorations\(block\.rows, options\.finalLineStart\), interactiveLinks: true \}\)/);
+  assert.match(reviewSource, /external-review-block context markdown-view[\s\S]*app\.renderMarkdownLines\(block\.rows\.map\(\(row\) => row\.line\)\.join\("\\n"\), \{ lineDecorations: app\.finalLineDecorations\(block\.rows, options\.finalLineStart\), interactiveLinks: true \}\)/);
   assert.match(html, /external-review-final-lines markdown-view/);
-  assert.match(html, /external-review-block context resolved/);
-  assert.match(html, /external-review-block context resolved [^"]*empty/);
+  assert.match(reviewSource, /external-review-block context resolved/);
+  assert.match(reviewSource, /external-review-block context resolved [^"]*empty/);
   assert.match(html, /external-review-lines markdown-view/);
   assert.doesNotMatch(html, /external-review-line-content markdown-view/);
   assert.match(html, /renderMarkdownLines\(text, \{ lineDecorations, interactiveLinks: true \}\)/);
@@ -8923,12 +8929,10 @@ test("disk changes stay pending for review instead of silently reloading the ope
   assert.doesNotMatch(html, /Change accepted/);
   assert.match(html, /computeExternalReviewContent/);
   assert.match(html, /renderExternalReviewDocument/);
-  assert.match(html, /const metricClass = " editor-metrics";/);
-  assert.match(html, /doc-editor external-review-doc' \+ metricClass/);
+  assert.match(reviewSource, /class="doc-editor external-review-doc review-rendered"/);
   assert.match(html, /renderExternalReviewActions/);
-  assert.match(html, /const pendingLabel = summary\.pending \? summary\.pending \+ " left" : "saving\.\.\.";/);
+  assert.match(reviewSource, /const left = summary\.pending \? summary\.pending \+ " left" : "saving\.\.\.";/);
   assert.doesNotMatch(html, /const pendingLabel = summary\.pending \? summary\.pending \+ " left" : "reviewed";/);
-  assert.match(html, /const bulkActions = summary\.pending\s*\?/);
   assert.match(html, /function updateExternalReviewActionsInPlace\(change = activeExternalChange\(\)\)/);
   assert.match(html, /function renderFileActionItems\(/);
   assert.match(html, /function externalReviewFileActionOptions\(\)/);

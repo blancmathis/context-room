@@ -54,7 +54,7 @@ test('@smoke an acceptance can be undone from Recent decisions and the file goes
     await expect(panel.locator('li', { hasText: `Undo ${testInfo.project.name}` }).first()).toContainText('Acceptance undone', { timeout: 30_000 });
     await expect(row.getByRole('button', { name: 'Undo this acceptance' })).toHaveCount(0);
     // The file is back in review: the flow summary no longer counts it as accepted.
-    await expect(page.locator('#reviewFlowPanel')).toContainText('0 accepted · 0 changes requested · 1 later');
+    await expect(page.locator('#reviewFlowPanel')).toContainText('0 accepted · 0 rejected · 1 later');
     expect(await page.evaluate(() => reviewFlow.items.map((item) => item.id))).toEqual(['other']);
     expect(fs.readFileSync(path.join(root, 'docs', 'README.md'), 'utf8')).toContain('Accepted from the queue.');
   } finally {

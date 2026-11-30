@@ -32,6 +32,7 @@ export async function decideDocReview(action, app) {
     // Read the file again: after a reject its text changed; the banner leaves with the queue entry.
     await app.selectFile(path, { pushHistory: false, revealInExplorer: false, forceReload: true });
     app.setStatus((action === "accept" ? "accepted · " : "rejected · ") + path);
+    return true;
   } catch (error) {
     app.setStatus((error?.code === "review_revision_conflict" ? "a newer version is waiting · " : "") + (error?.message || error));
   } finally {

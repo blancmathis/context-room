@@ -613,6 +613,7 @@ test('Markdown signs show only on the cursor line', async ({ page }) => {
 });
 
 // R8b review B1: bold in the review diff keeps the text size and case (the panel's `.file-panel strong` header rule must not reach it).
+// R-revue (2026-11-30): the diff reads as rendered Markdown, so the bold signs are hidden as in the reader.
 test('bold in the review diff stays text-sized', async ({ page }) => {
   const f = await assistantFixture();
   try {
@@ -628,7 +629,7 @@ test('bold in the review diff stays text-sized', async ({ page }) => {
       const own = getComputedStyle(node), line = getComputedStyle(node.closest('.markdown-line'));
       return [own.fontSize === line.fontSize, own.textTransform, own.letterSpacing, node.innerText];
     });
-    expect(style).toEqual([true, 'none', 'normal', '**Attention**']);
+    expect(style).toEqual([true, 'none', 'normal', 'Attention']);
   } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
 });
 

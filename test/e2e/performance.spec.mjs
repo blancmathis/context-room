@@ -157,6 +157,15 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   }).on("error", reject));
   expect(htmlReview.status).toBe(200);
   expect(zlib.brotliCompressSync(htmlReview.body).length).toBeLessThan(6_450);
+  // R-revue: the review screen (bottom card, top bar, rendered diff, its CSS) loads when a review opens:
+  // 3 646 on 2026-11-30, limit +10 %. Its markup and CSS left the main script and the main CSS.
+  const reviewScreen = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/review-screen.mjs", samples[0].jsUrls[0]), (response) => {
+    const chunks = [];
+    response.on("data", (chunk) => chunks.push(chunk));
+    response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
+  }).on("error", reject));
+  expect(reviewScreen.status).toBe(200);
+  expect(zlib.brotliCompressSync(reviewScreen.body).length).toBeLessThan(4_000);
   // « Skills & MCP » (decision 11) loads on the first press from the project page: 3 290 on 2026-11-13, limit +10 %.
   // The project page gained ~270 for its button and the load (7 913, inside its 8 400).
   const skillsMcp = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/skills-mcp.mjs", samples[0].jsUrls[0]), (response) => {
