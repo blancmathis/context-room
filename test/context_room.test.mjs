@@ -8425,7 +8425,7 @@ test("verification actions are limited to files opened from the review queue", (
   assert.match(html, /async function openNextReviewManually\(\) \{\s*await waitForReviewFinalizationBeforeNavigation\(\);/);
   assert.match(html, /async function handleBrandHomeAction\(\)[\s\S]*await waitForReviewFinalizationBeforeNavigation\(\);\s*goHub\(\);/);
   assert.match(html, /async function selectFile\(path, options = \{\}\) \{[\s\S]*await waitForReviewFinalizationBeforeNavigation\(\);/);
-  assert.match(html, /async function advanceAfterInlineReviewRemoval\(path, previousQueue, statusWhenDone\)/);
+  assert.match(html, /async function advanceAfterInlineReviewRemoval\(path, previousQueue, statusWhenDone, backup\)/);
   assert.doesNotMatch(html, /file verified · next doc open/);
   assert.doesNotMatch(html, /review applied · next doc open/);
   assert.match(html, /status === "unverified"/);
@@ -8711,8 +8711,10 @@ test("review queue opens changed files with the inline segment review engine", (
   assert.match(html, /const previousQueue = state\.docqa\?\.queue \|\| \[\];/);
   assert.match(html, /const rejected = !diskContentAlreadyCurrent && merged === externalReviewBaseContent\(change\);/);
   assert.match(html, /await applyReviewDecision\(change\.path, "verified", \{ previousQueue, rejected \}\);/);
-  assert.match(html, /if \(!noteReviewFlowDecision\(change\.path, "removed"\)\) await advanceAfterInlineReviewRemoval/);
-  assert.match(html, /await advanceAfterInlineReviewRemoval\(change\.path, previousQueue, "new file rejected · no more docs to review"\);/);
+  assert.match(html, /if \(!noteReviewFlowDecision\(change\.path, "removed", removed\?\.backupPath\)\) await advanceAfterInlineReviewRemoval/);
+  assert.match(html, /await advanceAfterInlineReviewRemoval\(change\.path, previousQueue, "new file rejected · no more docs to review", removed\?\.backupPath\);/);
+  // A new file leaves the disk only after a second gesture (lot H, 2026-11-30).
+  assert.match(html, /showConfirmDialog\(\{ \.\.\.reviewScreen\.removeAsk\(change\.path\), focusCancel: true,/);
   assert.match(html, /nextReviewAction: nextReviewActionForSelectedFile\(\)/);
   assert.match(html, /replaceExternalReviewActionsInPlace\(merged\);/);
   assert.match(html, /renderExternalReviewDocument\(externalReviewBaseContent\(externalChange\), externalChange\.diskContent \|\| ""\)/);
