@@ -565,7 +565,7 @@ test("the global Context Room keeps project targeting inside one workspace", () 
   assert.match(html, /id="computerExplorerRoot" type="text"/);
   assert.match(script, /globalProjectList[\s\S]*data-global-project-file[\s\S]*globalProjectSelectedWorktree\(project\)[\s\S]*openContextHubProject\(worktree\?\.id \|\| project\.id, \{ filePath:/);
   assert.match(script, /globalProjectList[\s\S]*addEventListener\("contextmenu"[\s\S]*openGlobalExplorerContextMenu/);
-  assert.match(script, /function renderGlobalExplorerContextMenu\(x, y\)[\s\S]*Watch this folder…[\s\S]*View Context health[\s\S]*View startup environment[\s\S]*New file[\s\S]*New folder[\s\S]*Copy path/);
+  assert.match(script, /function renderGlobalExplorerContextMenu\(x, y\)[\s\S]*View Context health[\s\S]*View startup environment[\s\S]*New file[\s\S]*New folder[\s\S]*Watch this folder…[\s\S]*Copy path/);
   assert.match(script, /data-global-context-inspect[\s\S]*Inspect agent environment/);
   assert.match(script, /data-context-inspect-environment[\s\S]*openContextEngineInspection/);
   assert.match(script, /data-global-context-health[\s\S]*openGlobalProjectInspection\("health", project\)/);

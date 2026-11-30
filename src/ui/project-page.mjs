@@ -467,8 +467,7 @@ export function createProjectPage() {
   // On « To review » (all projects), one heading per project run: « Name · N », then Open project ›.
   const reviewList = el('reviewQueue');
   const watcher = new MutationObserver(group);
-  // The band hides only when nothing of this project would show in it: files, local proposals, images,
-  // shared proposals, working drafts or a review in progress. Not while the queue is still unknown.
+  // The band hides only when nothing of this project would show in it (not while the queue is unknown).
   function band(project) {
     const busy = (key) => reviewCount(project) || contextHubReviewItems().some((item) => contextHubProjectForItem(item)?.projectKey === key)
       || (state.contextHub?.workingDrafts || []).some((draft) => draft.projectKey === key) || !el('reviewFlowPanel')?.hidden;
@@ -508,6 +507,13 @@ export function createProjectPage() {
         });
         row.before(header);
       });
+    }
+    // Lot I: a checkout name once per group.
+    let last;
+    for (const row of reviewList.querySelectorAll(':scope > *')) {
+      const label = row.querySelector('.context-hub-worktree-label');
+      if (label) label.hidden = label.textContent === last;
+      last = label?.textContent;
     }
     watcher.observe(reviewList, { childList: true });
   }

@@ -1871,6 +1871,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .review-item.context-hub-review-row .review-file > .review-title + .review-path { margin-left: 8px; }
     .review-item.context-hub-review-row .review-path { min-width: 0; margin: 0; }
     .review-item.context-hub-review-row .context-room-review-row-state { flex: none; margin-left: auto; }
+    #reviewQueue .context-hub-review-project[data-source=local] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .context-hub-review-project { min-width: 0; overflow: hidden; color: var(--muted); font-size: 10px; font-weight: 720; text-overflow: ellipsis; white-space: nowrap; }
     .review-item.context-hub-review-row .review-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .review-item.context-hub-review-row .review-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
