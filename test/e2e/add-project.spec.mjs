@@ -3,7 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { createMemoryServer, initializeContextRoomProject, readMemoryWebappSettings, writeGlobalContextRoomPreferences, writeMemoryWebappSettings } from "../../src/context_room.mjs";
-import { contextHubHostRoot, registerContextHubProject } from "../../src/context_hub.mjs";
+import { contextHubHostRoot, readContextHubAttention, registerContextHubProject } from "../../src/context_hub.mjs";
+import { setCliProjectsHidden } from "../../src/agent_cli.mjs";
 import { openNotebook } from "../../src/notebooks.mjs";
 
 // A temporary empty Hub: the real ~/.context-room and the Hub on 4319 are never read.
@@ -224,6 +225,33 @@ test("@smoke the project page lists its notebooks, and ⋯ hides the project and
     await expect(page.locator("#globalProjectCount")).toHaveText("2");
     await expect(list).not.toContainText("hidden");
     expect(errors).toEqual([]);
+  } finally {
+    await hub.close();
+  }
+});
+
+// Lot H (2026-11-30): hidden projects are Hub state. An agent hides one by the CLI; a list kept in the browser
+// before moves to the Hub once, then leaves the browser (other fields stay).
+test("a project hidden by the CLI leaves the list after a reload; a list hidden in the browser moves to the Hub", async ({ page }) => {
+  const hub = await emptyHub({ registered: true });
+  try {
+    await page.goto(hub.origin + "/?hub=1&view=hub");
+    await expect(projectRow(page, "Existing Docs")).toBeVisible({ timeout: 30_000 });
+    const key = await page.evaluate(() => state.contextHub.projects.find((project) => project.title === "Existing Docs").projectKey);
+    setCliProjectsHidden([hub.folder], { hidden: true });
+    await page.reload();
+    await expect(page.locator("#globalProjectCount")).toHaveText("0 · 2 hidden", { timeout: 30_000 });
+    await expect(projectRow(page, "Existing Docs")).toHaveCount(0);
+    expect(fs.existsSync(path.join(hub.folder, "docs", "guide.md"))).toBe(true);
+    setCliProjectsHidden([hub.folder], { hidden: false });
+
+    await page.evaluate((hidden) => localStorage.setItem("context-room.home.v1", JSON.stringify({ hidden, showInternal: true })), [key, "local:gone"]);
+    await page.reload();
+    await expect.poll(() => readContextHubAttention().hiddenProjects, { timeout: 30_000 }).toEqual([key]);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("context-room.home.v1")), { timeout: 30_000 }).toBe(JSON.stringify({ showInternal: true }));
+    await expect(page.locator("#globalProjectCount")).toHaveText("1 · 1 hidden", { timeout: 30_000 });
+    await expect(projectRow(page, "Context Room Hub")).toBeVisible();
+    await expect(projectRow(page, "Existing Docs")).toHaveCount(0);
   } finally {
     await hub.close();
   }

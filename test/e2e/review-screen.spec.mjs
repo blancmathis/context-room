@@ -97,15 +97,73 @@ test('Accept in the bottom card keeps the new text', async ({ page }) => {
   } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
 });
 
-test('Reject in the bottom card removes a file that was never accepted', async ({ page }) => {
+// Lot H (2026-11-30): a file never accepted leaves the disk only after a second gesture.
+// The second gesture names the file and says where its copy is kept.
+const NEW_FILE = '# New note\n\nWritten by an agent.\n';
+const backups = (f) => {
+  const dir = path.join(f.root, '.context-room/memory-webapp-backups');
+  return fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).filter((rel) => String(rel).endsWith('New.md')) : [];
+};
+
+test('Reject on a new file asks first; Cancel keeps it, Remove removes it and keeps a copy', async ({ page }) => {
   const f = await assistantFixture();
   try {
-    await openReview(page, f, '# New note\n\nWritten by an agent.\n', 'docs/New.md');
+    await openReview(page, f, NEW_FILE, 'docs/New.md');
     const bar = page.locator('#reviewFlowBar');
     await expect(bar).toContainText('This file is new · Accept keeps it. Reject removes it.');
-    await bar.locator('[data-review-flow="reject"]').click();
+    const reject = bar.locator('[data-review-flow="reject"]');
+    await reject.click();
+    const dialog = page.getByRole('dialog', { name: 'Remove New.md?' });
+    await expect(dialog).toContainText('A copy is kept in .context-room/memory-webapp-backups/ in this project.');
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    expect(fs.existsSync(path.join(f.root, 'docs/New.md'))).toBe(true);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.locator('#status')).toHaveText('review not saved · docs/New.md kept · nothing removed', { timeout: 30_000 });
+    expect(fs.readFileSync(path.join(f.root, 'docs/New.md'), 'utf8')).toBe(NEW_FILE);
+    expect(await inQueue(page, 'docs/New.md')).toBe(true);
+    expect(backups(f)).toEqual([]);
+
+    await reject.click();
+    await page.getByRole('dialog', { name: 'Remove New.md?' }).getByRole('button', { name: 'Remove New.md' }).click();
     await expect.poll(() => fs.existsSync(path.join(f.root, 'docs/New.md')), { timeout: 30_000 }).toBe(false);
+    expect(backups(f)).toHaveLength(1);
+    await expect(page.locator('#status')).toContainText('copy in .context-room/memory-webapp-backups/', { timeout: 30_000 });
     await expect.poll(() => inQueue(page, 'docs/New.md'), { timeout: 30_000 }).toBe(false);
-    await expect(bar).toBeHidden();
+  } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
+});
+
+test('In the flow, R alone does not remove a new file; the second gesture does', async ({ page }) => {
+  const f = await assistantFixture();
+  try {
+    await openReview(page, f, NEW_FILE, 'docs/New.md');
+    // A flow of one file: the card answers the keys.
+    await page.evaluate(() => {
+      reviewFlow = { startedAt: '', items: [{ id: 'new', projectId: state.activeProjectLocationId, path: 'docs/New.md', review: { path: 'docs/New.md' } }], index: 0, results: {}, done: false, busy: false };
+      saveReviewFlow();
+      return openReviewFlowItem();
+    });
+    const bar = page.locator('#reviewFlowBar');
+    await expect(bar).not.toHaveAttribute('data-solo', /.*/);
+    await expect(bar.locator('[data-review-flow="reject"]')).toBeEnabled({ timeout: 30_000 });
+    await page.locator('body').focus();
+    // A held key sends repeats: they count as one press.
+    await page.keyboard.down('r');
+    await page.keyboard.down('r');
+    await page.keyboard.up('r');
+    const dialog = page.getByRole('dialog', { name: 'Remove New.md?' });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('r');
+    await expect(dialog).toBeVisible();
+    expect(fs.existsSync(path.join(f.root, 'docs/New.md'))).toBe(true);
+    // Enter on the focused Cancel keeps the file.
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    expect(fs.existsSync(path.join(f.root, 'docs/New.md'))).toBe(true);
+
+    await expect(bar.locator('[data-review-flow="reject"]')).toBeEnabled({ timeout: 30_000 });
+    await page.keyboard.press('r');
+    await dialog.getByRole('button', { name: 'Remove New.md' }).click();
+    await expect.poll(() => fs.existsSync(path.join(f.root, 'docs/New.md')), { timeout: 30_000 }).toBe(false);
+    expect(backups(f)).toHaveLength(1);
   } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
 });

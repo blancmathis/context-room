@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NOTEBOOK_WEB_ASSETS } from '../src/notebook_web_assets.mjs';
-import { createReviewScreen, lastDecisionText } from '../src/ui/review-screen.mjs';
+import { createReviewScreen, lastDecisionText, removeNewFileAsk } from '../src/ui/review-screen.mjs';
 
 // The module runs in the page. Here a minimal document stands in for it.
 function screen() {
@@ -27,7 +27,9 @@ test('review screen is served as an on-demand module', () => {
 test('review screen says in plain words what the last decision did', () => {
   assert.equal(lastDecisionText({ path: 'docs/runbook.md', result: 'accepted' }), 'Accepted runbook.md.');
   assert.equal(lastDecisionText({ path: 'docs/runbook.md', result: 'rejected' }), 'Rejected runbook.md. It is back to its accepted text.');
-  assert.equal(lastDecisionText({ path: 'docs/new.md', result: 'removed' }), 'Rejected new.md. The new file was removed.');
+  assert.equal(lastDecisionText({ path: 'docs/new.md', result: 'removed' }), 'Rejected new.md. The new file was removed. A copy is in .context-room/memory-webapp-backups/.');
+  assert.equal(lastDecisionText({ path: 'docs/new.md', result: 'removed', backup: '.context-room/memory-webapp-backups/2026-11-30/docs/new.md' }), 'Rejected new.md. The new file was removed. A copy is in .context-room/memory-webapp-backups/2026-11-30/docs/new.md.');
+  assert.deepEqual(removeNewFileAsk('docs/new.md'), { title: 'Remove new.md?', body: 'new.md has no accepted version. Reject removes it from the project. A copy is kept in .context-room/memory-webapp-backups/ in this project.', confirmLabel: 'Remove new.md' });
   assert.equal(lastDecisionText({ path: 'AGENTS.md', result: 'changes' }), 'Rejected AGENTS.md.');
   assert.equal(lastDecisionText({ path: 'a.md', result: 'later' }), '');
   assert.equal(lastDecisionText(null), '');

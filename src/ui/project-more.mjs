@@ -4,7 +4,8 @@
 
 /* global state, IS_HOSTED_HUB, IS_HOSTED_CONTEXT_ROOM, escapeHtml, setStatus, globalProjectSelectedWorktree, api, showConfirmDialog,
    settleReviewFlowSavesBeforeBulkReview, refreshReviewCachesAfterBulkReview, refreshContextHubReviewQueueAfterUndo, syncProjectPage,
-   captureNotebookApi, openContextRoomNotebook, openGlobalExplorerContextMenu */
+   captureNotebookApi, openContextRoomNotebook, openGlobalExplorerContextMenu, applyContextHubAttentionState, renderGlobalProjectExplorer,
+   projectListPrefs, projectListHidden, saveProjectListPrefs */
 
 const CSS = `#projectTrust{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:6px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
 #projectTrust p{margin:0;flex:1 1 240px}
@@ -167,4 +168,25 @@ export async function showTrustCurrentVersionsDialog(projectId, projectTitle = "
       await refreshContextHubReviewQueueAfterUndo();
     },
   });
+}
+
+// Hidden projects are Hub state (lot H, 2026-11-30): an agent hides one with `context-room project hide`.
+export async function setProjectHidden(projectKeys, hidden) {
+  applyContextHubAttentionState(await api("/api/context-hub/hidden-projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectKeys, hidden }) }));
+  renderGlobalProjectExplorer();
+}
+
+// ⋯ « Hide from / Show in the Projects list ».
+export function toggleProjectHidden(project) {
+  const hide = !projectListHidden().includes(project.projectKey), name = project.title || project.id;
+  return setProjectHidden([project.projectKey], hide).then(() => setStatus(name + (hide ? " is hidden from the Projects list · search or ⌘K still finds it" : " is back in the Projects list")), (error) => setStatus(error.message));
+}
+
+// A list hidden in this browser before goes to the Hub once, then leaves the browser. Other fields stay.
+export async function moveHiddenProjectsToHub() {
+  const { hidden, ...prefs } = projectListPrefs();
+  if (!Array.isArray(hidden)) return;
+  const keys = hidden.filter((key) => !projectListHidden().includes(key) && state.contextHub?.projects?.some((project) => project.projectKey === key));
+  if (keys.length) await setProjectHidden(keys, true);
+  saveProjectListPrefs(prefs);
 }

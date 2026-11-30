@@ -41,7 +41,9 @@ import {
   explainSharedSkill,
   getCliContextSettings,
   impactCliContext,
+  listCliHiddenProjects,
   listCliProjects,
+  setCliProjectsHidden,
   listCliReviews,
   listSharedDocumentationProposals,
   openCliProject,
@@ -582,6 +584,18 @@ if (command === "project" && ["list", "search", "recent"].includes(args._[1] || 
     const result = listCliProjects({ query, recent: action === "recent" || Boolean(args.recent) });
     const page = paginateList(result.projects || [], { cursor: args.cursor && args.cursor !== true ? String(args.cursor) : "", limit: args.limit });
     emitAgentFirstResult(`project.${action}`, { data: { ...result, projects: page.items, pagination: page.pagination } }, { format: agentFirstFormat });
+    process.exit(0);
+  } catch (error) {
+    failAgentFirstCommand(`project.${action}`, error, { format: agentFirstFormat });
+  }
+}
+
+// Hide or show projects in the Hub's Projects list, by project id, location id, or folder.
+if (command === "project" && ["hidden", "hide", "unhide"].includes(args._[1])) {
+  const action = args._[1];
+  try {
+    const data = action === "hidden" ? listCliHiddenProjects() : setCliProjectsHidden(args._.slice(2).map(String), { hidden: action === "hide" });
+    emitAgentFirstResult(`project.${action}`, { data }, { format: agentFirstFormat });
     process.exit(0);
   } catch (error) {
     failAgentFirstCommand(`project.${action}`, error, { format: agentFirstFormat });

@@ -68,13 +68,22 @@ function fileName(path) {
   return String(path || "").split("/").filter(Boolean).pop() || "the file";
 }
 
+// Where Context Room keeps a copy of a file it removes, in the project.
+const BACKUPS = ".context-room/memory-webapp-backups/";
+
+// The second gesture before a new file leaves the disk: it names the file and where its copy goes.
+export function removeNewFileAsk(path) {
+  const name = fileName(path);
+  return { title: "Remove " + name + "?", body: name + " has no accepted version. Reject removes it from the project. A copy is kept in " + BACKUPS + " in this project.", confirmLabel: "Remove " + name };
+}
+
 // One plain sentence about the decision just made, shown on the next file.
 export function lastDecisionText(last) {
   if (!last?.path) return "";
   const name = fileName(last.path);
   if (last.result === "accepted") return "Accepted " + name + ".";
   if (last.result === "rejected") return "Rejected " + name + ". It is back to its accepted text.";
-  if (last.result === "removed") return "Rejected " + name + ". The new file was removed.";
+  if (last.result === "removed") return "Rejected " + name + ". The new file was removed. A copy is in " + (last.backup || BACKUPS) + ".";
   if (last.result === "changes") return "Rejected " + name + ".";
   return "";
 }
@@ -183,5 +192,5 @@ export function createReviewScreen(app) {
       + '</div>';
   }
 
-  return { actions, document: documentMarkup, blocks: blocksMarkup, block: blockMarkup, flowBar };
+  return { removeAsk: removeNewFileAsk, actions, document: documentMarkup, blocks: blocksMarkup, block: blockMarkup, flowBar };
 }

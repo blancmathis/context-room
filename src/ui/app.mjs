@@ -7115,9 +7115,7 @@ function renderGlobalExplorerContextMenu(x, y) {
   });
   menu.querySelector("[data-global-context-hide]")?.addEventListener("click", () => {
     hideExplorerContextMenu();
-    const hide = !projectListHidden().includes(project.projectKey);
-    setProjectHidden(project.projectKey, hide);
-    setStatus(hide ? (project.title || project.id) + " is hidden from the Projects list · search or ⌘K still finds it" : (project.title || project.id) + " is back in the Projects list");
+    projectMore().then((more) => more.toggleProjectHidden(project));
   });
   menu.querySelector("[data-global-context-internal]")?.addEventListener("click", () => {
     hideExplorerContextMenu();
@@ -8122,14 +8120,14 @@ function scheduleReviewFlowSavesSettled() {
 
 // Other decision paths end in applyReviewDecision; the flow moves on once the caller has finished.
 // status: verified, needs_changes, rejected (the accepted text is back) or removed (a new file was rejected).
-function noteReviewFlowDecision(path, status) {
+function noteReviewFlowDecision(path, status, backup) {
   const flow = currentReviewFlow();
   const item = flow && !flow.done ? flow.items[flow.index] : null;
   const result = { verified: "accepted", needs_changes: "changes", rejected: "rejected", removed: "rejected" }[status];
   if (!item || item.path !== path || !result) return false;
   if (state.activeProjectLocationId && state.activeProjectLocationId !== item.projectId) return false;
   flow.results[item.id] = result;
-  flow.last = { path, result: status === "removed" ? status : result };
+  flow.last = { path, result: status === "removed" ? status : result, backup };
   flow.index += 1;
   saveReviewFlow();
   window.setTimeout(() => {
@@ -8447,7 +8445,7 @@ function refreshReviewCachesAfterBulkReview(projectId, path = "") {
 
 // Loads with the project page's own module.
 async function showTrustCurrentVersionsDialog(...args) {
-  return (await import("/assets/ui/project-more.mjs")).showTrustCurrentVersionsDialog(...args);
+  return (await projectMore()).showTrustCurrentVersionsDialog(...args);
 }
 
 // Only the queue and its counts: no Git rescan and no Shared sync, unlike the full Hub refresh.
@@ -8540,7 +8538,7 @@ function revealDocumentsMap(projectKey) {
   if (observer) for (const child of [...(page.querySelector(".docqa-grid")?.children || []), el("documentsMapPanel"), el("projectDocs")]) if (child) observer.observe(child);
 }
 
-// Hidden projects and the internal Hub folder (R12): kept in the browser, under the key the Files view used.
+// The internal Hub folder (R12) stays in the browser. Hidden projects are Hub state.
 const PROJECT_LIST_PREFS_KEY = "context-room.home.v1";
 function projectListPrefs() {
   try {
@@ -8548,13 +8546,9 @@ function projectListPrefs() {
     return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   } catch { return {}; }
 }
-const projectListHidden = () => (Array.isArray(projectListPrefs().hidden) ? projectListPrefs().hidden : []);
+const projectListHidden = () => state.contextHub?.attention?.hiddenProjects || [];
 const isInternalHubProject = (project) => /\/\.context-room\/hub\/host\/?$/.test(String(project?.root || "").replaceAll("\\", "/")) || project?.title === "Context Room Hub";
-function setProjectHidden(projectKey, hidden) {
-  const prefs = projectListPrefs();
-  const list = projectListHidden().filter((key) => key !== projectKey);
-  saveProjectListPrefs({ ...prefs, hidden: hidden ? [...list, projectKey] : list });
-}
+const projectMore = () => import("/assets/ui/project-more.mjs");
 function saveProjectListPrefs(prefs) {
   try { window.localStorage.setItem(PROJECT_LIST_PREFS_KEY, JSON.stringify(prefs)); } catch { /* private mode: this visit only */ }
   renderGlobalProjectExplorer();
@@ -14506,6 +14500,7 @@ function applyInitialContextHubWhenReady(contextHubRequest) {
       return state.contextHub;
     }
     state.contextHubReviewQueueReady = true;
+    if (projectListPrefs().hidden) projectMore().then((more) => more.moveHiddenProjectsToHub()).catch(() => {});
     enforceHostedHubSourceFilters();
     const requestedProjectId = new URLSearchParams(window.location.search).get("project") || "";
     let requestedProjectSelection = null;
@@ -21698,12 +21693,12 @@ async function applyReviewDecision(path, status, options = {}) {
   }
 }
 
-async function advanceAfterInlineReviewRemoval(path, previousQueue, statusWhenDone) {
+async function advanceAfterInlineReviewRemoval(path, previousQueue, statusWhenDone, backup) {
   const nextItem = nextReviewItemAfter(previousQueue, path, state.docqa?.queue || []);
   state.selectedReview = nextItem?.path || state.docqa?.queue?.[0]?.path || null;
   if (state.sharedContext?.mode === "review") showProposalReview();
   else goHub();
-  setStatus(nextItem ? "review applied · next review available" : statusWhenDone);
+  setStatus((nextItem ? "review applied · next review available" : statusWhenDone) + (backup ? " · copy in " + backup : ""));
 }
 
 function nextReviewPath(queue = [], currentPath = null) {
@@ -24583,7 +24578,9 @@ async function saveExternalReviewDecision(blocks, viewState) {
   if (change.source === "review" && change.changeKind === "added" && merged.length === 0) {
     const expectedRevision = state.selectedDiff?.revision;
     if (!expectedRevision) throw new Error("Refresh this diff before reverting it.");
-    await api("/api/file/revert", {
+    await loadReviewScreen();
+    if (!await new Promise((resolve) => showConfirmDialog({ ...reviewScreen.removeAsk(change.path), focusCancel: true, onConfirm: () => resolve(true), onClose: () => resolve(false) }))) throw new Error(change.path + " kept · nothing removed");
+    const removed = await api("/api/file/revert", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ path: change.path, expectedRevision }),
@@ -24595,7 +24592,7 @@ async function saveExternalReviewDecision(blocks, viewState) {
     state.dirty = false;
     el("editor").value = "";
     await loadFiles();
-    if (!noteReviewFlowDecision(change.path, "removed")) await advanceAfterInlineReviewRemoval(change.path, previousQueue, "new file rejected · no more docs to review");
+    if (!noteReviewFlowDecision(change.path, "removed", removed?.backupPath)) await advanceAfterInlineReviewRemoval(change.path, previousQueue, "new file rejected · no more docs to review", removed?.backupPath);
     return;
   }
   if (change.source === "review" && change.changeKind === "deleted" && merged.length === 0) {
@@ -25346,7 +25343,7 @@ function promptRevertCurrentDiff() {
   });
 }
 
-function showConfirmDialog({ title, body, confirmLabel = "Confirm", confirmPendingLabel = "Working…", confirmVariant = "danger", checkboxLabel = "", checkboxRequired = false, listItems = null, listLabel = "", focusCancel = false, onConfirm }) {
+function showConfirmDialog({ title, body, confirmLabel = "Confirm", confirmPendingLabel = "Working…", confirmVariant = "danger", checkboxLabel = "", checkboxRequired = false, listItems = null, listLabel = "", focusCancel = false, onConfirm, onClose }) {
   state.activeModalClose?.({ restoreFocus: false });
   const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const backdrop = document.createElement("div");
@@ -25394,6 +25391,7 @@ function showConfirmDialog({ title, body, confirmLabel = "Confirm", confirmPendi
   const close = ({ restoreFocus = true } = {}) => {
     if (closed) return;
     closed = true;
+    onClose?.();
     backdrop.remove();
     releaseBackgroundIsolation();
     document.removeEventListener("keydown", onKeydown, true);
