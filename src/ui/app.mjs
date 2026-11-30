@@ -21004,7 +21004,8 @@ function updateActionBanner() {
     brandHome.title = returnUrl || IS_HOSTED_REVIEW ? "Back to main Context Room" : "Home";
     brandHome.setAttribute("aria-label", brandHome.title);
   }
-  el("settingsButton").hidden = state.page !== "hub" && state.page !== "file";
+  // On a phone the dock has no room for Settings beside a doc: it stays on the Hub.
+  el("settingsButton").hidden = state.page !== "hub" && (state.page !== "file" || innerWidth < 640);
   const workspaceTitle = el("workspaceTitle");
   if (workspaceTitle) {
     const proposal = state.sharedContext?.mode === "review"
