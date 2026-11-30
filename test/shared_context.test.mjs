@@ -139,7 +139,7 @@ test("shared proposal review keeps navigation and explicit completion in the pro
   assert.match(html, /Collections and assignments/);
   assert.match(html, /Local destinations and conflicts/);
   assert.match(html, /Shared resources/);
-  assert.match(html, /Projects and shared contexts/);
+  assert.match(html, /Where your docs are kept/);
   assert.match(html, /What is a Shared Context\?/);
   assert.match(html, /data-settings-help-trigger/);
   assert.match(html, /aria-haspopup="dialog"/);

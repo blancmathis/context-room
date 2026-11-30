@@ -627,7 +627,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     }
     .workspace-page { width: 100%; height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
     .workspace-dock { border: 1px solid var(--line); background: var(--surface-floating-soft); backdrop-filter: blur(18px); box-shadow: 0 16px 48px rgba(0,0,0,0.22); }
-    .dock-button { display: inline-flex; align-items: center; justify-content: center; min-width: var(--control-height); min-height: var(--control-height); border: 1px solid rgba(148,163,184,0.22); border-radius: 12px; background: rgba(255,255,255,0.06); color: var(--text); padding: 0 var(--space-3); font-weight: 850; line-height: 1; white-space: nowrap; cursor: pointer; }
+    .dock-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: var(--control-height); min-height: var(--control-height); border: 1px solid rgba(148,163,184,0.22); border-radius: 12px; background: rgba(255,255,255,0.06); color: var(--text); padding: 0 var(--space-3); font-weight: 850; line-height: 1; white-space: nowrap; cursor: pointer; }
     .workspace-dock .dock-button[hidden] { display: none !important; }
     #back.dock-button, #forward.dock-button { padding: 0; }
     .dock-button:hover { transform: translateY(-1px); background: rgba(139,211,255,0.12); }
@@ -1353,6 +1353,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     ::highlight(markdown-editor-selection) { background: color-mix(in srgb, var(--file-h2) 34%, transparent); }
     .markdown-editor-highlight .markdown-line { margin: 0; padding: 0; border: 0; min-height: 1.7em; overflow-wrap: break-word; word-break: normal; font-size: inherit; line-height: inherit; font-weight: inherit; letter-spacing: 0; }
     .markdown-editor-highlight .markdown-line.h1, .markdown-editor-highlight .markdown-line.h2, .markdown-editor-highlight .markdown-line.h3, .markdown-editor-highlight .markdown-line.h4 { margin: 0; padding: 0; border: 0; font-size: inherit; line-height: inherit; font-weight: inherit; }
+    .markdown-editor-highlight .markdown-line:is(.h1, .h2, .h3, .h4) { background: color-mix(in srgb, currentColor 9%, transparent); }
     .markdown-editor-highlight .markdown-line.h1 { color: var(--file-h1); }
     .markdown-editor-highlight .markdown-line.h2 { color: var(--file-h2); }
     .markdown-editor-highlight .markdown-line.h3 { color: var(--file-h3); }
@@ -1479,7 +1480,8 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     @media (max-width: 639px) { .external-review-actions { flex-wrap: wrap; justify-content: flex-start; } .external-review-block-controls { position: static; width: fit-content; margin: 4px 0 2px 8px; opacity: 1; } .external-review-line::before { left: -1.05em; } }
     .file-header-copy { min-width: 0; display: grid; gap: var(--space-1); }
     .file-header-copy .file-title { min-width: 0; margin: 0; overflow: hidden; color: inherit; font: inherit; text-overflow: ellipsis; white-space: nowrap; }
-    .file-title.unsaved::after { content: " ●"; color: var(--muted); }
+    .file-title.saved-now::after { content: " · Saved"; color: var(--muted); font-size: 12px; font-weight: 400; }
+    .file-title.unsaved::after { content: " ●"; color: var(--muted); font-size: inherit; font-weight: inherit; }
     #docReader[data-tap-edit] .markdown-line, #docReader[data-tap-edit].plain-text-view { cursor: text; }
     .doc-save-failed { margin: 0; padding: 6px 12px; color: var(--danger, #b42318); }
     .doc-save-failed button { border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
@@ -1487,7 +1489,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .file-header-copy .diff-meta { white-space: normal; line-height: 1.35; }
     .file-actions { display: flex; gap: 8px; align-items: center; flex: 0 0 auto; }
     .file-menu { position: relative; }
-    .file-menu > summary { display: block; list-style: none; }
+    .file-menu > summary { display: flex; align-items: center; justify-content: center; list-style: none; }
     .file-menu > summary::-webkit-details-marker { display: none; }
     .file-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; display: grid; gap: 2px; min-width: 180px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-floating); box-shadow: 0 12px 32px rgba(0,0,0,.28); }
     .file-menu-list .file-action { border-color: transparent; background: none; text-align: left; }
@@ -1864,6 +1866,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .review-flow-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .review-flow-actions button { min-height: 48px; padding: 0 14px; }
     .review-flow-actions kbd { margin-left: 6px; font-size: 11px; color: var(--muted); }
+    .review-flow-actions .primary kbd { color: inherit; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; }
     .review-flow-busy { color: var(--muted); font-size: 12px; }
     .review-history-panel { margin: 8px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
     .review-history-panel[hidden] { display: none; }
@@ -3788,7 +3791,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
             <section id="documentsMapPanel" class="docqa-panel documents-map-panel" aria-labelledby="documentsMapHeading" hidden>
               <header>
                 <div>
-                  <h2 id="documentsMapHeading" tabindex="-1">Documents</h2>
+                  <h2 id="documentsMapHeading" tabindex="-1">Reading order</h2>
                   <div id="documentsMapSource" class="muted"></div>
                 </div>
               </header>
@@ -8245,7 +8248,7 @@ function renderReviewFlowPanel() {
     return;
   }
   if (flow && (flow.index > 0 || Object.keys(flow.results).length)) {
-    setReviewFlowMarkup(panel, '<strong>Review in progress</strong><p>' + (flow.index + 1) + ' of ' + flow.items.length + '.</p>'
+    setReviewFlowMarkup(panel, '<strong>Review in progress</strong><p>' + (flow.index >= flow.items.length ? 'Saving your last decisions…' : (flow.index + 1) + ' of ' + flow.items.length + '.') + '</p>'
       + '<div class="review-flow-actions"><button type="button" class="primary" data-review-flow-panel="continue">Continue</button>'
       + '<button type="button" class="quiet-button" data-review-flow-panel="stop">Stop</button></div>');
     panel.hidden = false;
@@ -8505,14 +8508,17 @@ async function openContextHubProjectDestination(projectKey, destination) {
 }
 
 function revealDocumentsMap(projectKey) {
-  const panel = el("documentsMapPanel");
+  // The map shows once its index has loaded: until then "All docs" is the target.
+  const target = () => (el("documentsMapPanel").hidden ? el("projectDocs") : el("documentsMapPanel"));
   const page = el("home");
+  const panel = target();
   if (!panel || panel.hidden || !page) return;
   panel.scrollIntoView({ block: "start", behavior: "smooth" });
   // The map and the review queue above it both finish loading after the click and push the map down.
   // Keep it in view while the page settles (bounded), unless the user scrolls on their own.
   const keep = () => {
-    if (state.globalExplorerProjectKey === projectKey && !panel.hidden) panel.scrollIntoView({ block: "start" });
+    const now = target();
+    if (state.globalExplorerProjectKey === projectKey && now && !now.hidden) now.scrollIntoView({ block: "start" });
   };
   const observer = typeof ResizeObserver === "function" ? new ResizeObserver(keep) : null;
   const userEvents = ["wheel", "touchstart", "keydown", "pointerdown"];
@@ -8523,7 +8529,7 @@ function revealDocumentsMap(projectKey) {
   };
   const timer = window.setTimeout(stop, 3000);
   for (const type of userEvents) page.addEventListener(type, stop, { capture: true, passive: true });
-  if (observer) for (const child of page.querySelector(".docqa-grid")?.children || []) observer.observe(child);
+  if (observer) for (const child of [...(page.querySelector(".docqa-grid")?.children || []), el("documentsMapPanel"), el("projectDocs")]) if (child) observer.observe(child);
 }
 
 // Hidden projects and the internal Hub folder (R12): kept in the browser, under the key the Files view used.
@@ -8927,7 +8933,7 @@ function renderContextHubProjectPicker() {
   const openPurpose = state.contextHubProjectPickerPurpose === "open";
   const gotoCount = choices.filter((item) => item?.gotoKind === "file" || item?.gotoKind === "text").length;
   status.textContent = state.contextHubProjectPickerQuery.trim()
-    ? projects.length + " of " + totalProjects + " projects" + (openPurpose && gotoCount ? " · " + gotoCount + (gotoCount === 1 ? " document" : " documents") : "") + (openPurpose && state.gotoSearch.loading ? " · Searching…" : openPurpose && state.gotoSearch.failed ? " · Search unavailable" : openPurpose && state.gotoSearch.exhausted ? " · Gave up, type again to retry" : openPurpose && state.gotoSearch.truncated ? " · Partial results" : "")
+    ? projects.length + (projects.length === 1 ? " project matches" : " projects match") + (openPurpose && gotoCount ? " · " + gotoCount + (gotoCount === 1 ? " document" : " documents") : "") + (openPurpose && state.gotoSearch.loading ? " · Searching…" : openPurpose && state.gotoSearch.failed ? " · Search unavailable" : openPurpose && state.gotoSearch.exhausted ? " · Gave up, type again to retry" : openPurpose && state.gotoSearch.truncated ? " · Partial results" : "")
     : totalProjects + " project" + (totalProjects === 1 ? "" : "s");
   list.setAttribute("aria-label", openPurpose ? "Results" : "Projects");
   const optionMarkup = choices.length
@@ -9808,8 +9814,8 @@ function renderContextRoomGlobalReviewQueue() {
   summary.innerHTML = cleanQueue
     ? '<div class="review-summary-item"><strong>All clear</strong><span>no review pending</span></div>'
     : hubReady
-      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && localReviewCoverageConfirmed ? localReviewCount : "—") + '</strong><span>file' + (localReviewCount === 1 ? "" : "s") + (localReviewCoverageConfirmed ? "" : " · " + contextHubLocalCoverage().inspected + " of " + contextHubLocalCoverage().total + " projects checked") + '</span></div>')
-      + '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed ? sharedReviewCount : "—") + '</strong><span>proposal' + (sharedReviewCount === 1 ? "" : "s") + '</span></div>'
+      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && localReviewCoverageConfirmed ? localReviewCount : "…") + '</strong><span>file' + (localReviewCount === 1 ? "" : "s") + (localReviewCoverageConfirmed ? "" : " · " + contextHubLocalCoverage().inspected + " of " + contextHubLocalCoverage().total + " projects checked") + '</span></div>')
+      + '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed ? sharedReviewCount : "…") + '</strong><span>proposal' + (sharedReviewCount === 1 ? "" : "s") + '</span></div>'
       : '<div class="review-summary-item"><strong>…</strong><span>loading reviews</span></div>';
   queueElement.classList.toggle("batch-open", showDeletionBatch && state.deletionBatchExpanded);
   const modeWarning = renderContextRoomModeWarning(selectedProject);
@@ -10122,7 +10128,7 @@ function renderContextHubOverview(item) {
     el("sharedProposalChangeSummary").textContent = "No local folder connected";
   } else {
     openButton.textContent = item.localFile ? "Review this file" : "Select this project";
-    el("sharedProposalChangeSummary").textContent = item.localFile || (!contextHubLocalReviewsConfirmed(project) ? "— files · review coverage incomplete" : fileCount ? fileCount + " file" + (fileCount === 1 ? "" : "s") + " in the local review queue" : "Local review queue clear");
+    el("sharedProposalChangeSummary").textContent = item.localFile || (!contextHubLocalReviewsConfirmed(project) ? "Checking the local review queue…" : fileCount ? fileCount + " file" + (fileCount === 1 ? "" : "s") + " in the local review queue" : "Local review queue clear");
   }
   contextHubHideFrames();
   empty.hidden = false;
@@ -14752,7 +14758,7 @@ async function loadInitialDirectSharedContext() {
 
 async function loadFiles(options = {}) {
   const reviewScopeAtStart = state.contextRoomReviewDocumentScope;
-  setStatus("chargement...");
+  setStatus("loading...");
   if (options.initial) state.bootMilestones.requestsStarted = Date.now() - state.bootStartedAt;
   if (IS_HOSTED_CONTEXT_ROOM) {
     await loadHostedContextRoom(options);
@@ -18830,7 +18836,7 @@ function renderSharedContextManagementSettings() {
   const repositories = sharedContextManagerRepositories();
   const connectionCount = repositories.reduce((total, repository) => total + sharedContextRepositoryConnections(repository.repository).length, 0);
   const globalRecovery = renderContextHubGlobalSharedRecoveryNotice();
-  return globalRecovery + '<div class="settings-concept"><strong>Connect each project to one canonical documentation source.</strong><p>Register the Shared Context repositories available on this device, then connect each local project to the right shared project.</p><div class="settings-concept-help"><button id="sharedContextHelpButton" class="settings-concept-help-button" type="button" data-settings-help-trigger aria-haspopup="dialog"><span class="settings-concept-help-icon" aria-hidden="true">i</span>What is a Shared Context?</button></div></div><div class="settings-disclosure-list">'
+  return globalRecovery + '<div class="settings-concept"><strong>Connect each project to one shared copy of its docs.</strong><p>Add the shared folders available on this device, then connect each local project to the right one.</p><div class="settings-concept-help"><button id="sharedContextHelpButton" class="settings-concept-help-button" type="button" data-settings-help-trigger aria-haspopup="dialog"><span class="settings-concept-help-icon" aria-hidden="true">i</span>What is a Shared Context?</button></div></div><div class="settings-disclosure-list">'
     + renderSettingsDisclosure({ id: "project-shared-repositories", title: "Shared repositories", copy: "Choose which Shared Context Git repositories this device can browse and manage.", status: repositories.length + " registered", scope: "Device", body: renderSharedRepositoryManager() })
     + renderSettingsDisclosure({ id: "project-shared-connection", title: "Selected project connection", copy: "Connect the selected local project to its matching shared documentation project.", status: connectionCount + " connected", scope: "Project", body: renderSelectedProjectSharedContextManager() })
     + '</div>';
@@ -19265,8 +19271,8 @@ function renderSettingsPanel() {
   renderSettingsSection({
     id: "shared-contexts",
     kicker: "Projects",
-    title: "Projects and shared contexts",
-    copy: "Give each project one accepted documentation source that stays consistent across collaborators and worktrees.",
+    title: "Where your docs are kept",
+    copy: "Each project keeps one accepted copy of its docs, the same for everyone who works on it.",
     scope: "Project + Device",
     pills: [nounCount(sharedContextManagerRepositories().length, "repositories"), (state.contextHub?.projects || []).filter((project) => project.mode !== "shared" && project.shared).length + " connected"],
     body: renderSharedContextManagementSettings(),
@@ -21001,7 +21007,8 @@ function updateActionBanner() {
     brandHome.title = returnUrl || IS_HOSTED_REVIEW ? "Back to main Context Room" : "Home";
     brandHome.setAttribute("aria-label", brandHome.title);
   }
-  el("settingsButton").hidden = state.page !== "hub";
+  // On a phone the dock has no room for Settings beside a doc: it stays on the Hub.
+  el("settingsButton").hidden = state.page !== "hub" && (state.page !== "file" || innerWidth < 640);
   const workspaceTitle = el("workspaceTitle");
   if (workspaceTitle) {
     const proposal = state.sharedContext?.mode === "review"
@@ -22775,6 +22782,8 @@ function renderDocumentsMap() {
   scheduleDocNavigationLoad();
   const navigation = state.docNavigation;
   const value = navigation.value;
+  // Without an index the map only repeats « All docs » (the project page): it shows when an index orders the docs.
+  if (value && !value.index) { panel.hidden = true; return; }
   if (source) source.textContent = value ? (value.index ? "In the order of " + value.index : "No index yet") : "";
   if (!value) {
     body.innerHTML = '<div class="issue">' + escapeHtml(navigation.error || "Loading the documentation map…") + '</div>';
@@ -26423,6 +26432,9 @@ async function saveCurrent(options = {}) {
     resetConflictState();
     resetExternalChangeState();
     state.saveError = "";
+    const savedTitle = document.querySelector(".file-panel .file-title");
+    savedTitle?.classList.add("saved-now");
+    window.setTimeout(() => savedTitle?.classList.remove("saved-now"), 3000);
     // While the caret is in the text, saving leaves the view alone: caret, keyboard and undo history stay (R2).
     const rebuild = state.mode !== "edit" || options.forceConflict || options.forceExternalChange;
     if (rebuild) {

@@ -399,3 +399,15 @@ test('@smoke proposal dialog retries a superseded checks run once, then shows th
   expect(result.calls).toBe(2);
   expect(result.text).toContain('Documentation checks were skipped');
 });
+
+// A-bugs n° 8: the key hint on the turquoise Accept button must be readable (it took the grey of the page).
+test('the A key hint on Accept keeps the button text colour', async ({ page }) => {
+  const data = fixture();
+  await page.goto(`${data.origin}/?hub=1&view=hub`);
+  await startFlow(page);
+  const bar = page.locator('#reviewFlowBar');
+  await expect(bar.locator('[data-review-flow="accept"]')).toBeVisible({ timeout: 30_000 });
+  const colors = await bar.locator('[data-review-flow="accept"]').evaluate((button) => ({ button: getComputedStyle(button).color, hint: getComputedStyle(button.querySelector('kbd')).color }));
+  expect(colors.hint).toBe(colors.button);
+  await page.getByRole('button', { name: 'Stop' }).first().click();
+});

@@ -897,7 +897,7 @@ test("@smoke unavailable projects show reasons and unknown review counts", async
   for (const reason of ["folder identity changed", "folder missing", "permission denied"]) {
     expect(result.rows.some((row) => row.includes(reason))).toBe(true);
   }
-  expect(result.summary).toContain("—files");
+  expect(result.summary).toContain("…files");
   expect(result.summary).not.toContain("0files");
   expect(result.queue).toContain("Some local locations could not be inspected");
   expect(result.allClear).toBe(false);

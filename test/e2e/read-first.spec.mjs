@@ -41,6 +41,10 @@ test('@smoke a Markdown document opens for reading, and a click edits it where i
     await expect(page.locator('.file-panel .file-title')).toHaveClass(/unsaved/);
     await expect.poll(() => fs.readFileSync(file, 'utf8'), { timeout: 4_000 }).toContain('Read first.');
     await expect(page.locator('.file-panel .file-title')).not.toHaveClass(/unsaved/);
+    // A10: a visible « Saved » follows the save, and heading lines are tinted in the editor.
+    await expect(page.locator('.file-panel .file-title')).toHaveClass(/saved-now/);
+    expect(await page.locator('.file-panel .file-title').evaluate((node) => getComputedStyle(node, '::after').content)).toContain('Saved');
+    expect(await page.locator('#docHighlighter .markdown-line.h1').first().evaluate((node) => getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
     await expect(editor).toBeFocused();
     await editor.press('Escape');
     await expect(page.locator('#docReader')).toContainText('Read first.');
