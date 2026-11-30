@@ -93,3 +93,16 @@ test("n° 16: « All docs » is inset like the other sections; the Documents map
   await expect(page.locator("#documentsMapPanel")).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test("n° 18: Settings explains where docs are kept without jargon", async ({ page }) => {
+  const data = fixture();
+  const errors = watchErrors(page, data);
+  await page.goto(data.origin + "/?hub=1");
+  await waitForBoot(page);
+  await page.locator("#settingsButton").click();
+  await expect(page.locator(".settings-tabs")).toBeVisible();
+  await expect(page.locator("#settingsPage")).toContainText("Where your docs are kept");
+  const text = await page.locator("#settingsPage").innerText();
+  expect(text).not.toMatch(/canonical documentation|accepted documentation source|Projects and shared contexts/);
+  expect(errors).toEqual([]);
+});

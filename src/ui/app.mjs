@@ -18830,7 +18830,7 @@ function renderSharedContextManagementSettings() {
   const repositories = sharedContextManagerRepositories();
   const connectionCount = repositories.reduce((total, repository) => total + sharedContextRepositoryConnections(repository.repository).length, 0);
   const globalRecovery = renderContextHubGlobalSharedRecoveryNotice();
-  return globalRecovery + '<div class="settings-concept"><strong>Connect each project to one canonical documentation source.</strong><p>Register the Shared Context repositories available on this device, then connect each local project to the right shared project.</p><div class="settings-concept-help"><button id="sharedContextHelpButton" class="settings-concept-help-button" type="button" data-settings-help-trigger aria-haspopup="dialog"><span class="settings-concept-help-icon" aria-hidden="true">i</span>What is a Shared Context?</button></div></div><div class="settings-disclosure-list">'
+  return globalRecovery + '<div class="settings-concept"><strong>Connect each project to one shared copy of its docs.</strong><p>Add the shared folders available on this device, then connect each local project to the right one.</p><div class="settings-concept-help"><button id="sharedContextHelpButton" class="settings-concept-help-button" type="button" data-settings-help-trigger aria-haspopup="dialog"><span class="settings-concept-help-icon" aria-hidden="true">i</span>What is a Shared Context?</button></div></div><div class="settings-disclosure-list">'
     + renderSettingsDisclosure({ id: "project-shared-repositories", title: "Shared repositories", copy: "Choose which Shared Context Git repositories this device can browse and manage.", status: repositories.length + " registered", scope: "Device", body: renderSharedRepositoryManager() })
     + renderSettingsDisclosure({ id: "project-shared-connection", title: "Selected project connection", copy: "Connect the selected local project to its matching shared documentation project.", status: connectionCount + " connected", scope: "Project", body: renderSelectedProjectSharedContextManager() })
     + '</div>';
@@ -19265,8 +19265,8 @@ function renderSettingsPanel() {
   renderSettingsSection({
     id: "shared-contexts",
     kicker: "Projects",
-    title: "Projects and shared contexts",
-    copy: "Give each project one accepted documentation source that stays consistent across collaborators and worktrees.",
+    title: "Where your docs are kept",
+    copy: "Each project keeps one accepted copy of its docs, the same for everyone who works on it.",
     scope: "Project + Device",
     pills: [nounCount(sharedContextManagerRepositories().length, "repositories"), (state.contextHub?.projects || []).filter((project) => project.mode !== "shared" && project.shared).length + " connected"],
     body: renderSharedContextManagementSettings(),
