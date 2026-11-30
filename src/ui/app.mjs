@@ -1866,6 +1866,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .review-flow-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .review-flow-actions button { min-height: 48px; padding: 0 14px; }
     .review-flow-actions kbd { margin-left: 6px; font-size: 11px; color: var(--muted); }
+    .review-flow-actions .primary kbd { color: inherit; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; }
     .review-flow-busy { color: var(--muted); font-size: 12px; }
     .review-history-panel { margin: 8px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
     .review-history-panel[hidden] { display: none; }
