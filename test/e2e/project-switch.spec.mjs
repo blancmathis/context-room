@@ -329,7 +329,7 @@ test("@perf a manual Refresh during a Shared open's background refresh reuses it
   }
 });
 
-test("@daily Back from a selected project leaves no project selected in the Explorer or the cards", async ({ page }) => {
+test("Back from a selected project leaves no project selected in the Explorer or the cards", async ({ page }) => {
   const hub = await fixture();
   try {
     // The home cards show only while the Explorer is collapsed.

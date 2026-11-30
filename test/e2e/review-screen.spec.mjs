@@ -74,7 +74,7 @@ test('@daily Reject in the bottom card brings back the accepted text and says so
     const reject = bar.locator('[data-review-flow="reject"]');
     expect((await reject.boundingBox()).height).toBeGreaterThanOrEqual(44);
     // The card never covers the last lines of the document.
-    const space = await page.locator('.external-review-doc').evaluate((node) => parseFloat(getComputedStyle(node).paddingBottom));
+    const space = await page.locator('.review-workspace').evaluate((node) => parseFloat(getComputedStyle(node).paddingBottom));
     expect(space).toBeGreaterThanOrEqual((await bar.boundingBox()).height);
 
     await reject.click();
