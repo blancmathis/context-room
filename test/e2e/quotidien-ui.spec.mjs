@@ -109,8 +109,8 @@ test("n° 9: the review hint in the top bar ends when the doc no longer waits fo
   await expect(page.locator("[data-doc-review-banner]")).toBeVisible({ timeout: 15_000 });
   // While the doc waits, the hint stays; once its queue entry is gone (accepted elsewhere), the next refresh clears it.
   const status = page.locator("#status");
-  await page.evaluate(() => { setStatus("no unresolved diff blocks · accept the file when ready"); refreshDocReviewBanner(); });
-  await expect(status).toHaveText("no unresolved diff blocks · accept the file when ready");
+  await page.evaluate(() => { setStatus("no changed lines here · accept the file to close its review"); refreshDocReviewBanner(); });
+  await expect(status).toHaveText("no changed lines here · accept the file to close its review");
   await page.evaluate(() => {
     state.docqa = { ...state.docqa, queue: (state.docqa?.queue || []).filter((item) => item.path !== "AGENTS.md") };
     refreshDocReviewBanner();

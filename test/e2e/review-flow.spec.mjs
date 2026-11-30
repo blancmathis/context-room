@@ -63,7 +63,7 @@ test('@smoke review flow walks pending files across projects and ends with a sum
   await bar.locator('[data-review-flow="stop"]').click();
   const panel = page.locator('#reviewFlowPanel');
   await expect(panel).toContainText('Review stopped', { timeout: 30_000 });
-  await expect(panel).toContainText('0 accepted · 0 changes requested · 1 later');
+  await expect(panel).toContainText('0 accepted · 0 rejected · 1 later');
   await expect(bar).toBeHidden();
   // The end of a review reloads the queue only: no full Hub refresh (Git rescan, Shared sync).
   await expect.poll(() => requests.includes('GET /api/context-hub/review-queue')).toBe(true);
@@ -315,6 +315,44 @@ test('@smoke review flow previous shows the earlier decision and lets it change'
   // The base request (first review) carries no status.
   expect(decisions.filter(Boolean)).toEqual(['verified', 'verified']);
   await bar.locator('[data-review-flow="stop"]').click();
+});
+
+// R-revue: Reject is in the card, with the R key. The changes of the file go, the next file opens
+// and the card says in plain words what happened. The writes are answered here: nothing reaches
+// the shared fixture.
+test('@smoke review flow reject brings back the accepted text and says so on the next file', async ({ page }) => {
+  const data = fixture();
+  const writes = [];
+  await page.route('**/api/file/save-reviewed', async (request) => {
+    const body = JSON.parse(request.request().postData() || '{}');
+    writes.push(body);
+    await request.fulfill({ json: { ok: true, contentHash: body.expectedContentHash, backupPath: '' } });
+  });
+  for (const route of ['**/api/docqa/review', '**/api/docqa/review-baseline']) {
+    await page.route(route, (request) => request.fulfill({ json: { ok: true } }));
+  }
+  await page.goto(`${data.origin}/?hub=1&view=hub`);
+  await startFlow(page);
+  const bar = await reachSameProjectPair(page);
+  // The decision first, always at the same place; the navigation after it.
+  expect(await bar.locator('[data-review-flow]').evaluateAll((buttons) => buttons.map((button) => button.dataset.reviewFlow)))
+    .toEqual(['accept', 'reject', 'later', 'previous', 'stop']);
+  await expect(bar.locator('[data-review-flow="reject"]')).toBeEnabled();
+  await expect(page.locator('.external-review-doc.review-rendered')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-external-review-all]')).toHaveCount(0);
+  await page.keyboard.press('r');
+  await expect(bar).toContainText(/^4 of \d+/, { timeout: 30_000 });
+  await expect(bar.locator('.review-flow-last')).toHaveText('Rejected runbook.md. It is back to its accepted text.');
+  expect(writes.map((write) => write.path)).toEqual(['docs/runbook.md']);
+  expect(writes[0].content).not.toContain('Pending Beacon change.');
+  expect(Object.values(await flowResults(page)).sort()).toEqual(['later', 'later', 'rejected']);
+  // The sentence is about the last decision only: it leaves with the next move.
+  await page.keyboard.press('p');
+  await expect(bar).toContainText(/^3 of \d+/, { timeout: 30_000 });
+  await expect(bar.locator('.review-flow-last')).toHaveCount(0);
+  await expect(bar.locator('.review-flow-decided')).toContainText('You rejected this file.');
+  await bar.locator('[data-review-flow="stop"]').click();
+  await expect(page.locator('#reviewFlowPanel')).toContainText('0 accepted · 1 rejected · 2 later', { timeout: 30_000 });
 });
 
 // Coming back to the window (focus, page restore) reads the reports from the

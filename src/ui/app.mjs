@@ -1369,19 +1369,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .markdown-editor-highlight .markdown-link-label { color: var(--file-list); border-bottom: 1px solid color-mix(in srgb, var(--file-list) 42%, transparent); }
     .markdown-editor-highlight .markdown-link-punctuation { color: color-mix(in srgb, var(--file-muted) 42%, transparent); }
     .markdown-editor-highlight .markdown-link-target { color: color-mix(in srgb, var(--file-muted) 34%, transparent); }
-    .external-review-doc.editor-metrics .markdown-line { margin: 0; padding: 0; border: 0; min-height: 1.7em; font-size: inherit; line-height: inherit; font-weight: inherit; letter-spacing: 0; }
-    .external-review-doc.editor-metrics .markdown-line.h1, .external-review-doc.editor-metrics .markdown-line.h2, .external-review-doc.editor-metrics .markdown-line.h3, .external-review-doc.editor-metrics .markdown-line.h4 { margin: 0; padding: 0; border: 0; font-size: inherit; line-height: inherit; font-weight: inherit; }
-    .external-review-doc.editor-metrics .markdown-line.h1 { color: var(--file-h1); }
-    .external-review-doc.editor-metrics .markdown-line.h2 { color: var(--file-h2); }
-    .external-review-doc.editor-metrics .markdown-line.h3 { color: var(--file-h3); }
-    .external-review-doc.editor-metrics .markdown-line.h4 { color: var(--file-h4); }
-    .external-review-doc.editor-metrics .markdown-line.list { padding-left: 0; }
-    .external-review-doc.editor-metrics .markdown-line.list .markdown-marker, .external-review-doc.editor-metrics .markdown-path { color: var(--file-list); }
-    .external-review-doc.editor-metrics .markdown-line.quote { color: var(--file-quote); border-left: 0; padding-left: 0; opacity: 1; }
-    .external-review-doc.editor-metrics .markdown-line.code, .external-review-doc.editor-metrics .markdown-line.fence { color: var(--file-code); background: transparent; }
-    .external-review-doc.editor-metrics .markdown-line.frontmatter, .external-review-doc.editor-metrics .markdown-line.hr { color: var(--file-marker); }
-    .external-review-doc.editor-metrics .markdown-inline-code { color: var(--file-code); padding: 0; border-radius: 0; background: transparent; }
-    .external-review-doc.editor-metrics .markdown-inline-code.markdown-path { color: var(--file-list); }
     .agent-focus-pulse.markdown-line { border-radius: 8px; }
     .diff-line { display: block; padding: 1px 8px; border-radius: 6px; }
     .diff-line.add { color: var(--good-fg); background: color-mix(in srgb, var(--good) 8%, transparent); }
@@ -1403,9 +1390,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .initial-review-notice { margin: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--text); font: 13px/1.5 Inter, ui-sans-serif, system-ui, sans-serif; }
     .conflict-panel { position: sticky; top: 0; z-index: 8; margin: var(--space-4); border: 1px solid color-mix(in srgb, var(--warning) 54%, var(--line)); border-radius: 16px; background: color-mix(in srgb, var(--warning) 12%, var(--panel)); box-shadow: 0 14px 44px rgba(0,0,0,0.24); padding: var(--space-4); display: grid; gap: var(--space-3); font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: var(--text); }
     .external-review-actions { align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-    .external-choice { min-height: 24px; padding: 4px 8px; border-radius: 999px; font-size: 11px; font-weight: 900; letter-spacing: 0; box-shadow: 0 6px 18px rgba(0,0,0,0.22); }
-    .external-choice.icon { width: 25px; min-height: 24px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
-    .external-choice.bulk { min-height: 28px; padding: 5px 9px; font-size: 10px; }
     .external-change-stats { display: flex; gap: 6px; flex-wrap: wrap; color: var(--text-soft); font: 11px/1.2 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
     .external-change-stats span { border: 1px solid rgba(148,163,184,0.16); border-radius: 999px; padding: 3px 7px; background: color-mix(in srgb, var(--file-fg) 5%, var(--file-bg)); }
     .external-change-stats .add { color: var(--good-fg); border-color: color-mix(in srgb, var(--good) 32%, var(--line)); }
@@ -1423,8 +1407,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .external-review-block.resolved.settled.accept, .external-review-block.resolved.settled.reject { background: transparent; }
     .external-review-block.resolved.settled.empty { min-height: 0; height: 0; border: 0; overflow: hidden; }
     .external-review-lines { min-width: 0; }
-    .external-review-block-controls { position: absolute; top: 4px; right: 4px; z-index: 2; display: flex; gap: 4px; align-items: center; padding: 2px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-floating-soft); opacity: 0.66; transition: opacity 140ms ease, transform 140ms ease, border-color 140ms ease; }
-    .external-review-block.change:hover .external-review-block-controls, .external-review-block.change:focus-within .external-review-block-controls { opacity: 1; border-color: rgba(139,211,255,0.26); transform: translateY(-1px); }
     .external-review-line { position: relative; border-radius: 5px; }
     .external-review-line::before { content: attr(data-review-marker); position: absolute; left: -1.35em; top: 0; width: 1em; color: var(--muted); text-align: center; user-select: none; pointer-events: none; }
     .external-review-line.add { background: rgba(48,215,111,0.065); }
@@ -1477,7 +1459,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .conflict-merge { display: grid; gap: var(--space-3); padding: var(--space-3); }
     .conflict-merge textarea { display: block; width: 100%; min-height: min(42vh, 430px); resize: vertical; border: 1px solid rgba(148,163,184,0.18); border-radius: 12px; background: rgba(2,6,23,0.56); color: var(--text); outline: none; padding: 12px; font: 12px/1.48 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
     .conflict-merge-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-    @media (max-width: 639px) { .external-review-actions { flex-wrap: wrap; justify-content: flex-start; } .external-review-block-controls { position: static; width: fit-content; margin: 4px 0 2px 8px; opacity: 1; } .external-review-line::before { left: -1.05em; } }
+    @media (max-width: 639px) { .external-review-actions { flex-wrap: wrap; justify-content: flex-start; } }
     .file-header-copy { min-width: 0; display: grid; gap: var(--space-1); }
     .file-header-copy .file-title { min-width: 0; margin: 0; overflow: hidden; color: inherit; font: inherit; text-overflow: ellipsis; white-space: nowrap; }
     .file-title.saved-now::after { content: " · Saved"; color: var(--muted); font-size: 12px; font-weight: 400; }
@@ -1856,18 +1838,9 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .shared-skills-choice em { color: var(--muted); font-size: 10px; font-style: normal; font-weight: 500; }
     .review-flow-panel { display: grid; gap: 6px; margin: 8px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
     .review-flow-panel p { margin: 0; color: var(--muted); }
-    .review-flow-bar { position: fixed; left: 50%; bottom: 16px; z-index: 40; transform: translateX(-50%); display: grid; gap: 6px; width: min(720px, calc(100vw - 24px)); padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel, var(--bg)); box-shadow: 0 6px 24px rgba(0, 0, 0, .12); }
-    .review-flow-bar[hidden], .review-flow-panel[hidden] { display: none; }
-    .review-flow-where { font-size: 13px; }
-    .review-flow-why, .review-flow-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
-    .review-flow-note { color: var(--text); }
-    .review-flow-failures summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
-    .review-flow-failures ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+    .review-flow-panel[hidden] { display: none; }
     .review-flow-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .review-flow-actions button { min-height: 48px; padding: 0 14px; }
-    .review-flow-actions kbd { margin-left: 6px; font-size: 11px; color: var(--muted); }
-    .review-flow-actions .primary kbd { color: inherit; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; }
-    .review-flow-busy { color: var(--muted); font-size: 12px; }
     .review-history-panel { margin: 8px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
     .review-history-panel[hidden] { display: none; }
     .review-queue-tools { border-bottom: 1px solid var(--line); }
@@ -3351,7 +3324,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       .file-header-copy, .file-actions { flex-basis: 100%; width: 100%; }
       .file-actions { justify-content: flex-start; }
       .file-actions .file-action, .graph-toolbar .file-action { min-width: 40px; min-height: 40px; }
-      .external-review-block-controls .external-choice.icon { width: 40px; min-width: 40px; height: 40px; min-height: 40px; }
       .context-hub-review-toolbar, .context-room-review-toolbar { grid-template-columns: 1fr; padding: 8px var(--workbench-gutter-compact); }
       .review-item, .context-room-proposal-row, .context-hub-review-item,
       .context-attention-head, .context-attention-row,
@@ -7776,11 +7748,26 @@ function reviewFlowAcceptAvailable() {
   return Boolean(reviewActionForSelectedFile());
 }
 
-async function acceptReviewFlowItem() {
+// What Reject does on the shown file. "diff": its changes go, the accepted text is back.
+// "new": a file never accepted is removed.
+// "first": a file never accepted is marked as needing changes. "version": the Hub rejects this version.
+function reviewRejectKind() {
+  const change = activeExternalChange();
+  if (change && change.path === state.selected) return activeFileConflict() || state.selectedReadOnly || state.selectedStartupContext?.readOnly ? "" : change.source === "review" && change.changeKind === "added" ? "new" : "diff";
+  if (secondaryReviewActionForSelectedFile()) return "first";
+  return document.querySelector("[data-doc-review-banner] [data-doc-review]") ? "version" : "";
+}
+
+// A file opened alone with changes to review: the card offers Accept and Reject, without keys.
+function soloReviewChange() {
+  return state.page === "file" && !activeFileConflict() ? activeExternalChange() : null;
+}
+
+async function acceptReviewFlowItem(decision = "accept") {
   const change = activeExternalChange();
   if (change && change.path === state.selected) {
     const blocks = buildExternalReviewBlocks(externalReviewBaseContent(change), change.diskContent || "", change.reviewDecisions || {});
-    if (blocks.some((block) => block.kind === "change" && !block.decision)) await chooseAllExternalReviewBlocks("accept");
+    if (blocks.some((block) => block.kind === "change" && !block.decision)) await chooseAllExternalReviewBlocks(decision);
     return;
   }
   const action = reviewActionForSelectedFile();
@@ -7791,7 +7778,11 @@ async function acceptReviewFlowItem() {
 async function decideReviewFlow(action) {
   const flow = currentReviewFlow();
   const item = reviewFlowShownItem();
-  if (!flow || flow.busy || !item) return;
+  if (!item) {
+    if (soloReviewChange()) requestAllExternalReviewBlocksDecision(action);
+    return;
+  }
+  if (!flow || flow.busy) return;
   if (action === "stop") {
     finishReviewFlow({ stopped: true });
     return;
@@ -7799,12 +7790,14 @@ async function decideReviewFlow(action) {
   if (action === "previous") {
     if (flow.index < 1) return;
     flow.index -= 1;
+    flow.last = null;
     await openReviewFlowItem();
     return;
   }
   if (action === "later") {
     // Back on a file already decided, L moves on and keeps that decision.
-    if (!REVIEW_FLOW_DECIDED[flow.results[item.id]]) flow.results[item.id] = "later";
+    if (!flow.results[item.id]) flow.results[item.id] = "later";
+    flow.last = null;
     flow.index += 1;
     await openReviewFlowItem();
     return;
@@ -7815,7 +7808,26 @@ async function decideReviewFlow(action) {
     setStatus("save or discard your edits before deciding");
     return;
   }
-  if (action === "changes" && !secondaryReviewActionForSelectedFile()) return;
+  if (action !== "accept" && action !== "reject") return;
+  const reject = action === "reject" ? reviewRejectKind() : "";
+  if (action === "reject" && !reject) return;
+  if (reject === "version") {
+    flow.busy = true;
+    renderReviewFlowBar();
+    let done;
+    try {
+      done = await decideDocReview("reject");
+    } finally {
+      flow.busy = false;
+      renderReviewFlowBar();
+    }
+    if (!done) return;
+    flow.results[item.id] = "changes";
+    flow.last = { path: item.path, result: "changes" };
+    flow.index += 1;
+    await openReviewFlowItem();
+    return;
+  }
   const change = activeExternalChange();
   const onExternalChange = Boolean(change && change.path === state.selected);
   const quickExternalAccept = onExternalChange && action === "accept" && externalChangeAcceptKeepsDisk(change);
@@ -7825,6 +7837,7 @@ async function decideReviewFlow(action) {
     const decision = reviewFlowDecisionFor(item, status, quickExternalAccept ? change : null);
     if (quickExternalAccept) resetExternalChangeState({ discardReview: true });
     flow.results[item.id] = "saving";
+    flow.last = { path: item.path, result: status === "verified" ? "accepted" : "changes" };
     flow.index += 1;
     // Leaving the project reloads the page: that open waits for the saves
     // (openReviewFlowItem), so this save must not wait for that open.
@@ -7839,8 +7852,7 @@ async function decideReviewFlow(action) {
   flow.busy = true;
   renderReviewFlowBar();
   try {
-    if (action === "accept") await acceptReviewFlowItem();
-    else await requestReviewDecision(state.selected, "needs_changes");
+    await acceptReviewFlowItem(action);
   } finally {
     flow.busy = false;
     renderReviewFlowBar();
@@ -8109,17 +8121,21 @@ function scheduleReviewFlowSavesSettled() {
 }
 
 // Other decision paths end in applyReviewDecision; the flow moves on once the caller has finished.
+// status: verified, needs_changes, rejected (the accepted text is back) or removed (a new file was rejected).
 function noteReviewFlowDecision(path, status) {
   const flow = currentReviewFlow();
   const item = flow && !flow.done ? flow.items[flow.index] : null;
-  if (!item || item.path !== path || (status !== "verified" && status !== "needs_changes")) return;
-  if (state.activeProjectLocationId && state.activeProjectLocationId !== item.projectId) return;
-  flow.results[item.id] = status === "verified" ? "accepted" : "changes";
+  const result = { verified: "accepted", needs_changes: "changes", rejected: "rejected", removed: "rejected" }[status];
+  if (!item || item.path !== path || !result) return false;
+  if (state.activeProjectLocationId && state.activeProjectLocationId !== item.projectId) return false;
+  flow.results[item.id] = result;
+  flow.last = { path, result: status === "removed" ? status : result };
   flow.index += 1;
   saveReviewFlow();
   window.setTimeout(() => {
     waitForReviewFinalizationBeforeNavigation().then(openReviewFlowItem).catch((error) => setStatus(error.message));
   }, 0);
+  return true;
 }
 
 function finishReviewFlow({ stopped = false } = {}) {
@@ -8146,7 +8162,7 @@ function closeReviewFlow() {
 }
 
 function reviewFlowCounts(flow) {
-  const counts = { accepted: 0, changes: 0, later: 0, saving: 0, failed: 0 };
+  const counts = { accepted: 0, changes: 0, rejected: 0, later: 0, saving: 0, failed: 0 };
   for (const result of Object.values(flow.results || {})) if (result in counts) counts[result] += 1;
   return { ...counts, open: Math.max(0, flow.items.length - flow.index) };
 }
@@ -8160,19 +8176,34 @@ function setReviewFlowMarkup(node, markup) {
   node.__reviewFlowMarkup = markup;
 }
 
-// What the bar says about a file decided earlier in this flow ("Previous").
-const REVIEW_FLOW_DECIDED = {
-  accepted: "You accepted this file.",
-  changes: "You requested changes on this file.",
-  saving: "Your decision on this file is being saved.",
-  failed: "Your decision on this file was not saved.",
-};
+// The review screen (top bar of a changed file, its rendered diff, the card at the bottom)
+// is drawn by a module loaded when a review opens. The decisions stay here.
+let reviewScreen = null, reviewScreenLoading = null;
+function loadReviewScreen() {
+  return reviewScreenLoading ||= import("/assets/ui/review-screen.mjs").then((module) => {
+    reviewScreen = module.createReviewScreen({ escapeHtml, renderMarkdownLines, renderExternalReviewRows, renderExternalReviewFinalLines, externalReviewRenderedRows, externalReviewRowsForDecision, finalLineDecorations });
+    if (document.querySelector(".external-review-doc[data-review-loading]")) {
+      const viewState = captureEditorViewState();
+      renderViewer();
+      restoreEditorViewState(viewState);
+    } else if (document.querySelector(".external-review-actions[data-review-loading]")) updateExternalReviewActionsInPlace();
+    renderReviewFlowBar();
+  }, (error) => {
+    reviewScreenLoading = null;
+    setStatus(error.message);
+  });
+}
 
+// The card at the bottom decides a whole file: in a flow, or on a file opened alone with changes.
 function renderReviewFlowBar() {
   let bar = el("reviewFlowBar");
   const item = reviewFlowShownItem();
-  if (!item) {
+  if (!item && !soloReviewChange()) {
     if (bar) bar.hidden = true;
+    return;
+  }
+  if (!reviewScreen) {
+    loadReviewScreen();
     return;
   }
   if (!bar) {
@@ -8180,12 +8211,18 @@ function renderReviewFlowBar() {
     bar.id = "reviewFlowBar";
     bar.className = "review-flow-bar";
     bar.setAttribute("role", "region");
-    bar.setAttribute("aria-label", "Review in flow");
     bar.addEventListener("click", (event) => {
       const button = event.target.closest("[data-review-flow]");
       if (button) decideReviewFlow(button.dataset.reviewFlow).catch((error) => setStatus(error.message));
     });
     document.body.append(bar);
+  }
+  bar.setAttribute("aria-label", item ? "Review in flow" : "Review this file");
+  bar.toggleAttribute("data-solo", !item);
+  bar.hidden = false;
+  if (!item) {
+    setReviewFlowMarkup(bar, reviewScreen.flowBar({ accept: true, reject: reviewRejectKind() }));
+    return;
   }
   const flow = currentReviewFlow();
   const lever = REVIEW_FLOW_LEVERS[item.lever] || REVIEW_FLOW_LEVERS.docs;
@@ -8194,37 +8231,8 @@ function renderReviewFlowBar() {
     : lever.why;
   const live = state.docqa?.queue?.find((entry) => entry.path === item.path);
   const changed = Boolean(item.currentHash && live?.currentHash && live.currentHash !== item.currentHash);
-  const failures = flow.failures || [];
-  const disabled = flow.busy ? " disabled" : "";
-  const result = flow.results[item.id];
-  const decided = REVIEW_FLOW_DECIDED[result] || "";
-  const saving = result === "saving";
-  // Back on a decided file: Accept and Request changes replace that decision.
-  const accept = !saving && reviewFlowAcceptAvailable()
-    ? '<button type="button" class="primary" data-review-flow="accept"' + disabled + '>Accept <kbd>A</kbd></button>' : "";
-  const changes = !saving && secondaryReviewActionForSelectedFile()
-    ? '<button type="button" data-review-flow="changes"' + disabled + '>Request changes <kbd>R</kbd></button>' : "";
-  const previous = flow.index > 0 ? '<button type="button" data-review-flow="previous"' + disabled + '>Previous <kbd>P</kbd></button>' : "";
-  setReviewFlowMarkup(bar, '<div class="review-flow-where"><strong>' + (flow.index + 1) + ' of ' + flow.items.length + '</strong> · '
-      + escapeHtml(item.projectTitle || "Project") + ' · ' + escapeHtml(lever.label) + '</div>'
-    + '<p class="review-flow-why"><strong>Why</strong> ' + escapeHtml(why) + ' <strong>Effect</strong> ' + escapeHtml(lever.effect) + '</p>'
-    + (changed ? '<p class="review-flow-note">Changed since this review started. You decide on the version shown.</p>' : "")
-    + (decided ? '<p class="review-flow-note review-flow-decided" role="status"><strong>Decided</strong> ' + escapeHtml(decided) + (accept || changes ? " Decide again to change it." : "") + '</p>' : "")
-    + reviewFlowFailuresMarkup(failures)
-    + '<div class="review-flow-actions">' + previous + accept + changes
-    + '<button type="button" data-review-flow="later"' + disabled + '>' + (decided ? "Next" : "Later") + ' <kbd>L</kbd></button>'
-    + '<button type="button" class="quiet-button" data-review-flow="stop"' + disabled + '>Stop</button>'
-    + (flow.busy ? '<span class="review-flow-busy" role="status">Saving…</span>' : "")
-    + '</div>');
-  bar.hidden = false;
-}
-
-function reviewFlowFailuresMarkup(failures) {
-  if (!failures.length) return "";
-  const line = (failure) => escapeHtml(failure.path) + ' · ' + escapeHtml(failure.message);
-  if (failures.length === 1) return '<p class="review-flow-note" role="alert"><strong>Not saved</strong> ' + line(failures[0]) + '. It stays in the review queue.</p>';
-  return '<details class="review-flow-note review-flow-failures" role="alert"><summary><strong>' + failures.length + ' not saved</strong> · they stay in the review queue</summary><ul>'
-    + failures.map((failure) => '<li>' + line(failure) + '</li>').join("") + '</ul></details>';
+  // Back on a decided file: Accept and Reject replace that decision.
+  setReviewFlowMarkup(bar, reviewScreen.flowBar({ flow, item, lever, why, changed, accept: reviewFlowAcceptAvailable(), reject: reviewRejectKind() }));
 }
 
 function renderReviewFlowPanel() {
@@ -8234,7 +8242,7 @@ function renderReviewFlowPanel() {
   if (flow && flow.done) {
     const counts = reviewFlowCounts(flow);
     const separate = reviewFlowSeparateCount();
-    const parts = [counts.accepted + " accepted", counts.changes + " changes requested", counts.later + " later"];
+    const parts = [counts.accepted + " accepted", (counts.changes + counts.rejected) + " rejected", counts.later + " later"];
     if (counts.saving) parts.push(counts.saving + " saving");
     if (counts.failed) parts.push(counts.failed + " not saved");
     if (counts.open) parts.push(counts.open + " not reached");
@@ -21667,7 +21675,7 @@ async function applyReviewDecision(path, status, options = {}) {
   state.docqa = docqa;
   workspaceUpdate("review-decided", { path });
   state.reviewHistoryStale = true;
-  noteReviewFlowDecision(path, normalizedStatus);
+  noteReviewFlowDecision(path, options.rejected ? "rejected" : normalizedStatus);
   if (state.reviewModePath === path) state.reviewModeStatus = normalizedStatus === "verified" ? "verified" : null;
   state.selectedReview = docqa.queue.find((item) => item.path === path)?.path || nextReviewItemAfter(previousQueue, path, docqa.queue || [])?.path || docqa.queue[0]?.path || null;
   if (state.selected === path) {
@@ -21678,7 +21686,7 @@ async function applyReviewDecision(path, status, options = {}) {
       renderViewer();
       if (options.viewState) restoreEditorViewState(options.viewState);
     }
-    setStatus(normalizedStatus === "verified" ? "file verified" : normalizedStatus === "unverified" ? "file marked unverified" : "needs changes");
+    setStatus(options.rejected ? "changes rejected · the accepted text is back" : normalizedStatus === "verified" ? "file verified" : normalizedStatus === "unverified" ? "file marked unverified" : "needs changes");
   } else {
     renderDocQaDashboard();
     setStatus(normalizedStatus === "verified" ? "verified" : normalizedStatus === "unverified" ? "unverified" : "needs changes");
@@ -22111,8 +22119,8 @@ function renderViewer() {
   document.querySelector("[data-apply-external-change]")?.addEventListener("click", requestApplyExternalChange);
   document.querySelector("[data-reject-external-change]")?.addEventListener("click", () => promptRejectExternalChange());
   wireExternalReviewDecisionButtons();
-  wireExternalReviewAllButtons();
   wireExternalReviewJumpButtons();
+  renderReviewFlowBar();
   wireAgentAnnotationButtons();
   wireImageDocumentPreview();
   wireMermaidDocuments();
@@ -22193,7 +22201,7 @@ function refreshDocReviewBanner() {
   const path = state.selected;
   if (state.page !== "file" || state.mode !== "view" || state.dirty || state.openingFilePath || IS_HOSTED_CONTEXT_ROOM || state.selectedReadOnly || activeFileConflict() || activeExternalChange()) return;
   // A review hint in the top bar ends with the review.
-  if (!docAwaitingReview(path) && /^(no unresolved diff|last_verified synced ·)/.test(el("status")?.textContent || "")) setStatus("");
+  if (!docAwaitingReview(path) && /^(no changed lines|last_verified synced ·)/.test(el("status")?.textContent || "")) setStatus("");
   if (!document.querySelector("[data-doc-review-banner]") === !docAwaitingReview(path)) return;
   const viewState = captureEditorViewState();
   renderViewer();
@@ -22208,7 +22216,7 @@ function docReviewBannerMarkup(path, diff) {
   return '<div class="doc-review-banner" data-doc-review-banner><strong>' + (added ? "New file from an agent" : reason === "dependency-changed" ? "A doc it depends on changed" : item?.initialReview ? "Not reviewed yet" : "Changed by an agent") + '</strong>' + (diff && !added ? '<span>+' + diff.additions + ' −' + diff.deletions + '</span>' : "") + choice + '</div>';
 }
 function decideDocReview(action) {
-  import("/assets/ui/review-banner.mjs")
+  return import("/assets/ui/review-banner.mjs")
     .then((module) => module.decideDocReview(action, { state, api, setStatus, reviewFlowDecisionFor, reviewFlowDecisionRequests, contextHubReviewItems, rejectContextRoomReviews, openContextHubLocalReview, selectFile, renderFiles }))
     .catch((error) => setStatus(error.message));
 }
@@ -24016,14 +24024,6 @@ function wireExternalReviewDecisionButtons(root = document) {
   }));
 }
 
-function wireExternalReviewAllButtons(root = document) {
-  root.querySelectorAll("[data-external-review-all]").forEach((button) => button.addEventListener("click", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    requestAllExternalReviewBlocksDecision(event.currentTarget.dataset.externalReviewAll);
-  }));
-}
-
 function requestExternalReviewBlockDecision(decision, blockId) {
   const change = activeExternalChange();
   if (!change || !blockId || (decision !== "accept" && decision !== "reject")) return;
@@ -24049,33 +24049,19 @@ function wireExternalReviewJumpButtons(root = document) {
 }
 
 function renderExternalReviewActions(change, { fileActionOptions = null } = {}) {
-  const beforeText = externalReviewBaseContent(change);
-  const afterText = change.diskContent || "";
-  const blocks = buildExternalReviewBlocks(beforeText, afterText, change.reviewDecisions || {});
-  const summary = summarizeExternalReviewBlocks(blocks);
-  const visualHtmlReview = isHtmlDocumentPath(change.path);
-  const sourceLabel = change.source === "review" ? "Git changes waiting for review" : "File changed on disk";
-  const pendingLabel = summary.pending ? summary.pending + " left" : "saving...";
-  const jumpAction = summary.pending && !visualHtmlReview
-    ? '<button class="file-action external-choice bulk" type="button" data-external-review-jump="first" title="Jump to the first pending change">First change</button>'
-    : "";
-  const bulkActions = summary.pending
-    ? '<button class="file-action primary external-choice bulk" type="button" data-external-review-all="accept">Accept all</button>' +
-      '<button class="file-action danger-action external-choice bulk" type="button" data-external-review-all="reject">Reject all</button>'
-    : "";
-  return '<div class="file-actions external-review-actions" aria-label="Review file changes">' +
-    '<div class="external-change-stats" title="' + escapeHtml(sourceLabel + ": " + (change.path || "This file")) + '"><span class="pending">' + pendingLabel + '</span><span class="add">+' + summary.additions + '</span><span class="del">-' + summary.deletions + '</span></div>' +
-    jumpAction +
-    bulkActions +
-    (fileActionOptions ? renderFileActionItems(fileActionOptions) : '') +
-  '</div>';
+  const items = fileActionOptions ? renderFileActionItems(fileActionOptions) : "";
+  if (!reviewScreen) {
+    loadReviewScreen();
+    return '<div class="file-actions external-review-actions" data-review-loading>' + items + '</div>';
+  }
+  const blocks = buildExternalReviewBlocks(externalReviewBaseContent(change), change.diskContent || "", change.reviewDecisions || {});
+  return reviewScreen.actions(change, summarizeExternalReviewBlocks(blocks), isHtmlDocumentPath(change.path), items);
 }
 
 function updateExternalReviewActionsInPlace(change = activeExternalChange()) {
   const actions = document.querySelector(".file-panel > header .file-actions");
   if (!actions || !change || activeFileConflict()) return false;
   actions.outerHTML = renderExternalReviewActions(change, { fileActionOptions: externalReviewFileActionOptions() });
-  wireExternalReviewAllButtons(document.querySelector(".file-panel > header") || document);
   wireExternalReviewJumpButtons(document.querySelector(".file-panel > header") || document);
   wireFileActionButtons(document.querySelector(".file-panel > header") || document);
   return true;
@@ -24183,44 +24169,19 @@ function reviewDocumentChecksMarkup(checks) {
 }
 
 function renderExternalReviewDocument(beforeText, afterText) {
-  const change = activeExternalChange();
-  const blocks = buildExternalReviewBlocks(beforeText, afterText, change?.reviewDecisions || {});
-  const metricClass = " editor-metrics";
-  if (!blocks.some((block) => block.kind === "change")) return '<div class="doc-editor external-review-doc' + metricClass + '"><div class="diff-empty">No textual difference.</div></div>';
-  return '<div class="doc-editor external-review-doc' + metricClass + '" role="document" aria-label="Document with file changes highlighted">' +
-    renderExternalReviewBlocks(blocks) +
-  '</div>';
+  if (!reviewScreen) {
+    loadReviewScreen();
+    return '<div class="doc-editor external-review-doc" data-review-loading></div>';
+  }
+  return reviewScreen.document(buildExternalReviewBlocks(beforeText, afterText, activeExternalChange()?.reviewDecisions || {}));
 }
 
 function renderExternalReviewBlocks(blocks) {
-  let finalLineStart = 0;
-  return blocks.map((block) => {
-    const html = renderExternalReviewBlock(block, { finalLineStart });
-    finalLineStart += externalReviewRenderedRows(block).length;
-    return html;
-  }).join("");
+  return reviewScreen ? reviewScreen.blocks(blocks) : "";
 }
 
 function renderExternalReviewBlock(block, options = {}) {
-  if (block.kind !== "change") {
-    return '<div class="external-review-block context markdown-view">' +
-      renderMarkdownLines(block.rows.map((row) => row.line).join("\n"), { lineDecorations: finalLineDecorations(block.rows, options.finalLineStart), interactiveLinks: true }) +
-    '</div>';
-  }
-  if (block.decision) {
-    const rows = externalReviewRowsForDecision(block);
-    return '<div class="external-review-block context resolved ' + escapeHtml(block.decision) + (rows.length ? '' : ' empty') + '" data-external-review-block="' + escapeHtml(block.id) + '">' +
-      renderExternalReviewFinalLines(rows, { finalLineStart: options.finalLineStart }) +
-    '</div>';
-  }
-  const decisionClass = block.decision || "pending";
-  return '<div class="external-review-block change ' + decisionClass + '" data-external-review-block="' + escapeHtml(block.id) + '">' +
-    renderExternalReviewRows(block.rows, { finalLineStart: options.finalLineStart }) +
-    '<div class="external-review-block-controls" aria-label="Review this change">' +
-      '<button class="file-action primary external-choice icon" type="button" data-external-block-decision="accept" data-external-block-id="' + escapeHtml(block.id) + '" title="Accept this change">OK</button>' +
-      '<button class="file-action danger-action external-choice icon" type="button" data-external-block-decision="reject" data-external-block-id="' + escapeHtml(block.id) + '" title="Reject this change">x</button>' +
-    '</div>' +
-  '</div>';
+  return reviewScreen ? reviewScreen.block(block, options) : "";
 }
 
 function renderExternalReviewRows(rows, options = {}) {
@@ -24634,7 +24595,7 @@ async function saveExternalReviewDecision(blocks, viewState) {
     state.dirty = false;
     el("editor").value = "";
     await loadFiles();
-    await advanceAfterInlineReviewRemoval(change.path, previousQueue, "new file rejected · no more docs to review");
+    if (!noteReviewFlowDecision(change.path, "removed")) await advanceAfterInlineReviewRemoval(change.path, previousQueue, "new file rejected · no more docs to review");
     return;
   }
   if (change.source === "review" && change.changeKind === "deleted" && merged.length === 0) {
@@ -24654,6 +24615,7 @@ async function saveExternalReviewDecision(blocks, viewState) {
     return;
   }
   const diskContentAlreadyCurrent = merged === (change.diskContent || "");
+  const rejected = !diskContentAlreadyCurrent && merged === externalReviewBaseContent(change);
   if (!diskContentAlreadyCurrent && (state.selectedReadOnly || state.selectedStartupContext?.readOnly)) {
     throw new Error("read-only file · rejecting reviewed changes requires write access");
   }
@@ -24674,7 +24636,7 @@ async function saveExternalReviewDecision(blocks, viewState) {
   if (docEditor) docEditor.value = merged;
   await loadFiles();
   if (change.source === "review") {
-    await applyReviewDecision(change.path, "verified", { previousQueue });
+    await applyReviewDecision(change.path, "verified", { previousQueue, rejected });
     return;
   }
   if (state.selected === change.path) {
@@ -26081,7 +26043,7 @@ function applyChangedFileInlineReview(path, diff, review, requestId = state.sele
     state.diffCollapsed = true;
     if (ignoredMetadataOnly && state.selectedDiff) state.selectedDiff = { ...state.selectedDiff, changed: false, additions: 0, deletions: 0, patch: "" };
     el("editor").value = state.saved;
-    setStatus(ignoredMetadataOnly ? "last_verified synced · ready for verification" : "no unresolved diff blocks · accept the file when ready");
+    setStatus(ignoredMetadataOnly ? "last_verified synced · ready for verification" : "no changed lines here · accept the file to close its review");
     return false;
   }
   const previousSession = state.reviewSessions?.[path] || null;
@@ -26582,7 +26544,8 @@ function scheduleBackgroundRefresh(options = {}) {
     if (state.workspaceRuntimeStopped || state.workspaceUnloadPending || document.hidden || state.reportsRefreshInFlight) return;
     const pendingOptions = state.backgroundRefreshPendingOptions || {};
     state.backgroundRefreshPendingOptions = null;
-    refreshBackgroundReports(pendingOptions).catch((error) => setStatus(error.message));
+    // A refresh cut by a page change (for example the end of a review flow) is not an error to show.
+    refreshBackgroundReports(pendingOptions).catch((error) => error.name === "AbortError" || setStatus(error.message));
   };
   if ("requestIdleCallback" in window) {
     state.backgroundRefreshTimerKind = "idle";
@@ -27648,12 +27611,12 @@ el("reviewFlowPanel")?.addEventListener("click", (event) => {
     renderContextRoomGlobalReviewQueue();
   }
 });
-// A, R and L decide the open file of a review flow; P goes back to the one before. A held key makes one decision only.
+// A (accept), R (reject) and L (later) decide the open file of a review flow; P goes back to the one before. A held key makes one decision only.
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-  const action = { a: "accept", r: "changes", l: "later", p: "previous" }[String(event.key || "").toLowerCase()];
+  const action = { a: "accept", r: "reject", l: "later", p: "previous" }[String(event.key || "").toLowerCase()];
   const bar = el("reviewFlowBar");
-  if (!action || !bar || bar.hidden) return;
+  if (!action || !bar || bar.hidden || bar.hasAttribute("data-solo")) return;
   if (event.target.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true'], .cm-editor")) return;
   event.preventDefault();
   if (event.repeat) return;
