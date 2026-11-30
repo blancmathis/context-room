@@ -539,6 +539,11 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .explorer-context-actions { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; }
     .explorer-context-actions[hidden] { display: none; }
     .explorer-context-actions.menu-actions { grid-template-columns: 1fr; }
+    .explorer-context-actions.menu-actions button { text-align: left; }
+    .menu-sep { margin: 2px 4px; border: 0; border-top: 1px solid var(--line); }
+    .explorer-context-close { position: absolute; top: 4px; right: 4px; min-width: 36px; min-height: 36px; font-size: 18px; }
+    .explorer-context-close + .explorer-context-title { padding-right: 40px; }
+    .explorer-context-menu:has(.explorer-context-close) { max-height: calc(100dvh - 16px); overflow-y: auto; }
     .explorer-context-actions.form-actions { grid-template-columns: 1fr 1fr; gap: 8px; }
     .explorer-context-menu .explorer-context-actions button { padding: 8px 10px; border-radius: 10px; font-size: 12px; line-height: 1.2; }
     .watch-mode-options { display: grid; gap: 6px; }
@@ -1765,6 +1770,8 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .context-hub-project-picker-option .goto-snippet mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: inherit; border-radius: 3px; }
     .context-hub-project-picker-option-location { display: block; margin-top: 4px; overflow: hidden; color: var(--muted); font: 9px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; text-overflow: ellipsis; white-space: nowrap; }
     .context-hub-project-picker-option-meta { align-self: center; color: var(--muted); font-size: 10px; line-height: 1.3; text-align: right; white-space: nowrap; }
+    /* Lot I: a long reason (« Git folder moved: … ») wraps on two lines inside the row instead of pushing it out. */
+    .context-hub-project-picker-option-meta[title] { max-width: 46ch; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .context-hub-project-picker-option-check { color: var(--accent); font-size: 14px; font-weight: 800; }
     .context-hub-project-picker-empty { padding: 34px 20px; color: var(--muted); text-align: center; font-size: 12px; line-height: 1.5; }
     .context-hub-project-picker-footer { display: flex; justify-content: flex-end; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--panel-strong); }
@@ -7037,40 +7044,44 @@ function renderGlobalExplorerContextMenu(x, y) {
     : target.kind === "folder"
       ? '<button class="secondary" type="button" data-global-context-toggle>' + (expanded ? "Collapse" : "Expand") + "</button>"
       : "";
+  // Lot I: the ⋯ menu in groups (open, look, create, arrange), Copy path, then Delete alone at the end.
+  const sep = '<hr class="menu-sep">';
   const projectActions = target.scope === "project" && project
-    ? (target.kind === "file" ? '<button class="secondary" type="button" data-global-context-watch>Watch this file</button>' : target.kind === "project" ? "" : '<button class="secondary" type="button" data-global-context-watch>Watch this folder…</button>')
-      + (folderReviews.length ? '<button class="secondary" type="button" data-global-context-snooze-reviews>Snooze reviews… <span class="context-menu-count">' + folderReviews.length + '</span></button>' : '')
-      + (target.kind === "project"
-        ? '<button class="secondary" type="button" data-global-context-review>To review</button>'
-          + '<button class="secondary" type="button" data-global-context-priority="top">Move project to top</button>'
-          + '<button class="secondary" type="button" data-global-context-priority="up">Move project up</button>'
-          + '<button class="secondary" type="button" data-global-context-priority="down">Move project down</button>'
-          + '<button class="secondary" type="button" data-global-context-manage-priority>Manage project priority…</button>'
-        : "")
-      + (target.kind === "project"
-        ? (worktree?.trustOffered && !IS_HOSTED_HUB ? '<button class="secondary" type="button" data-global-context-trust>Trust the current versions…</button>' : '')
-          + '<button class="secondary" type="button" data-global-context-hide>' + (projectListHidden().includes(project.projectKey) ? "Show in the Projects list" : "Hide from the Projects list") + '</button>'
-          + ((state.contextHub?.projects || []).some(isInternalHubProject) ? '<button class="secondary" type="button" data-global-context-internal>' + (projectListPrefs().showInternal === true ? "Hide" : "Show") + ' the internal Hub folder</button>' : '')
-          + '<button class="secondary" type="button" data-global-context-project-graph>Open project graph</button>'
-        : '')
+    ? (target.kind === "project" ? '<button class="secondary" type="button" data-global-context-review>To review</button>' : '')
+      + '<button class="secondary" type="button" data-global-context-open-project>Open project</button>'
+      + '<button class="secondary" type="button" data-global-context-open-workspace>Open in new workspace</button>'
+      + (target.kind === "project" ? '<button class="secondary" type="button" data-global-context-project-graph>Open project graph</button>' : '')
       + (target.kind === "file" ? '<button class="secondary" type="button" data-global-context-local-graph>Open local graph</button>' : '')
-      + (project && (target.kind === "file" || target.kind === "folder") ? '<button class="secondary" type="button" data-global-context-pin>Pin to project page</button>' : '')
+      + sep
       + '<button class="secondary" type="button" data-global-context-health title="Review configuration, documentation, hook, and review-safety issues for this project">View Context health</button>'
       + '<button class="secondary" type="button" data-global-context-startup title="Show the agent instructions, skills, and hooks active for this project">View startup environment</button>'
       + (target.kind === "folder" ? '<button class="secondary" type="button" data-global-context-inspect title="Resolve the exact instructions, skills, hooks, provider settings, and accepted documents for this folder">Inspect agent environment</button>' : '')
-      + (target.kind === "folder" ? '<button class="secondary" type="button" data-global-context-shared-skills>Link this skill location to shared…</button>' : '')
+      + sep
       + '<button class="secondary" type="button" data-global-context-notebook>Notebook…</button>'
       + '<button class="secondary" type="button" data-global-context-new-file>New file</button>'
       + '<button class="secondary" type="button" data-global-context-new-folder>New folder</button>'
-      + '<button class="secondary" type="button" data-global-context-open-project>Open project</button>'
-      + '<button class="secondary" type="button" data-global-context-open-workspace>Open in new workspace</button>'
-      + '<button class="secondary danger-action" type="button" data-global-context-delete>Delete</button>'
+      + sep
+      + (target.kind === "file" ? '<button class="secondary" type="button" data-global-context-watch>Watch this file</button>' : target.kind === "project" ? "" : '<button class="secondary" type="button" data-global-context-watch>Watch this folder…</button>')
+      + (folderReviews.length ? '<button class="secondary" type="button" data-global-context-snooze-reviews>Snooze reviews… <span class="context-menu-count">' + folderReviews.length + '</span></button>' : '')
+      + (project && (target.kind === "file" || target.kind === "folder") ? '<button class="secondary" type="button" data-global-context-pin>Pin to project page</button>' : '')
+      + (target.kind === "project"
+        ? '<button class="secondary" type="button" data-global-context-priority="top">Move project to top</button>'
+          + '<button class="secondary" type="button" data-global-context-priority="up">Move project up</button>'
+          + '<button class="secondary" type="button" data-global-context-priority="down">Move project down</button>'
+          + '<button class="secondary" type="button" data-global-context-manage-priority>Manage project priority…</button>'
+          + '<button class="secondary" type="button" data-global-context-hide>' + (projectListHidden().includes(project.projectKey) ? "Show in the Projects list" : "Hide from the Projects list") + '</button>'
+          + ((state.contextHub?.projects || []).some(isInternalHubProject) ? '<button class="secondary" type="button" data-global-context-internal>' + (projectListPrefs().showInternal === true ? "Hide" : "Show") + ' the internal Hub folder</button>' : '')
+          + (worktree?.trustOffered && !IS_HOSTED_HUB ? '<button class="secondary" type="button" data-global-context-trust>Trust the current versions…</button>' : '')
+        : '')
+      + (target.kind === "folder" ? '<button class="secondary" type="button" data-global-context-shared-skills>Link this skill location to shared…</button>' : '')
+      + sep
     : "";
   const folderDirectory = target.kind === "folder" ? normalizeUiPath(target.path) : parentDirectoryFromUiPath(target.path);
-  menu.innerHTML = '<div class="explorer-context-title"><span>Actions</span><code title="' + escapeHtml(absolutePath) + '">' + escapeHtml(absolutePath) + '</code></div>'
+  menu.innerHTML = '<button class="quiet-button explorer-context-close" type="button" data-global-context-close aria-label="Close">×</button><div class="explorer-context-title"><span>Actions</span><code title="' + escapeHtml(absolutePath) + '">' + escapeHtml(absolutePath) + '</code></div>'
     + '<div class="explorer-context-actions menu-actions" data-global-context-actions>'
-      + openAction + projectActions
+      + openAction + (openAction && projectActions ? sep : "") + projectActions
       + '<button class="secondary" type="button" data-global-context-copy>Copy path</button>'
+      + (projectActions ? sep + '<button class="secondary danger-action" type="button" data-global-context-delete>Delete</button>' : "")
     + '</div>'
     + (target.scope === "project" && project
       ? '<div class="explorer-context-form" data-global-context-new-file-form hidden>'
@@ -7107,6 +7118,7 @@ function renderGlobalExplorerContextMenu(x, y) {
     toggleGlobalExplorerContextFolder(target);
   });
   menu.querySelector("[data-global-context-copy]")?.addEventListener("click", () => copyGlobalExplorerContextPath(absolutePath));
+  menu.querySelector("[data-global-context-close]")?.addEventListener("click", hideExplorerContextMenu);
   menu.querySelector("[data-global-context-pin]")?.addEventListener("click", () => {
     hideExplorerContextMenu();
     loadProjectPage().then((page) => page?.pin(project, target)).catch((error) => setStatus(error.message));
@@ -8216,6 +8228,7 @@ function renderReviewFlowBar() {
       if (button) decideReviewFlow(button.dataset.reviewFlow).catch((error) => setStatus(error.message));
     });
     document.body.append(bar);
+    reviewScreen.reserve(bar);
   }
   bar.setAttribute("aria-label", item ? "Review in flow" : "Review this file");
   bar.toggleAttribute("data-solo", !item);
@@ -8966,7 +8979,7 @@ function renderContextHubProjectPicker() {
         ].filter(Boolean).join(" · ") || "no pending review";
         return '<button id="contextHubProjectPickerOption-' + index + '" class="context-hub-project-picker-option" type="button" role="option" aria-selected="' + String(selected) + '" data-active="' + String(active) + '" data-context-hub-project-picker-choice="' + escapeHtml(project.projectKey) + '" data-context-hub-project-picker-index="' + index + '"' + (state.sharedContextBusy ? ' disabled' : '') + '>'
           + '<span class="context-hub-project-picker-option-main"><span class="context-hub-project-picker-option-title"><strong>' + escapeHtml(project.title || project.id) + '</strong>' + contextHubProjectSourceBadges(project) + '</span><span class="context-hub-project-picker-option-location" title="' + escapeHtml(contextHubProjectPickerLocation(project)) + '">' + escapeHtml(contextHubProjectPickerLocation(project)) + '</span></span>'
-          + '<span class="context-hub-project-picker-option-meta">' + escapeHtml(meta) + (selected ? ' <span class="context-hub-project-picker-option-check" aria-hidden="true">✓</span>' : "") + '</span>'
+          + '<span class="context-hub-project-picker-option-meta"' + (meta.length > 40 ? ' title="' + escapeHtml(meta) + '"' : "") + '>' + escapeHtml(meta) + (selected ? ' <span class="context-hub-project-picker-option-check" aria-hidden="true">✓</span>' : "") + '</span>'
           + '</button>';
       })
     : null;
@@ -23002,9 +23015,9 @@ async function wireMermaidDocuments() {
   }
 }
 
-let visualDocumentStyles = null, visualDocumentStylesLoading = null;
+let visualDocumentStyles = null, visualDocumentStylesLoading = null, visualDocumentLinks = null;
 function loadVisualDocumentStyles() {
-  return visualDocumentStylesLoading ||= import("/assets/ui/visual-document-styles.mjs").then((module) => visualDocumentStyles = module.default, (error) => { visualDocumentStylesLoading = null; throw error; });
+  return visualDocumentStylesLoading ||= import("/assets/ui/visual-document-styles.mjs").then((module) => { visualDocumentLinks = module.inlineLinkedStyles; visualDocumentStyles = module.default; }, (error) => { visualDocumentStylesLoading = null; throw error; });
 }
 
 function contextRoomVisualDocumentStyles() {
@@ -23033,6 +23046,7 @@ function sanitizedHtmlPreviewDocument(source) {
       }
     }
   });
+  visualDocumentLinks?.(doc);
   const policy = doc.createElement("meta");
   policy.setAttribute("http-equiv", "Content-Security-Policy");
   policy.setAttribute("content", "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'; frame-src 'none'; connect-src 'none'");

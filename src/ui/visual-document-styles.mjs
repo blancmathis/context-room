@@ -425,3 +425,25 @@ export default function contextRoomVisualDocumentStyles(styles) {
     "@media (max-width: 480px) { .cr-flow { grid-template-columns: 1fr; } }",
   ].join("\n");
 }
+
+// Lot I: a page's relative stylesheets (<link rel="stylesheet" href="x.css">) are read from the project and
+// inlined, since the preview's policy loads no file. Missing ones answer exists:false; the page then stays plain.
+/* global api, state, IS_HOSTED_REVIEW, normalizedDocumentLinkPath, renderViewer, captureEditorViewState, restoreEditorViewState */
+const linked = new Map();
+export function inlineLinkedStyles(doc, filePath = state.selected) {
+  for (const link of doc.querySelectorAll("link[rel~=stylesheet]")) {
+    const href = link.getAttribute("href") || "";
+    const path = !IS_HOSTED_REVIEW && filePath && !/^(?:[a-z]+:|\/|#)/i.test(href) ? normalizedDocumentLinkPath(filePath, href) : "";
+    const known = path && linked.get(path);
+    if (path && (!known || Date.now() - known.at > 30_000)) {
+      linked.set(path, { at: Date.now(), css: known?.css ?? null });
+      api("/api/file?path=" + encodeURIComponent(path)).then((file) => file?.content || "", () => "").then((css) => {
+        linked.set(path, { at: Date.now(), css });
+        if (css !== (known?.css ?? null) && state.selected === filePath) { const view = captureEditorViewState(); renderViewer(); restoreEditorViewState(view); }
+      });
+    }
+    const css = known?.css;
+    if (css) { const style = doc.createElement("style"); style.textContent = css.replace(/<\/style/gi, "<\\/style"); link.replaceWith(style); }
+    else link.remove();
+  }
+}

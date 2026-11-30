@@ -111,8 +111,8 @@ test("@smoke local proposal review accepts a correction and rejects rendered HTM
     await expect(editor).toHaveValue(/Proposed guidance/);
     const blocks = dialog.getByRole("region", { name: "Block check" });
     await expect(blocks.getByRole("heading", { name: "This file: 1 removed · 1 new or rewritten · 1 identical" })).toBeVisible();
-    await expect(blocks.locator('[data-block-group="removed"] pre')).toHaveText("Accepted guidance.");
-    await expect(blocks.locator('[data-block-group="added"] pre')).toHaveText("Proposed guidance.");
+    await expect(blocks.locator('[data-block-group="removed"] .markdown-view')).toHaveText("Accepted guidance.");
+    await expect(blocks.locator('[data-block-group="added"] .markdown-view')).toHaveText("Proposed guidance.");
     await editor.fill("# Project guide\n\nHuman clarified guidance.\n");
     await checkDialogAccessibility(page);
     await page.screenshot({ path: testInfo.outputPath("local-review-correction.png"), fullPage: true });

@@ -31,7 +31,9 @@ html[data-reading-size] .external-review-doc.review-rendered { font-size: var(--
 .review-flow-gap { flex: 1 1 auto; }
 .review-flow-bar .review-flow-actions button { min-height: 48px; }
 .review-flow-busy { color: var(--muted); font-size: 12px; }
-body:has(.review-flow-bar:not([hidden])) :is(.external-review-doc, #docReader) { padding-bottom: 200px; }
+/* Lot I: the reading area ends above the card, so the card never covers text. */
+body:has(.review-flow-bar:not([hidden])) .review-workspace { box-sizing: border-box; padding-bottom: var(--review-card-space, 160px); }
+body:has(.review-flow-bar:not([hidden])) :is(.external-review-doc, #docReader) { padding-bottom: 24px; }
 /* In a flow the card decides: the banner keeps its sentence, not a second pair of buttons. */
 body:has(.review-flow-bar:not([hidden]) [data-review-flow="accept"]) [data-doc-review-banner] button { display: none; }
 @media (pointer: coarse) { .external-review-block-controls .external-choice { min-width: 44px; min-height: 44px; } }
@@ -192,5 +194,12 @@ export function createReviewScreen(app) {
       + '</div>';
   }
 
-  return { removeAsk: removeNewFileAsk, actions, document: documentMarkup, blocks: blocksMarkup, block: blockMarkup, flowBar };
+  // The space the card takes at the bottom of the screen, kept current when it grows or the window changes.
+  function reserve(bar) {
+    const set = () => document.body.style.setProperty("--review-card-space", (bar.hidden ? 0 : Math.ceil(innerHeight - bar.getBoundingClientRect().top + 8)) + "px");
+    new ResizeObserver(set).observe(bar);
+    addEventListener("resize", set);
+  }
+
+  return { reserve, removeAsk: removeNewFileAsk, actions, document: documentMarkup, blocks: blocksMarkup, block: blockMarkup, flowBar };
 }
