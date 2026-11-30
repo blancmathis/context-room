@@ -56,7 +56,7 @@ const DECIDED = {
 
 // What Reject does, by kind of review. It shows as the button hint.
 const REJECT_HINT = {
-  diff: "Reject the changes: the file goes back to its accepted text",
+  diff: "Reject the whole file: it goes back to its accepted text",
   new: "Reject this new file: it is removed",
   first: "Reject: the file needs changes. The file itself is not modified",
   version: "Reject this version of the file",
@@ -147,7 +147,7 @@ export function createReviewScreen(app) {
 
   function failuresMarkup(failures) {
     if (!failures.length) return "";
-    const line = (failure) => escapeHtml(failure.path) + ' · ' + escapeHtml(failure.message);
+    const line = (failure) => escapeHtml((failure.project ? failure.project + ' · ' : '') + failure.path) + ' · ' + escapeHtml(failure.message);
     if (failures.length === 1) return '<p class="review-flow-note" role="alert"><strong>Not saved</strong> ' + line(failures[0]) + '. It stays in the review queue.</p>';
     return '<details class="review-flow-note review-flow-failures" role="alert"><summary><strong>' + failures.length + ' not saved</strong> · they stay in the review queue</summary><ul>'
       + failures.map((failure) => '<li>' + line(failure) + '</li>').join("") + '</ul></details>';

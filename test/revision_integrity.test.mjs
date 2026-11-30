@@ -1261,12 +1261,33 @@ test("revert revalidates the pinned project root immediately before its claim", 
   assert.equal(fs.readFileSync(path.join(replacementRoot, relPath), "utf8"), changed);
 });
 
+// Lot R #1 (2026-11-30): the review base is the version the reviewer saw. The route refuses a
+// missing hash and a hash of another version; nothing is written either way.
+test("review baseline route requires the hash of the reviewed version", async (t) => {
+  const root = makeProject("review-baseline-hash");
+  const room = await startRoom(t, root);
+  const relPath = "docs/README.md";
+  const viewed = readMemoryFile(root, relPath).contentHash;
+  fs.writeFileSync(path.join(root, relPath), "# Written by an agent after the review\n");
+  const before = reviewControlTreeSnapshot(root);
+  const post = (body) => fetch(room.origin + "/api/docqa/review-baseline", { method: "POST", headers: ownerHeaders(room), body: JSON.stringify(body) });
+  const missing = await post({ path: relPath, note: "no hash" });
+  assert.equal(missing.status, 400);
+  assert.equal((await missing.json()).code, "review_revision_required");
+  const stale = await post({ path: relPath, note: "old hash", expectedContentHash: viewed });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).code, "review_revision_conflict");
+  assert.deepEqual(reviewControlTreeSnapshot(root), before);
+  const current = await post({ path: relPath, note: "current", expectedContentHash: readMemoryFile(root, relPath).contentHash });
+  assert.equal(current.status, 200, await current.clone().text());
+});
+
 test("review revalidates the pinned project root before publishing control state", () => {
   const root = makeProject("review-root-swap");
   const before = reviewControlTreeSnapshot(root);
   const { outcome, replacementRoot } = runRootSwapHttpMutation(root, {
     pathname: "/api/docqa/review-baseline",
-    body: { path: "docs/README.md", note: "must not reach a replacement root" },
+    body: { path: "docs/README.md", note: "must not reach a replacement root", expectedContentHash: readMemoryFile(root, "docs/README.md").contentHash },
   });
   const body = JSON.parse(outcome.text);
   assert.equal(outcome.status, 409, outcome.text);

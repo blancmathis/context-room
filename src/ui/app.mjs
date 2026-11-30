@@ -7780,7 +7780,7 @@ async function acceptReviewFlowItem(decision = "accept") {
   const change = activeExternalChange();
   if (change && change.path === state.selected) {
     const blocks = buildExternalReviewBlocks(externalReviewBaseContent(change), change.diskContent || "", change.reviewDecisions || {});
-    if (blocks.some((block) => block.kind === "change" && !block.decision)) await chooseAllExternalReviewBlocks(decision);
+    if (blocks.some((block) => block.kind === "change" && !block.decision)) await chooseAllExternalReviewBlocks(decision, decision === "reject");
     return;
   }
   const action = reviewActionForSelectedFile();
@@ -8058,6 +8058,11 @@ async function sendReviewFlowDecision(decision, together = false) {
   settleReviewFlowDecision(reviewFlowOutboxRecord(decision), failure);
 }
 
+// A failure belongs to one file of the flow (its item), not to a path: two projects can share one.
+function sameReviewFlowFile(entry, record) {
+  return entry.itemId && record.itemId ? entry.itemId === record.itemId : entry.path === record.path;
+}
+
 function settleReviewFlowDecision(record, failure) {
   removeReviewFlowOutbox(record.requestId);
   if (failure) setStatus("Not saved · " + record.path + " · " + failure);
@@ -8065,11 +8070,13 @@ function settleReviewFlowDecision(record, failure) {
   if (!flow || (record.flowStartedAt && flow.startedAt !== record.flowStartedAt) || !(record.itemId in (flow.results || {}))) return false;
   if (failure) {
     flow.results[record.itemId] = "failed";
-    flow.failures = [...(flow.failures || []).filter((entry) => entry.path !== record.path), { path: record.path, message: failure }];
+    const item = flow.items.find((entry) => entry.id === record.itemId);
+    const project = new Set(flow.items.map((entry) => entry.projectId)).size > 1 ? item?.projectTitle || "" : "";
+    flow.failures = [...(flow.failures || []).filter((entry) => !sameReviewFlowFile(entry, record)), { itemId: record.itemId, project, path: record.path, message: failure }];
   } else {
     flow.results[record.itemId] = record.status === "verified" ? "accepted" : "changes";
     // A file decided again after "Previous" no longer shows its first failure.
-    if (flow.failures?.length) flow.failures = flow.failures.filter((entry) => entry.path !== record.path);
+    if (flow.failures?.length) flow.failures = flow.failures.filter((entry) => !sameReviewFlowFile(entry, record));
   }
   saveReviewFlow();
   renderReviewFlowBar();
@@ -8177,7 +8184,8 @@ function closeReviewFlow() {
 function reviewFlowCounts(flow) {
   const counts = { accepted: 0, changes: 0, rejected: 0, later: 0, saving: 0, failed: 0 };
   for (const result of Object.values(flow.results || {})) if (result in counts) counts[result] += 1;
-  return { ...counts, open: Math.max(0, flow.items.length - flow.index) };
+  // After Previous, a decided file is not « not reached »: count the files without a result.
+  return { ...counts, open: flow.items.filter((item) => !flow.results?.[item.id]).length };
 }
 
 // Every Hub refresh re-renders the review flow. Rewriting identical markup
@@ -17757,6 +17765,8 @@ function initialReviewNoticeForSelectedFile() {
 
 function nextReviewActionForSelectedFile() {
   if (!state.selected || state.reviewModePath !== state.selected) return null;
+  // In a flow, the card at the bottom is the only navigation.
+  if (reviewFlowShownItem()) return null;
   return nextReviewItemForManualAdvance() ? { label: "Next review" } : null;
 }
 
@@ -21676,7 +21686,7 @@ async function applyReviewDecision(path, status, options = {}) {
   } catch (error) {
     if (error.code !== "review_revision_conflict") throw error;
     state.docqa = await api("/api/docqa");
-    renderHome();
+    if (state.page === "hub") renderContextRoomGlobalReviewQueue();
     setStatus("Review blocked · a newer version is waiting");
     return;
   }
@@ -23636,7 +23646,7 @@ function requestAllExternalReviewBlocksDecision(decision) {
   const blocks = buildExternalReviewBlocks(externalReviewBaseContent(change), change.diskContent || "", change.reviewDecisions || {});
   const pending = blocks.filter((block) => block.kind === "change" && !block.decision).length;
   if (!pending) return;
-  chooseAllExternalReviewBlocks(decision).catch((error) => setStatus(error.message));
+  chooseAllExternalReviewBlocks(decision, decision === "reject").catch((error) => setStatus(error.message));
 }
 
 function wireExternalReviewJumpButtons(root = document) {
@@ -24059,12 +24069,13 @@ async function chooseExternalReviewBlock(decision, blockId) {
   }
 }
 
-async function chooseAllExternalReviewBlocks(decision) {
+// whole: the card's Reject. It rejects every block, also those marked OK: the file goes back.
+async function chooseAllExternalReviewBlocks(decision, whole = false) {
   const change = activeExternalChange();
   if (!change || (decision !== "accept" && decision !== "reject")) return;
   const previousDecisions = { ...(change.reviewDecisions || {}) };
   const currentBlocks = buildExternalReviewBlocks(externalReviewBaseContent(change), change.diskContent || "", change.reviewDecisions || {});
-  const pendingBlocks = currentBlocks.filter((block) => block.kind === "change" && !block.decision);
+  const pendingBlocks = currentBlocks.filter((block) => block.kind === "change" && (whole ? block.decision !== decision : !block.decision));
   if (!pendingBlocks.length) return;
   const anchorBlockId = closestExternalReviewChangeBlockId() || pendingBlocks[0].id;
   const viewState = captureEditorViewState({ anchorBlockId });
@@ -24201,7 +24212,7 @@ async function saveExternalReviewDecision(blocks, viewState) {
     return;
   }
   if (change.source === "review" && change.changeKind === "deleted" && merged.length === 0) {
-    await recordSelectedReviewBaseline(change.path, "inline review applied");
+    await recordSelectedReviewBaseline(change.path, "inline review applied", change.diskHash);
     resetConflictState();
     resetExternalChangeState({ discardReview: true });
     state.diffCollapsed = true;
@@ -24225,7 +24236,7 @@ async function saveExternalReviewDecision(blocks, viewState) {
     ? { contentHash: change.diskHash || state.savedHash, backupPath: "" }
     : await writeSelectedDiskFile(merged, change.path);
   const shouldRecordReviewBaseline = change.source === "review" || change.source === "disk";
-  if (shouldRecordReviewBaseline) await recordSelectedReviewBaseline(change.path, "inline review applied");
+  if (shouldRecordReviewBaseline) await recordSelectedReviewBaseline(change.path, "inline review applied", result.contentHash);
   resetConflictState();
   resetExternalChangeState(change.source === "review" ? { discardReview: true } : {});
   // Returning from inline review should keep the reader in the document, not open the Git diff panel.
@@ -25598,14 +25609,15 @@ async function readSelectedReviewBase(path = state.selected) {
   return api("/api/file/review-base?path=" + encodeURIComponent(path));
 }
 
-async function recordSelectedReviewBaseline(path = state.selected, note = "") {
+// expectedContentHash: the version the human decided on. A newer write is refused (409).
+async function recordSelectedReviewBaseline(path = state.selected, note = "", expectedContentHash = "") {
   const startupReviewPath = selectedStartupContextReviewPath(path);
   if (!path || (state.selectedStartupContext && !startupReviewPath) || (state.selectedReadOnly && !startupReviewPath)) return null;
   const reviewPath = startupReviewPath || path;
   return api("/api/docqa/review-baseline", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ path: reviewPath, note }),
+    body: JSON.stringify({ path: reviewPath, note, expectedContentHash }),
   });
 }
 
@@ -27221,6 +27233,8 @@ document.addEventListener("keydown", (event) => {
   const bar = el("reviewFlowBar");
   if (!action || !bar || bar.hidden || bar.hasAttribute("data-solo")) return;
   if (event.target.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true'], .cm-editor")) return;
+  // Nothing is decided behind a dialog.
+  if ([...document.querySelectorAll("dialog[open], [aria-modal='true']")].some((node) => node.getClientRects().length)) return;
   event.preventDefault();
   if (event.repeat) return;
   decideReviewFlow(action).catch((error) => setStatus(error.message));

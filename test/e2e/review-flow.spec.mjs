@@ -168,7 +168,8 @@ test('@smoke review flow decision sent on pagehide that does not land is visible
 
     await expect.poll(async () => Object.values(await flowResults(page)).filter((result) => result !== 'later'), { timeout: 30_000 }).toEqual(['failed']);
     const failures = await page.evaluate((key) => JSON.parse(window.sessionStorage.getItem(key)).failures, REVIEW_FLOW_KEY);
-    expect(failures).toEqual([{ path: 'docs/runbook.md', message: 'a newer version is waiting' }]);
+    // Lot R: a failure names its flow item, and its project when the flow spans several.
+    expect(failures).toEqual([{ itemId: expect.stringMatching(/:file:docs\/runbook\.md$/), project: 'Beacon', path: 'docs/runbook.md', message: 'a newer version is waiting' }]);
   } finally {
     fs.writeFileSync(runbook, before);
   }
