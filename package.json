@@ -34,6 +34,7 @@
     "test:ux-smoke": "playwright test --grep @smoke",
     "test:a11y": "playwright test --grep @a11y",
     "test:ux-soak": "playwright test --project=chromium-desktop --grep @soak",
+    "test:daily": "playwright test --project=chromium-desktop --grep @daily",
     "test:perf": "playwright test --project=chromium-desktop --grep @perf",
     "test:layout": "node scripts/audit-layout-css.mjs && playwright test --grep @layout",
     "audit:layout": "node scripts/audit-layout-css.mjs --json && CONTEXT_ROOM_LAYOUT_REPORT=1 playwright test --grep @layout",

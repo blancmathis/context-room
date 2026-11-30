@@ -70,12 +70,13 @@ const prWorkflow = parse(readFileSync(".github/workflows/pr.yml", "utf8"));
 test("pull requests run the fast gate; the full matrix runs on main, nightly and on demand", () => {
   assert.deepEqual(Object.keys(workflow.on).sort(), ["push", "schedule", "workflow_dispatch"]);
   assert.deepEqual(workflow.on.push.branches, ["main"]);
-  assert.deepEqual(prWorkflow.on, { pull_request: { branches: ["main"] } });
+  assert.deepEqual(prWorkflow.on, { pull_request: { branches: ["main"] }, workflow_dispatch: null });
   assert.deepEqual(prWorkflow.concurrency, { group: "ci-${{ github.ref }}", "cancel-in-progress": true });
   assert.deepEqual(prWorkflow.permissions, {});
   assert.deepEqual(prWorkflow.jobs.unit.strategy.matrix.shard, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   assert.ok(prWorkflow.jobs.unit.steps.some((step) => step.run === "npm test -- --shard=${{ matrix.shard }}/12"));
   assert.ok(prWorkflow.jobs.browser.steps.some((step) => step.run === "npm run test:perf"));
+  assert.ok(prWorkflow.jobs.browser.steps.some((step) => step.run === "npm run test:daily"));
   assert.equal(prWorkflow.jobs.gate.name, "PR gate");
   assert.deepEqual(prWorkflow.jobs.gate.needs, ["unit", "browser"]);
   assert.equal(prWorkflow.jobs.gate.if, "always()");

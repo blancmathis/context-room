@@ -42,7 +42,7 @@ async function startFlow(page) {
 }
 
 // Only "Later" and "Stop" here: the fixture is shared, so this test must not decide any review.
-test('@smoke review flow walks pending files across projects and ends with a summary', async ({ page }) => {
+test('@smoke @daily review flow walks pending files across projects and ends with a summary', async ({ page }) => {
   const data = fixture();
   await page.goto(`${data.origin}/?hub=1&view=hub`);
   await startFlow(page);
