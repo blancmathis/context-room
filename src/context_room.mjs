@@ -178,7 +178,7 @@ import {
   createCodexPromptCenterProvider,
 } from "./codex_prompt_center.mjs";
 import {
-  HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY,
+  HUMAN_REVIEW_DECISION_POLICY,
   authorizeOwnerTrustedState,
   authorizeOwnerReviewScope,
   createTerminalDecisionChallengeStore,
@@ -15121,7 +15121,7 @@ Use \`context-room docs search "<query>"\` and \`context-room docs read <path#se
 
 Use \`context-room changes begin --scope local|shared\` to prepare an isolated proposal. Edit only its returned editRoot, inspect it with \`changes status\`, then submit with \`changes submit\`. The accepted originals remain unchanged until the human accepts. Consult the relevant \`capabilities\` section for exact options.
 
-Context Room never scans the computer for worktrees. Register a location explicitly with \`context-room project register\` when requested. Agents never accept, reject, or verify file reviews, and they never write directly to shared \`main\`. ${HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.instruction}
+Context Room never scans the computer for worktrees. Register a location explicitly with \`context-room project register\` when requested. Agents never accept, reject, or verify file reviews, and they never write directly to shared \`main\`. ${HUMAN_REVIEW_DECISION_POLICY.instruction}
 
 ## Set Up This Repository
 
@@ -27494,7 +27494,7 @@ export function renderAppHtml({ codexPromptMutationNonce = "", ownerMutationNonc
     DEFAULT_CODEX_REFERENCE_SHORTCUT,
     WATCH_RULE_MODES,
     WATCH_RULE_MODE_OPTIONS,
-    HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY
+    HUMAN_REVIEW_DECISION_POLICY
   });
 }
 

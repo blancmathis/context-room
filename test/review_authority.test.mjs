@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 
 import {
-  HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY,
+  HUMAN_REVIEW_DECISION_POLICY,
   authorizeOwnerReviewScope,
   authorizeOwnerTrustedState,
   effectiveOwnerReviewScope,
@@ -101,16 +101,18 @@ test("verified acceptance flashes are allowlisted, opaque, expiring, and one-sho
   );
 });
 
-test("agent review authority reserves double confirmation for batch and terminal proposal decisions", () => {
-  assert.equal(HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.confirmationsRequired, 2);
-  assert.deepEqual(HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.appliesTo, ["multi-file-batch", "proposal-terminal"]);
-  assert.equal(HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.singleFileDecision, "direct-human-ui");
-  assert.match(HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.instruction, /batch/i);
-  assert.match(HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.instruction, /proposal/i);
-  assert.match(HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.instruction, /after the first yes/i);
-  assert.match(HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.instruction, /restate the exact action, project, proposal or file scope, and effects/i);
-  assert.match(HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.instruction, /second separate, unambiguous yes/i);
-  assert.match(HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.mutationRule, /do nothing/i);
+test("an agent never decides a review, not even a batch or a proposal after the user says yes", () => {
+  assert.equal(HUMAN_REVIEW_DECISION_POLICY.agentMayDecide, false);
+  assert.equal(HUMAN_REVIEW_DECISION_POLICY.decidedBy, "human-ui");
+  assert.deepEqual(HUMAN_REVIEW_DECISION_POLICY.appliesTo, ["single-file", "multi-file-batch", "proposal-terminal", "trust-current"]);
+  assert.ok(HUMAN_REVIEW_DECISION_POLICY.agentMay.includes("watch-add"));
+  assert.ok(HUMAN_REVIEW_DECISION_POLICY.agentMay.includes("hide-project"));
+  assert.equal("confirmationsRequired" in HUMAN_REVIEW_DECISION_POLICY, false);
+  assert.match(HUMAN_REVIEW_DECISION_POLICY.instruction, /never accepts, rejects, verifies, trusts, or finalizes/i);
+  assert.match(HUMAN_REVIEW_DECISION_POLICY.instruction, /batch/i);
+  assert.match(HUMAN_REVIEW_DECISION_POLICY.instruction, /proposal/i);
+  assert.match(HUMAN_REVIEW_DECISION_POLICY.instruction, /even when the user says yes/i);
+  assert.doesNotMatch(HUMAN_REVIEW_DECISION_POLICY.instruction, /first yes|second|twice|confirm/i);
 });
 
 function fixture(t) {

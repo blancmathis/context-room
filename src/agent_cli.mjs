@@ -138,7 +138,7 @@ import {
   stableCliPlanId,
 } from "./cli_contract.mjs";
 import { appendContextRoomEvent } from "./event_journal.mjs";
-import { HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY } from "./review_authority.mjs";
+import { HUMAN_REVIEW_DECISION_POLICY } from "./review_authority.mjs";
 import { buildContextInventory, createContextInventoryReaders } from "./context_inventory.mjs";
 import {
   buildContextGraph,
@@ -168,7 +168,7 @@ const DOCUMENT_EXTENSIONS = new Set([".md", ".mdx", ".html", ".htm", ".txt", ".c
 const PROVIDERS = new Set(["auto", "codex", "claude-code", "opencode", "all"]);
 
 function humanReviewOwnershipText(prefix = "Review decisions stay human-owned.") {
-  return `${prefix} ${HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.instruction}`;
+  return `${prefix} ${HUMAN_REVIEW_DECISION_POLICY.instruction}`;
 }
 
 function stablePath(value) {
@@ -1358,7 +1358,7 @@ function publicReviewReport(report) {
       dependencyChanges: item.dependencyChanges || [],
     })),
     humanOwned: true,
-    humanDecisionPolicy: HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY,
+    humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY,
   };
 }
 
@@ -1442,7 +1442,7 @@ export function buildAgentPrepare(target, { task = "", sessionId = "", provider 
         accepted: (documentation.results || []).filter((item) => item.source !== "session-proposal"),
         pendingSession: proposals.map((proposal) => ({ source: "session-proposal", ...proposal })),
       },
-      review: { summary: review.summary, items: review.queue.slice(0, 20), humanOwned: true, humanDecisionPolicy: HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY },
+      review: { summary: review.summary, items: review.queue.slice(0, 20), humanOwned: true, humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY },
       proposals,
       health: { issues: doctor.issues.length, critical: doctor.issues.filter((item) => item.severity === "critical").length, high: doctor.issues.filter((item) => item.severity === "high").length, items: doctor.issues.slice(0, 20) },
     },
@@ -1504,7 +1504,7 @@ export function buildSharedOnlyAgentPrepare({ repository, projectId, task = "", 
       sessionId: String(sessionId || ""),
       environment: { selectedProvider: normalizedProvider(provider), localEnvironment: "unavailable", instructions: [], skills: [], hooks: [], summary: { instructions: 0, skills: 0, hooks: 0, inactive: 0 } },
       documentation: { query: String(task || ""), revision: accepted.revision, accepted: accepted.results || [], pendingSession: pending.results || [] },
-      review: { summary: null, items: [], humanOwned: true, humanDecisionPolicy: HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY, unavailable: "A local registered location is required to inspect file reviews." },
+      review: { summary: null, items: [], humanOwned: true, humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY, unavailable: "A local registered location is required to inspect file reviews." },
       proposals: [],
       health: { issues: 0, critical: 0, high: 0, items: [], unavailable: "A local registered location is required to calculate Context Health." },
     },
@@ -1666,7 +1666,7 @@ export function planAgentHandoff(target, { task = "", description = "", sessionI
     ].filter(Boolean),
     untouched: changes.local.filter((item) => item.category !== "local-review").map((item) => ({ path: item.path, reason: item.category })),
     humanOwned: humanReviewOwnershipText("Each file review must still be accepted or rejected by a human."),
-    humanDecisionPolicy: HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY,
+    humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY,
   };
 }
 
@@ -1704,7 +1704,7 @@ export function applyAgentHandoff(target, { planId, task = "", description = "",
     published,
     localReviews: current.changes.local.filter((item) => item.category === "local-review").map((item) => item.path),
     humanOwned: humanReviewOwnershipText("Only the human can accept or reject these file reviews."),
-    humanDecisionPolicy: HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY,
+    humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY,
   };
   writeOperationReceipt(operationId, receipt);
   for (const reviewPath of receipt.localReviews) {
@@ -1906,7 +1906,7 @@ export function createDocumentationChange(target, { task = "", document = "", sc
           instruction: humanReviewOwnershipText("Edit documentation in this isolated folder, then submit the change. Originals remain unchanged until human acceptance."),
         },
     humanOwned: humanReviewOwnershipText("Only a human can accept or reject the resulting file reviews."),
-    humanDecisionPolicy: HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY,
+    humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY,
   };
   writePrivateState(privateStatePath("documentation-changes", changeId), handle);
   return handle;
@@ -1987,7 +1987,7 @@ function sharedDocumentationProposalHandle(target, workspace) {
       instruction: humanReviewOwnershipText("Edit the documentation in this worktree. Context Room keeps acceptance or rejection in the human review UI."),
     },
     humanOwned: humanReviewOwnershipText("Only a human can accept or reject the resulting file reviews."),
-    humanDecisionPolicy: HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY,
+    humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY,
   };
   writePrivateState(privateStatePath("documentation-changes", changeId), handle);
   return handle;
@@ -2343,7 +2343,7 @@ export function publishDocumentationChange(changeId, { summary = "", description
       localReviews: submitted.changes.map((item) => ({ path: item.path, status: item.kind })),
       documentation: { findings: localProposalDocumentChecks(handle.sourceRoot, submitted.id) },
       humanOwned: humanReviewOwnershipText("Each resulting file review remains pending until a human accepts or rejects it."),
-      humanDecisionPolicy: HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY,
+      humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY,
     };
   } else {
     const target = {
@@ -2359,7 +2359,7 @@ export function publishDocumentationChange(changeId, { summary = "", description
       localReviews: changes.local.filter((item) => item.category === "local-review").map((item) => ({ path: item.path, status: item.status })),
       untouched: changes.local.filter((item) => item.category !== "local-review").map((item) => ({ path: item.path, reason: item.category })),
       humanOwned: humanReviewOwnershipText("Each resulting file review remains pending until a human accepts or rejects it."),
-      humanDecisionPolicy: HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY,
+      humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY,
     };
   }
   const published = {
@@ -2847,16 +2847,16 @@ export function renderAgentCliHuman(command, payload) {
         ...(data.sections || []).map((section) => `  ${section.id} — ${section.summary}\n    ${section.inspect}`),
         "",
         "Human only: accept or reject file reviews.",
-        HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.instruction,
+        HUMAN_REVIEW_DECISION_POLICY.instruction,
       ].join("\n") + "\n";
     }
     if (["section", "namespace", "profile"].includes(data.view)) {
       const title = data.section?.id || data.namespace || data.profile || "Capabilities";
-      return `${title}\n` + (data.commands || []).map((entry) => `  ${entry.path} — ${entry.summary}`).join("\n") + `\n\nHuman review decisions\n  ${HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.instruction}\n`;
+      return `${title}\n` + (data.commands || []).map((entry) => `  ${entry.path} — ${entry.summary}`).join("\n") + `\n\nHuman review decisions\n  ${HUMAN_REVIEW_DECISION_POLICY.instruction}\n`;
     }
     if (data.view === "command" && data.commands?.[0]) {
       const entry = data.commands[0];
-      return `${entry.path}\n${entry.summary}\n\nUsage\n  ${entry.usage}\n\nHuman review decisions\n  ${HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.instruction}\n`;
+      return `${entry.path}\n${entry.summary}\n\nUsage\n  ${entry.usage}\n\nHuman review decisions\n  ${HUMAN_REVIEW_DECISION_POLICY.instruction}\n`;
     }
   }
   if (command === "backup" || command === "restore") {
@@ -2911,7 +2911,7 @@ export function renderAgentCliHuman(command, payload) {
   if (command === "docs.map") return data.proposal
     ? `${data.proposal.changed ? data.proposal.dryRun ? "Would update" : `Proposed ${data.proposal.proposalId} for` : "Already current:"} ${data.proposal.target} (${data.documents} documents, ≈${data.estimatedTokens} tokens)\n`
     : String(data.markdown || "");
-  if (command === "review.list") return `${data.queue.length} file review${data.queue.length === 1 ? "" : "s"} awaiting a human decision\n` + data.queue.map((item) => `- ${item.reason} ${item.path}`).join("\n") + `\n\n${HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.instruction}\n`;
+  if (command === "review.list") return `${data.queue.length} file review${data.queue.length === 1 ? "" : "s"} awaiting a human decision\n` + data.queue.map((item) => `- ${item.reason} ${item.path}`).join("\n") + `\n\n${HUMAN_REVIEW_DECISION_POLICY.instruction}\n`;
   if (command === "docs.drift") return (data.documents || []).map((item) => `${item.status === "unknown" ? "—" : item.status === "changed" ? "changed" : "ok"}  ${item.path}: ${item.message}`).join("\n") + "\n";
   if (command === "context.usage") {
     const row = (item) => `  ${item.uses}× ${item.name || item.path}`;

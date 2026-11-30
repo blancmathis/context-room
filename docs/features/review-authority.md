@@ -36,18 +36,13 @@ Saving a human correction through the document editor accepts that exact correct
 
 Pending changes never expire by default. A human may request one-time rejection by age/project, or explicitly enable the same rule in the cleanup dialog. The stored rule is signed owner authority and is not an ordinary agent setting. Applying it performs real rejection with per-item receipts; unavailable, changed or conflicted revisions remain pending with an error.
 
-## Agent confirmation protocol
+## Agents never decide
 
-Before an agent performs a multi-file review mutation or assists with a terminal proposal action:
+An agent never accepts, rejects, verifies, trusts, or finalizes a file review, a multi-file batch, or a Shared proposal. A yes from the user does not change this (Mathis, 2026-11-30): the goal is that a human checks. The agent prepares the change, then points the user to the review in the Context Room UI.
 
-1. it asks whether the user wants the exact action;
-2. after the first affirmative answer, it restates the exact project, repository, proposal or file set, and effects;
-3. it asks again;
-4. it does nothing unless the user gives a second separate, unambiguous affirmative answer.
+Agents keep the rest: prepare changes, add watched files, hide projects, annotate. The CLI has no decision command; `capabilities` and every review payload carry `humanDecisionPolicy.agentMayDecide: false`.
 
-Confirmations do not transfer to another action, scope, proposal head, or retry.
-
-This is a behavioral authority rule. The command surface reinforces it by withholding terminal commands, but the runtime cannot prove the semantic content of a conversation.
+This is a behavioral authority rule. The command surface reinforces it by withholding decision commands, and terminal HTTP decisions require the owner nonce of the open UI page. The runtime cannot prove physical human presence against same-user automation.
 
 ## Owner-authorized scope
 

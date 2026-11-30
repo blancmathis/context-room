@@ -54,7 +54,7 @@ Accepted local content, accepted Shared main, proposals, targets, and historical
 
 ### Human authority is terminal
 
-Humans accept or reject files and Shared proposals. Agent-facing commands do not expose terminal review decisions. Agent assistance for a multi-file or terminal proposal action requires two separate explicit confirmations for the exact action and scope.
+Humans accept or reject files and Shared proposals. Agent-facing commands do not expose terminal review decisions. An agent never makes a review decision, not for a batch nor a proposal, even with the user's yes: the goal is that a human checks.
 
 ### Shared truth is reviewable Git truth
 

@@ -13,7 +13,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
   DEFAULT_CODEX_REFERENCE_SHORTCUT,
   WATCH_RULE_MODES,
   WATCH_RULE_MODE_OPTIONS,
-  HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY
+  HUMAN_REVIEW_DECISION_POLICY
 }) {
   const hosted = profile !== "local";
   return String.raw`<!doctype html>
@@ -4312,7 +4312,7 @@ const DEFAULT_CODEX_REFERENCE_SHORTCUT = "${DEFAULT_CODEX_REFERENCE_SHORTCUT}";
 const DEFAULT_COMPUTER_EXPLORER_ROOT = "";
 const WATCH_RULE_MODES = ${JSON.stringify(WATCH_RULE_MODES)};
 const WATCH_RULE_MODE_OPTIONS = ${JSON.stringify(WATCH_RULE_MODE_OPTIONS)};
-const HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY = ${JSON.stringify(HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY)};
+const HUMAN_REVIEW_DECISION_POLICY = ${JSON.stringify(HUMAN_REVIEW_DECISION_POLICY)};
 const CONTEXT_HEALTH_STATUS_OPTIONS = [{ id: "open", label: "Open" }, { id: "all", label: "Open + OK" }, { id: "acknowledged", label: "OK only" }];
 const CONTEXT_HEALTH_SEVERITY_OPTIONS = [{ id: "triggered", label: "Triggered" }, { id: "all", label: "All severities" }, { id: "critical", label: "Critical" }, { id: "high", label: "High" }, { id: "medium", label: "Medium" }, { id: "low", label: "Low" }];
 const CONTEXT_HEALTH_CATEGORY_OPTIONS = [{ id: "all", label: "All areas" }, { id: "configuration", label: "Configuration" }, { id: "documentation", label: "Documentation" }, { id: "references", label: "References" }, { id: "review", label: "Review safety" }, { id: "startup", label: "Startup context" }, { id: "hooks", label: "Hooks" }];
@@ -4333,7 +4333,7 @@ const SETTINGS_SECTION_ALIASES = {
   hub: "project",
   "codex-prompts": "advanced-extensions",
 };
-const AGENT_CLI_HANDOFF_PROMPT = "Use context-room docs search and docs read for accepted documentation. Resume readerToken with --reader to receive changes to documents already read. Use changes list, changes begin --scope local|shared, changes status, and changes submit for isolated proposals. Edit only the returned editRoot. Consult the relevant capabilities section for other operations. Never write directly to Shared main. " + HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.instruction;
+const AGENT_CLI_HANDOFF_PROMPT = "Use context-room docs search and docs read for accepted documentation. Resume readerToken with --reader to receive changes to documents already read. Use changes list, changes begin --scope local|shared, changes status, and changes submit for isolated proposals. Edit only the returned editRoot. Consult the relevant capabilities section for other operations. Never write directly to Shared main. " + HUMAN_REVIEW_DECISION_POLICY.instruction;
 const SETTINGS_DISCLOSURE_IDS = ["project-shared-explainer", "project-shared-repositories", "project-shared-connection", "review-agent-cli", "review-documents", "review-protection", "startup-context", "startup-skills", "startup-hooks", "shared-how", "shared-providers", "shared-collections", "shared-destinations", "shared-instructions-how", "shared-instructions-collections", "shared-instructions-assign", "shared-instructions-import", "connected-devices", "appearance-theme", "appearance-explorer", "appearance-sounds", "appearance-shortcuts", "templates-list", "hub-project-priority", "hub-sections", "codex-prompts-editor"];
 const SETTINGS_DISCLOSURE_DEFAULTS = {
   "project-shared-explainer": false,
@@ -17977,7 +17977,7 @@ function renderAgentCliGuide() {
         + '<li>Inspect the complete advanced command contract only when it is needed.</li>'
       + '</ul></section>'
       + '<section><h4>What remains human-owned</h4><ul>'
-        + '<li>Accepting or rejecting each file awaiting review through direct human controls. Multi-file batches and whole-proposal acceptance or rejection keep the double-confirmation checkpoint. Once every file is reviewed, the human explicitly puts the selected result on main or rejects the exact proposal.</li>'
+        + '<li>Accepting or rejecting each file awaiting review through direct human controls. An agent never makes these decisions. Once every file is reviewed, the human explicitly puts the selected result on main or rejects the exact proposal.</li>'
       + '</ul></section>'
     + '</div>'
     + '<details class="agent-cli-more">'
@@ -18814,7 +18814,7 @@ function renderSharedContextHelpDialog() {
     + '</div><div class="shared-context-help-note"><strong>Hooks stay local</strong><span>Executable hooks are never distributed as shared resources. Context Room keeps them on the machine or inside the local project for safety.</span></div></section>'
     + '<section class="shared-context-help-section"><h3>How changes become accepted</h3><div class="shared-context-help-flow">'
     + '<div class="shared-context-help-step"><strong>Open an edit</strong><span>An agent or teammate works on a separate Git proposal branch and worktree.</span></div>'
-    + '<div class="shared-context-help-step"><strong>Review each file</strong><span>The proposal stays outside effective context while a human accepts or rejects its files. An operating agent must ask twice, restating the exact action, scope, and effects before the second separate confirmation.</span></div>'
+    + '<div class="shared-context-help-step"><strong>Review each file</strong><span>The proposal stays outside effective context while a human accepts or rejects its files. An agent never decides, even when asked.</span></div>'
     + '<div class="shared-context-help-step"><strong>Update the default branch</strong><span>After all required decisions, the proposal is finalized and the accepted branch becomes the new truth.</span></div>'
     + '</div></section>'
     + '<section class="shared-context-help-section"><h3>How Context Room recognizes the shared components</h3><p>The accepted repository declares its own structure. Context Room reads its manifest and mappings instead of guessing from arbitrary folders.</p><div class="shared-context-help-grid">'
@@ -19273,7 +19273,7 @@ function renderSettingsPanel() {
   const agentCliGuideDisclosure = renderSettingsDisclosure({ id: "review-agent-cli", title: "Agent CLI guide", copy: "Learn what agents can do and copy a ready-to-send instruction.", status: "Ready to share", scope: "All rooms", body: renderAgentCliGuide() });
   const reviewCleanupDisclosure = renderSettingsDisclosure({ id: "review-cleanup", title: "Older changes", copy: "Keep pending changes indefinitely, refuse a selection, or enable automatic refusal.", scope: "Human", body: '<button type="button" class="secondary" data-review-cleanup>Manage review cleanup</button>' });
   const snoozedReviewDisclosure = renderSettingsDisclosure({ id: "review-snoozed", title: "Snoozed reviews", copy: "Find pending reviews hidden from Home until their chosen return time.", status: contextRoomSnoozedReviews().length + " snoozed", scope: "Device", body: renderSnoozedReviewSettings() });
-  const globalReviewBody = '<div class="settings-concept"><strong>Review stays human-owned.</strong><p>Your agent retrieves accepted documentation with <code>ask</code>. <code>edit</code> prepares a shared proposal worktree. <code>capabilities</code> is only a static command inventory and never chooses an operation. Human file decisions remain yours. An operating agent must ask once, restate the exact action, scope, and effects after the first yes, ask again, and do nothing without a second separate, unambiguous yes.</p><p>Home combines review work from every registered project. Each watched document stays in review until a person verifies its current content; proposals remain grouped shared reviews.</p></div><div class="settings-disclosure-list">'
+  const globalReviewBody = '<div class="settings-concept"><strong>Review stays human-owned.</strong><p>Your agent retrieves accepted documentation with <code>ask</code>. <code>edit</code> prepares a shared proposal worktree. <code>capabilities</code> is only a static command inventory and never chooses an operation. Human file decisions remain yours. An agent never decides a review, even when asked.</p><p>Home combines review work from every registered project. Each watched document stays in review until a person verifies its current content; proposals remain grouped shared reviews.</p></div><div class="settings-disclosure-list">'
     + reviewCleanupDisclosure + agentCliGuideDisclosure
     + snoozedReviewDisclosure
     + renderSettingsDisclosure({ id: "review-documents", title: "Documents to review", copy: "See the aggregate queue, then select one project to choose its watched documents.", status: nounCount(globalReviewCounts.local, "local files"), scope: "All projects", body: renderGlobalProjectSettingsGate("Watched documents and folder modes") })
@@ -25501,10 +25501,10 @@ function showContextHubCreateSharedDocumentDialog(button) {
 }
 
 function showHumanReviewDecisionDialog({ title, body, confirmLabel = "Confirm", confirmPendingLabel = "Working…", confirmVariant = "danger", additionalAcknowledgement = "", onConfirm }) {
-  const checkboxLabel = "If an agent is operating, the user separately confirmed this exact action a second time";
+  const checkboxLabel = "I am deciding this myself; an agent never decides a review";
   showConfirmDialog({
     title,
-    body: HUMAN_REVIEW_DOUBLE_CONFIRMATION_POLICY.instruction + " " + body,
+    body: HUMAN_REVIEW_DECISION_POLICY.instruction + " " + body,
     confirmLabel,
     confirmPendingLabel,
     confirmVariant,

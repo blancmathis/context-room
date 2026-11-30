@@ -82,13 +82,13 @@ test("capabilities expose the advanced catalog without choosing an operation", (
   assert.equal(catalog.view, "sections");
   assert.deepEqual(catalog.primaryCommands.map((entry) => entry.path), ["docs search", "docs read", "changes begin"]);
   assert.deepEqual(catalog.sections.map((entry) => entry.id), ["changes", "documentation", "context", "review", "shared", "workspace", "configuration"]);
-  assert.equal(catalog.humanDecisionPolicy.confirmationsRequired, 2);
-  assert.match(catalog.humanDecisionPolicy.instruction, /second separate, unambiguous yes/i);
+  assert.equal(catalog.humanDecisionPolicy.agentMayDecide, false);
+  assert.match(catalog.humanDecisionPolicy.instruction, /never accepts, rejects, verifies, trusts, or finalizes[^]*even when the user says yes/i);
   assert.equal(Object.hasOwn(catalog, "commands"), false);
 
   const editing = cliCapabilitiesFromRegistry({ version: "test", profile: "editing" });
   assert.deepEqual(editing.commands.map((entry) => entry.path), ["changes begin", "changes status", "changes submit", "changes list"]);
-  assert.equal(editing.humanDecisionPolicy.confirmationsRequired, 2);
+  assert.equal(editing.humanDecisionPolicy.agentMayDecide, false);
 
   const admin = cliCapabilitiesFromRegistry({ version: "test", profile: "admin" });
   const expert = cliCapabilitiesFromRegistry({ version: "test", profile: "expert" });
@@ -227,4 +227,15 @@ test("parity validator reports dispatcher, capability, argument, completion, mut
 
 test("agent prepare and context bundle describe --allow-stale", () => {
   for (const path of ["agent prepare", "context bundle"]) assert.ok(cliCommandArgumentNames(path).includes("--allow-stale"), path);
+});
+
+test("no agent-facing command accepts, rejects, verifies, trusts, or finalizes a review (Mathis, 2026-11-30)", () => {
+  const decisionVerb = /^(accept|reject|verify|trust|finalize|decide|approve|merge)\b/;
+  const offenders = CLI_COMMAND_REGISTRY.filter((entry) => entry.path.split(" ").some((word) => decisionVerb.test(word)));
+  assert.deepEqual(offenders.map((entry) => entry.path), []);
+  for (const path of ["review accept", "review reject", "proposal accept", "proposal reject", "proposal finalize", "review trust"]) {
+    assert.equal(getCliCommand(path), null, path);
+  }
+  assert.ok(getCliCommand("watch set"), "agents keep watch add");
+  assert.ok(getCliCommand("project hide"), "agents keep hide");
 });
