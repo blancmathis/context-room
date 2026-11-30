@@ -12,7 +12,7 @@ async function openNotes(page, hub) {
   await expect(page.locator("#projectPageHead h2")).toHaveText("Field Notes", { timeout: 30_000 });
 }
 
-test("the Trust banner says what Trust does, leads to Documents to review, and the dialog gives the reason of each file left out", async ({ page }) => {
+test("@daily the Trust banner says what Trust does, leads to Documents to review, and the dialog gives the reason of each file left out", async ({ page }) => {
   const hub = await lotHub();
   try {
     await openNotes(page, hub);
@@ -103,7 +103,7 @@ test("@daily « All docs » lists HTML pages, finds them, and shows a doc writte
   }
 });
 
-test("a hidden project stays out of the Projects list of the home page when the Explorer is closed", async ({ page }) => {
+test("@daily a hidden project stays out of the Projects list of the home page when the Explorer is closed", async ({ page }) => {
   const hub = await lotHub();
   try {
     setCliProjectsHidden([hub.trial.folder], { hidden: true });
@@ -129,7 +129,7 @@ test("a hidden project stays out of the Projects list of the home page when the 
   }
 });
 
-test("a project page that cannot be read asks once, says so, and Retry reads it again", async ({ page }) => {
+test("@daily a project page that cannot be read asks once, says so, and Retry reads it again", async ({ page }) => {
   const hub = await lotHub();
   try {
     let reads = 0;
