@@ -932,6 +932,8 @@ function writeSignedStateUnderLock(paths, payload, { validateState = () => true 
   const key = ensureAuthorityKey(paths);
   const recovered = recoverSignedStateUnderLock(paths, { validateState });
   if (recovered.integrity === "conflict") throw new Error(`Review authority is ${recovered.integrity}`);
+  // A function payload is a read-modify-write: it sees the state read under the same lock.
+  if (typeof payload === "function") payload = payload(recovered);
   const state = { ...payload, signature: authoritySignature(key, payload) };
   if (!validateState(state)) throw new Error("Review authority identity does not match its destination");
   const bytes = signedStateBytes(state);
@@ -1009,16 +1011,51 @@ export function witnessOwnerReviewScope(root, options = {}) {
   }
 }
 
-function writeAuthority(root, scope, { actor = "human-ui", authorityHome = "" } = {}) {
+// The notices of files an agent took out of review (lot P, Mathis 2026-12-01). They live in the signed state, so the
+// removal and its notice are one signed write, and deleting a notice by hand breaks the signature.
+function normalizeWatchRemovals(values = []) {
+  const byPath = new Map();
+  for (const raw of Array.isArray(values) ? values : []) {
+    const entry = normalizeEntry(raw?.path);
+    if (!entry || !raw?.id) continue;
+    byPath.set(entry, {
+      id: String(raw.id).slice(0, 64),
+      path: entry,
+      previous: {
+        watchAllow: normalizePathList(raw.previous?.watchAllow || []),
+        watchRules: normalizeRules(raw.previous?.watchRules || []),
+        ruleFiles: (Array.isArray(raw.previous?.ruleFiles) ? raw.previous.ruleFiles : [])
+          .map((item) => ({ rule: normalizeEntry(String(item?.rule || "").replace(/\/$/, "") + "/"), file: normalizeEntry(item?.file) }))
+          .filter((item) => item.rule && item.file),
+      },
+      actor: String(raw.actor || "agent").slice(0, 120),
+      at: String(raw.at || ""),
+      // The files of the removed path that still waited for review: they stay in « To review » until the notice goes.
+      held: normalizePathList(raw.held || []).slice(0, 500),
+    });
+  }
+  return [...byPath.values()].slice(-200);
+}
+
+function writeAuthority(root, scope, { actor = "human-ui", authorityHome = "", watchRemovals } = {}) {
   const options = authorityHome ? { authorityHome } : {};
   const canonicalRoot = canonicalAuthorityRoot(root);
   const paths = authorityPaths(canonicalRoot, options);
-  const payload = {
-    version: REVIEW_AUTHORITY_VERSION,
-    projectRoot: canonicalRoot,
-    scope: ownerReviewScopeFromSettings(scope),
-    actor: String(actor || "human-ui").slice(0, 120),
-    updatedAt: new Date().toISOString(),
+  const payload = (recovered) => {
+    // A save that does not name the notices keeps the signed ones.
+    const state = recovered?.state?.projectRoot === canonicalRoot ? recovered.state : null;
+    const signedScope = ownerReviewScopeFromSettings(typeof scope === "function" ? scope(state?.scope || {}, state) : scope);
+    const removals = normalizeWatchRemovals(watchRemovals === undefined
+      ? state?.watchRemovals
+      : typeof watchRemovals === "function" ? watchRemovals(state?.watchRemovals || [], state) : watchRemovals);
+    return {
+      version: REVIEW_AUTHORITY_VERSION,
+      projectRoot: canonicalRoot,
+      scope: signedScope,
+      ...(removals.length ? { watchRemovals: removals } : {}),
+      actor: String(actor || "human-ui").slice(0, 120),
+      updatedAt: new Date().toISOString(),
+    };
   };
   const written = writeSignedState(paths, payload, {
     validateState: (state) => state?.projectRoot === canonicalRoot,
@@ -1349,6 +1386,34 @@ export function authorizeOwnerReviewScope(root, settings = {}, options = {}) {
   return writeAuthority(root, settings, options);
 }
 
+// A targeted change of the signed scope and its notices, read and written under one lock: `edit(scope, removals)`
+// returns `{ scope, watchRemovals }`. It needs a verified authority: it never bootstraps nor repairs one.
+export function changeOwnerReviewScope(root, edit, { actor = "human-ui", ...options } = {}) {
+  const canonicalRoot = canonicalAuthorityRoot(root);
+  const record = readAuthority(root, options);
+  if (!["verified", "recovered"].includes(record.integrity) || !rootStateIdentityMatches(record, "projectRoot", canonicalRoot)) {
+    const error = new Error(`Owner review authority is unavailable or invalid: ${record.integrity}`);
+    error.code = "review_authority_unavailable";
+    throw error;
+  }
+  let next = null;
+  const once = (state) => (next ||= edit(state?.scope || {}, normalizeWatchRemovals(state?.watchRemovals)));
+  let before = record.state;
+  const written = writeAuthority(root, (scope, state) => { before = state || before; return once(state).scope; },
+    { ...options, actor, watchRemovals: (_, state) => once(state).watchRemovals });
+  return { before, after: written };
+}
+
+export function ownerWatchRemovals(root, options = {}) {
+  try {
+    const record = readAuthority(root, { ...options, readOnly: true });
+    if (!["verified", "recovered"].includes(record.integrity)) return [];
+    return normalizeWatchRemovals(record.state.watchRemovals);
+  } catch {
+    return [];
+  }
+}
+
 export function ownerReviewAuthorityLockPaths(root, { trustedKinds = [], ...options } = {}) {
   const canonicalRoot = canonicalAuthorityRoot(root);
   return [
@@ -1664,7 +1729,10 @@ export function effectiveOwnerReviewScope(root, settings = {}, options = {}) {
     error.integrity = record.integrity;
     throw error;
   }
-  return applyProtectedScope(settings, record.state.scope || {});
+  const effective = applyProtectedScope(settings, record.state.scope || {});
+  // Changes already waiting for a file an agent took out of review stay in To review until the notice goes.
+  const holds = normalizeWatchRemovals(record.state.watchRemovals).flatMap((item) => item.held);
+  return holds.length ? { ...effective, reviewHolds: holds } : effective;
 }
 
 export function reviewScopeReductions(beforeSettings = {}, afterSettings = {}) {

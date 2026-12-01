@@ -207,6 +207,15 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   }).on("error", reject));
   expect(projectTrust.status).toBe(200);
   expect(zlib.brotliCompressSync(projectTrust.body).length).toBeLessThan(2_050);
+  // Lot P (2026-12-01): the « Restore » notice of a file an agent took out of review loads only when a project has one:
+  // 1 489 measured by Node, limit +10 %.
+  const watchRemovals = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/watch-removals.mjs", samples[0].jsUrls[0]), (response) => {
+    const chunks = [];
+    response.on("data", (chunk) => chunks.push(chunk));
+    response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
+  }).on("error", reject));
+  expect(watchRemovals.status).toBe(200);
+  expect(zlib.brotliCompressSync(watchRemovals.body).length).toBeLessThan(1_650);
   // Lot T (2026-11-30): the markup of one level of « What agents load » loads when the panel opens: 902, limit +10 %.
   const projectLevels = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/project-levels.mjs", samples[0].jsUrls[0]), (response) => {
     const chunks = [];
