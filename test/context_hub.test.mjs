@@ -3935,6 +3935,20 @@ test("registered Git worktrees stay distinct locally but appear as one logical p
   assert.deepEqual(new Set(project.worktrees.map((worktree) => worktree.id)), new Set([main.id, agent.id]));
   assert.equal(project.localReviews.some((review) => review.worktreeId === agent.id && review.worktreeLabel === "agent/grouped-project"), true);
 
+  // Accept on the agent worktree checks that worktree's own root identity, not the main repository's (lot V n° 5).
+  const agentReviews = hub.items.filter((item) => item.type === "local").flatMap((item) => item.reviews).filter((review) => review.worktreeId === agent.id);
+  assert.ok(agentReviews.length > 0, "the agent worktree has a review to accept");
+  const acceptResponse = await fetch(origin + "/api/context-hub/accept", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-context-room-project": room.projectId, "x-context-room-owner-nonce": room.ownerMutationNonce },
+    body: JSON.stringify({ items: agentReviews.map((review) => ({ id: `local:${agent.id}:file:${review.path}`, revisionToken: review.revisionToken })) }),
+  });
+  const acceptBody = await acceptResponse.text();
+  assert.equal(acceptResponse.status, 200, acceptBody);
+  const acceptResult = JSON.parse(acceptBody);
+  assert.deepEqual(acceptResult.errors, [], acceptBody);
+  assert.equal(acceptResult.accepted.length, agentReviews.length, acceptBody);
+
   const html = await (await fetch(origin + "/")).text();
   const source = `${html}\n${contextRoomWebAssetBundle().js}`;
   assert.match(source, /id="singleProjectWorktreeSwitch"/);

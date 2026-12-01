@@ -16,12 +16,15 @@ import {
 } from "../src/filesystem_lock.mjs";
 import {
   buildContextRoomReports,
+  acknowledgeContextHealthIssue,
   buildContextRoomDoctorReport,
+  createMarkdownFile,
   createMemoryServer,
   deleteMemoryPaths,
   initializeContextRoomProject,
   readFileDiff,
   readMemoryFile,
+  readDocReviewState,
   readMemoryWebappSettings,
   revertMemoryFile,
   writeDocReviewBaseline,
@@ -2470,4 +2473,68 @@ test("Context Hub rejects only the exact local review revision shown", async (t)
   });
   if (rejected.status !== 200) assert.fail(await rejected.text());
   assert.equal((await rejected.json()).summary.localReviews, 1);
+});
+
+// Lot V (serveur) — each test fails on origin/perso 5590f4a.
+test("« Create … here » (ifMissing) needs the owner nonce: an agent cannot mark a file verified (lot V n° 1)", async (t) => {
+  const root = makeProject("create-if-missing-nonce");
+  const room = await startRoom(t, root);
+  const agentHeaders = { "content-type": "application/json", "x-context-room-project": room.projectId };
+  const post = (headers, body) => fetch(room.origin + "/api/markdown/create", { method: "POST", headers, body: JSON.stringify(body) });
+
+  fs.rmSync(path.join(root, "docs", "README.md"));
+  const refused = await post(agentHeaders, { path: "docs/README.md", ifMissing: true });
+  const refusedBody = await refused.json();
+  assert.equal(refused.status, 403, JSON.stringify(refusedBody));
+  assert.equal(refusedBody.code, "review_authority_nonce_required");
+  assert.equal(fs.existsSync(path.join(root, "docs", "README.md")), false);
+  assert.notEqual(readDocReviewState(root, { readOnly: true }).reviews["docs/README.md"]?.note, "Created empty by the person");
+
+  const plain = await post(agentHeaders, { path: "docs/agent-note.md" });
+  assert.equal(plain.status, 200, await plain.text());
+  assert.notEqual(readDocReviewState(root, { readOnly: true }).reviews["docs/agent-note.md"]?.status, "verified", "an agent's plain create waits for review");
+
+  const owner = await post(ownerHeaders(room), { path: "docs/README.md", ifMissing: true });
+  assert.equal(owner.status, 200, await owner.text());
+  assert.equal(fs.readFileSync(path.join(root, "docs", "README.md"), "utf8"), "");
+  assert.equal(readDocReviewState(root, { readOnly: true }).reviews["docs/README.md"]?.status, "verified", "the owner's gesture still works");
+});
+
+test("ifMissing never replaces a file that appears after the existence check (lot V, V2.7)", (t) => {
+  const root = makeProject("create-if-missing-race");
+  const target = path.join(root, "docs", "RACE.md");
+  const originalExists = fs.existsSync;
+  let injected = false;
+  fs.existsSync = function patchedExistsSync(candidate, ...rest) {
+    if (!injected && typeof candidate === "string" && path.basename(candidate) === "RACE.md") {
+      injected = true;
+      fs.writeFileSync(target, "written by another device\n", "utf8");
+      return false;
+    }
+    return originalExists.call(fs, candidate, ...rest);
+  };
+  t.after(() => { fs.existsSync = originalExists; });
+  let result;
+  try { result = createMarkdownFile(root, { path: "docs/RACE.md", ifMissing: true }); } finally { fs.existsSync = originalExists; }
+  assert.equal(injected, true, "the race was injected");
+  assert.deepEqual(result, { path: "docs/RACE.md", existed: true });
+  assert.equal(fs.readFileSync(target, "utf8"), "written by another device\n");
+  assert.notEqual(readDocReviewState(root, { readOnly: true }).reviews["docs/RACE.md"]?.status, "verified");
+});
+
+test("a hard link in .context-room never lets a health acknowledgement write outside the project (lot V n° 2)", () => {
+  const root = makeProject("health-ack-hard-link");
+  fs.writeFileSync(path.join(root, "docs", "a.md"), "# A\n\n[broken](./absent.md)\n", "utf8");
+  fs.writeFileSync(path.join(root, "AGENTS.md"), "# Agents\n\nSee docs/absent.md\n", "utf8");
+  const settings = readMemoryWebappSettings(root);
+  writeMemoryWebappSettings(root, { ...settings, allowedPaths: [...settings.allowedPaths, "AGENTS.md"], watchAllow: [...settings.watchAllow, "AGENTS.md"] });
+  const issues = buildContextRoomDoctorReport(root).issues;
+  assert.ok(issues.length > 0, "the fixture has a health issue to acknowledge");
+  const outside = path.join(suiteHome, "health-ack-hard-link-outside.json");
+  fs.writeFileSync(outside, '{"secret":"do not touch"}\n', "utf8");
+  const ack = path.join(root, ".context-room", "health-acknowledgements.json");
+  fs.rmSync(ack, { force: true });
+  fs.linkSync(outside, ack);
+  assert.throws(() => acknowledgeContextHealthIssue(root, { key: issues[0].key, note: "ok" }), (error) => error.code === "managed_context_room_state_unsafe");
+  assert.equal(fs.readFileSync(outside, "utf8"), '{"secret":"do not touch"}\n');
 });

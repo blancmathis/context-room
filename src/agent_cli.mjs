@@ -2447,7 +2447,13 @@ function filesystemContextSettingsAdapter(target) {
         return { settings: written, revision: settingsRevision(written) };
       }
       if (storeTarget.store === "project") {
-        const written = writeMemoryWebappSettings(target.root, settings, { migrateLegacyReview: true });
+        // The writer checks the plan's base against its own read: a plan applied in between is a conflict, not lost (lot V, V2.6).
+        const written = writeMemoryWebappSettings(target.root, settings, {
+          migrateLegacyReview: true,
+          assertCurrent: (latest) => {
+            if (settingsRevision(latest) !== expectedRevision) throw new ContextRoomCliError("stale-plan", "Settings changed before they could be written.", { retryable: true });
+          },
+        });
         return { settings: written, revision: settingsRevision(written) };
       }
       if (storeTarget.store === "shared-skills-device") {
@@ -2625,12 +2631,17 @@ export function applySharedSkillOperation(target, { action = "", planId, idempot
     const stored = readPrivateState(privateStatePath("shared-skill-plans", planId));
     if (!stored) throw new ContextRoomCliError("unknown-plan", `Unknown Shared Skills plan: ${planId}`);
     if (action && action !== stored.action) throw new ContextRoomCliError("plan-action-mismatch", `Plan ${planId} belongs to ${stored.action}, not ${action}.`);
-    const current = planSharedSkillOperation(target, { action: stored.action, ...stored.input });
-    if (current.planId !== planId) throw new ContextRoomCliError("stale-plan", "Shared Skills state changed after this operation was planned.", { details: { expectedPlanId: current.planId, suppliedPlanId: planId }, retryable: true });
+    const here = publicTarget(target);
+    if (stored.target?.project?.id !== here.project?.id || stored.target?.location?.id !== here.location?.id) {
+      throw new ContextRoomCliError("plan-target-mismatch", "This Shared Skills plan was made for another project folder. Nothing was changed.", { details: { planTarget: stored.target, target: here } });
+    }
+    // A replay finds its receipt before re-planning: after an unlink the mount is gone, the receipt is the proof (lot V, V2.8).
     const operationId = stableCliOperationId({ planId, idempotencyKey });
     const receiptPath = privateStatePath("shared-skill-receipts", operationId);
     const previous = readPrivateState(receiptPath);
     if (previous) return { ...previous, idempotentReplay: true };
+    const current = planSharedSkillOperation(target, { action: stored.action, ...stored.input });
+    if (current.planId !== planId) throw new ContextRoomCliError("stale-plan", "Shared Skills state changed after this operation was planned.", { details: { expectedPlanId: current.planId, suppliedPlanId: planId }, retryable: true });
     const input = stored.input;
     let result;
     if (stored.action === "assign") result = proposeSharedSkillAssignment(target.root, input);

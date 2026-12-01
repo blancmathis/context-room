@@ -3687,8 +3687,12 @@ test("shared skills CLI separates assignment proposals from local destination li
   const linked = runSkills(["link", "--apply", linkPlan.planId]);
   assert.equal(fs.lstatSync(path.join(destination, "demo-workflow")).isSymbolicLink(), true);
   const unlinkPlan = runSkills(["unlink", "--id", linked.result.mount.id]);
-  runSkills(["unlink", "--apply", unlinkPlan.planId]);
+  const unlinked = runSkills(["unlink", "--apply", unlinkPlan.planId]);
   assert.equal(fs.existsSync(path.join(destination, "demo-workflow")), false);
+  // Replaying the same unlink returns its receipt; the mount is gone, so re-planning would fail (lot V, V2.8).
+  const replay = runSkills(["unlink", "--apply", unlinkPlan.planId]);
+  assert.equal(replay.idempotentReplay, true);
+  assert.equal(replay.operationId, unlinked.operationId);
 
   const unassignPlan = runSkills(["unassign", "--assignment", "project-demo-codex", "--description", "Remove the accepted Codex assignment."]);
   assert.equal(unassignPlan.proposalRequired, true);
