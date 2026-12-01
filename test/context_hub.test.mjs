@@ -5188,3 +5188,24 @@ test("project page GET routes: levels with subfolders and PLAN/CONTEXT, and 400 
   assert.ok(files.every((file) => !file.path.startsWith("~") && !path.isAbsolute(file.path) && file.updatedAt));
   assert.deepEqual(files.map((file) => file.updatedAt), [...files.map((file) => file.updatedAt)].sort().reverse());
 });
+
+test("« All docs » decodes the entities of an HTML <title> (lot V #10)", async (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-hub-title-"));
+  withHubHome(t, path.join(base, "hub"));
+  withSharedHome(t, path.join(base, "shared"));
+  const hostRoot = makeProject(base, "Host project");
+  const targetRoot = makeProject(base, "Target project");
+  fs.writeFileSync(path.join(targetRoot, "AGENTS.md"), "# Rules\n");
+  fs.writeFileSync(path.join(targetRoot, "docs", "page.html"), "<!doctype html><title>Q&amp;A &#39;one&#39; &lt;b&gt; &quot;x&quot;</title><p>hi</p>");
+  const target = registerContextHubProject(targetRoot);
+  registerContextHubProject(hostRoot);
+  const room = createMemoryServer({ root: hostRoot });
+  await new Promise((resolve) => room.server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    if (room.server.listening) await new Promise((resolve) => room.server.close(resolve));
+    await room.waitForShutdown();
+  });
+  const origin = `http://127.0.0.1:${room.server.address().port}`;
+  const { files } = await (await fetch(`${origin}/api/context-hub/project-docs?projectId=${encodeURIComponent(target.id)}`)).json();
+  assert.equal(files.find((file) => file.path === "docs/page.html")?.title, `Q&A 'one' <b> "x"`);
+});

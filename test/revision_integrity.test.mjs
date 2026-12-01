@@ -69,7 +69,7 @@ function ownerHeaders(room) {
   };
 }
 
-function startFilesystemLockWorker(t, { lockPath, owner, holdMs = 5_000, staleMs = 40 }) {
+function startFilesystemLockWorker(t, { lockPath, owner, holdMs = 5_000, staleMs = 40, releaseSignal = null }) {
   const moduleUrl = new URL("../src/filesystem_lock.mjs", import.meta.url).href;
   const source = String.raw`
 const { parentPort, workerData } = require("node:worker_threads");
@@ -77,14 +77,19 @@ const { parentPort, workerData } = require("node:worker_threads");
   const { withFilesystemLock } = await import(workerData.moduleUrl);
   withFilesystemLock(workerData.lockPath, () => {
     parentPort.postMessage({ type: "locked" });
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, workerData.holdMs);
+    if (workerData.releaseSignal) {
+      const signal = new Int32Array(workerData.releaseSignal);
+      while (Atomics.load(signal, 0) === 0) Atomics.wait(signal, 0, 0);
+    } else {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, workerData.holdMs);
+    }
   }, { timeoutMs: 1_000, staleMs: workerData.staleMs });
   parentPort.postMessage({ type: "released" });
 })().catch((error) => parentPort.postMessage({ type: "error", code: error?.code, message: error?.message }));
 `;
   const worker = new Worker(source, {
     eval: true,
-    workerData: { moduleUrl, lockPath, holdMs, staleMs, filesystemLockOwner: owner },
+    workerData: { moduleUrl, lockPath, holdMs, staleMs, releaseSignal, filesystemLockOwner: owner },
   });
   t.after(() => { if (worker.threadId !== -1) worker.terminate().catch(() => {}); });
   return worker;
@@ -104,12 +109,20 @@ test("filesystem lock supervision never steals a live Worker and cleans an exite
   const lockPath = path.join(lockRoot, "resource.lock");
 
   const liveOwner = createFilesystemLockWorkerOwner([lockPath]);
-  const liveWorker = startFilesystemLockWorker(t, { lockPath, owner: liveOwner, holdMs: 300, staleMs: 30 });
+  const releaseSignal = new Int32Array(new SharedArrayBuffer(4));
+  const liveWorker = startFilesystemLockWorker(t, { lockPath, owner: liveOwner, releaseSignal: releaseSignal.buffer, staleMs: 30 });
   await waitForWorkerMessage(liveWorker, "locked");
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  assert.throws(() => withFilesystemLock(lockPath, () => {}, { timeoutMs: 80, staleMs: 30 }), (error) => error?.code === "filesystem_lock_busy");
-  await waitForWorkerMessage(liveWorker, "released");
-  if (liveWorker.threadId !== -1) await once(liveWorker, "exit");
+  const released = waitForWorkerMessage(liveWorker, "released");
+  const exited = once(liveWorker, "exit");
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.throws(() => withFilesystemLock(lockPath, () => {}, { timeoutMs: 80, staleMs: 30 }), (error) => error?.code === "filesystem_lock_busy");
+  } finally {
+    Atomics.store(releaseSignal, 0, 1);
+    Atomics.notify(releaseSignal, 0);
+  }
+  await released;
+  await exited;
   assert.equal(withFilesystemLock(lockPath, () => "available", { timeoutMs: 500, staleMs: 30 }), "available");
 
   const abandonedOwner = createFilesystemLockWorkerOwner([lockPath]);

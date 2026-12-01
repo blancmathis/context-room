@@ -1161,33 +1161,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
 
     .danger-action { border-color: color-mix(in srgb, var(--danger) 42%, var(--line)) !important; color: var(--danger-fg) !important; }
     @media (max-width: 980px) { .settings-card { position: static; width: 100%; max-height: none; margin-bottom: 12px; } }
-    .planet-field { position: absolute; inset: 0; display: grid; place-items: center; }
-    .planet { border: 0; border-radius: 999px; color: white; cursor: pointer; position: absolute; display: grid; place-items: center; text-align: center; padding: 0; isolation: isolate; transform: translate(-50%, -50%); transition: transform 420ms cubic-bezier(.2,.9,.2,1), filter 220ms ease, box-shadow 220ms ease; }
-    .planet::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle at 30% 24%, rgba(255,255,255,0.96), rgba(255,255,255,0.12) 18%, transparent 19%), radial-gradient(circle at 36% 34%, var(--planet-a), var(--planet-b) 42%, var(--planet-c) 68%, #0a1025 100%); box-shadow: inset -28px -36px 55px rgba(0,0,0,0.44), inset 18px 16px 34px rgba(255,255,255,0.14), 0 0 80px var(--glow); z-index: -2; }
-    .planet::after { content: ""; position: absolute; inset: -12%; border-radius: inherit; background: radial-gradient(circle, var(--glow), transparent 65%); opacity: 0.42; filter: blur(18px); z-index: -3; }
-    .planet:hover { transform: translate(-50%, -50%) scale(1.06); filter: brightness(1.12); }
-    .planet.root { width: clamp(190px, 22vw, 300px); height: clamp(190px, 22vw, 300px); animation: planetFloat 6s ease-in-out infinite alternate; }
-    .planet.root.hermes { left: 24%; top: 52%; --planet-a: #95d9ff; --planet-b: #4c8dff; --planet-c: #35217b; --glow: rgba(101,174,255,0.52); }
-    .planet.root.life { left: 50%; top: 36%; --planet-a: #b6ffc9; --planet-b: #49c996; --planet-c: #164a7a; --glow: rgba(141,240,180,0.42); animation-delay: -1.7s; }
-    .planet.root.explorer { left: 76%; top: 56%; --planet-a: #e8d3ff; --planet-b: #9d73ff; --planet-c: #39205d; --glow: rgba(182,156,255,0.50); animation-delay: -3.2s; }
-    .planet.main { left: 50%; top: 47%; width: clamp(240px, 28vw, 390px); height: clamp(240px, 28vw, 390px); animation: planetZoom 520ms cubic-bezier(.2,.9,.2,1), planetFloat 7s ease-in-out infinite alternate; }
-    .planet.main.hermes { --planet-a: #95d9ff; --planet-b: #4c8dff; --planet-c: #35217b; --glow: rgba(101,174,255,0.52); }
-    .planet.main.life { --planet-a: #b6ffc9; --planet-b: #49c996; --planet-c: #164a7a; --glow: rgba(141,240,180,0.42); }
-    .planet.main.explorer { --planet-a: #e8d3ff; --planet-b: #9d73ff; --planet-c: #39205d; --glow: rgba(182,156,255,0.50); }
-    .planet.satellite { width: 128px; height: 128px; --planet-a: #ffffff; --planet-b: #8bd3ff; --planet-c: #25315f; --glow: rgba(139,211,255,0.28); animation: satelliteIn 520ms cubic-bezier(.2,.9,.2,1) both, planetFloat 5.5s ease-in-out infinite alternate; }
-    .planet.satellite:nth-child(2n) { --planet-b: #b69cff; --planet-c: #3a2462; animation-delay: 80ms; }
-    .planet.satellite:nth-child(3n) { --planet-b: #8df0b4; --planet-c: #174663; animation-delay: 140ms; }
-    .planet.satellite.folder { width: 158px; height: 158px; }
-    .planet.satellite.file { width: 116px; height: 116px; --planet-b: #ffd48f; --planet-c: #493057; --glow: rgba(255,212,143,0.26); }
-    .planet-label { position: relative; z-index: 2; width: 78%; font-weight: 950; letter-spacing: -0.04em; line-height: 0.98; text-shadow: 0 3px 18px rgba(0,0,0,0.62); }
-    .planet.root .planet-label, .planet.main .planet-label { font-size: clamp(26px, 4vw, 58px); }
-    .planet.satellite .planet-label { font-size: 14px; letter-spacing: -0.02em; }
-    .planet-path { display: block; margin-top: 6px; color: rgba(236,245,255,0.74); font: 10px/1.15 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
-    .planet-back { position: absolute; z-index: 3; left: 18px; top: 18px; }
-    .planet-breadcrumb { position: absolute; z-index: 3; left: 18px; bottom: 18px; max-width: 52%; color: rgba(226,236,255,0.72); font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .editor-shell.planet-file-open .viewer, .editor-shell.planet-file-open textarea { position: absolute; z-index: 6; top: 18px; right: 18px; bottom: 18px; width: min(43vw, 620px); height: auto; min-height: 0; border: 1px solid rgba(148,163,184,0.22); border-radius: 28px; box-shadow: -30px 0 90px rgba(0,0,0,0.34); background: rgba(5, 10, 24, 0.92); backdrop-filter: blur(22px); }
-    @keyframes planetFloat { from { translate: 0 -8px; } to { translate: 0 12px; } }
-    @keyframes planetZoom { from { transform: translate(-50%, -50%) scale(0.35); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
     @keyframes satelliteIn { from { opacity: 0; transform: translate(-50%, -50%) scale(0.25); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
     textarea, .viewer { width: 100%; height: 100%; min-height: calc(100vh - 48px); border: 0; outline: none; padding: var(--space-8); background: var(--surface-reader); color: var(--text); font: 18px/1.72 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
     textarea { resize: none; display: none; }
@@ -1555,10 +1528,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       .file-actions { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
       .conflict-compare { grid-template-columns: 1fr; }
       .file-action { padding: 8px 10px; }
-      .planet.root.hermes { left: 50%; top: 20%; }
-      .planet.root.life { left: 50%; top: 50%; }
-      .planet.root.explorer { left: 50%; top: 80%; }
-      .editor-shell.planet-file-open .viewer, .editor-shell.planet-file-open textarea { position: static; width: 100%; height: 100%; min-height: 100%; border-radius: 18px; box-shadow: none; }
     }
     @media (max-width: 639px) {
       body { overflow: hidden; }
@@ -1603,7 +1572,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       .hub-card-editor-head { flex-direction: column; align-items: flex-start; }
       .hub-card-editor-head .docqa-actions { justify-content: flex-start; }
       .hub-card-children:not(:empty) { margin-left: 0; }
-      .editor-shell.planet-file-open .viewer, .editor-shell.planet-file-open textarea { position: static; width: 100%; height: 100%; min-height: 100%; border-radius: 16px; box-shadow: none; }
     }
 
     /* Compact documentation workbench */
@@ -4014,7 +3982,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
 		${shouldReplaceDuplicatedWorkspaceIdentity.toString()}
 		${contextRoomProjectResponseAction.toString()}
 		const INITIAL_CONTEXT_ROOM_URL = window.location.href;
-		const state = { root: null, projectId: null, projectReloading: false, files: [], directories: [], startupContextFiles: [], startupSkillFolders: [], startupHookFiles: [], startupHooksHelpOpen: false, startupHookFilter: "all", hubDisclosuresOpen: new Set(), activeStartupSkillExplorer: null, activeStartupContextExplorer: null, startupSkillCreateFolder: null, startupContextContextTarget: null, selectedStartupContext: null, docqa: null, doctor: null, backgroundReportRenderKey: "", contextHealthStatusFilter: "open", contextHealthSeverityFilter: "triggered", contextHealthCategoryFilter: "all", contextHealthRefreshing: false, contextHealthCodexSending: false, settings: null, settingsOpen: false, settingsSection: "project", settingsDisclosureState: {}, settingsBaselineByGroup: new Map(), settingsDirtyGroups: new Set(), settingsSearchQuery: "", settingsSearchIndex: -1, settingsSearchDismissWired: false, page: "hub", pendingMarkdown: null, availableHubCards: [], hubFolders: [], hubSections: [], rootHubSections: [], activeHubCardId: null, selectedReview: null, deletionBatchExpanded: false, deletionBatchLoading: false, deletionBatchItems: [], deletionBatchKey: "", deletionBatchReportedCount: 0, deletionBatchError: "", selectedDeletionReviews: new Set(), reviewModePath: null, reviewModeStatus: null, reviewSessions: {}, reviewFinalizationPromise: null, selected: null, selectedReadOnly: false, selectedDiff: null, fileLoadError: null, fileConflict: null, externalChange: null, conflictCompare: false, conflictMergeText: null, conflictMergeKey: "", conflictMergeMode: "auto", diffCollapsed: false, saved: "", savedHash: null, dirty: false, mode: "view", homeView: "root", planetStack: ["root"], filePanel: false, history: [], historyIndex: -1, pathFilters: [], explorerWatchFilter: "all", explorerRenderKey: "", explorerSearchFrame: 0, explorerWidth: 272, explorerStoredCollapsed: null, explorerNavigationOverride: null, inspectorWidth: 320, inspectorOpen: false, documentInspection: null, documentInspectionPath: "", documentInspectionLoading: false, focusMode: false, selectedForDelete: new Set(), selectionRequest: 0, openingFilePath: null, fileContentReadyPath: null, sessionStateTimer: null, agentCommandTimer: null, lastAgentCommandId: "", pendingAgentCommand: null, agentAnnotations: {}, userActiveAt: 0, userScrollIntentAt: 0, refreshInFlight: false, reportsRefreshInFlight: false, backgroundRefreshTimer: null, backgroundRefreshTimerKind: "", backgroundRefreshPendingOptions: null, filePrefetches: new Map(), prefetchTimer: null, prefetchPath: "", lastDiffRefreshAt: 0, lastReportRefreshAt: 0, lastFullRefreshAt: 0, navigationRestoreAttempted: false, bootStartedAt: Date.now(), bootMilestones: {}, markdownHighlightFrame: 0, markdownHighlightText: "", markdownHighlightLastText: "", docLinkModifierActive: false, workspaceId: "", workspaceClientInstanceId: "", workspaceChannel: null, workspaceHeartbeatTimer: null, runtimeEventSource: null, runtimeEventCursor: 0, runtimeEventInstanceId: "", runtimeEventsConnected: false, runtimeFallbackTimer: null, workspaceIdentityReady: false, workspaceSyncedUrl: "", expanded: new Set(["data", "automations", "integrations", "skills", "tools", "~", "~/.hermes", "~/.hermes/memories", "~/.hermes/skills"]) };
+		const state = { root: null, projectId: null, projectReloading: false, files: [], directories: [], startupContextFiles: [], startupSkillFolders: [], startupHookFiles: [], startupHooksHelpOpen: false, startupHookFilter: "all", hubDisclosuresOpen: new Set(), activeStartupSkillExplorer: null, activeStartupContextExplorer: null, startupSkillCreateFolder: null, startupContextContextTarget: null, selectedStartupContext: null, docqa: null, doctor: null, backgroundReportRenderKey: "", contextHealthStatusFilter: "open", contextHealthSeverityFilter: "triggered", contextHealthCategoryFilter: "all", contextHealthRefreshing: false, contextHealthCodexSending: false, settings: null, settingsOpen: false, settingsSection: "project", settingsDisclosureState: {}, settingsBaselineByGroup: new Map(), settingsDirtyGroups: new Set(), settingsSearchQuery: "", settingsSearchIndex: -1, settingsSearchDismissWired: false, page: "hub", pendingMarkdown: null, availableHubCards: [], hubFolders: [], hubSections: [], rootHubSections: [], activeHubCardId: null, selectedReview: null, deletionBatchExpanded: false, deletionBatchLoading: false, deletionBatchItems: [], deletionBatchKey: "", deletionBatchReportedCount: 0, deletionBatchError: "", selectedDeletionReviews: new Set(), reviewModePath: null, reviewModeStatus: null, reviewSessions: {}, reviewFinalizationPromise: null, selected: null, selectedReadOnly: false, selectedDiff: null, fileLoadError: null, fileConflict: null, externalChange: null, conflictCompare: false, conflictMergeText: null, conflictMergeKey: "", conflictMergeMode: "auto", diffCollapsed: false, saved: "", savedHash: null, dirty: false, mode: "view", filePanel: false, history: [], historyIndex: -1, pathFilters: [], explorerWatchFilter: "all", explorerRenderKey: "", explorerSearchFrame: 0, explorerWidth: 272, explorerStoredCollapsed: null, explorerNavigationOverride: null, inspectorWidth: 320, inspectorOpen: false, documentInspection: null, documentInspectionPath: "", documentInspectionLoading: false, focusMode: false, selectedForDelete: new Set(), selectionRequest: 0, openingFilePath: null, fileContentReadyPath: null, sessionStateTimer: null, agentCommandTimer: null, lastAgentCommandId: "", pendingAgentCommand: null, agentAnnotations: {}, userActiveAt: 0, userScrollIntentAt: 0, refreshInFlight: false, reportsRefreshInFlight: false, backgroundRefreshTimer: null, backgroundRefreshTimerKind: "", backgroundRefreshPendingOptions: null, filePrefetches: new Map(), prefetchTimer: null, prefetchPath: "", lastDiffRefreshAt: 0, lastReportRefreshAt: 0, lastFullRefreshAt: 0, navigationRestoreAttempted: false, bootStartedAt: Date.now(), bootMilestones: {}, markdownHighlightFrame: 0, markdownHighlightText: "", markdownHighlightLastText: "", docLinkModifierActive: false, workspaceId: "", workspaceClientInstanceId: "", workspaceChannel: null, workspaceHeartbeatTimer: null, runtimeEventSource: null, runtimeEventCursor: 0, runtimeEventInstanceId: "", runtimeEventsConnected: false, runtimeFallbackTimer: null, workspaceIdentityReady: false, workspaceSyncedUrl: "", expanded: new Set(["data", "automations", "integrations", "skills", "tools", "~", "~/.hermes", "~/.hermes/memories", "~/.hermes/skills"]) };
 		Object.assign(state, {
 		  graph: null,
 		  graphLoading: false,
@@ -4572,26 +4540,6 @@ function updateSoundVolumePreview() {
   if (input && output) output.value = String(Math.round(Number(input.value) || 0)) + "%";
 }
 
-const PLANET_GROUPS = {
-  hermes: {
-    title: "Injected",
-    className: "hermes",
-    files: [".hermes.md", "~/.hermes/memories/USER.md", "~/.hermes/memories/MEMORY.md"],
-  },
-  lifeos: {
-    title: "Main",
-    className: "life",
-    files: ["memory/USER.md", "memory/MEMORY.md", ".hermes.md"],
-  },
-  explorer: {
-    title: "Explorer",
-    className: "explorer",
-    folders: ["data", "automations", "integrations", "skills", "tools"],
-  },
-};
-const SATELLITE_POSITIONS = [
-  [23, 18], [77, 18], [17, 54], [83, 54], [32, 82], [68, 82], [50, 12], [50, 88]
-];
 const el = (id) => document.getElementById(id);
 const nounCount = (count, plural) => count + " " + (count === 1 ? plural.replace(/ies$/, "y").replace(/s$/, "") : plural);
 {
@@ -15413,7 +15361,6 @@ async function selectFile(path, options = {}) {
     el("search").value = "";
   }
   for (const folder of parentFolders(path).slice(0, -1)) state.expanded.add(folder);
-  document.querySelector(".editor-shell").classList.remove("planet-file-open");
   document.querySelector(".editor-shell").classList.add("file-open");
   el("home").hidden = true;
   el("proposalReviewPage").hidden = true;
@@ -15569,7 +15516,6 @@ async function selectStartupContextFile(order, options = {}) {
   state.pendingMarkdown = null;
   state.pathFilters = [];
   el("search").value = "";
-  document.querySelector(".editor-shell").classList.remove("planet-file-open");
   document.querySelector(".editor-shell").classList.add("file-open");
   el("home").hidden = true;
   el("proposalReviewPage").hidden = true;
@@ -15662,7 +15608,6 @@ async function selectStartupSkillFile(folderOrder, skillName, options = {}) {
   state.pendingMarkdown = null;
   state.pathFilters = [];
   el("search").value = "";
-  document.querySelector(".editor-shell").classList.remove("planet-file-open");
   document.querySelector(".editor-shell").classList.add("file-open");
   el("home").hidden = true;
   el("proposalReviewPage").hidden = true;
@@ -15757,7 +15702,6 @@ async function selectStartupHookFile(order, options = {}) {
   state.pendingMarkdown = null;
   state.pathFilters = [];
   el("search").value = "";
-  document.querySelector(".editor-shell").classList.remove("planet-file-open");
   document.querySelector(".editor-shell").classList.add("file-open");
   el("home").hidden = true;
   el("proposalReviewPage").hidden = true;
@@ -16041,7 +15985,7 @@ function showHome() {
   el("newDocPage").hidden = true;
   el("viewer").hidden = true;
   el("editor").hidden = true;
-  document.querySelector(".editor-shell").classList.remove("planet-file-open", "file-open");
+  document.querySelector(".editor-shell").classList.remove("file-open");
   renderDocQaDashboard();
   updateCodexReferenceAction();
   updateHistoryButtons();
@@ -16543,7 +16487,7 @@ function showProposalReview({ preparingItem = null } = {}) {
   el("newDocPage").hidden = true;
   el("viewer").hidden = true;
   el("editor").hidden = true;
-  document.querySelector(".editor-shell").classList.remove("planet-file-open", "file-open");
+  document.querySelector(".editor-shell").classList.remove("file-open");
   renderProposalReviewPage();
   renderSharedContextControls();
   updateHistoryButtons();
@@ -17341,7 +17285,7 @@ function showNewDocPage({ title = "New document", path = "docs/new-document.md",
   el("newDocPage").hidden = false;
   el("viewer").hidden = true;
   el("editor").hidden = true;
-  document.querySelector(".editor-shell").classList.remove("planet-file-open", "file-open");
+  document.querySelector(".editor-shell").classList.remove("file-open");
   renderNewDocPanel();
   updateHistoryButtons();
   updateActionBanner();
@@ -20655,7 +20599,7 @@ function showSettingsPage() {
   el("newDocPage").hidden = true;
   el("viewer").hidden = true;
   el("editor").hidden = true;
-  document.querySelector(".editor-shell").classList.remove("planet-file-open", "file-open");
+  document.querySelector(".editor-shell").classList.remove("file-open");
   renderSettingsPanel();
   const selectedProject = selectedGlobalSettingsProject();
   if (selectedProject) void loadGlobalProjectSettings(selectedProject).catch((error) => setStatus(error.message));
@@ -20986,7 +20930,7 @@ async function showGraphPage(options = {}) {
   el("editor").hidden = true;
   el("graphPage").hidden = false;
   setDocumentContextOpen(false, { persist: false });
-  document.querySelector(".editor-shell")?.classList.remove("planet-file-open", "file-open");
+  document.querySelector(".editor-shell")?.classList.remove("file-open");
   updateHeader();
   updateHistoryButtons();
   setStatus("graph");
@@ -21411,106 +21355,6 @@ async function loadSingleProjectStartupEnvironment() {
   }
 }
 
-function renderStartupContextPanel() {
-  if (!state.settings?.startupContext?.enabled) return "";
-  const files = (state.startupContextFiles || []).sort((a, b) => (a.startupContext.order || 0) - (b.startupContext.order || 0));
-  const fileNames = (state.settings.startupContext.fileNames || []).join(", ");
-  const body = files.length
-    ? '<div class="startup-context-list">' + files.map((file) => '<button class="startup-context-item" type="button" data-startup-order="' + escapeHtml(file.startupContext.order) + '"><strong>' + escapeHtml(file.startupContext.order + ". " + file.startupContext.fileName) + '</strong><span>' + escapeHtml(file.startupContext.displayPath) + '</span></button>').join("") + '</div>'
-    : '<div class="issue">No startup context files found for: ' + escapeHtml(fileNames || "AGENTS.md, CLAUDE.md") + '</div>';
-  return renderHubDisclosure({
-    id: "startup-context",
-    title: "Startup context",
-    count: files.length + " file" + (files.length === 1 ? "" : "s"),
-    copy: "Agent instruction files found from the filesystem root down to this Context Room root.",
-    body,
-  });
-}
-
-function renderStartupSkillsPanel() {
-  if (state.settings?.startupSkills?.enabled === false) return "";
-  const folders = (state.startupSkillFolders || []).sort((a, b) => (a.order || 0) - (b.order || 0));
-  const sharedStatus = state.sharedSkillLocations.get("__current__");
-  const sharedDestinations = sharedStatus?.connected ? (sharedStatus.destinations || []) : [];
-  const body = folders.length ? '<div class="startup-context-list">' + folders.map((folder) => {
-    const names = (folder.skills || []).slice(0, 60);
-    const isCreating = String(state.startupSkillCreateFolder || "") === String(folder.order || "");
-    const canManage = !folder.readOnly;
-    const skillButtons = names.map((name) => '<span class="startup-skill-pill">' +
-      '<button class="startup-skill-button" type="button" data-startup-skill-folder="' + escapeHtml(folder.order) + '" data-startup-skill-name="' + escapeHtml(name) + '">' + escapeHtml(name) + '</button>' +
-      (canManage ? '<button class="startup-skill-delete" type="button" data-startup-skill-folder="' + escapeHtml(folder.order) + '" data-startup-skill-delete="' + escapeHtml(name) + '" title="Delete ' + escapeHtml(name) + '" aria-label="Delete ' + escapeHtml(name) + '">×</button>' : '') +
-    '</span>').join("");
-    const createControl = !canManage
-      ? '<em>System group</em>'
-      : isCreating
-      ? '<form class="startup-skill-create" data-startup-skill-create-form="' + escapeHtml(folder.order) + '">' +
-          '<input data-startup-skill-create-input="' + escapeHtml(folder.order) + '" placeholder="skill-name" aria-label="New skill name" autocomplete="off" />' +
-          '<button type="submit" title="Create skill" aria-label="Create skill">✓</button>' +
-          '<button type="button" data-startup-skill-create-cancel="' + escapeHtml(folder.order) + '" title="Cancel" aria-label="Cancel">×</button>' +
-        '</form>'
-      : '<button class="startup-skill-add" type="button" data-startup-skill-create-folder="' + escapeHtml(folder.order) + '" title="Create skill in this folder" aria-label="Create skill in this folder">+</button>';
-    const buttons = '<div class="startup-skill-buttons">' + skillButtons + createControl + '</div>' + (!names.length ? '<em>No SKILL.md folders found here</em>' : '');
-    return '<div class="startup-context-item startup-skill-folder readonly">' +
-      '<strong>' + escapeHtml((folder.order || "?") + ". " + (folder.skillCount || 0) + " skills") + '</strong>' +
-      '<div class="startup-skill-names"><code>' + escapeHtml(folder.displayPath || folder.folderName || "skills") + '</code>' + buttons + '</div>' +
-    '</div>';
-  }).join("") + sharedDestinations.map((destination) => '<div class="startup-context-item startup-skill-folder readonly"><strong>' + escapeHtml((destination.skills?.length || 0) + ' managed skills · ' + destination.collectionId) + '</strong><div class="startup-skill-names"><code>' + escapeHtml(destination.destination) + '</code><em>' + escapeHtml([sharedStatus.repositoryName, destination.provider, destination.scope, destination.origin, String(sharedStatus.revision || '').slice(0, 12), destination.status].filter(Boolean).join(' · ')) + '</em><div class="startup-skill-buttons">' + (destination.skills || []).map((name) => '<span class="startup-skill-pill"><span class="startup-skill-button">' + escapeHtml(name) + '</span></span>').join('') + '</div></div></div>').join('') + '</div>' : (sharedDestinations.length ? '<div class="startup-context-list">' + sharedDestinations.map((destination) => '<div class="startup-context-item startup-skill-folder readonly"><strong>' + escapeHtml((destination.skills?.length || 0) + ' managed skills · ' + destination.collectionId) + '</strong><div class="startup-skill-names"><code>' + escapeHtml(destination.destination) + '</code><em>' + escapeHtml([sharedStatus.repositoryName, destination.provider, destination.scope, destination.origin, String(sharedStatus.revision || '').slice(0, 12), destination.status].filter(Boolean).join(' · ')) + '</em></div></div>').join('') + '</div>' : '<div class="issue">No startup skill folders were found for this project.</div>');
-  const skillCount = folders.reduce((sum, folder) => sum + Number(folder.skillCount || 0), 0) + sharedDestinations.reduce((sum, destination) => sum + Number(destination.skills?.length || 0), 0);
-  return renderHubDisclosure({
-    id: "startup-skills",
-    title: "Startup skills",
-    count: skillCount + " skill" + (skillCount === 1 ? "" : "s"),
-    copy: "Skill folders found from the filesystem root down to this Context Room root.",
-    body,
-  });
-}
-
-function renderStartupHooksPanel() {
-  if (state.settings?.startupHooks?.enabled === false) return "";
-  const files = (state.startupHookFiles || []).sort((a, b) => (a.startupContext.order || 0) - (b.startupContext.order || 0));
-  const counts = startupHookFilterCounts(files);
-  const activeFilter = startupHookFilterId(state.startupHookFilter);
-  const visibleFiles = activeFilter === "all"
-    ? files
-    : files.filter((file) => startupHookFilterMatches(file.startupContext || {}, activeFilter));
-  const filterControls = '<div class="startup-hook-filters" role="group" aria-label="Startup hook filters">' + startupHookFilterOptions(files, counts)
-    .map(([id, label, count]) => '<button class="startup-hook-filter ' + (activeFilter === id ? 'active' : '') + '" type="button" data-startup-hook-filter="' + escapeHtml(id) + '">' + escapeHtml(label) + ' · ' + escapeHtml(count) + '</button>').join("") + '</div>';
-  const body = visibleFiles.length
-    ? '<div class="startup-context-list">' + visibleFiles.map((file) => {
-    const hook = file.startupContext || {};
-    const kind = startupHookKind(hook);
-    const kindLabel = kind === "git" || kind === "manager" ? startupHookFilterLabel(kind, files) : startupHookProviderShortLabel(hook);
-    const flags = [
-      hook.sourceLabel || "hook",
-      hook.event || "",
-      hook.tracked ? "tracked" : "untracked",
-      hook.executable ? "executable" : "not executable",
-      hook.readOnly ? "read-only" : "editable",
-    ].filter(Boolean).join(" · ");
-    const commandLine = hook.commandSummary ? '<small>' + escapeHtml(hook.commandSummary) + '</small>' : '';
-    return '<button class="startup-context-item startup-hook-item" type="button" data-startup-hook-order="' + escapeHtml(hook.order) + '">' +
-      '<strong>' + escapeHtml((hook.order || "?") + ". " + (hook.label || hook.fileName || "hook")) + '</strong>' +
-      '<span><span class="startup-hook-meta"><b class="startup-hook-kind ' + escapeHtml(kind) + '">' + escapeHtml(kindLabel) + '</b><em>' + escapeHtml(flags) + '</em></span><p>' + escapeHtml(hook.description || "Hook file that can affect agent work, commits, or validation.") + '</p><code>' + escapeHtml(hook.displayPath || "") + '</code>' + commandLine + '</span>' +
-    '</button>';
-  }).join("") + '</div>'
-    : '<div class="issue">No ' + escapeHtml(startupHookFilterLabel(activeFilter, files).toLowerCase()) + ' found.</div>';
-  const help = '<details class="startup-hooks-help" data-startup-hooks-help ' + (state.startupHooksHelpOpen ? 'open' : '') + '><summary>Agent hook sources and related hooks</summary><div>' +
-    '<section class="startup-hooks-help-section"><h4>Agent hook sources</h4><p>Agent hooks are files owned by an AI coding tool or assistant runtime. Configure the systems to show in settings with lines like <code>Name | config path | plugin folder</code>. Context Room then groups them by that source name, whether the tool is Codex, Claude Code, OpenCode, or something custom.</p></section>' +
-    '<section class="startup-hooks-help-section"><h4>Common agent events</h4><p>Some tools expose JSON lifecycle hooks. Names vary by provider, but common events include:</p><ul><li><strong>Before tool use</strong>: runs before an agent command or tool call.</li><li><strong>After tool use</strong>: runs after an agent command or tool call.</li><li><strong>User prompt</strong>: runs when the user submits a message.</li><li><strong>Notification</strong>: runs when the agent app sends a notification.</li><li><strong>Session start/stop</strong>: runs around agent session boundaries.</li><li><strong>Subagent stop</strong>: runs when a delegated agent finishes.</li></ul></section>' +
-    '<section class="startup-hooks-help-section"><h4>Config and plugins</h4><p>Some systems store hooks in one config file. Others use plugin folders or scripts. Add every relevant config or folder path to that source in settings; remove a source line when you do not want that system shown.</p></section>' +
-    '<section class="startup-hooks-help-section"><h4>Git hooks</h4><p>Git-owned scripts from <code>.git/hooks</code> or <code>core.hooksPath</code>. They run on Git actions such as commit, push, or commit-message preparation.</p></section>' +
-    '<section class="startup-hooks-help-section"><h4>Hook managers</h4><p>Repo tools that install or orchestrate Git hooks. Examples include Husky, Lefthook, pre-commit, lint-staged, and package hook config.</p></section>' +
-    '<p>Hooks are read-only by default because they execute code. Enable editing only when you intentionally want Context Room to modify them.</p>' +
-  '</div></details>';
-  return renderHubDisclosure({
-    id: "startup-hooks",
-    title: "Startup hooks",
-    count: files.length + " hook" + (files.length === 1 ? "" : "s"),
-    copy: "Hooks and hook-manager files that can change or block agent work.",
-    body: help + filterControls + body,
-  });
-}
-
 function renderHubDisclosure({ id, title, count, copy, body }) {
   const open = state.hubDisclosuresOpen.has(id) ? " open" : "";
   return '<details class="startup-context-panel hub-disclosure" data-hub-disclosure="' + escapeHtml(id) + '"' + open + '>' +
@@ -21758,110 +21602,6 @@ async function requestReviewDecision(path, status) {
   if (!reviewActionForSelectedFile()) return;
   if (verifying && state.dirty && !confirm("This file has unsaved changes. Mark verified without saving?")) return;
   await applyReviewDecision(path, normalizedStatus);
-}
-
-function renderPlanetSystem() {
-  const holder = el("planetSystem");
-  if (!holder) return;
-  if (state.homeView === "root") {
-    holder.innerHTML = '<div class="planet-field">' +
-      planetButton("group:hermes", "root hermes", "Injected", "") +
-      planetButton("group:lifeos", "root life", "Main", "") +
-      planetButton("group:explorer", "root explorer", "Explorer", "") +
-    '</div>';
-  } else {
-    const items = planetItems(state.homeView);
-    holder.innerHTML = '<button class="secondary planet-back" type="button" data-planet-back>← back</button>' +
-      '<div class="planet-breadcrumb">' + escapeHtml(planetTitle(state.homeView)) + '</div>' +
-      items.map((item, index) => satelliteButton(item, index)).join("");
-  }
-  holder.querySelectorAll("[data-planet-action]").forEach((button) => button.addEventListener("click", () => openPlanet(button.dataset.planetAction)));
-  holder.querySelectorAll("[data-planet-file]").forEach((button) => button.addEventListener("click", () => selectPlanetFile(button.dataset.planetFile).catch((error) => setStatus(error.message))));
-  holder.querySelectorAll("[data-planet-folder]").forEach((button) => button.addEventListener("click", () => openPlanetFolder(button.dataset.planetFolder)));
-  holder.querySelectorAll("[data-planet-back]").forEach((button) => button.addEventListener("click", goPlanetBack));
-}
-
-function planetItems(view) {
-  if (view.startsWith("group:")) {
-    const group = PLANET_GROUPS[view.slice(6)];
-    if (!group) return [];
-    if (group.files) return group.files.map((path) => ({ kind: "file", path }));
-    return group.folders.map((path) => ({ kind: "folder", path }));
-  }
-  if (view.startsWith("folder:")) {
-    const folderPath = view.slice(7);
-    const node = findTreeNode(buildTree(state.files, state.directories), folderPath);
-    if (!node) return [];
-    return [...node.children.values()].sort(compareTreeNodes).map((child) => ({ kind: child.type, path: child.path }));
-  }
-  return [];
-}
-
-function planetTitle(view) {
-  if (view === "root") return "Context Room cockpit";
-  if (view.startsWith("group:")) return PLANET_GROUPS[view.slice(6)]?.title || view;
-  if (view.startsWith("folder:")) return view.slice(7) + "/";
-  return view;
-}
-
-function findTreeNode(root, path) {
-  if (!path) return root;
-  let node = root;
-  for (const part of path.split("/")) {
-    node = node.children.get(part);
-    if (!node) return null;
-  }
-  return node;
-}
-
-function planetButton(action, className, label, path) {
-  return '<button class="planet ' + className + '" type="button" data-planet-action="' + escapeHtml(action) + '">' +
-    '<span class="planet-label">' + escapeHtml(label) + (path ? '<span class="planet-path">' + escapeHtml(path) + '</span>' : '') + '</span>' +
-  '</button>';
-}
-
-function satelliteButton(item, index) {
-  const file = item.kind === "file" ? state.files.find((entry) => entry.path === item.path) : null;
-  const label = file?.label || item.path.split("/").pop() || item.path;
-  const pos = SATELLITE_POSITIONS[index % SATELLITE_POSITIONS.length];
-  const attr = item.kind === "file" ? 'data-planet-file="' + escapeHtml(item.path) + '"' : 'data-planet-folder="' + escapeHtml(item.path) + '"';
-  return '<button class="planet satellite ' + escapeHtml(item.kind) + '" type="button" style="left:' + pos[0] + '%;top:' + pos[1] + '%" ' + attr + '>' +
-    '<span class="planet-label">' + escapeHtml(label) + '<span class="planet-path">' + escapeHtml(item.path) + '</span></span>' +
-  '</button>';
-}
-
-function openPlanet(action) {
-  state.homeView = action;
-  state.planetStack = ["root", action];
-  showHome();
-}
-
-function openPlanetFolder(folderPath) {
-  state.homeView = "folder:" + folderPath;
-  state.planetStack.push(state.homeView);
-  for (const folder of parentFolders(folderPath)) state.expanded.add(folder);
-  renderFiles();
-  showHome();
-}
-
-function goPlanetBack() {
-  if (state.planetStack.length <= 1) {
-    state.homeView = "root";
-  } else {
-    state.planetStack.pop();
-    state.homeView = state.planetStack[state.planetStack.length - 1] || "root";
-  }
-  showHome();
-}
-
-async function selectPlanetFile(path) {
-  await selectFile(path, { fromPlanet: true });
-  state.filePanel = true;
-  document.querySelector(".editor-shell").classList.add("planet-file-open");
-  el("home").hidden = false;
-  el("viewer").hidden = false;
-  el("editor").hidden = true;
-  renderPlanetSystem();
 }
 
 function focusExplorer() {
