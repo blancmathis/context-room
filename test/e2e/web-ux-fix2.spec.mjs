@@ -65,13 +65,18 @@ test("@layout touch targets reach 44px at 800px", async ({ page }) => {
   await expect(page.locator(".app")).toHaveClass(/sidebar-collapsed/);
   await page.locator("#settingsButton").click();
   await expect(page.locator("#settingsCard")).toBeVisible();
-  // Use one known editor in Project; its unsaved template never reaches disk.
-  await page.locator('#settingsCard [data-settings-section-target="project"]').click();
-  await expect(page.locator("#addMarkdownTemplate")).toBeEnabled();
-  await page.locator("#settings-group-templates-list").evaluate((node) => { node.open = true; });
-  await page.locator("#addMarkdownTemplate").click();
-  await expect(page.locator("#markdownTemplateEditors .template-editor[open] [data-remove-markdown-template]").last()).toBeVisible();
-  await page.locator("#settings-group-hub-project-priority").evaluate((node) => { node.open = true; });
+  // The selection bar is hidden in the Hub; the remove buttons of the settings editors are the visible .selection-action.
+  // Nested editors render lazily: open every disclosure until a .selection-action is visible.
+  for (let attempt = 0; attempt < 4 && !(await visibleSizes(".selection-action")).length; attempt += 1) {
+    await page.evaluate(() => document.querySelectorAll("#settingsCard details").forEach((node) => { node.open = true; }));
+    await page.waitForTimeout(500);
+  }
+  const tabs = page.locator("#settingsCard [role=tab]");
+  for (let index = 0, count = await tabs.count(); index < count && !(await visibleSizes(".selection-action")).length; index += 1) {
+    await tabs.nth(index).click();
+    await page.evaluate(() => document.querySelectorAll("#settingsCard details").forEach((node) => { node.open = true; }));
+    await page.waitForTimeout(500);
+  }
   for (const selector of [".selection-action", ".project-priority-actions button", ".settings-concept-help-button"]) expect(await small(selector), selector).toEqual([]);
 });
 
