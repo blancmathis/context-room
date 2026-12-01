@@ -56,6 +56,9 @@ export function createProjectMore(head, docsBox) {
         + 'Trust shows the list first, then accepts each file as it is now. You can undo it for 30 days. To trust fewer files, shorten Documents to review first.</p>'
         + '<button class="primary" type="button" data-pp-trust>Trust the current versions…</button><button class="secondary" type="button" data-pp-scope>Documents to review ›</button>';
     }
+    // Lot P: a file an agent took out of review gets a « Restore » notice under the banner (module on demand).
+    const removals = mounted(worktree) && worktree.watchRemovals?.length;
+    if (removals || document.getElementById('projectWatchRemovals')) import('/assets/ui/watch-removals.mjs').then((module) => module.renderWatchRemovals('projectWatchRemovals', (box) => trust.after(box), removals ? [worktree] : []), () => {});
     const list = shown ? notebooks.get(project.projectKey) : null;
     notes.hidden = !list?.length;
     if (list?.length) {

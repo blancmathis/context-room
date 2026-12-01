@@ -9705,6 +9705,8 @@ function renderContextRoomGlobalReviewQueue() {
   renderReviewHistoryPanel();
   const hub = state.contextHub || { projects: [] };
   const hubReady = Boolean(state.contextHub);
+  // Lot P: a file an agent took out of review gets a « Restore » notice above the queue (module on demand).
+  if (hub.projects.some((project) => (project.worktrees || [project]).some((entry) => entry.watchRemovals?.length)) || el("homeWatchRemovals")) import("/assets/ui/watch-removals.mjs").then((module) => module.renderWatchRemovals("homeWatchRemovals", (box) => queueElement.before(box), hub.projects.flatMap((project) => project.worktrees || [project]), true), () => {});
   // « To review » has no search field since R9: a hidden search text must never thin it out.
   const reviews = contextHubHomeReviewItems("", "active");
   const activeReviews = reviews;

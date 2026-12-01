@@ -572,25 +572,96 @@ test("agent watch commands may widen but never reduce human review coverage", (t
   const root = makeRoot(t);
   fs.mkdirSync(path.join(root, "docs"));
   fs.writeFileSync(path.join(root, "docs", "guide.md"), "# Guide\n");
+  fs.writeFileSync(path.join(root, "AGENTS.md"), "# Agents\n");
   const env = { ...process.env, CONTEXT_ROOM_HUB_HOME: path.join(path.dirname(root), "hub-home") };
   const initialized = spawnSync(process.execPath, [cli, "init", `--root=${root}`, "--watch=docs/"], { encoding: "utf8", env });
   assert.equal(initialized.status, 0, initialized.stderr);
   const configPath = path.join(root, CONFIG_FILE);
   const before = fs.readFileSync(configPath, "utf8");
 
+  // Narrowing a rule stays the owner's. Only a whole removal is the agent's (lot P), and it shows the owner a notice.
   for (const argv of [
-    ["watch", "set", "docs/", "--mode=off"],
     ["watch", "set", "docs/", "--mode=direct-current"],
-    ["agent", "unwatch", "--path=docs/"],
     ["agent", "watch", "--path=docs/", "--mode=direct-live"],
     ["watch", "set", "docs/private/", "--mode=direct-current"],
     ["agent", "watch", "--path=docs/private/", "--mode=direct-live"],
+    // A file under a live folder rule cannot leave alone: that would cut a hole in the owner's rule.
+    ["watch", "set", "docs/guide.md", "--mode=off"],
+    ["agent", "unwatch", "--path=docs/guide.md"],
+    // AGENTS.md is always reviewed.
+    ["watch", "set", "AGENTS.md", "--mode=off"],
   ]) {
     const result = spawnSync(process.execPath, [cli, ...argv, `--root=${root}`, "--format=json"], { encoding: "utf8", env });
     assert.equal(result.status, 4, `${argv.join(" ")}\n${result.stderr}`);
     assert.equal(JSON.parse(result.stderr).error.code, "human-authority-required");
     assert.equal(fs.readFileSync(configPath, "utf8"), before);
   }
+});
+
+test("an agent takes a watched path out of review at once and the owner gets a Restore notice (lot P)", async (t) => {
+  const root = makeRoot(t);
+  fs.mkdirSync(path.join(root, "docs"));
+  fs.writeFileSync(path.join(root, "docs", "guide.md"), "# Guide\n");
+  fs.writeFileSync(path.join(root, "notes.md"), "# Notes\n");
+  const env = { ...process.env, CONTEXT_ROOM_HUB_HOME: path.join(path.dirname(root), "hub-home") };
+  const initialized = spawnSync(process.execPath, [cli, "init", `--root=${root}`, "--watch=docs/,notes.md"], { encoding: "utf8", env });
+  assert.equal(initialized.status, 0, initialized.stderr);
+  const configPath = path.join(root, CONFIG_FILE);
+
+  const off = spawnSync(process.execPath, [cli, "watch", "set", "notes.md", "--mode=off", `--root=${root}`, "--format=json"], { encoding: "utf8", env });
+  assert.equal(off.status, 0, off.stderr);
+  const data = JSON.parse(off.stdout).data;
+  assert.equal(data.effect, "review-scope-reduction-visible-to-owner");
+  assert.equal(data.result.removed, true);
+  assert.match(data.ownerNotice, /Restore notice/);
+  assert.equal(JSON.parse(fs.readFileSync(configPath, "utf8")).watchAllow.includes("notes.md"), false);
+
+  const unwatch = spawnSync(process.execPath, [cli, "agent", "unwatch", "--path=docs/", `--root=${root}`], { encoding: "utf8", env });
+  assert.equal(unwatch.status, 0, unwatch.stderr);
+  assert.equal(JSON.parse(unwatch.stdout).removed, true);
+  assert.equal(JSON.parse(fs.readFileSync(configPath, "utf8")).watchAllow.includes("docs/"), false);
+
+  // The notices live in the signed scope, outside the project: a new process reads them back.
+  process.env.CONTEXT_ROOM_HUB_HOME = env.CONTEXT_ROOM_HUB_HOME;
+  t.after(() => { process.env.CONTEXT_ROOM_HUB_HOME = cliTestHubHome; });
+  const { listWatchRemovals } = await import("../src/context_room.mjs");
+  assert.deepEqual(listWatchRemovals(root).map((item) => item.path).sort(), ["docs/", "notes.md"]);
+
+  // A file goes back under review with watch set <file>.
+  const back = spawnSync(process.execPath, [cli, "watch", "set", "notes.md", `--root=${root}`, "--format=json"], { encoding: "utf8", env });
+  assert.equal(back.status, 0, back.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(configPath, "utf8")).watchAllow.includes("notes.md"), true);
+  const fileMode = spawnSync(process.execPath, [cli, "watch", "set", "notes.md", "--mode=direct-live", `--root=${root}`, "--format=json"], { encoding: "utf8", env });
+  assert.equal(fileMode.status, 2, fileMode.stderr);
+});
+
+test("init --dry-run writes nothing and a later init never narrows the signed scope (lot P)", (t) => {
+  const root = makeRoot(t);
+  fs.mkdirSync(path.join(root, "docs"));
+  fs.writeFileSync(path.join(root, "docs", "guide.md"), "# Guide\n");
+  fs.writeFileSync(path.join(root, "notes.md"), "# Notes\n");
+  const hubHome = path.join(path.dirname(root), "hub-home");
+  const env = { ...process.env, CONTEXT_ROOM_HUB_HOME: hubHome };
+  const dry = spawnSync(process.execPath, [cli, "init", `--root=${root}`, "--dry-run", "--format=json"], { encoding: "utf8", env });
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.match(dry.stdout, /notes\.md/);
+  assert.equal(fs.existsSync(path.join(root, CONFIG_FILE)), false);
+  assert.equal(fs.existsSync(path.join(root, ".context-room")), false);
+  assert.equal(fs.existsSync(hubHome), false);
+
+  for (const command of ["setup", "start", "hub"]) {
+    const refused = spawnSync(process.execPath, [cli, command, `--root=${root}`, "--dry-run"], { encoding: "utf8", env });
+    assert.equal(refused.status, 2, `${command}\n${refused.stdout}${refused.stderr}`);
+    assert.match(refused.stderr, /init --dry-run/);
+    assert.equal(fs.existsSync(path.join(root, CONFIG_FILE)), false);
+  }
+
+  const first = spawnSync(process.execPath, [cli, "init", `--root=${root}`, "--watch=docs/,notes.md"], { encoding: "utf8", env });
+  assert.equal(first.status, 0, first.stderr);
+  const second = spawnSync(process.execPath, [cli, "init", `--root=${root}`, "--watch=docs/"], { encoding: "utf8", env });
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(second.stdout, /Review scope unchanged/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, CONFIG_FILE), "utf8")).watchAllow.includes("notes.md"), true);
 });
 
 test("CLI rejects unknown options, invalid ports, and missing roots before writing", (t) => {

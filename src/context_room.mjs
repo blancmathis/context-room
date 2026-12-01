@@ -3667,7 +3667,9 @@ export function removeWatchedPathByAgent(root = process.cwd(), relPath = "", { a
   const held = buildAgentReviewQueue(root, { readOnly: true }).queue
     .map((item) => normalizeRelPath(item.path))
     .filter((itemPath) => itemPath === clean || itemPath.startsWith(clean + "/"));
-  const notice = { id: randomUUID(), path: clean, actor: String(actor || "agent"), at: new Date().toISOString(), held };
+  // A folder keeps its « / » in the notice, so the owner sees a folder left review.
+  const folder = fs.existsSync(path.join(root, clean)) && fs.statSync(path.join(root, clean)).isDirectory();
+  const notice = { id: randomUUID(), path: folder ? clean + "/" : clean, actor: String(actor || "agent"), at: new Date().toISOString(), held };
   let removedSomething = false;
   let coveredBy = "";
   let changed;
@@ -3684,7 +3686,7 @@ export function removeWatchedPathByAgent(root = process.cwd(), relPath = "", { a
       }
       if (!removedSomething || coveredBy) return { scope, watchRemovals: removals };
       notice.previous = previous;
-      return { scope: fromScope.settings, watchRemovals: [...removals.filter((item) => item.path !== clean), notice] };
+      return { scope: fromScope.settings, watchRemovals: [...removals.filter((item) => item.path.replace(/\/$/, "") !== clean), notice] };
     }, { actor: notice.actor });
   } catch (error) {
     if (error.code === "review_authority_unavailable") throw watchRemovalError("review-authority-unavailable", "This project has no signed review scope yet: open it in the Hub once, then try again");
@@ -3692,7 +3694,8 @@ export function removeWatchedPathByAgent(root = process.cwd(), relPath = "", { a
   }
   if (coveredBy) throw watchRemovalError("covered-by-folder-rule", `${clean} stays watched by the folder rule ${coveredBy}: only the owner changes that rule, in Settings › Documents to review`);
   if (!removedSomething) {
-    if (isWatchedPath(clean, effective)) throw watchRemovalError("covered-by-folder-rule", `${clean} is watched through a folder: only the owner changes that rule, in Settings › Documents to review`);
+    // A path already taken out (its changes still held) is no folder rule: the second removal changes nothing.
+    if (isWatchedPath(clean, { ...effective, reviewHolds: [] })) throw watchRemovalError("covered-by-folder-rule", `${clean} is watched through a folder: only the owner changes that rule, in Settings › Documents to review`);
     return { path: clean, removed: false, notice: null };
   }
   try {
@@ -3705,7 +3708,7 @@ export function removeWatchedPathByAgent(root = process.cwd(), relPath = "", { a
   }
   invalidateBackgroundCaches(root, { explicit: true });
   appendContextRoomEvent("watch-rule.changed", { locationId: path.resolve(root), resource: { path: clean }, data: { action: "agent-unwatch", actor: notice.actor, held: held.length } });
-  return { path: clean, removed: true, notice: { id: notice.id, path: clean, actor: notice.actor, at: notice.at, held } };
+  return { path: clean, removed: true, notice: { id: notice.id, path: notice.path, actor: notice.actor, at: notice.at, held } };
 }
 
 // « Restore » (a human gesture): the path is watched again as before the removal, in the config and the signed scope.
