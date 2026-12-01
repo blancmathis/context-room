@@ -3945,6 +3945,9 @@ test("registered Git worktrees stay distinct locally but appear as one logical p
   });
   const acceptBody = await acceptResponse.text();
   assert.equal(acceptResponse.status, 200, acceptBody);
+  const acceptResult = JSON.parse(acceptBody);
+  assert.deepEqual(acceptResult.errors, [], acceptBody);
+  assert.equal(acceptResult.accepted.length, agentReviews.length, acceptBody);
 
   const html = await (await fetch(origin + "/")).text();
   const source = `${html}\n${contextRoomWebAssetBundle().js}`;

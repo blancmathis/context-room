@@ -180,21 +180,22 @@ test("a settings plan made for project A is refused on project B, and B is uncha
 test("a settings change written between the plan check and the write is never lost (lot V, V2.6)", (t) => {
   const { root, target } = fixture(t);
   const plan = planCliContextSettings(target, { set: { allowedPaths: ["AGENTS.md", "apps/", "README.md"] } });
-  const originalOpenSync = fs.openSync;
-  let configOpens = 0, injected = false;
-  fs.openSync = function patchedOpenSync(candidate, ...rest) {
-    const fd = originalOpenSync.call(fs, candidate, ...rest);
-    if (!injected && String(candidate).endsWith(path.join(".context-room", "config.json")) && ++configOpens === 2) {
-      injected = true; // the plan's stale check has read the old file; another writer lands now
+  // Each guarded read of config.json makes 6 lstat calls. Reads 1-2 are the plan's stale checks; read 3 is the
+  // writer's own. Another writer lands just before read 3 starts (call 13), after the checks passed.
+  const originalLstatSync = fs.lstatSync;
+  let configLstats = 0, injected = false;
+  fs.lstatSync = function patchedLstatSync(candidate, ...rest) {
+    if (!injected && String(candidate).endsWith(path.join(".context-room", "config.json")) && ++configLstats === 13) {
+      injected = true;
       const current = readMemoryWebappSettings(root);
       writeMemoryWebappSettings(root, { ...current, watchAllow: [...current.watchAllow, "NOTES.md"] });
     }
-    return fd;
+    return originalLstatSync.call(fs, candidate, ...rest);
   };
-  t.after(() => { fs.openSync = originalOpenSync; });
+  t.after(() => { fs.lstatSync = originalLstatSync; });
   try {
     assert.throws(() => applyCliContextSettings(target, { planId: plan.planId }), (error) => error.code === "stale-plan");
-  } finally { fs.openSync = originalOpenSync; }
+  } finally { fs.lstatSync = originalLstatSync; }
   assert.equal(injected, true, "the concurrent write was injected");
   const settings = readMemoryWebappSettings(root);
   assert.ok(settings.watchAllow.includes("NOTES.md"), "the other writer's change is kept");
