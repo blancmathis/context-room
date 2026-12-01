@@ -55,14 +55,17 @@ export function createDocEditor(app) {
     };
   }
 
+  // Lot V: the history keys on project + path; two projects often share README.md.
+  const historyKey = () => (state.selectedProjectId || "") + "\0" + state.selected;
+
   function prepareMarkdownEditorHistory(editor) {
     const current = markdownEditorHistorySnapshot(editor);
-    if (state.markdownEditorHistory?.path === state.selected && state.markdownEditorHistory.current?.value === current.value) {
+    if (state.markdownEditorHistory?.path === historyKey() && state.markdownEditorHistory.current?.value === current.value) {
       state.markdownEditorHistory.current = current;
       return state.markdownEditorHistory;
     }
     state.markdownEditorHistory = {
-      path: state.selected,
+      path: historyKey(),
       past: [],
       future: [],
       pending: null,
@@ -80,7 +83,7 @@ export function createDocEditor(app) {
   }
 
   function commitMarkdownEditorHistory(editor, event) {
-    const history = state.markdownEditorHistory?.path === state.selected
+    const history = state.markdownEditorHistory?.path === historyKey()
       ? state.markdownEditorHistory
       : prepareMarkdownEditorHistory(editor);
     const before = history.pending || history.current;
@@ -103,7 +106,7 @@ export function createDocEditor(app) {
 
   function editorHistoryAvailable(direction) {
     const history = state.markdownEditorHistory;
-    if (!history || history.path !== state.selected) return false;
+    if (!history || history.path !== historyKey()) return false;
     return (direction === "redo" ? history.future : history.past).length > 0;
   }
 

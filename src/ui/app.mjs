@@ -14741,6 +14741,8 @@ async function loadInitialDirectSharedContext() {
 
 async function loadFiles(options = {}) {
   const reviewScopeAtStart = state.contextRoomReviewDocumentScope;
+  // Lot V: files and settings read for one project never apply after a switch to another.
+  const projectAtStart = state.activeProjectLocationId || "";
   setStatus("loading...");
   if (options.initial) state.bootMilestones.requestsStarted = Date.now() - state.bootStartedAt;
   if (IS_HOSTED_CONTEXT_ROOM) {
@@ -14761,6 +14763,7 @@ async function loadFiles(options = {}) {
     : api(filesApiPath());
   const [data, settingsData] = await Promise.all([filesRequest, api("/api/settings")]);
   if (state.contextRoomReviewDocumentScope && state.contextRoomReviewDocumentScope !== reviewScopeAtStart) return;
+  if (!options.initial && (state.activeProjectLocationId || "") !== projectAtStart) return;
   if (options.initial) state.bootMilestones.coreDataReady = Date.now() - state.bootStartedAt;
   acceptContextRoomRoot(data.root);
   state.files = data.files || [];
@@ -21148,6 +21151,9 @@ async function loadDocumentContextPanel({ force = false } = {}) {
   }
   const requestedPath = state.selected;
   const locationId = key.slice(0, key.indexOf("\0"));
+  // Lot V: a newer read of the same doc wins over an older one that answers late.
+  const read = state.documentInspectionRead = (state.documentInspectionRead || 0) + 1;
+  const current = () => read === state.documentInspectionRead && key === documentInspectionKey();
   state.documentInspectionLoading = true;
   renderDocumentContextPanel();
   try {
@@ -21157,15 +21163,15 @@ async function loadDocumentContextPanel({ force = false } = {}) {
       params.set("locationId", locationId);
     }
     const data = await api("/api/context-hub/document-inspect?" + params);
-    if (key !== documentInspectionKey()) return;
+    if (!current()) return;
     state.documentInspection = data;
     state.documentInspectionPath = key;
   } catch (error) {
-    if (key !== documentInspectionKey()) return;
+    if (!current()) return;
     state.documentInspection = { health: [{ type: "inspection_unavailable", message: error.message }] };
     state.documentInspectionPath = key;
   } finally {
-    if (key === documentInspectionKey()) {
+    if (current()) {
       state.documentInspectionLoading = false;
       renderDocumentContextPanel();
     }
@@ -21526,6 +21532,7 @@ async function applyReviewDecision(path, status, options = {}) {
   if (!expectedContentHash) throw new Error("Refresh this review before deciding it.");
   try {
     await api("/api/docqa/review", {
+      targetProjectId: options.targetProjectId,
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -23950,6 +23957,8 @@ function externalReviewTextAnchor(blocks, blockId, mergedText) {
 async function saveExternalReviewDecision(blocks, viewState) {
   const change = activeExternalChange();
   if (!change || state.selected !== change.path) return;
+  // Lot V: every write of this decision goes to the project the file was opened in, even after an await.
+  const targetProjectId = change.projectId ?? state.selectedProjectId ?? undefined;
   const previousQueue = state.docqa?.queue || [];
   const merged = computeExternalReviewContent(blocks, externalReviewBaseContent(change), change.diskContent || "");
   viewState.textAnchor = externalReviewTextAnchor(blocks, viewState.anchorBlockId, merged);
@@ -23960,6 +23969,7 @@ async function saveExternalReviewDecision(blocks, viewState) {
     await loadReviewScreen();
     if (!await new Promise((resolve) => showConfirmDialog({ ...reviewScreen.removeAsk(change.path), focusCancel: true, onConfirm: () => resolve(true), onClose: () => resolve(false) }))) throw new Error(change.path + " kept · nothing removed");
     const removed = await api("/api/file/revert", {
+      targetProjectId,
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ path: change.path, expectedRevision }),
@@ -23975,7 +23985,7 @@ async function saveExternalReviewDecision(blocks, viewState) {
     return;
   }
   if (change.source === "review" && change.changeKind === "deleted" && merged.length === 0) {
-    await recordSelectedReviewBaseline(change.path, "inline review applied", change.diskHash);
+    await recordSelectedReviewBaseline(change.path, "inline review applied", change.diskHash, targetProjectId);
     resetConflictState();
     resetExternalChangeState({ discardReview: true });
     state.diffCollapsed = true;
@@ -23986,7 +23996,7 @@ async function saveExternalReviewDecision(blocks, viewState) {
     const docEditor = el("docEditor");
     if (docEditor) docEditor.value = "";
     await loadFiles();
-    await applyReviewDecision(change.path, "verified", { previousQueue, viewState });
+    await applyReviewDecision(change.path, "verified", { previousQueue, viewState, targetProjectId });
     if (state.selected === change.path) goHub();
     return;
   }
@@ -23999,7 +24009,7 @@ async function saveExternalReviewDecision(blocks, viewState) {
     ? { contentHash: change.diskHash || state.savedHash, backupPath: "" }
     : await writeSelectedDiskFile(merged, change.path);
   const shouldRecordReviewBaseline = change.source === "review" || change.source === "disk";
-  if (shouldRecordReviewBaseline) await recordSelectedReviewBaseline(change.path, "inline review applied", result.contentHash);
+  if (shouldRecordReviewBaseline) await recordSelectedReviewBaseline(change.path, "inline review applied", result.contentHash, targetProjectId);
   resetConflictState();
   resetExternalChangeState(change.source === "review" ? { discardReview: true } : {});
   // Returning from inline review should keep the reader in the document, not open the Git diff panel.
@@ -24012,7 +24022,7 @@ async function saveExternalReviewDecision(blocks, viewState) {
   if (docEditor) docEditor.value = merged;
   await loadFiles();
   if (change.source === "review") {
-    await applyReviewDecision(change.path, "verified", { previousQueue, rejected });
+    await applyReviewDecision(change.path, "verified", { previousQueue, rejected, targetProjectId });
     return;
   }
   if (state.selected === change.path) {
@@ -25373,11 +25383,12 @@ async function readSelectedReviewBase(path = state.selected) {
 }
 
 // expectedContentHash: the version the human decided on. A newer write is refused (409).
-async function recordSelectedReviewBaseline(path = state.selected, note = "", expectedContentHash = "") {
+async function recordSelectedReviewBaseline(path = state.selected, note = "", expectedContentHash = "", targetProjectId) {
   const startupReviewPath = selectedStartupContextReviewPath(path);
   if (!path || (state.selectedStartupContext && !startupReviewPath) || (state.selectedReadOnly && !startupReviewPath)) return null;
   const reviewPath = startupReviewPath || path;
   return api("/api/docqa/review-baseline", {
+    targetProjectId,
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ path: reviewPath, note, expectedContentHash }),
@@ -25424,7 +25435,7 @@ function applyChangedFileInlineReview(path, diff, review, requestId = state.sele
     setStatus(ignoredMetadataOnly ? "last_verified synced · ready for verification" : "no changed lines here · accept the file to close its review");
     return false;
   }
-  const previousSession = state.reviewSessions?.[path] || null;
+  const previousSession = state.reviewSessions?.[reviewSessionKey(path)] || null;
   const reviewDecisions = previousSession &&
     previousSession.baseContent === baseContent &&
     previousSession.diskContent === diskContent
@@ -25432,6 +25443,7 @@ function applyChangedFileInlineReview(path, diff, review, requestId = state.sele
       : {};
   state.externalChange = {
     path,
+    projectId: state.selectedProjectId || "",
     source: "review",
     baseContent,
     diskContent,
@@ -25508,10 +25520,15 @@ function resetConflictState() {
   state.conflictMergeMode = "auto";
 }
 
+// Lot V: a review session keys on project + path; it keeps the project it was opened in.
+function reviewSessionKey(path, projectId = state.selectedProjectId || "") {
+  return projectId + "\0" + path;
+}
+
 function rememberActiveReviewSession() {
   const change = state.externalChange;
   if (!change || change.source !== "review" || !change.path) return;
-  state.reviewSessions[change.path] = {
+  state.reviewSessions[reviewSessionKey(change.path, change.projectId)] = {
     baseContent: externalReviewBaseContent(change),
     diskContent: change.diskContent || "",
     diskHash: change.diskHash || "",
@@ -25520,14 +25537,14 @@ function rememberActiveReviewSession() {
   };
 }
 
-function clearReviewSession(path) {
+function clearReviewSession(path, projectId) {
   if (!path || !state.reviewSessions) return;
-  delete state.reviewSessions[path];
+  delete state.reviewSessions[reviewSessionKey(path, projectId)];
 }
 
 function resetExternalChangeState(options = {}) {
-  const path = state.externalChange?.path || "";
-  if (options.discardReview) clearReviewSession(path);
+  const change = state.externalChange;
+  if (options.discardReview) clearReviewSession(change?.path || "", change?.projectId);
   else rememberActiveReviewSession();
   state.externalChange = null;
 }
@@ -25801,21 +25818,26 @@ async function saveCurrent(options = {}) {
 
 async function refreshFromDisk() {
   const previousSelected = state.selected;
+  // Lot V: a read answered after another file or project was opened (same path, other project) is dropped.
+  const request = state.selectionRequest;
+  const stale = () => previousSelected !== state.selected || request !== state.selectionRequest || (state.activeProjectLocationId || "") !== (state.selectedProjectId || "");
   if (document.hidden || state.refreshInFlight) return;
   state.refreshInFlight = true;
   try {
-    if (!previousSelected || previousSelected !== state.selected) return;
+    if (!previousSelected || stale()) return;
     if (state.openingFilePath === state.selected || state.savedHash == null) return;
     if (activeExternalChange()?.source === "review") {
       if (Date.now() - (state.lastDiffRefreshAt || 0) < 15_000) return;
-      state.selectedDiff = await readSelectedDiff(previousSelected);
+      const reviewDiff = await readSelectedDiff(previousSelected);
+      if (stale()) return;
+      state.selectedDiff = reviewDiff;
       state.lastDiffRefreshAt = Date.now();
       updateHeader();
       updatePreview();
       return;
     }
     const data = await readSelectedDiskFile(previousSelected);
-    if (previousSelected !== state.selected) return;
+    if (stale()) return;
     if (!data.exists && !canReviewMissingFile(previousSelected)) {
       clearMissingSelectedFile(previousSelected);
       renderFiles();
@@ -25831,6 +25853,7 @@ async function refreshFromDisk() {
     if (data.contentHash === state.savedHash) {
       if (activeExternalChange()) {
         const diff = await readSelectedDiff(previousSelected);
+        if (stale()) return;
         resetExternalChangeState();
         state.selectedDiff = diff;
         state.lastDiffRefreshAt = Date.now();
@@ -25858,7 +25881,12 @@ async function refreshFromDisk() {
       return;
     }
     const diff = await readSelectedDiff(previousSelected);
-    if (previousSelected !== state.selected) return;
+    if (stale()) return;
+    // Lot V: text typed while the diff was read stays; a change on disk then shows as a conflict.
+    if (syncEditorDirtyState()) {
+      await checkSelectedFileConflict();
+      return;
+    }
     state.lastDiffRefreshAt = Date.now();
     const existingExternalChange = activeExternalChange();
     if (existingExternalChange && existingExternalChange.diskHash === data.contentHash && existingExternalChange.diskContent === data.content) {
@@ -25871,6 +25899,7 @@ async function refreshFromDisk() {
     resetConflictState();
     state.externalChange = {
       path: previousSelected,
+      projectId: state.selectedProjectId || "",
       source: "disk",
       baseContent: state.saved || "",
       diskContent: data.content,

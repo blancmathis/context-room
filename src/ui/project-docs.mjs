@@ -118,6 +118,7 @@ export function createProjectDocs(box, open) {
     const key = JSON.stringify([id, data?.read, input.value, sort.value, [...more], [...review]]);
     if (key === drawn) return;
     drawn = key;
+    shown = [];
     if (!data?.files) heading.textContent = 'All docs';
     if (!data) return void (list.innerHTML = '<p class="pd-empty">Reading the docs…</p>');
     if (data.error) return void (list.innerHTML = '<p class="pd-empty">' + escapeHtml(data.error) + '</p>');

@@ -203,6 +203,8 @@ export function createProjectPage() {
   function save(project, next) {
     const key = project.projectKey;
     const stored = pages.get(key);
+    // Lot V: an edit made before the shortcuts are read would save the default list over them.
+    if (!stored || stored.loading || stored.failed) return setStatus('Wait until the shortcuts have been read.');
     pages.set(key, { ...stored, page: { version: 1, tiles: next }, loading: false });
     sync();
     const run = enqueue(key, async () => {
@@ -242,9 +244,15 @@ export function createProjectPage() {
     const parts = path.split('/');
     for (let index = 0; index < parts.length; index += 1) {
       const child = parts.slice(0, index + 1).join('/');
-      const details = await listing(project, parts.slice(0, index).join('/'));
+      const directory = parts.slice(0, index).join('/');
       const wanted = index === parts.length - 1 ? type : 'directory';
-      if (!(details?.entries || []).some((entry) => entry.type === wanted && entry.path === child)) return false;
+      const has = (page) => (page?.entries || []).some((entry) => entry.type === wanted && entry.path === child);
+      // Lot V: a folder lists 250 entries a page; the path may sit on a later page.
+      let details = await listing(project, directory);
+      for (let more = 0; details?.nextCursor != null && !has(details) && more < 20; more += 1) {
+        details = await loadGlobalProjectExplorerPage(project, { directory, cursor: details.nextCursor, force: true });
+      }
+      if (!has(details)) return false;
     }
     return true;
   }
@@ -441,7 +449,7 @@ export function createProjectPage() {
     const addable = [{ type: 'agents' }, { type: 'all' }, { type: 'recent' }, ...(rootFolders(project) || []).map((path) => ({ type: 'folder', path }))]
       .filter((tile) => !keys.has(projectTileKey(tile)));
     tiles.innerHTML = '<div class="pp-tiles-head"><h2 id="projectTilesHeading">Shortcuts</h2>' + (failed(project) ? '<span class="pp-empty">The shortcuts of this project could not be read.</span><button class="secondary" type="button" data-tiles-retry>Retry'
-      : '<button class="secondary" type="button" data-tiles-edit aria-pressed="' + editing + '">' + (editing ? 'Done' : 'Edit')) + '</button></div>'
+      : '<button class="secondary" type="button" data-tiles-edit' + (pages.get(project.projectKey)?.loading ? ' disabled' : '') + ' aria-pressed="' + editing + '">' + (editing ? 'Done' : 'Edit')) + '</button></div>'
       + (list.length ? '<ul class="pp-grid">' + list.map((tile, index) => tileMarkup(tile, index, list.length)).join('') + '</ul>' : '<p class="pp-empty">No shortcut. Edit adds one; ⋯ › Pin to project page in the tree pins a file or a folder.</p>')
       + (editing && addable.length ? '<div class="pp-add">Add: ' + addable.map((tile) => '<button class="secondary" type="button" data-tile-add="' + escapeHtml(JSON.stringify(tile)) + '">' + escapeHtml(tileName(tile)) + '</button>').join('') + '</div>' : '')
       + recentMarkup(project);
