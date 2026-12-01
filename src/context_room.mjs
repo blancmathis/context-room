@@ -23385,10 +23385,6 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     writeHttpResponse(res, 200, { "content-type": asset.type, "cache-control": "no-cache", "x-content-type-options": "nosniff" }, req.method === "HEAD" ? "" : fs.readFileSync(new URL("./" + asset.file, import.meta.url)));
     return;
   }
-  if (["GET", "HEAD"].includes(req.method) && ["/assets/local-proposal-review.mjs", "/assets/local-draft-editor.mjs", "/assets/review-cleanup.mjs", "/assets/connected-devices.mjs", "/assets/hub-doc-links.mjs", "/assets/project-page.mjs"].includes(url.pathname)) {
-    writeHttpResponse(res, 200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" }, req.method === "HEAD" ? "" : fs.readFileSync(new URL(`./ui/${path.basename(url.pathname)}`, import.meta.url)));
-    return;
-  }
   if (["GET", "HEAD"].includes(req.method) && url.pathname.startsWith("/assets/context-room.")) {
     const bundle = contextRoomWebAssetBundle("", "", requestRuntimeProfile);
     if (url.pathname === bundle.cssPath) sendVersionedAsset(req, res, bundle.cssVariants, "text/css; charset=utf-8", bundle.cssEtag);
@@ -24536,6 +24532,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       // Every doc of this project for « All docs » (R9): path, date, and the first « # » heading of a Markdown doc or
       // the <title> of an HTML page, read from its first 2 KB and only for the first 2 000 (a huge project still answers fast).
       let titled = 0;
+      const { decodeHtmlEntities } = await import("./documentation.mjs");
       const files = listMemoryFiles(project.root, { readOnly: true, metadataOnly: true, expectedRootIdentity: project.rootIdentity })
         .filter((file) => file.exists && !file.path.startsWith("~") && !file.path.startsWith(".context-room/") && !resolveExternalPath(file.path))
         .map((file) => {
@@ -24548,7 +24545,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
               const read = fs.readSync(handle, head, 0, head.length, 0);
               fs.closeSync(handle);
               const text = head.subarray(0, read).toString("utf8");
-              const title = page ? text.match(/<title[^>]*>([^<]+)</i)?.[1]?.replace(/\s+/g, " ").trim() : text.match(/^#[ \t]+(.+)$/m)?.[1]?.replace(/[#*_`]+/g, "").trim();
+              const title = page ? decodeHtmlEntities(text.match(/<title[^>]*>([^<]+)</i)?.[1] || "").replace(/\s+/g, " ").trim() : text.match(/^#[ \t]+(.+)$/m)?.[1]?.replace(/[#*_`]+/g, "").trim();
               if (title) doc.title = title.slice(0, 120);
             } catch {}
           }

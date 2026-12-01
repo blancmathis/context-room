@@ -67,7 +67,7 @@ export function resolveDocumentationProjectRoot(start = process.cwd()) {
   return gitRoot ? path.resolve(gitRoot) : path.resolve(start);
 }
 
-function decodeHtmlEntities(value = "") {
+export function decodeHtmlEntities(value = "") {
   return String(value)
     .replaceAll("&nbsp;", " ")
     .replaceAll("&amp;", "&")
@@ -75,6 +75,7 @@ function decodeHtmlEntities(value = "") {
     .replaceAll("&gt;", ">")
     .replaceAll("&quot;", '"')
     .replaceAll("&#39;", "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
     .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)));
 }
 

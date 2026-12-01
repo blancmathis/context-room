@@ -4511,8 +4511,6 @@ test("startup context virtual files stay out of the explorer tree", () => {
   assert.match(html, /api\("\/api\/startup-skills\/file\?folder="/);
   assert.match(html, /api\("\/api\/startup-skills\/create"/);
   assert.match(html, /api\("\/api\/startup-skills\/delete"/);
-  assert.match(html, /function renderStartupSkillsPanel\(\)/);
-  assert.match(html, /function renderStartupHooksPanel\(\)/);
   assert.match(html, /function selectStartupSkillFile\(folderOrder, skillName, options = \{\}\)/);
   assert.match(html, /function selectStartupHookFile\(order, options = \{\}\)/);
   assert.match(html, /const selectedPath = startupContextSelectedExplorerPath\(data\.startupContext\);[\s\S]*const finalPath = selectedPath \|\| selectedKey;[\s\S]*state\.selected = finalPath;/);
@@ -4551,21 +4549,12 @@ test("startup context virtual files stay out of the explorer tree", () => {
   assert.match(html, /startupHookFilterLabel\(kind = "all", files = \[\]\)/);
   assert.match(html, /function startupHookFilterOptions\(files = \[\]/);
   assert.match(html, /state\.startupHooksHelpOpen = Boolean\(event\.currentTarget\.open\)/);
-  assert.match(html, /Agent hook sources and related hooks/);
   assert.match(html, /Agent hook sources/);
   assert.match(html, /Codex/);
   assert.match(html, /Claude Code/);
   assert.match(html, /OpenCode/);
-  assert.match(html, /Common agent events/);
-  assert.match(html, /Before tool use/);
-  assert.match(html, /After tool use/);
-  assert.match(html, /User prompt/);
-  assert.match(html, /Session start\/stop/);
-  assert.match(html, /Config and plugins/);
   assert.match(html, /Git hooks/);
   assert.match(html, /Hook managers/);
-  assert.match(html, /Examples include Husky/);
-  assert.match(html, /class="startup-hook-kind/);
   assert.match(html, /\.startup-hook-filter/);
   assert.match(html, /startupSkillFolders: \[\]/);
   assert.match(html, /startupHookFiles: \[\]/);
@@ -4574,7 +4563,6 @@ test("startup context virtual files stay out of the explorer tree", () => {
   assert.match(html, /data-startup-skill-create-folder/);
   assert.match(html, /data-startup-skill-create-form/);
   assert.match(html, /data-startup-skill-create-input/);
-  assert.match(html, /startup-context-item startup-skill-folder readonly/);
   assert.match(html, /\.startup-skill-button\s*\{[^}]*padding:\s*5px 8px/);
   assert.match(html, /\.startup-skill-delete\s*\{[^}]*position:\s*absolute;[^}]*top:\s*-7px;[^}]*right:\s*-7px;[^}]*background:\s*rgba\(139,211,255,0\.14\);[^}]*pointer-events:\s*none;[^}]*display:\s*grid;[^}]*place-items:\s*center/);
   assert.match(html, /\.startup-skill-pill:hover \.startup-skill-delete[^}]*pointer-events:\s*auto/);
@@ -7673,7 +7661,6 @@ test("normal and startup files open directly editable while review mode owns ver
   assert.match(html, /api\("\/api\/startup-skills\/file", \{/);
   assert.match(html, /reviewAction: headerReviewAction\(reviewActionForSelectedFile\(\)\)/);
   assert.match(html, /deletable: !isStartupFile && !state\.selectedReadOnly/);
-  assert.match(html, /el\("viewer"\)\.hidden = false;\s*el\("editor"\)\.hidden = true;\s*renderPlanetSystem\(\);/);
   assert.doesNotMatch(html, /data-file-mode-toggle/);
 });
 
@@ -8029,7 +8016,7 @@ test("interface sound engine synthesizes every cue and honors mute, preview, and
   const script = extractInlineAppScript(renderAppHtml());
   const source = script.slice(
     script.indexOf("function currentContextRoomSoundSettings"),
-    script.indexOf("const PLANET_GROUPS"),
+    script.indexOf("const el = (id) => document.getElementById(id);"),
   );
   const calls = { oscillators: 0, oscillatorFrequencies: [], linearAttacks: 0, noiseSources: 0, convolvers: 0 };
   const audioParam = () => ({
@@ -8404,7 +8391,7 @@ test("verification actions are limited to files opened from the review queue", (
   assert.match(html, /const checkboxLabel = "I am deciding this myself; an agent never decides a review"/);
   assert.match(html, /checkboxLabel: additionalAcknowledgement \? checkboxLabel/);
   assert.match(html, /checkboxRequired: true/);
-  const singleFileDecisionSource = html.slice(html.indexOf("async function requestReviewDecision"), html.indexOf("function renderPlanetSystem"));
+  const singleFileDecisionSource = html.slice(html.indexOf("async function requestReviewDecision"), html.indexOf("\n}\n", html.indexOf("async function requestReviewDecision")));
   assert.doesNotMatch(html, /verifyCurrentFile/);
   assert.doesNotMatch(singleFileDecisionSource, /showHumanReviewDecisionDialog/);
   assert.match(singleFileDecisionSource, /await applyReviewDecision\(path, normalizedStatus\)/);

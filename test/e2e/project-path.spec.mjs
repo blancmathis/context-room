@@ -114,7 +114,7 @@ async function openTreeFile(page, name) {
   await expect(page.locator("#docReader")).toBeVisible();
 }
 
-test("the ‹ › file arrows go back to the file in the project it was read in", async ({ page }) => {
+test("@daily the ‹ › file arrows go back to the file in the project it was read in", async ({ page }) => {
   const hub = await fixture();
   try {
     const ids = await bootHub(page, hub);
@@ -143,7 +143,7 @@ async function goToDoc(page, id, file = "docs/README.md") {
   }, [id, file]);
 }
 
-test("a late inspector answer for one project never fills the panel of the same path in another", async ({ page }) => {
+test("@daily a late inspector answer for one project never fills the panel of the same path in another", async ({ page }) => {
   const hub = await fixture();
   try {
     const ids = await bootHub(page, hub);
@@ -174,7 +174,7 @@ test("a late inspector answer for one project never fills the panel of the same 
   }
 });
 
-test("an HTML page with the same path takes its stylesheet from its own project", async ({ page }) => {
+test("@daily an HTML page with the same path takes its stylesheet from its own project", async ({ page }) => {
   const hub = await fixture();
   try {
     const ids = await bootHub(page, hub);

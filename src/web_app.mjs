@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { NOTEBOOK_WEB_ASSETS } from './notebook_web_assets.mjs';
 
-const aliases = ['local-proposal-review', 'local-draft-editor', 'review-cleanup', 'connected-devices'];
+const aliases = ['local-proposal-review', 'local-draft-editor', 'review-cleanup', 'connected-devices', 'hub-doc-links', 'project-page'];
 export const WEB_ASSETS = new Map([...NOTEBOOK_WEB_ASSETS,
   ...aliases.map(name => ['/assets/' + name + '.mjs', { file: 'ui/' + name + '.mjs', type: 'text/javascript; charset=utf-8' }]),
   ...[192, 512].map(size => ['/assets/icons/context-room-' + size + '.png', { file: 'ui/icons/context-room-' + size + '.png', type: 'image/png' }]),

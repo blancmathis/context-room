@@ -32,7 +32,7 @@ const oneFileFlow = (page, rel) => page.evaluate((file) => {
 
 // #1: OK on every block keeps the disk; only the review base is written. An agent write that
 // lands before it must not become the accepted version.
-test('lot R #1: blocks accepted while an agent writes leave the newer version in To review', async ({ page }) => {
+test('@daily lot R #1: blocks accepted while an agent writes leave the newer version in To review', async ({ page }) => {
   const f = await assistantFixture();
   try {
     await openReview(page, f, AGENT);
@@ -60,7 +60,7 @@ test('lot R #1: blocks accepted while an agent writes leave the newer version in
 });
 
 // #7: Reject on the card is the whole file, even after OK on a block.
-test('lot R #7: Reject on the card after OK on one block brings back the whole accepted text', async ({ page }) => {
+test('@daily lot R #7: Reject on the card after OK on one block brings back the whole accepted text', async ({ page }) => {
   const f = await assistantFixture();
   try {
     await openReview(page, f, AGENT);
@@ -73,7 +73,7 @@ test('lot R #7: Reject on the card after OK on one block brings back the whole a
   } finally { await close(page, f); }
 });
 
-test('lot R #7: x on one block then Accept on the card keeps that refusal', async ({ page }) => {
+test('@daily lot R #7: x on one block then Accept on the card keeps that refusal', async ({ page }) => {
   const f = await assistantFixture();
   try {
     await openReview(page, f, AGENT);
@@ -86,7 +86,7 @@ test('lot R #7: x on one block then Accept on the card keeps that refusal', asyn
 });
 
 // G2#4: x on the last block of a new file opens « Remove »; A/R/L/P do nothing behind it.
-test('lot R: A/R/L/P do nothing while a dialog is open', async ({ page }) => {
+test('@daily lot R: A/R/L/P do nothing while a dialog is open', async ({ page }) => {
   const f = await assistantFixture();
   try {
     await openReview(page, f, NEW_FILE, 'docs/New.md');
@@ -110,7 +110,7 @@ test('lot R: A/R/L/P do nothing while a dialog is open', async ({ page }) => {
 });
 
 // G2#3: in a flow, the card is the only navigation; « Next review » on top is gone.
-test('lot R: no « Next review » on top during a flow', async ({ page }) => {
+test('@daily lot R: no « Next review » on top during a flow', async ({ page }) => {
   const f = await assistantFixture();
   try {
     await openReview(page, f, AGENT);
@@ -130,7 +130,7 @@ test('lot R: no « Next review » on top during a flow', async ({ page }) => {
 });
 
 // G2#10 and G2#6: the summary counts files without a decision; an error stays with its file.
-test('lot R: summary after Previous, and errors kept per file and project', async ({ page }) => {
+test('@daily lot R: summary after Previous, and errors kept per file and project', async ({ page }) => {
   const f = await assistantFixture();
   try {
     await page.goto(f.url);
