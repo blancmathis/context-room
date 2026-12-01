@@ -218,6 +218,58 @@ async function replaceHubProposals(page, proposals) {
   }, proposals);
 }
 
+test("@daily a deep link by alias has the exact project id in the URL as soon as boot ends", async ({ page }) => {
+  const { origin, shared } = fixture();
+  const settingsTargets = [];
+  const sharedOnly = {
+    id: "shared:offline-repository:orphan",
+    projectKey: "shared:offline-repository:orphan",
+    logicalProjectId: "orphan",
+    title: "Offline Shared",
+    mode: "shared",
+    root: "",
+    current: false,
+    available: false,
+    lastOpenedAt: "",
+    worktree: null,
+    worktrees: [],
+    worktreeCount: 0,
+    localReviewCount: 0,
+    sharedProposalCount: 0,
+    shared: { repository: shared.remote, projectId: "orphan" },
+    sharedStatus: {
+      online: false,
+      fetchError: "Remote unavailable",
+      revision: "a".repeat(40),
+      defaultBranch: "main",
+      syncedAt: "2026-08-08T08:00:00.000Z",
+    },
+    sharedTitle: "Offline Shared",
+    priorityId: "shared:offline-repository:orphan",
+    priorityRank: null,
+  };
+  const withSharedOnly = (payload) => ({ ...payload, projects: [...payload.projects.filter((project) => project.id !== sharedOnly.id), sharedOnly] });
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/settings") {
+      settingsTargets.push(request.headers()["x-context-room-target-project"] || "");
+    }
+  });
+  await page.route("**/api/context-hub/catalog", async (route) => {
+    const response = await route.fetch();
+    const catalog = await response.json();
+    await route.fulfill({ response, json: withSharedOnly(catalog) });
+  });
+  await page.route(/\/api\/context-hub$/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: withSharedOnly(await response.json()) });
+  });
+
+  await page.goto(origin + "/?hub=1&workspace=workspace-shared-only&project=shared%3Aorphan&view=hub");
+  // Boot leaves the URL alone; the exact id must be written when boot ends, not by a later timer.
+  await page.waitForFunction(() => !document.body.classList.contains("app-booting") && state.activeProjectLocationId === "shared:offline-repository:orphan", null, { polling: "raf", timeout: 30_000 });
+  expect(await page.evaluate(() => new URL(window.location.href).searchParams.get("project"))).toBe(sharedOnly.id);
+});
+
 test("@smoke a shared-only deep link boots without a local target and labels an offline cache honestly", async ({ page }) => {
   const { origin, shared } = fixture();
   const settingsTargets = [];

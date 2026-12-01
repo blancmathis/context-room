@@ -14902,6 +14902,9 @@ function finishInitialBoot() {
   document.body.dataset.bootMs = String(state.bootMilestones.complete);
   document.body.dataset.bootMilestones = JSON.stringify(state.bootMilestones);
   document.body.classList.remove("app-booting");
+  // A deep link by alias (project=shared:orphan) resolved during boot, when the URL is left alone: write the exact id now.
+  const urlProject = new URL(window.location.href).searchParams.get("project");
+  if (urlProject && state.activeProjectLocationId && urlProject !== state.activeProjectLocationId && state.workspaceIdentityReady) syncWorkspaceUrl();
   document.querySelector(".app")?.removeAttribute("inert");
   el("bootScreen")?.setAttribute("aria-hidden", "true");
   if (IS_HOSTED_HUB) setStatus("ready");
