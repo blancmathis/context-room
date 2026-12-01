@@ -96,3 +96,12 @@ test("an accepted asset under a folder that later became a link does not fail in
   assert.deepEqual(assets.map((item) => item.path), []);
   assert.ok(assets.symbolicLinks.count >= 1);
 });
+
+test("raw settings narrowed without the owner do not hide a pending asset (lot V, V2.4)", (t) => {
+  const { root, file } = fixture(t); fs.writeFileSync(file, Buffer.from([1,0,255]));
+  assert.equal(readProjectDocumentAssets(root)[0]?.path, "docs/drawing.png");
+  writeMemoryWebappSettings(root, { allowedPaths: ["notes/"], watchAllow: ["notes/"] }); // raw write, no owner decision
+  const asset = readProjectDocumentAssets(root).find((entry) => entry.path === "docs/drawing.png");
+  assert.ok(asset, "the signed scope still covers docs/");
+  assert.equal(asset.pending, true);
+});

@@ -2906,6 +2906,17 @@ function assertManagedProjectPath(root, candidate, label = candidate) {
   return path.resolve(candidate);
 }
 
+/** Every write into managed state checks this: a hard link would write the bytes into a file outside the project (lot V n° 2). */
+function assertManagedWritablePath(root, candidate, label = candidate) {
+  const resolved = assertManagedProjectPath(root, candidate, label);
+  let stats = null;
+  try { stats = fs.lstatSync(resolved); } catch (error) { if (error?.code !== "ENOENT") throw error; }
+  if (stats && stats.isFile() && stats.nlink > 1) {
+    throw managedProjectControlFileError(label, "hard links are not allowed; expected exactly one filesystem link");
+  }
+  return resolved;
+}
+
 function managedProjectControlFileError(label, reason) {
   const error = new Error(`Managed Context Room state is unsafe: ${label} (${reason})`);
   error.code = "managed_context_room_state_unsafe";
@@ -3067,7 +3078,7 @@ function atomicWriteManagedProjectControlFile(root, relPath, content, {
   assertManagedProjectRootIdentity(projectRoot, expectedRootIdentity);
   const normalized = normalizeRelPath(relPath);
   const target = path.join(projectRoot, normalized);
-  assertManagedProjectPath(projectRoot, target, normalized);
+  assertManagedWritablePath(projectRoot, target, normalized);
   const expected = expectedSnapshot || readManagedProjectControlFileSnapshot(projectRoot, normalized, { expectedRootIdentity });
   if (expected.projectRoot !== projectRoot || expected.target !== target) {
     throw managedProjectControlFileError(normalized, "write snapshot belongs to another project or path");
@@ -3295,7 +3306,7 @@ function publicStartupHookFile(file) {
   };
 }
 
-export function writeMemoryFile(root, relPath, content, { expectedRootIdentity = null } = {}) {
+export function writeMemoryFile(root, relPath, content, { expectedRootIdentity = null, expectedContentHash = null } = {}) {
   assertManagedProjectRootIdentity(root, expectedRootIdentity);
   if (typeof content !== "string") throw new Error("Content must be a string");
   if (Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) {
@@ -3313,7 +3324,7 @@ export function writeMemoryFile(root, relPath, content, { expectedRootIdentity =
   if (isCronJobMarkdownPath(normalized)) return writeCronJobMarkdownFile(root, normalized, content, { expectedRootIdentity });
   if (normalized === HERMES_CRON_JOBS_FILE) return writeCronStoreDocument(root, content, null, { expectedRootIdentity });
   const current = readMemoryFile(root, normalized);
-  const written = writeMemoryFileWithExpectedHash(root, normalized, content, current.contentHash, { expectedRootIdentity });
+  const written = writeMemoryFileWithExpectedHash(root, normalized, content, expectedContentHash ?? current.contentHash, { expectedRootIdentity });
   if (projectOnly) assertProjectPathContained(root, resolveMemoryPath(root, normalized), { label: normalized });
   return written;
 }
@@ -3467,7 +3478,14 @@ function createMarkdownFileLocked(root, { relPath, title, templateId, applyTempl
   }
   if (!alreadyAllowed) allowCreatedMemoryPath(root, normalized, { expectedRootIdentity });
   const content = applyTemplate ? renderMarkdownTemplateForPath(root, normalized, { title, templateId, metadata }) : "";
-  const saved = writeMemoryFile(root, normalized, content, { expectedRootIdentity });
+  let saved;
+  try {
+    // Expect the missing file (empty hash): a file that appeared since the check is a conflict, not replaced (lot V, V2.7).
+    saved = writeMemoryFile(root, normalized, content, { expectedRootIdentity, expectedContentHash: hashContent("") });
+  } catch (error) {
+    if (ifMissing && error?.code === "file_revision_conflict" && fs.existsSync(abs)) return { path: normalized, existed: true };
+    throw error;
+  }
   // « Create … here » (ifMissing) makes an empty file the person will write: accepted at once, not left in « To review ».
   if (ifMissing && content === "") writeDocReviewDecision(root, normalized, { status: "verified", expectedContentHash: saved.contentHash, note: "Created empty by the person", expectedRootIdentity });
   return saved;
@@ -7303,7 +7321,7 @@ function atomicWriteReviewControlFile(root, relPath, content) {
   const directory = path.dirname(absolute);
   assertDocReviewEvidenceLockHeld(root);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  assertManagedProjectPath(root, absolute, normalized);
+  assertManagedWritablePath(root, absolute, normalized);
   const directoryRealPath = fs.realpathSync(directory);
   const directoryStats = fs.lstatSync(directory, { bigint: true });
   if (!directoryStats.isDirectory() || directoryStats.isSymbolicLink()) {
@@ -8345,7 +8363,8 @@ export function migrateLisiereDraft(root, options = {}) {
   return options.apply ? withDocReviewEvidenceLock(root, perform) : perform();
 }
 
-function canReviewDocumentAsset(root, rel, settings = readMemoryWebappSettings(root)) {
+// Assets follow the owner-signed scope, not raw settings an agent may have narrowed (lot V, V2.4).
+function canReviewDocumentAsset(root, rel, settings = effectiveMemoryWebappSettings(root, { readOnly: true })) {
   return isDocumentAssetPath(rel) && !isBlockedPath(rel) && !isSensitiveProjectFile(rel) && !rel.startsWith("~")
     && !path.isAbsolute(rel) && !rel.split("/").some((part) => part === ".." || part === "." || !part)
     && !isReadOnlyMemoryPath(rel, settings) && Boolean(watchStateForPath(rel, settings))
@@ -8353,7 +8372,7 @@ function canReviewDocumentAsset(root, rel, settings = readMemoryWebappSettings(r
 }
 
 export function readProjectDocumentAssets(root, { acceptedOnly = false } = {}) {
-  const settings = readMemoryWebappSettings(root);
+  const settings = effectiveMemoryWebappSettings(root, { readOnly: true });
   return listDocumentAssets(root, { acceptedOnly, allowedPaths: settings.allowedPaths, canRead: (rel) => canReviewDocumentAsset(root, rel, settings) });
 }
 
@@ -9729,7 +9748,7 @@ function restoreSharedReviewPathFromRevision(root, revision, relPath) {
     const content = gitFileAtRevision(root, revision, normalized);
     const mode = gitFileModeAtRevision(root, revision, normalized);
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    assertManagedProjectPath(root, target, normalized);
+    assertManagedWritablePath(root, target, normalized);
     fs.writeFileSync(target, content);
     fs.chmodSync(target, mode === "100755" ? 0o755 : 0o644);
   } catch (error) {
@@ -11673,7 +11692,7 @@ function writeContextHealthAcknowledgements(root = process.cwd(), state = {}) {
   const statePath = healthAcknowledgementsPath(root);
   assertManagedProjectPath(root, statePath, CONTEXT_HEALTH_ACKNOWLEDGEMENTS);
   fs.mkdirSync(path.dirname(statePath), { recursive: true });
-  assertManagedProjectPath(root, statePath, CONTEXT_HEALTH_ACKNOWLEDGEMENTS);
+  assertManagedWritablePath(root, statePath, CONTEXT_HEALTH_ACKNOWLEDGEMENTS);
   fs.writeFileSync(statePath, JSON.stringify(clean, null, 2) + "\n", "utf8");
   return clean;
 }
@@ -15234,6 +15253,7 @@ This compatibility file is generated by Context Room.
     assertManagedProjectPath(projectRoot, target, path.relative(projectRoot, target));
     if (fs.existsSync(target) && fs.readFileSync(target, "utf8") === content) continue;
     fs.mkdirSync(path.dirname(target), { recursive: true });
+    assertManagedWritablePath(projectRoot, target, path.relative(projectRoot, target));
     fs.writeFileSync(target, content, "utf8");
     updated += 1;
   }
@@ -15334,6 +15354,7 @@ export function writeMemoryWebappSettings(root = process.cwd(), next = {}, {
   expectedRootIdentity = null,
   beforeMutation = null,
   base = null,
+  assertCurrent = null,
 } = {}) {
   const projectRoot = assertExistingProjectRoot(root);
   validateProjectConfigShape(next, "settings update");
@@ -15342,6 +15363,8 @@ export function writeMemoryWebappSettings(root = process.cwd(), next = {}, {
   const current = state.snapshot.exists
     ? normalizeMemoryWebappSettings(state.raw, { ...defaults, projectOnly: false })
     : defaults;
+  // assertCurrent: the caller checks the settings this write replaces (the same read guards the atomic write).
+  if (typeof assertCurrent === "function") assertCurrent(current);
   // base: what fields absent from `next` keep (an owner save while a scope reduction waits keeps the signed scope).
   let settings = normalizeMemoryWebappSettings(next, base || current);
   if (migrateLegacyReview) settings = settingsWithUnifiedReviewPaths(settings, { stripLegacy: true });
@@ -18365,6 +18388,8 @@ function contextHubGroupedLocalProjects(localProjects = []) {
       worktrees: worktrees.map((entry) => ({
         id: entry.id,
         root: entry.root,
+        // Accept / Reject on this worktree check its own folder identity, not the representative's (lot V n° 5).
+        rootIdentity: entry.rootIdentity,
         title: entry.title,
         available: entry.available,
         unavailableReason: entry.unavailableReason || "",
@@ -26340,6 +26365,10 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   }
   if (req.method === "POST" && url.pathname === "/api/markdown/create") {
     const body = await readJsonBody(req);
+    // « Create … here » (ifMissing) accepts the empty file: an owner decision, never an agent's (lot V n° 1).
+    if (body.ifMissing === true && !secretHeaderMatches(ownerMutationNonce, req.headers["x-context-room-owner-nonce"])) {
+      throw sharedRequestError("This review-authority action must come from the current Context Room owner interface.", 403, "review_authority_nonce_required");
+    }
     sendJson(res, 200, createMarkdownFile(root, { path: body.path, title: body.title, templateId: body.templateId, applyTemplate: body.applyTemplate, metadata: body.metadata, ifMissing: body.ifMissing === true }, { expectedRootIdentity }));
     return;
   }

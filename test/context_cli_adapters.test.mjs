@@ -160,6 +160,47 @@ test("Context Settings filesystem adapter plans, applies once, and Doctor pagina
   assert.equal(page.pagination.limit, 1);
 });
 
+// Lot V (serveur) — each test fails on origin/perso 5590f4a.
+test("a settings plan made for project A is refused on project B, and B is unchanged (lot V n° 6)", (t) => {
+  const { parent, target } = fixture(t);
+  const otherRoot = path.join(parent, "other");
+  fs.mkdirSync(otherRoot, { recursive: true });
+  fs.writeFileSync(path.join(otherRoot, "AGENTS.md"), "# Other instructions\n");
+  git(otherRoot, ["init"]);
+  initializeContextRoomProject(otherRoot, { title: "Other", allowedPaths: ["AGENTS.md"], watchAllow: ["AGENTS.md"] });
+  registerCliProject({ root: otherRoot, title: "Other" });
+  const other = resolveCliTarget({ cwd: otherRoot });
+  const plan = planCliContextSettings(target, { set: { allowedPaths: ["AGENTS.md", "apps/", "README.md"] } });
+  assert.throws(() => applyCliContextSettings(other, { planId: plan.planId }), (error) => error.code === "plan-target-mismatch" && /another project folder/.test(error.message));
+  assert.deepEqual(getCliContextSettings(other, { key: "allowedPaths" }).value, ["AGENTS.md"]);
+  assert.deepEqual(getCliContextSettings(target, { key: "allowedPaths" }).value, ["AGENTS.md", "apps/"]);
+  assert.equal(applyCliContextSettings(target, { planId: plan.planId }).applied, true, "the plan still applies to its own project");
+});
+
+test("a settings change written between the plan check and the write is never lost (lot V, V2.6)", (t) => {
+  const { root, target } = fixture(t);
+  const plan = planCliContextSettings(target, { set: { allowedPaths: ["AGENTS.md", "apps/", "README.md"] } });
+  const originalOpenSync = fs.openSync;
+  let configOpens = 0, injected = false;
+  fs.openSync = function patchedOpenSync(candidate, ...rest) {
+    const fd = originalOpenSync.call(fs, candidate, ...rest);
+    if (!injected && String(candidate).endsWith(path.join(".context-room", "config.json")) && ++configOpens === 2) {
+      injected = true; // the plan's stale check has read the old file; another writer lands now
+      const current = readMemoryWebappSettings(root);
+      writeMemoryWebappSettings(root, { ...current, watchAllow: [...current.watchAllow, "NOTES.md"] });
+    }
+    return fd;
+  };
+  t.after(() => { fs.openSync = originalOpenSync; });
+  try {
+    assert.throws(() => applyCliContextSettings(target, { planId: plan.planId }), (error) => error.code === "stale-plan");
+  } finally { fs.openSync = originalOpenSync; }
+  assert.equal(injected, true, "the concurrent write was injected");
+  const settings = readMemoryWebappSettings(root);
+  assert.ok(settings.watchAllow.includes("NOTES.md"), "the other writer's change is kept");
+  assert.equal(settings.allowedPaths.includes("README.md"), false, "the stale plan wrote nothing");
+});
+
 test("proposal context impact reads accepted main and exact proposal metadata without mutating either", async (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-room-proposal-impact-cli-"));
   const remote = path.join(base, "remote.git");

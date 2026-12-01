@@ -234,6 +234,19 @@ function targetForStore(target, store) {
   return { ...(target || {}), store };
 }
 
+const PROJECT_SETTINGS_STORES = new Set(["project", "shared-skills-project"]);
+
+/** A plan made for one project folder never writes another one, even with identical settings (lot V n° 6). */
+function assertPlanTarget(plan, target) {
+  if (!plan || !target || !PROJECT_SETTINGS_STORES.has(plan.store)) return;
+  const differs = ["root", "projectId", "locationId"].some((key) => String(plan.target?.[key] ?? "") !== String(target[key] ?? ""));
+  if (differs) {
+    throw new ContextSettingsError("plan-target-mismatch", "This settings plan was made for another project folder. Nothing was changed. Make a new plan in this project.", {
+      details: { planTarget: deepClone(plan.target || {}), target: deepClone(target) },
+    });
+  }
+}
+
 function assertAdapter(adapter) {
   for (const method of ["read", "write", "savePlan", "readPlan", "saveReceipt", "readReceipt"]) {
     if (typeof adapter?.[method] !== "function") throw new ContextSettingsError("invalid-settings-adapter", `Settings adapter is missing ${method}().`);
@@ -313,9 +326,10 @@ export function applyContextSettingsPlan(adapter, planId, { idempotencyKey = "" 
   const normalizedPlanId = String(planId || "").trim();
   if (!normalizedPlanId) throw new ContextSettingsError("missing-plan", "A settings plan ID is required.");
   const operationId = digest("op", { planId: normalizedPlanId, idempotencyKey: String(idempotencyKey || "") });
+  const plan = adapter.readPlan(normalizedPlanId);
+  assertPlanTarget(plan, adapter.target);
   const previous = adapter.readReceipt(operationId);
   if (previous) return { ...deepClone(previous), idempotentReplay: true };
-  const plan = adapter.readPlan(normalizedPlanId);
   if (!plan || plan.schemaVersion !== CONTEXT_SETTINGS_SCHEMA_VERSION) throw new ContextSettingsError("unknown-plan", `Unknown settings plan: ${normalizedPlanId}`);
   const storeTarget = targetForStore(plan.target, plan.store);
   const state = adapter.read(storeTarget);
