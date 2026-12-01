@@ -147,6 +147,8 @@ import {
   syncContextRoomGitHooks,
   writeAgentCommand,
   writeFolderWatchRule,
+  removeWatchedPathByAgent,
+  watchFileByAgent,
   CONFIG_FILE,
   WATCH_RULE_MODES,
 } from "../src/context_room.mjs";
@@ -165,14 +167,32 @@ function watchModeCovers(previousMode, nextMode) {
   return previousMode === "direct-current" && nextMode === "direct-current";
 }
 
-function assertAgentWatchExpansion(root, watchedPath, mode) {
-  if (mode === "off") {
-    throw new ContextRoomCliError(
-      "human-authority-required",
-      "Only the human owner may remove a folder from review. Use Context Room Settings.",
-      { details: { effect: "review-scope-reduction", path: String(watchedPath) }, exitCode: 4 },
-    );
+// Who took a file out of review, for the Hub notice.
+function cliAgentName() {
+  if (process.env.CODEX_HOME || process.env.CODEX_THREAD_ID) return "Codex";
+  if (process.env.CLAUDE_CODE || process.env.CLAUDECODE) return "Claude Code";
+  if (process.env.OPENCODE) return "OpenCode";
+  return "agent";
+}
+
+// An agent may take a file or folder out of review (Mathis, 2026-12-01): the removal is immediate, the Hub shows the
+// owner a « Restore » notice, and it accepts nothing. Narrowing a folder's mode stays the owner's (Settings).
+function removeWatchedPathForAgent(root, watchedPath) {
+  try {
+    return removeWatchedPathByAgent(root, String(watchedPath), { actor: cliAgentName() });
+  } catch (error) {
+    if (error.code === "covered-by-folder-rule" || error.code === "always-reviewed") throw new ContextRoomCliError("human-authority-required", error.message, { details: { effect: "review-scope-reduction", path: String(watchedPath), reason: error.code }, exitCode: 4 });
+    if (error.code === "invalid-path") throw new ContextRoomCliError("invalid-path", error.message, { exitCode: 2 });
+    if (error.code === "review-authority-unavailable") throw new ContextRoomCliError("review-authority-unavailable", error.message, { exitCode: 4 });
+    throw error;
   }
+}
+
+function watchedPathIsFile(root, watchedPath) {
+  try { return fs.statSync(path.resolve(root, String(watchedPath))).isFile(); } catch { return false; }
+}
+
+function assertAgentWatchExpansion(root, watchedPath, mode) {
   const settings = readResolvedContextRoomSettings(root);
   const rulePath = normalizedWatchPath(watchedPath);
   const legacyLive = (settings.watchAllow || []).some((item) => normalizedWatchPath(item) === rulePath);
@@ -542,6 +562,11 @@ if (args.allow === true || args.allow === "") {
 
 if (args.watch === true || args.watch === "") {
   failEarlyCommand(reportedCommand, new ContextRoomCliError("missing-option-value", "--watch requires a path list.", { details: { option: "--watch" }, exitCode: 2 }));
+}
+
+// hub, setup and start register and sign: they have no preview (lot P, #9). init --dry-run shows the scope.
+if (["hub", "setup", "start"].includes(requestedCommand) && args["dry-run"]) {
+  failEarlyCommand(reportedCommand, new ContextRoomCliError("dry-run-unsupported", `${requestedCommand} has no --dry-run: it writes the project setup and signs its review scope. Preview the scope with: context-room init --dry-run`, { exitCode: 2 }));
 }
 
 if (["hub", "setup", "start"].includes(requestedCommand) && (args.port === true || args.port === "")) {
@@ -1134,16 +1159,23 @@ if (command === "watch") {
     if (action !== "set") throw new ContextRoomCliError("unknown-command", `Unknown watch command: ${action}`, { exitCode: 2 });
     if (args.plan) throw new ContextRoomCliError("deprecated-option", "--plan is no longer used. Use --dry-run for an optional preview or --apply <plan-id> for a protected removal.", { exitCode: 2 });
     const watchedPath = args._[2] || args.path || "";
-    if (!watchedPath || watchedPath === true) throw new ContextRoomCliError("missing-path", "watch set requires a folder path.", { exitCode: 2 });
+    if (!watchedPath || watchedPath === true) throw new ContextRoomCliError("missing-path", "watch set requires a file or folder path.", { exitCode: 2 });
     const mode = args.mode && args.mode !== true ? String(args.mode).trim() : "recursive-live";
     if (mode !== "off" && !WATCH_RULE_MODES.includes(mode)) throw new ContextRoomCliError("invalid-watch-mode", `Unknown folder watch mode: ${mode}.`, { details: { expected: [...WATCH_RULE_MODES, "off"] }, exitCode: 2 });
-    assertAgentWatchExpansion(root, watchedPath, mode);
-    const plan = previewLegacyMutation("watch.set", { root, input: { path: String(watchedPath), mode }, affected: [CONFIG_FILE] });
+    const file = mode !== "off" && watchedPathIsFile(root, watchedPath);
+    if (file && args.mode && args.mode !== true && mode !== "recursive-live") throw new ContextRoomCliError("invalid-watch-mode", "A file has no folder mode: use watch set <file> or --mode off.", { exitCode: 2 });
+    if (mode !== "off" && !file) assertAgentWatchExpansion(root, watchedPath, mode);
+    const plan = previewLegacyMutation("watch.set", { root, input: { path: String(watchedPath), mode: file ? "file" : mode }, affected: [CONFIG_FILE] });
+    const effect = mode === "off" ? "review-scope-reduction-visible-to-owner" : "reversible-local";
     if (args["dry-run"]) {
-      emitAgentFirstResult("watch.set", { target: agentFirstTarget, data: { ...plan, effect: "reversible-local", dryRun: true } }, { format: agentFirstFormat });
+      emitAgentFirstResult("watch.set", { target: agentFirstTarget, data: { ...plan, effect, dryRun: true } }, { format: agentFirstFormat });
       process.exit(0);
     }
-    emitAgentFirstResult("watch.set", { target: agentFirstTarget, data: { result: writeFolderWatchRule(root, { path: String(watchedPath), mode }), effect: "reversible-local" } }, { format: agentFirstFormat });
+    const result = mode === "off"
+      ? removeWatchedPathForAgent(root, watchedPath)
+      : file ? watchFileByAgent(root, String(watchedPath)) : writeFolderWatchRule(root, { path: String(watchedPath), mode });
+    // The owner sees the removal: the Hub shows a « Restore » notice until they restore or close it.
+    emitAgentFirstResult("watch.set", { target: agentFirstTarget, data: { result, effect, ...(mode === "off" && result.removed ? { ownerNotice: "The Hub shows the owner a Restore notice for this removal. Changes that already waited stay in To review." } : {}) } }, { format: agentFirstFormat });
     process.exit(0);
   } catch (error) {
     failAgentFirstCommand(`watch.${action}`, error, { format: agentFirstFormat, target: agentFirstTarget });
@@ -2081,10 +2113,36 @@ if (command === "init") {
       title: args.title,
       allowedPaths: splitList(args.allow),
       watchAllow: splitList(args.watch),
+      dryRun: Boolean(args["dry-run"]),
     });
   } catch (error) {
     console.error(`Context Room initialization failed: ${error.message}`);
     process.exit(1);
+  }
+  if (result.dryRun) {
+    // Nothing is written, signed or registered: this is what init would do.
+    const preview = {
+      ok: true,
+      dryRun: true,
+      configPath: result.configPath,
+      fresh: result.fresh,
+      wouldSignScope: result.wouldSignScope,
+      allowedPaths: result.config.allowedPaths,
+      watchAllow: result.config.watchAllow,
+      documentationDiscovered: result.discoverySkipped ? null : result.documentationPaths.length,
+      gitIgnoredDocumentation: result.gitIgnoredDocumentation,
+      scopeKept: result.scopeKept,
+    };
+    if (args.format === "json") writeStdout(JSON.stringify(preview, null, 2));
+    else {
+      console.log(`Dry run: nothing written, signed or registered (${result.configPath}).`);
+      console.log(`${result.wouldSignScope ? "init would sign this review scope" : "Review scope after init"}: ${result.config.watchAllow.length} watched paths`);
+      for (const item of result.config.watchAllow.slice(0, 40)) console.log(`  ${item}`);
+      if (result.config.watchAllow.length > 40) console.log(`  … and ${result.config.watchAllow.length - 40} more (--format json lists all)`);
+      if (result.gitIgnoredDocumentation?.count) console.log(`Ignored by Git: ${result.gitIgnoredDocumentation.count} of them. To review fewer files, pass --allow, for example: context-room init --allow docs/,README.md`);
+      if (result.scopeKept.length) console.log(`Review scope unchanged for ${result.scopeKept.length} paths: init never reduces it (the owner does, in Settings).`);
+    }
+    process.exit(0);
   }
   if (!process.env.NODE_TEST_CONTEXT) registerContextHubProject(root, { title: args.title });
   const ignored = result.gitIgnoredDocumentation;
@@ -2100,6 +2158,8 @@ if (command === "init") {
       gitIgnoredDocumentation: ignored ? { ...ignored, advice: ignoredAdvice } : null,
       allowedPaths: result.config.allowedPaths,
       watchedPaths: result.config.watchAllow.length,
+      scopeKept: result.scopeKept,
+      reviewScope: result.scopeKept.length ? "unchanged" : undefined,
       hubSections: result.config.hubSections.length,
       agentContextPath: result.agentContextPath,
     }, null, 2));
@@ -2114,6 +2174,7 @@ if (command === "init") {
     console.log(ignoredAdvice);
   }
   console.log(`Watched paths: ${result.config.watchAllow.length}`);
+  if (result.scopeKept.length) console.log(`Review scope unchanged: init never reduces it. ${result.scopeKept.length} paths it left out stay in the scope; only the owner removes them, in Settings > Documents to review.`);
   console.log(`Hub sections: ${result.config.hubSections.length}`);
   console.log(`Agent setup guide: ${result.agentContextPath}`);
   console.log(`Agent next step: read ${JSON.stringify(result.agentContextPath)} and follow its setup checklist.`);
@@ -2495,14 +2556,16 @@ if (command === "agent") {
   }
   if (action === "unwatch") {
     if (!args.path || args.path === true) {
-      console.error("Usage: context-room agent unwatch --root . --path docs/");
+      console.error("Usage: context-room agent unwatch --root . --path docs/ (a file or a folder; the Hub shows the owner a Restore notice)");
       process.exit(2);
     }
-    failAgentFirstCommand("agent.unwatch", new ContextRoomCliError(
-      "human-authority-required",
-      "Only the human owner may remove a folder from review. Use Context Room Settings.",
-      { details: { effect: "review-scope-reduction", path: String(args.path) }, exitCode: 4 },
-    ), { format: agentFirstFormat });
+    try {
+      const result = removeWatchedPathForAgent(root, args.path);
+      writeStdout(JSON.stringify({ ...result, ownerNotice: result.removed ? "The Hub shows the owner a Restore notice for this removal." : "" }, null, 2));
+      process.exit(0);
+    } catch (error) {
+      failAgentFirstCommand("agent.unwatch", error, { format: agentFirstFormat });
+    }
   }
   if (action === "open" || action === "scroll" || action === "highlight") {
     const targetType = args.heading ? "heading" : args.text ? "text" : args.percent !== undefined ? "percent" : "";

@@ -33,7 +33,7 @@ These instructions apply to this repository. Use them for Context Room product, 
 
 - Keep Context Room local-first and deterministic. Do not add LLM calls to `doctor`, `guard`, or `brief`.
 - Keep edit and review boundaries explicit. Changes to `allowedPaths`, `watchAllow`, or `reviewPaths` must be source-grounded.
-- Treat review as human-owned. Individual file decisions stay in the direct human UI and are never agent-facing commands. An agent never accepts, rejects, verifies, trusts, or finalizes a file, a batch, or a proposal, even when the user says yes: a human checks in the UI. Agents may do the rest (prepare changes, add watched files, hide projects, annotate).
+- Treat review as human-owned. Individual file decisions stay in the direct human UI and are never agent-facing commands. An agent never accepts, rejects, verifies, trusts, or finalizes a file, a batch, or a proposal, even when the user says yes: a human checks in the UI. Agents may do the rest (prepare changes, add watched files, hide projects, annotate). An agent may also take a watched file or folder out of review (`context-room watch set <path> --mode off`): the removal is immediate, it accepts nothing, changes that already wait stay in « To review », and the Hub shows the owner a durable Restore notice (file, agent, time). A file kept by a live parent folder rule, and narrowing a folder's mode, stay the owner's (Settings).
 - Keep executable hooks read-only by default. Only enable hook editing when the project owner asks.
 - Replace stale docs instead of adding competing notes.
 - Prefer fewer clearer words in docs and UI copy.
