@@ -181,6 +181,7 @@ import {
   HUMAN_REVIEW_DECISION_POLICY,
   authorizeOwnerTrustedState,
   authorizeOwnerReviewScope,
+  changeOwnerReviewScope,
   createTerminalDecisionChallengeStore,
   createVerifiedAcceptanceFlashStore,
   createReviewReceiptStore,
@@ -188,6 +189,7 @@ import {
   inspectOwnerTrustedState,
   inspectOwnerReviewScope,
   ownerReviewAuthorityLockPaths,
+  ownerWatchRemovals,
   ownerReviewScopeSaveBase,
   witnessOwnerReviewScope,
 } from "./review_authority.mjs";
@@ -540,6 +542,7 @@ const BACKGROUND_REPORT_INVALIDATING_PATHS = new Set([
   "/api/context-hub/shared-projects",
   "/api/context-hub/shared-documents",
   "/api/context-hub/project-explorer/action",
+  "/api/context-hub/watch-removal",
   "/api/doctor/ack",
   "/api/docqa/review",
   "/api/docqa/local-proposal-decision",
@@ -3527,7 +3530,7 @@ function allowCreatedMemoryPath(root, relPath, { expectedRootIdentity = null } =
   writeMemoryWebappSettings(root, { ...settings, allowedPaths, watchAllow }, { expectedRootIdentity });
 }
 
-export function writeFolderWatchRule(root = process.cwd(), { path: relPath, mode = "recursive-live" } = {}, { expectedRootIdentity = null } = {}) {
+export function writeFolderWatchRule(root = process.cwd(), { path: relPath, mode = "recursive-live" } = {}, { expectedRootIdentity = null, signAs = "" } = {}) {
   assertManagedProjectRootIdentity(root, expectedRootIdentity);
   const settings = readMemoryWebappSettings(root, { expectedRootIdentity });
   const rulePath = normalizeWatchRulePath(relPath);
@@ -3552,12 +3555,18 @@ export function writeFolderWatchRule(root = process.cwd(), { path: relPath, mode
   const watchAllow = (settings.watchAllow || []).filter((item) => normalizeRelPath(item).replace(/\/$/, "") !== rulePath.replace(/\/$/, ""));
   const watchRules = sanitizeWatchRules([...(settings.watchRules || []).filter((item) => normalizeWatchRulePath(item.path) !== rulePath), normalizedRule]);
   const saved = writeMemoryWebappSettings(root, { ...settings, watchAllow, watchRules }, { expectedRootIdentity });
+  // A human gesture (signAs) signs this one change, from the signed scope: the folder's mode is then what it shows (lot P, #10).
+  if (signAs) signTargetedWatchChange(root, (scope) => ({
+    ...scope,
+    watchAllow: (scope.watchAllow || []).filter((item) => normalizeRelPath(item).replace(/\/$/, "") !== rulePath.replace(/\/$/, "")),
+    watchRules: [...(scope.watchRules || []).filter((item) => normalizeWatchRulePath(item.path) !== rulePath), normalizedRule],
+  }), { actor: signAs });
   const result = { rule: saved.watchRules.find((item) => item.path === rulePath), matchedFiles: normalizedRule.files?.length ?? null, settings: saved };
   appendContextRoomEvent("watch-rule.changed", { locationId: path.resolve(root), resource: { path: rulePath }, data: { mode, action: "watch" } });
   return result;
 }
 
-export function removeFolderWatchRule(root = process.cwd(), { path: relPath } = {}, { expectedRootIdentity = null } = {}) {
+export function removeFolderWatchRule(root = process.cwd(), { path: relPath } = {}, { expectedRootIdentity = null, signAs = "" } = {}) {
   assertManagedProjectRootIdentity(root, expectedRootIdentity);
   const settings = readMemoryWebappSettings(root, { expectedRootIdentity });
   const rulePath = normalizeWatchRulePath(relPath);
@@ -3567,8 +3576,171 @@ export function removeFolderWatchRule(root = process.cwd(), { path: relPath } = 
   const watchRules = (settings.watchRules || []).filter((item) => normalizeWatchRulePath(item.path) !== rulePath);
   const removed = watchAllow.length !== (settings.watchAllow || []).length || watchRules.length !== (settings.watchRules || []).length;
   const saved = removed ? writeMemoryWebappSettings(root, { ...settings, watchAllow, watchRules }, { expectedRootIdentity }) : settings;
+  if (signAs) signTargetedWatchChange(root, (scope) => withoutWatchedPath(scope, cleanPath).settings, { actor: signAs });
   if (removed) appendContextRoomEvent("watch-rule.changed", { locationId: path.resolve(root), resource: { path: rulePath }, data: { action: "unwatch" } });
   return { path: rulePath, removed, settings: saved };
+}
+
+// Lot P (Mathis, 2026-12-01): an agent may take a watched path out of review. The removal is immediate, and its
+// notice (« Restore » in the Hub) is written in the same signed write as the reduction of the signed scope: only this
+// path leaves the scope. The removal accepts nothing; files that waited for review stay in « To review » (`held`).
+function withoutWatchedPath(settings = {}, relPath) {
+  const clean = normalizeRelPath(String(relPath || "")).replace(/\/$/, "");
+  const previous = { watchAllow: [], watchRules: [], ruleFiles: [] };
+  const watchAllow = (settings.watchAllow || []).filter((item) => {
+    const hit = normalizeRelPath(String(item || "")).replace(/\/$/, "") === clean;
+    if (hit) previous.watchAllow.push(normalizeRelPath(String(item)));
+    return !hit;
+  });
+  const watchRules = [];
+  for (const rule of settings.watchRules || []) {
+    const rulePath = normalizeWatchRulePath(rule?.path);
+    if (rulePath === clean + "/") { previous.watchRules.push(rule); continue; }
+    if (Array.isArray(rule?.files) && rule.files.some((file) => normalizeRelPath(file) === clean)) {
+      previous.ruleFiles.push({ rule: rulePath, file: clean });
+      watchRules.push({ ...rule, files: rule.files.filter((file) => normalizeRelPath(file) !== clean) });
+      continue;
+    }
+    watchRules.push(rule);
+  }
+  return { settings: { ...settings, watchAllow, watchRules }, previous };
+}
+
+function withWatchedPathRestored(settings = {}, previous = {}) {
+  let watchAllow = appendUniquePaths(settings.watchAllow || [], previous.watchAllow || []);
+  const watchRules = [...(settings.watchRules || [])];
+  const ruleIndex = (rulePath) => watchRules.findIndex((rule) => normalizeWatchRulePath(rule?.path) === normalizeWatchRulePath(rulePath));
+  for (const rule of previous.watchRules || []) if (ruleIndex(rule.path) < 0) watchRules.push(rule);
+  for (const { rule, file } of previous.ruleFiles || []) {
+    const index = ruleIndex(rule);
+    if (index >= 0 && Array.isArray(watchRules[index].files)) watchRules[index] = { ...watchRules[index], files: [...new Set([...watchRules[index].files, file])] };
+    else watchAllow = appendUniquePath(watchAllow, file);
+  }
+  return { ...settings, watchAllow, watchRules };
+}
+
+function mergeWatchPrevious(left, right) {
+  const rules = new Map([...left.watchRules, ...right.watchRules].map((rule) => [normalizeWatchRulePath(rule.path), rule]));
+  const files = new Map([...left.ruleFiles, ...right.ruleFiles].map((item) => [item.rule + "\0" + item.file, item]));
+  return { watchAllow: appendUniquePaths(left.watchAllow, right.watchAllow), watchRules: [...rules.values()], ruleFiles: [...files.values()] };
+}
+
+// Owner gestures change the signed scope by exactly what they asked, never by signing the raw config (G4).
+function signTargetedWatchChange(root, change, { actor = "human-ui" } = {}) {
+  try {
+    changeOwnerReviewScope(root, (scope, removals) => ({ scope: change(scope), watchRemovals: removals }), { actor });
+  } catch (error) {
+    // No signed scope yet: the config alone is the scope.
+    if (error.code !== "review_authority_unavailable") throw error;
+  }
+  invalidateBackgroundCaches(root, { explicit: true });
+}
+
+export function watchFileByAgent(root = process.cwd(), relPath = "", { expectedRootIdentity = null, signAs = "" } = {}) {
+  assertManagedProjectRootIdentity(root, expectedRootIdentity);
+  const clean = normalizeRelPath(String(relPath || "")).replace(/\/$/, "");
+  if (!clean || clean.startsWith("../") || clean.includes("/../") || path.isAbsolute(clean) || isBlockedPath(clean)) throw watchRemovalError("invalid-path", "Watch path must be a safe relative path");
+  const absPath = path.join(root, clean);
+  if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) throw watchRemovalError("missing-file", `File does not exist: ${clean}`);
+  const settings = readMemoryWebappSettings(root, { expectedRootIdentity });
+  const saved = writeMemoryWebappSettings(root, { ...settings, watchAllow: appendUniquePath(settings.watchAllow || [], clean) }, { expectedRootIdentity });
+  if (signAs) signTargetedWatchChange(root, (scope) => ({ ...scope, watchAllow: appendUniquePath(scope.watchAllow || [], clean) }), { actor: signAs });
+  appendContextRoomEvent("watch-rule.changed", { locationId: path.resolve(root), resource: { path: clean }, data: { action: "watch-file" } });
+  return { path: clean, watched: isWatchedPath(clean, effectiveMemoryWebappSettings(root, { readOnly: true })), settings: saved };
+}
+
+function watchRemovalError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+export function removeWatchedPathByAgent(root = process.cwd(), relPath = "", { actor = "agent", expectedRootIdentity = null } = {}) {
+  assertManagedProjectRootIdentity(root, expectedRootIdentity);
+  const clean = normalizeRelPath(String(relPath || "")).replace(/\/$/, "");
+  if (!clean || clean.startsWith("../") || clean.includes("/../") || path.isAbsolute(clean)) throw watchRemovalError("invalid-path", "Watch path must be a safe relative path");
+  const effective = effectiveMemoryWebappSettings(root, { readOnly: true, expectedRootIdentity });
+  const config = readMemoryWebappSettings(root, { expectedRootIdentity });
+  const fromConfig = withoutWatchedPath(config, clean);
+  // AGENTS.md files are always reviewed: a removal would not hold.
+  if (listProjectAgentInstructionPaths(root).includes(clean)) throw watchRemovalError("always-reviewed", `${clean} is an agent instruction file: it is always reviewed`);
+  const held = buildAgentReviewQueue(root, { readOnly: true }).queue
+    .map((item) => normalizeRelPath(item.path))
+    .filter((itemPath) => itemPath === clean || itemPath.startsWith(clean + "/"));
+  const notice = { id: randomUUID(), path: clean, actor: String(actor || "agent"), at: new Date().toISOString(), held };
+  let removedSomething = false;
+  let coveredBy = "";
+  let changed;
+  try {
+    changed = changeOwnerReviewScope(root, (scope, removals) => {
+      const fromScope = withoutWatchedPath(scope, clean);
+      const previous = mergeWatchPrevious(fromConfig.previous, fromScope.previous);
+      removedSomething = previous.watchAllow.length + previous.watchRules.length + previous.ruleFiles.length > 0;
+      // The path must leave review in both lists: a live folder rule above it keeps it watched, and only the owner
+      // changes that rule (Settings).
+      for (const candidate of [fromConfig.settings, fromScope.settings]) {
+        const match = matchingWatchRule(clean, candidate);
+        if (match?.watched) coveredBy ||= match.path || "";
+      }
+      if (!removedSomething || coveredBy) return { scope, watchRemovals: removals };
+      notice.previous = previous;
+      return { scope: fromScope.settings, watchRemovals: [...removals.filter((item) => item.path !== clean), notice] };
+    }, { actor: notice.actor });
+  } catch (error) {
+    if (error.code === "review_authority_unavailable") throw watchRemovalError("review-authority-unavailable", "This project has no signed review scope yet: open it in the Hub once, then try again");
+    throw error;
+  }
+  if (coveredBy) throw watchRemovalError("covered-by-folder-rule", `${clean} stays watched by the folder rule ${coveredBy}: only the owner changes that rule, in Settings › Documents to review`);
+  if (!removedSomething) {
+    if (isWatchedPath(clean, effective)) throw watchRemovalError("covered-by-folder-rule", `${clean} is watched through a folder: only the owner changes that rule, in Settings › Documents to review`);
+    return { path: clean, removed: false, notice: null };
+  }
+  try {
+    writeMemoryWebappSettings(root, fromConfig.settings, { expectedRootIdentity });
+  } catch (error) {
+    // The config could not follow: put the signed scope and the notices back as they were.
+    const before = changed.before || {};
+    changeOwnerReviewScope(root, () => ({ scope: before.scope || {}, watchRemovals: before.watchRemovals || [] }), { actor: notice.actor });
+    throw error;
+  }
+  invalidateBackgroundCaches(root, { explicit: true });
+  appendContextRoomEvent("watch-rule.changed", { locationId: path.resolve(root), resource: { path: clean }, data: { action: "agent-unwatch", actor: notice.actor, held: held.length } });
+  return { path: clean, removed: true, notice: { id: notice.id, path: clean, actor: notice.actor, at: notice.at, held } };
+}
+
+// « Restore » (a human gesture): the path is watched again as before the removal, in the config and the signed scope.
+// No accepted version and no receipt change.
+export function restoreWatchRemoval(root = process.cwd(), id = "", { actor = "human-ui", expectedRootIdentity = null } = {}) {
+  assertManagedProjectRootIdentity(root, expectedRootIdentity);
+  let restored = null;
+  changeOwnerReviewScope(root, (scope, removals) => {
+    restored = removals.find((item) => item.id === id) || null;
+    if (!restored) return { scope, watchRemovals: removals };
+    return { scope: withWatchedPathRestored(scope, restored.previous), watchRemovals: removals.filter((item) => item.id !== id) };
+  }, { actor });
+  if (!restored) throw watchRemovalError("watch-removal-not-found", "This notice is gone: the file may be restored already");
+  const config = readMemoryWebappSettings(root, { expectedRootIdentity });
+  writeMemoryWebappSettings(root, withWatchedPathRestored(config, restored.previous), { expectedRootIdentity });
+  invalidateBackgroundCaches(root, { explicit: true });
+  appendContextRoomEvent("watch-rule.changed", { locationId: path.resolve(root), resource: { path: restored.path }, data: { action: "restore", actor } });
+  return { path: restored.path, restored: true };
+}
+
+// Close the notice: the path stays out of review, and the files it held leave « To review ».
+export function dismissWatchRemoval(root = process.cwd(), id = "", { actor = "human-ui", expectedRootIdentity = null } = {}) {
+  assertManagedProjectRootIdentity(root, expectedRootIdentity);
+  let found = null;
+  changeOwnerReviewScope(root, (scope, removals) => {
+    found = removals.find((item) => item.id === id) || null;
+    return { scope, watchRemovals: removals.filter((item) => item.id !== id) };
+  }, { actor });
+  if (!found) throw watchRemovalError("watch-removal-not-found", "This notice is gone already");
+  invalidateBackgroundCaches(root, { explicit: true });
+  return { path: found.path, dismissed: true };
+}
+
+export function listWatchRemovals(root = process.cwd()) {
+  return ownerWatchRemovals(root);
 }
 
 function appendUniquePath(list, relPath) {
@@ -14495,16 +14667,25 @@ export function initializeContextRoomProject(root = process.cwd(), options = {})
     const uncoveredWatchPath = watchAllow.find((relPath) => !allowedPaths.some((allowedPath) => pathMatchesSetting(relPath, allowedPath)));
     if (uncoveredWatchPath) throw new Error(`watchAllow path is not covered by allowedPaths: ${uncoveredWatchPath}`);
   }
+  // --dry-run (lot P, #9): the same result, with no write, no signature and no registration.
+  const dryRun = options.dryRun === true;
   let saved;
+  // A later init only adds to the review scope: what it leaves out stays (only the owner reduces it, in Settings).
+  const kept = [];
   if (configExists) {
     const amended = { ...existingRaw };
+    const widen = (field, requested) => {
+      const before = sanitizePathList(existing[field] || []);
+      kept.push(...before.filter((item) => !requested.includes(item)).map((value) => ({ field, value })));
+      return appendUniquePaths(before, requested);
+    };
     if (options.title) amended.title = String(title).trim() || existing.title;
-    if (options.allowedPaths?.length) amended.allowedPaths = sanitizePathList(allowedPaths);
-    if (options.watchAllow?.length) amended.watchAllow = sanitizePathList(watchAllow);
+    if (options.allowedPaths?.length) amended.allowedPaths = widen("allowedPaths", sanitizePathList(allowedPaths));
+    if (options.watchAllow?.length) amended.watchAllow = widen("watchAllow", sanitizePathList(watchAllow));
     if (options.reviewAgentInstructions !== undefined) {
       amended.reviewAgentInstructions = Boolean(options.reviewAgentInstructions);
     }
-    if (JSON.stringify(amended) !== JSON.stringify(existingRaw)) {
+    if (!dryRun && JSON.stringify(amended) !== JSON.stringify(existingRaw)) {
       atomicWriteManagedProjectControlFile(
         projectRoot,
         MEMORY_WEBAPP_SETTINGS,
@@ -14540,7 +14721,22 @@ export function initializeContextRoomProject(root = process.cwd(), options = {})
       projectOnly: true,
     };
     const config = normalizeMemoryWebappSettings(defaults);
-    saved = writeMemoryWebappSettings(projectRoot, config);
+    saved = dryRun ? config : writeMemoryWebappSettings(projectRoot, config);
+  }
+  if (dryRun) {
+    const authority = inspectOwnerReviewScope(projectRoot, saved);
+    return {
+      dryRun: true,
+      config: saved,
+      configPath,
+      // The first init signs this scope: the owner sees it before.
+      wouldSignScope: !authority.configured && authority.integrity === "missing",
+      scopeKept: kept,
+      documentationPaths: inferred.documentationFiles,
+      gitIgnoredDocumentation: !configExists && !options.allowedPaths?.length ? summarizeGitIgnoredDocumentation(projectRoot, inferred.documentationFiles) : null,
+      discoverySkipped: configExists,
+      fresh: !configExists,
+    };
   }
   const ownerAuthority = inspectOwnerReviewScope(projectRoot, saved);
   if (!ownerAuthority.configured && ownerAuthority.integrity === "missing") {
@@ -14560,6 +14756,7 @@ export function initializeContextRoomProject(root = process.cwd(), options = {})
     gitIgnoredDocumentation,
     discoverySkipped: configExists,
     fresh: !configExists,
+    scopeKept: kept,
   };
 }
 
@@ -15150,7 +15347,7 @@ Before declaring setup complete:
 
 1. Read the root README, every applicable \`AGENTS.md\`, \`CLAUDE.md\`, or \`.hermes.md\`, and the existing documentation indexes.
 2. Inspect the project-owned documentation, runbooks, decisions, research, incident records, and local skills. Do not copy paths or state from another Context Room.
-3. Refine project intent conservatively: keep top-level \`projectOnly: true\` for physical project containment unless the owner explicitly requires a trusted, established symlink hub. False or omitted legacy mode can make configured external symlink targets readable and editable. Keep safe documentation in \`allowedPaths\`, then use \`context-room watch set <folder> --mode <mode> --root <project>\` only to add or widen explicit folder behavior. The default \`recursive-live\` mode reviews current and future files at any depth. Only the owner Settings interface may narrow a protected mode, remove a watched path, or disable a protected Startup scanner; direct config narrowing fails closed. Keep exact files and legacy recursive-live folders in \`watchAllow\`, structured folder modes in \`watchRules\`, and organize \`hubSections\` around the project's real ownership and truth states.
+3. Refine project intent conservatively: keep top-level \`projectOnly: true\` for physical project containment unless the owner explicitly requires a trusted, established symlink hub. False or omitted legacy mode can make configured external symlink targets readable and editable. Keep safe documentation in \`allowedPaths\`, then use \`context-room watch set <folder> --mode <mode> --root <project>\` only to add or widen explicit folder behavior. The default \`recursive-live\` mode reviews current and future files at any depth. Only the owner Settings interface may narrow a protected mode or disable a protected Startup scanner; direct config narrowing fails closed. \`context-room watch set <path> --mode off\` takes a file or folder out of review at once, and the Hub shows the owner a Restore notice. Keep exact files and legacy recursive-live folders in \`watchAllow\`, structured folder modes in \`watchRules\`, and organize \`hubSections\` around the project's real ownership and truth states.
 4. Preserve an existing configuration, including intentionally empty lists, and preserve the owner-controlled \`.context-room/review-gate.json\`.
 5. Keep current implementation truth separate from target plans and from research, history, decisions, and incidents. Never promote a target claim without implementation evidence.
 6. Run \`context-room doctor --root <project>\`, start without taking over another room, and verify \`/api/health\` reports the intended root.
@@ -16409,6 +16606,7 @@ function legacyWatchAllowIndex(watchAllow) {
 }
 
 function isWatchedPath(relPath, settings = defaultMemoryWebappSettings()) {
+  if (settings?.reviewHolds?.length && settings.reviewHolds.includes(normalizeRelPath(String(relPath || "")))) return true;
   return Boolean(matchingWatchRule(relPath, settings)?.watched);
 }
 
@@ -18319,6 +18517,11 @@ function contextHubLocalProjectSummary(project, currentRoot) {
     })),
     localReviewError: queueError,
     hubSections,
+    // Files an agent took out of review: the Hub shows « Restore » until the owner restores or closes the notice.
+    watchRemovals: project.available ? ownerWatchRemovals(project.root).map((item) => ({
+      id: item.id, path: item.path, actor: item.actor, at: item.at,
+      waiting: item.held.filter((held) => queue.some((review) => review.path === held)).length,
+    })) : [],
   };
   if (project.available && !queueError) {
     contextHubProjectSummaryCache.set(cacheKey, {
@@ -18403,6 +18606,7 @@ function contextHubGroupedLocalProjects(localProjects = []) {
         worktree: entry.worktree || null,
         localReviewCount: entry.localReviewCount ?? null,
         trustOffered: entry.trustOffered === true,
+        watchRemovals: entry.watchRemovals || [],
         localReviewError: entry.localReviewError || "",
         shared: entry.shared || null,
         sharedRecovery: entry.sharedRecovery || null,
@@ -24692,6 +24896,25 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     sendJson(res, 200, { preferences });
     return;
   }
+  // « Restore » / Close on the notice of a file an agent took out of review (lot P).
+  if (req.method === "POST" && url.pathname === "/api/context-hub/watch-removal") {
+    const body = await readJsonBody(req);
+    const project = registeredContextHubWorktree(String(body.projectId || "").trim());
+    if (!project || project.mode === "shared") throw sharedRequestError("Unknown local project", 404, "context_hub_project_not_found");
+    if (!project.available) throw sharedRequestError(`Local project is unavailable: ${project.root}`, 409, "context_hub_project_unavailable");
+    const action = String(body.action || "");
+    if (!["restore", "dismiss"].includes(action)) throw sharedRequestError("action must be restore or dismiss", 400, "watch_removal_action_invalid");
+    try {
+      const options = { expectedRootIdentity: project.rootIdentity, actor: "human-ui" };
+      const result = action === "restore" ? restoreWatchRemoval(project.root, String(body.id || ""), options) : dismissWatchRemoval(project.root, String(body.id || ""), options);
+      contextHubProjectSummaryCache.delete(path.resolve(project.root));
+      sendJson(res, 200, result);
+    } catch (error) {
+      if (error.code === "watch-removal-not-found") throw sharedRequestError(error.message, 409, "watch_removal_not_found");
+      throw error;
+    }
+    return;
+  }
   if (req.method === "POST" && url.pathname === "/api/context-hub/project-explorer/action") {
     const body = await readJsonBody(req);
     const requestedProjectId = String(body.projectId || "").trim();
@@ -24713,8 +24936,9 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
         { ...settings, watchAllow: appendUniquePath(settings.watchAllow || [], relPath) },
         { expectedRootIdentity: project.rootIdentity },
       ) };
+      signTargetedWatchChange(project.root, (scope) => ({ ...scope, watchAllow: appendUniquePath(scope.watchAllow || [], relPath) }), { actor: "human-ui" });
     } else if (action === "watch-folder") {
-      result = writeFolderWatchRule(project.root, { path: body.path, mode: body.mode }, { expectedRootIdentity: project.rootIdentity });
+      result = writeFolderWatchRule(project.root, { path: body.path, mode: body.mode }, { expectedRootIdentity: project.rootIdentity, signAs: "human-ui" });
     } else if (action === "create-markdown") {
       result = createMarkdownFile(project.root, {
         path: body.path,
@@ -25990,12 +26214,12 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   }
   if (req.method === "POST" && url.pathname === "/api/watch-rule") {
     const body = await readJsonBody(req);
-    sendJson(res, 200, writeFolderWatchRule(root, body, { expectedRootIdentity }));
+    sendJson(res, 200, writeFolderWatchRule(root, body, { expectedRootIdentity, signAs: "human-ui" }));
     return;
   }
   if (req.method === "DELETE" && url.pathname === "/api/watch-rule") {
     const body = await readJsonBody(req);
-    sendJson(res, 200, removeFolderWatchRule(root, body, { expectedRootIdentity }));
+    sendJson(res, 200, removeFolderWatchRule(root, body, { expectedRootIdentity, signAs: "human-ui" }));
     return;
   }
   if (req.method === "POST" && url.pathname === "/api/review-gate") {

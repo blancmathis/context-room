@@ -26,7 +26,7 @@ This document does not define queue ordering, diff rendering, Git delivery algor
 2. Individual file decisions are available only in the direct human interface.
 3. A Shared proposal terminal decision is separate from its file decisions.
 4. Agent-facing commands do not expose file decisions, proposal acceptance, proposal rejection, or verification.
-5. Agent-controlled settings may widen review coverage but may not narrow owner-authorized coverage.
+5. Agent-controlled settings may widen review coverage but may not narrow owner-authorized coverage. One exception (Mathis, 2026-12-01): `context-room watch set <path> --mode off` takes one file or folder out of review at once. The reduction and its notice are one signed write; the Hub shows the owner a « Restore » notice (file, agent, time) until they restore or close it. The removal accepts nothing, and changes that already waited stay in « To review » while the notice is open. A file kept by a live parent folder rule, and narrowing a folder's mode, stay the owner's.
 6. Snoozing changes visibility only; it does not change trust.
 7. Recovered or damaged authority evidence is not silently trusted.
 
