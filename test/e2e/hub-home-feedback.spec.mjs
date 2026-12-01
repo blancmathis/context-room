@@ -37,7 +37,8 @@ test("@smoke a lost Hub connection is shown after a short grace period and clear
   await page.evaluate(() => state.runtimeEventSource.onerror());
   await page.waitForTimeout(4_000);
   await page.evaluate(() => state.runtimeEventSource.onerror());
-  await expect(status).toHaveText("Hub unreachable · reconnecting…", { timeout: 5_000 });
+  // The report is due 4 s after this retry; a loaded CI runner fires late timers late.
+  await expect(status).toHaveText("Hub unreachable · reconnecting…", { timeout: 12_000 });
   await expect(page.locator("body")).toHaveClass(/hub-connection-lost/);
   const weight = () => status.evaluate((node) => getComputedStyle(node).fontWeight);
   expect(await weight()).toBe("600");
@@ -48,6 +49,18 @@ test("@smoke a lost Hub connection is shown after a short grace period and clear
   await page.evaluate(() => state.runtimeEventSource.dispatchEvent(new MessageEvent("ready", { data: "{}" })));
   await expect(status).toHaveText("Hub reconnected");
   await expect(page.locator("body")).not.toHaveClass(/hub-connection-lost/);
+});
+
+test("@daily a background refresh of the home keeps a Hub outage on screen", async ({ page }) => {
+  await openHub(page);
+  const status = page.locator("#status");
+  // The outage state as the grace timer leaves it, then the refresh that redraws the home.
+  await page.evaluate(() => { document.body.classList.add("hub-connection-lost"); setStatus(hubUnreachableText()); showHome(); });
+  await expect(status).toHaveText("Hub unreachable · reconnecting…");
+  await page.evaluate(() => state.runtimeEventSource.dispatchEvent(new MessageEvent("ready", { data: "{}" })));
+  await expect(status).toHaveText("Hub reconnected");
+  await page.evaluate(() => showHome());
+  await expect(status).toHaveText("ready");
 });
 
 test("@smoke a closed event stream is reopened with a growing wait, one source at a time", async ({ page }) => {

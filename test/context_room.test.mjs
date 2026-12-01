@@ -8682,25 +8682,25 @@ test("review queue opens changed files with the inline segment review engine", (
   assert.match(html, /source: "review"/);
   assert.match(html, /reviewSessions: \{\}/);
   assert.match(html, /const baseContent = typeof review\.baseContent === "string" \? review\.baseContent : "";/);
-  assert.match(html, /const previousSession = state\.reviewSessions\?\.\[path\] \|\| null;/);
+  assert.match(html, /const previousSession = state\.reviewSessions\?\.\[reviewSessionKey\(path\)\] \|\| null;/);
   assert.match(html, /previousSession\.baseContent === baseContent/);
   assert.match(html, /previousSession\.diskContent === diskContent/);
   assert.match(html, /reviewDecisions,\s*};/);
   assert.match(html, /changeKind: review\.changeKind \|\| "modified"/);
   assert.match(html, /function externalReviewBaseContent\(change = activeExternalChange\(\)\)/);
   assert.match(html, /function rememberActiveReviewSession\(\)/);
-  assert.match(html, /state\.reviewSessions\[change\.path\] = \{/);
-  assert.match(html, /function clearReviewSession\(path\)/);
+  assert.match(html, /state\.reviewSessions\[reviewSessionKey\(change\.path, change\.projectId\)\] = \{/);
+  assert.match(html, /function clearReviewSession\(path, projectId\)/);
   assert.match(html, /function resetExternalChangeState\(options = \{\}\)/);
-  assert.match(html, /if \(options\.discardReview\) clearReviewSession\(path\);/);
-  assert.match(html, /async function recordSelectedReviewBaseline\(path = state\.selected, note = "", expectedContentHash = ""\)/);
+  assert.match(html, /if \(options\.discardReview\) clearReviewSession\(change\?\.path \|\| "", change\?\.projectId\);/);
+  assert.match(html, /async function recordSelectedReviewBaseline\(path = state\.selected, note = "", expectedContentHash = "", targetProjectId\)/);
   assert.match(html, /function selectedStartupContextReviewPath\(path = state\.selected\)/);
   assert.match(html, /\/api\/docqa\/review-baseline/);
   assert.match(html, /const shouldRecordReviewBaseline = change\.source === "review" \|\| change\.source === "disk";/);
-  assert.match(html, /if \(shouldRecordReviewBaseline\) await recordSelectedReviewBaseline\(change\.path, "inline review applied", result\.contentHash\);/);
+  assert.match(html, /if \(shouldRecordReviewBaseline\) await recordSelectedReviewBaseline\(change\.path, "inline review applied", result\.contentHash, targetProjectId\);/);
   assert.match(html, /const previousQueue = state\.docqa\?\.queue \|\| \[\];/);
   assert.match(html, /const rejected = !diskContentAlreadyCurrent && merged === externalReviewBaseContent\(change\);/);
-  assert.match(html, /await applyReviewDecision\(change\.path, "verified", \{ previousQueue, rejected \}\);/);
+  assert.match(html, /await applyReviewDecision\(change\.path, "verified", \{ previousQueue, rejected, targetProjectId \}\);/);
   assert.match(html, /if \(!noteReviewFlowDecision\(change\.path, "removed", removed\?\.backupPath\)\) await advanceAfterInlineReviewRemoval/);
   assert.match(html, /await advanceAfterInlineReviewRemoval\(change\.path, previousQueue, "new file rejected · no more docs to review", removed\?\.backupPath\);/);
   // A new file leaves the disk only after a second gesture (lot H, 2026-11-30).
@@ -8717,12 +8717,12 @@ test("review queue opens changed files with the inline segment review engine", (
   assert.match(html, /no changed lines here · accept the file to close its review/);
   assert.doesNotMatch(html, /no unresolved diff/);
   assert.match(html, /review\.changeKind === "renamed" \? "renamed file waiting for review"/);
-  assert.match(html, /if \(activeExternalChange\(\)\?\.source === "review"\) \{[\s\S]*state\.selectedDiff = await readSelectedDiff\(previousSelected\);[\s\S]*return;[\s\S]*\}/);
+  assert.match(html, /if \(activeExternalChange\(\)\?\.source === "review"\) \{[\s\S]*const reviewDiff = await readSelectedDiff\(previousSelected\);\s*if \(stale\(\)\) return;\s*state\.selectedDiff = reviewDiff;[\s\S]*return;[\s\S]*\}/);
   assert.doesNotMatch(html, /function activeBlockingExternalChange\(\)/);
   assert.doesNotMatch(html, /function blockPendingExternalChange\(/);
   assert.doesNotMatch(html, /shouldAutoReloadCleanStartupDiskChange/);
   assert.doesNotMatch(html, /external startup file reloaded from disk/);
-  assert.match(html, /state\.externalChange = \{\s*path: previousSelected,\s*source: "disk",/);
+  assert.match(html, /state\.externalChange = \{\s*path: previousSelected,\s*projectId: state\.selectedProjectId \|\| "",\s*source: "disk",/);
   assert.match(html, /setStatus\("file changed on disk · review before applying"\);/);
 });
 
@@ -9018,7 +9018,7 @@ test("disk changes stay pending for review instead of silently reloading the ope
   assert.match(html, /!diskContentAlreadyCurrent && \(state\.selectedReadOnly \|\| state\.selectedStartupContext\?\.readOnly\)/);
   assert.match(html, /read-only file · rejecting reviewed changes requires write access/);
   assert.match(html, /diskContentAlreadyCurrent\s*\? \{ contentHash: change\.diskHash \|\| state\.savedHash, backupPath: "" \}\s*:\s*await writeSelectedDiskFile\(merged, change\.path\)/);
-  assert.match(html, /applyReviewDecision\(change\.path, "verified", \{ previousQueue, viewState \}\)/);
+  assert.match(html, /applyReviewDecision\(change\.path, "verified", \{ previousQueue, viewState, targetProjectId \}\)/);
   assert.match(html, /const finalizedInPlace = options\.viewState \? finalizeExternalReviewPanelInPlace\(options\.viewState\) : false;/);
   assert.match(html, /if \(!restoreInlineReviewViewport\(viewState\) && anchor && typeof anchorTop === "number"\)/);
   assert.match(html, /block\.decision === "accept"[\s\S]*row\.type !== "del"/);

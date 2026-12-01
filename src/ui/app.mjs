@@ -15412,6 +15412,8 @@ async function selectFile(path, options = {}) {
     el("editor").value = data.content || "";
     state.fileContentReadyPath = path;
     rememberGotoRecent(path);
+    // The file is on screen: ‹ must already count it, before its Git diff arrives.
+    if (options.pushHistory !== false) pushHistory(path);
     if (preserveViewer) {
       updateHeader();
       updateHistoryButtons();
@@ -15445,7 +15447,6 @@ async function selectFile(path, options = {}) {
       }
       state.openingFilePath = null;
       state.fileContentReadyPath = null;
-      if (options.pushHistory !== false) pushHistory(path);
       updateHeader();
       updateHistoryButtons();
       updatePreview();
@@ -25137,7 +25138,12 @@ function showContextHubAddProjectDialog() {
       const project = (state.contextHub?.projects || []).find((item) => item.id === entryId || (item.worktrees || []).some((worktree) => worktree.id === entryId));
       close({ restoreFocus: false });
       // The new project opens on its own page (R12), where Trust and its notebooks are.
-      if (project) await openGlobalProjectExplorer(project);
+      if (project) {
+        const opening = openGlobalProjectExplorer(project);
+        // The new project's page is a place: a reload or a shared link must come back to it.
+        syncWorkspaceUrl({ push: true });
+        await opening;
+      }
       setStatus(result.alreadyRegistered ? "Already in your projects" : "Added " + (project?.title || result.project?.title || "project"));
       // A new project has no accepted version: offer the explicit gesture, never apply it silently.
       if (!result.alreadyRegistered && entryId) void showTrustCurrentVersionsDialog(entryId, project?.title || result.project?.title || "", { afterAdd: true });
@@ -26047,6 +26053,8 @@ function setStatus(text) {
   const status = el("status");
   if (!status) return;
   if (IS_HOSTED_CONTEXT_ROOM && document.body.classList.contains("app-booting") && /^(?:proposal )?ready$/i.test(String(text || "").trim())) return;
+  // A background refresh must not hide a Hub outage behind "ready".
+  if (document.body.classList.contains("hub-connection-lost") && /^(?:ready|loading…?|loading\.\.\.)$/i.test(String(text || "").trim())) return;
   status.textContent = text;
   status.title = text;
   status.toggleAttribute("data-hub-lost", text === hubUnreachableText());

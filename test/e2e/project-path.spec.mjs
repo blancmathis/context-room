@@ -114,7 +114,7 @@ async function openTreeFile(page, name) {
   await expect(page.locator("#docReader")).toBeVisible();
 }
 
-test("the ‹ › file arrows go back to the file in the project it was read in", async ({ page }) => {
+test("@daily the ‹ › file arrows go back to the file in the project it was read in", async ({ page }) => {
   const hub = await fixture();
   try {
     const ids = await bootHub(page, hub);

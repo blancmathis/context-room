@@ -169,6 +169,27 @@ test("@smoke Trust the current versions from the project page leaves a receipt t
   }
 });
 
+test("@daily adding a folder puts the new project in the URL, so a reload stays on its page", async ({ page }) => {
+  const hub = await emptyHub();
+  try {
+    await page.goto(hub.origin + "/?hub=1&view=hub");
+    await page.getByRole("button", { name: "Add a project…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add a project" });
+    await dialog.getByLabel("Folder", { exact: true }).fill(hub.folder);
+    await dialog.getByLabel("Folder", { exact: true }).dispatchEvent("change");
+    await dialog.getByRole("button", { name: "Add this folder" }).click();
+    // The page that opens is already the address, not after a later timer that a slow boot can skip.
+    await expect(page.locator("#projectPageHead h2")).toHaveText("Existing Docs");
+    expect(page.url()).toMatch(/[?&]project=[^&]+/);
+    const offer = page.getByRole("dialog", { name: "Trust the current versions?" });
+    await offer.getByRole("button", { name: "Cancel" }).click();
+    await page.reload();
+    await expect(page.locator("#projectPageHead h2")).toHaveText("Existing Docs", { timeout: 30_000 });
+  } finally {
+    await hub.close();
+  }
+});
+
 test("@smoke the project page lists its notebooks, and ⋯ hides the project and shows the internal Hub folder", async ({ page }) => {
   const hub = await emptyHub({ registered: true });
   const errors = [];
