@@ -1944,7 +1944,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .proposal-review-copy { min-width: 0; }
     .proposal-review-copy h2 { margin: 0; color: var(--text); font-size: clamp(24px, 3vw, 36px); line-height: 1.08; letter-spacing: -0.03em !important; }
     .proposal-review-copy p { max-width: 72ch; margin: 9px 0 0; color: var(--text-soft); font-size: 13px; line-height: 1.55; }
-    .proposal-review-progress { position: relative; width: min(248px, 34vw); min-height: 44px; flex: 0 0 min(248px, 34vw); display: grid; align-content: start; justify-items: end; gap: 3px; box-sizing: border-box; padding: 3px 20px 0 0; color: var(--muted); font-size: var(--fs); }
+    .proposal-review-progress { position: relative; width: min(248px, 34vw); min-height: 64px; flex: 0 0 min(248px, 34vw); display: grid; align-content: start; justify-items: end; gap: 3px; box-sizing: border-box; padding: 3px 20px 0 0; color: var(--muted); font-size: var(--fs); }
     .proposal-review-progress strong { color: var(--text); font-size: 22px; line-height: 1; letter-spacing: -0.025em; }
     .proposal-review-progress > .context-room-proposal-opening-indicator { position: absolute; top: 8px; right: 0; }
     .proposal-review-meta { color: var(--muted); font-size: var(--fs); line-height: 1.35; }
