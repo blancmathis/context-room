@@ -74,11 +74,13 @@ for (const [width, gutter] of [[1440, 20], [390, 12]]) {
       await expect(page.locator("#projectDocs h2")).toHaveText(/All docs · \d+/, { timeout: 30_000 });
       await expect(page.locator("#reviewQueue > [data-context-room-review-entry]").first()).toBeVisible({ timeout: 30_000 });
       const edges = (selectors) => page.evaluate((list) => {
-        const page = document.querySelector("#home").getBoundingClientRect();
+        // The inner box of the page: a classic scrollbar (15 px on Linux) is not part of the gutter.
+        const home = document.querySelector("#home");
+        const left = home.getBoundingClientRect().left + home.clientLeft;
         return list.map((selector) => {
           const node = document.querySelector(selector);
           const box = node.getBoundingClientRect();
-          return [selector, Math.round(box.left - page.left), Math.round(page.right - box.right)];
+          return [selector, Math.round(box.left - left), Math.round(left + home.clientWidth - box.right)];
         });
       }, selectors);
       const project = await edges(HEADINGS);
@@ -99,25 +101,36 @@ for (const [width, gutter] of [[1440, 20], [390, 12]]) {
   });
 }
 
+// Shared projects without a local folder join every catalogue the Hub sends, so no later snapshot drops them.
+async function addSharedOnly(page, count) {
+  const extra = ["Agent Factory Shared Library", "Peerlab Site", "Prospection", "Studio Docs", "Team Notes"].slice(0, count).map((title, index) => ({ id: "c1-" + index, projectKey: "shared:c1:" + index, title, mode: "shared", sharedProposalCount: index === 1 ? 2 : 0, sharedStatus: { online: true } }));
+  await page.route(/\/api\/context-hub/, async (route) => {
+    try {
+      const response = await route.fetch();
+      const json = await response.json().catch(() => null);
+      if (!Array.isArray(json?.projects)) return await route.fulfill({ response });
+      return await route.fulfill({ response, json: { ...json, projects: [...json.projects, ...extra] } });
+    } catch {
+      // The test ended and its Hub closed while a read was on its way.
+      await route.abort().catch(() => {});
+    }
+  });
+  return extra;
+}
+const sharedGroup = (page) => page.evaluate(() => {
+  const group = document.querySelector("#globalProjectList [data-global-project-group]");
+  return group ? { open: group.open, summary: group.querySelector("summary").textContent, rows: group.querySelectorAll(".global-project-row").length } : null;
+});
+
 test("@layout the Projects list gives the row to the name, shows the count alone, and folds the Shared projects without a local folder", async ({ page }) => {
   const hub = await lotHub();
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
-    // Five Shared projects without a local folder join every catalogue the Hub sends, so no later snapshot drops them.
-    const extra = ["Agent Factory Shared Library", "Peerlab Site", "Prospection", "Studio Docs", "Team Notes"].map((title, index) => ({ id: "c1-" + index, projectKey: "shared:c1:" + index, title, mode: "shared", sharedProposalCount: index === 1 ? 2 : 0, sharedStatus: { online: true } }));
-    await page.route(/\/api\/context-hub/, async (route) => {
-      const response = await route.fetch();
-      const json = await response.json().catch(() => null);
-      if (!Array.isArray(json?.projects)) return route.fulfill({ response });
-      return route.fulfill({ response, json: { ...json, projects: [...json.projects, ...extra] } });
-    });
+    const extra = await addSharedOnly(page, 5);
     await page.goto(hub.origin + "/?hub=1&view=hub&explorer=expanded");
     const list = page.locator("#globalProjectList");
     await expect(list.locator(".global-project-row").first()).toBeVisible({ timeout: 30_000 });
-    await expect.poll(() => page.evaluate(() => {
-      const group = document.querySelector("#globalProjectList [data-global-project-group]");
-      return group ? { open: group.open, summary: group.querySelector("summary").textContent, rows: group.querySelectorAll(".global-project-row").length } : null;
-    }), { timeout: 30_000 }).toEqual({ open: false, summary: "Shared, no local folder · 5", rows: 5 });
+    await expect.poll(() => sharedGroup(page), { timeout: 30_000 }).toEqual({ open: false, summary: "Shared, no local folder · 5", rows: 5 });
     // A local project: the whole name shows; on the right the count alone, and the state is read aloud and in the hover title.
     const row = list.locator(".global-project-row", { hasText: "Field Notes" });
     await expect(row.locator(".global-project-row-side b")).toHaveText(/^\d+$/);
@@ -141,12 +154,21 @@ test("@layout the Projects list gives the row to the name, shows the count alone
       return { count: row?.querySelector(".global-project-row-side b")?.textContent, open: row?.closest("details")?.open };
     })).toEqual({ count: "3", open: true });
     await expect(shared).toBeVisible();
+  } finally {
+    await hub.close();
+  }
+});
 
-    // A short group (3 rows or fewer) is drawn open: a fold would hide rows and save nothing.
-    extra.length = 2;
-    await page.reload();
-    await expect(list.locator("[data-global-project-group] > summary")).toHaveText("Shared, no local folder · 2", { timeout: 30_000 });
-    await expect(shared).toBeVisible();
+// Its own page: WebKit does not send a reload of the catalogue through the route above.
+test("@layout a short group of Shared projects without a local folder (3 rows or fewer) is drawn open", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await addSharedOnly(page, 2);
+    await page.goto(hub.origin + "/?hub=1&view=hub&explorer=expanded");
+    // A fold would hide two rows and save nothing.
+    await expect.poll(() => sharedGroup(page), { timeout: 30_000 }).toEqual({ open: true, summary: "Shared, no local folder · 2", rows: 2 });
+    await expect(page.locator('#globalProjectList [data-global-project-key="shared:c1:1"]')).toBeVisible();
   } finally {
     await hub.close();
   }

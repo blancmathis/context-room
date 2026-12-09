@@ -137,7 +137,7 @@ export function createProjectPage() {
   let docsView = null;
   let docCount = null;
   let moreView = null;
-  // The docs come first (Mathis, 2026-11-11), then « To review » of the project, then the shortcuts.
+  // Order: docs, « To review », shortcuts.
   queue?.before(head, docsBox);
   queue?.after(tiles);
   // « What agents load »: the agent files of each level (global, root, subfolders) with their tokens, above the checks.
@@ -384,7 +384,7 @@ export function createProjectPage() {
     const name = tileName(tile);
     const hint = tile.path || TILE_INFO[tile.type][1];
     const kind = tile.type === 'folder' ? 'Folder' : tile.type === 'file' ? 'File' : '';
-    // Under the name: the number of docs of a folder, the folder of a file; never the name again.
+    // Under the name: a folder's doc count, a file's folder.
     const docs = tile.type === 'folder' ? docCount?.(tile.path) : null;
     const sub = !kind ? hint : docs != null ? docs + (docs === 1 ? ' doc' : ' docs') : tile.type === 'file' && tile.path.includes('/') ? tile.path.slice(0, tile.path.lastIndexOf('/') + 1) : kind;
     return '<li class="pp-' + tile.size + '"><button class="pp-tile" type="button" data-tile-type="' + tile.type + '" data-project-tile="' + key + '" title="' + escapeHtml(hint) + '"'
@@ -441,7 +441,6 @@ export function createProjectPage() {
     if (!pages.has(project.projectKey)) void load(project);
     const all = (state.contextHub?.projects || []).reduce((sum, item) => sum + reviewCount(item), 0);
     setHead('<button class="secondary pp-back" type="button" data-pp-home>‹ To review' + (all ? ' · ' + all : '') + '</button><h2>' + escapeHtml(project.title || project.id) + '</h2>'
-      // The count leads to « To review », now under the docs.
       + (toReview ? '<button class="pp-count" type="button" data-pp-queue>' + toReview + ' to review</button>' : '<span class="pp-count">' + (project.localReviewCount == null && project.available !== false ? 'Checking…' : 'Nothing to review') + '</span>')
       + '<button class="secondary pp-end" type="button" data-pp-tools aria-expanded="' + toolsOpen + '">Skills &amp; MCP</button>'
       + '<button class="secondary" type="button" data-pp-agents aria-expanded="' + String(Boolean(state.projectAgentsOpen)) + '">What agents load</button>');

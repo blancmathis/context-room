@@ -185,7 +185,9 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   }).on("error", reject));
   expect(projectDocs.status).toBe(200);
   // 2026-11-30 (lot T): HTML pages are docs, and the list is read again on a return to the page: 3 352. The limit stays.
-  expect(zlib.brotliCompressSync(projectDocs.body).length).toBeLessThan(3_400);
+  // 3 400 -> 4 250 on 2026-12-09 (C1 lot L1): « Reading order » is a sort of this list (its own panel left the Hub), a heading
+  // takes two lines, and a folder tile reads its doc count here: 3 854, limit +10 %.
+  expect(zlib.brotliCompressSync(projectDocs.body).length).toBeLessThan(4_250);
   // R12: Trust the current versions, the project's notebooks and ⋯ load with the project page: 1 733 on 2026-11-16, limit +10 %.
   const projectMore = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/project-more.mjs", samples[0].jsUrls[0]), (response) => {
     const chunks = [];

@@ -11796,8 +11796,6 @@ async function applyWorkspaceUrlState({ reason = "history", force = false } = {}
       if (!project) state.sharedProposalProject = "";
       if (project) {
         state.globalExplorerProjectKey = project.projectKey;
-        // Back or Forward to a project page: « To review » is the project's own again, not every project's.
-        state.sharedProposalProject = project.projectKey;
         state.globalExplorerMode = "project";
         state.globalProjectWorktreeIds.set(project.projectKey, requestedLocationId);
       } else if (!target.projectId) {
@@ -11858,6 +11856,8 @@ async function applyWorkspaceUrlState({ reason = "history", force = false } = {}
     } else if (["project-manager", "codex-prompts"].includes(target.view)) {
       openContextRoomView(target.view);
     } else {
+      // Back or Forward to a project page: « To review » is the project's own again. A file opened in another project keeps the scope.
+      if (projectChanged && requestedProject) state.sharedProposalProject = requestedProject.projectKey;
       showHome();
       if (proposalReturnFocusId) focusContextRoomHubReturnTarget(proposalReturnFocusId);
     }
