@@ -431,7 +431,7 @@ test("app presents a compact review-first workspace", () => {
   assert.match(html, /async function handleBrandHomeAction\(\) \{[\s\S]*if \(state\.page === "hub"\) \{[^}]*if \(IS_GLOBAL_CONTEXT_ROOM && state\.globalExplorerProjectKey\) await returnToGlobalContextHubHome\(\);\s*return;\s*\}\s*await waitForReviewFinalizationBeforeNavigation\(\);[\s\S]*goHub\(\);/);
   assert.match(html, /el\("brandHome"\)\.addEventListener\("click", \(\) => handleBrandHomeAction\(\)\.catch/);
   assert.match(html, /el\("settingsButton"\)\.addEventListener\("click", showSettingsPage\)/);
-  assert.match(html, /<h2 id="reviewQueueHeading" tabindex="-1">Review queue<\/h2>/);
+  assert.match(html, /<h2 id="reviewQueueHeading" tabindex="-1">To review<\/h2>/);
   assert.match(html, /hubDisclosuresOpen:\s*new Set\(\)/);
   assert.match(html, /data-hub-disclosure=/);
   assert.doesNotMatch(html, /@keyframes workbenchGridDrift/);
@@ -8881,7 +8881,8 @@ test("disk changes stay pending for review instead of silently reloading the ope
   assert.match(html, /chooseExternalReviewBlock/);
   assert.match(html, /function chooseAllExternalReviewBlocks\(decision, whole = false\)/);
   assert.doesNotMatch(html, /function wireExternalReviewAllButtons/);
-  assert.match(html, /if \(soloReviewChange\(\)\) requestAllExternalReviewBlocksDecision\(action\);/);
+  // T-c1 P1-6: the card of a file opened alone decides it too, with Later.
+  assert.match(html, /if \(soloReviewChange\(\)\) return void requestAllExternalReviewBlocksDecision\(action\);/);
   assert.match(html, /function wireExternalReviewJumpButtons\(root = document\)/);
   assert.match(html, /if \(focusFirstExternalReviewChange\(\)\) setStatus\("showing first change"\);/);
   assert.match(html, /updateExternalReviewBlockInPlace\(blocks, blockId, viewState\)/);

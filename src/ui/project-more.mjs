@@ -4,7 +4,7 @@
 
 /* global state, IS_HOSTED_HUB, escapeHtml, setStatus, globalProjectSelectedWorktree, api, showSettingsPage, openSettingsSearchItem,
    captureNotebookApi, openContextRoomNotebook, openGlobalExplorerContextMenu, applyContextHubAttentionState, renderGlobalProjectExplorer,
-   projectListPrefs, projectListHidden, saveProjectListPrefs */
+   projectListPrefs, projectListHidden, saveProjectListPrefs, confirmReviewUndo */
 
 const CSS = `#projectTrust{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:6px var(--page-gutter) 10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
 #projectNotebooks{padding:0 var(--page-gutter) 12px}
@@ -50,10 +50,16 @@ export function createProjectMore(head, docsBox) {
     // request of its own: only the dialog reads the exact list and its count.
     const worktree = shown && worktreeOf(project);
     const offer = mounted(worktree) && worktree.trustOffered === true && !IS_HOSTED_HUB;
-    trust.hidden = !offer;
+    // T-c1 P1-9: after Trust, the whole confirmation stays where Trust was pressed, with its Undo.
+    const done = !offer && worktree && state.trustDone?.projectId === worktree.id && state.trustDone;
+    const kind = offer ? 'offer' : done ? 'done' : '';
+    trust.hidden = !kind;
     // A Hub refresh must not replace the button under a click.
-    if (offer && !trust.firstChild) {
-      trust.innerHTML = '<p><strong>No file is accepted yet, so agents get none.</strong></p>'
+    if (kind && trust.dataset.kind !== kind) {
+      trust.dataset.kind = kind;
+      trust.innerHTML = done ? '<p><strong>Trusted ' + done.count + ' current version' + (done.count === 1 ? '' : 's') + '.</strong> Agents now get them. Later changes still go to review.</p>'
+        + '<button class="secondary" type="button" data-pp-trust-undo>Undo…</button>'
+        : '<p><strong>No file is accepted yet, so agents get none.</strong></p>'
         + '<button class="primary" type="button" data-pp-trust>Trust the current versions…</button><button class="secondary" type="button" data-pp-scope>Documents to review ›</button>';
     }
     // Lot P: a file an agent took out of review gets a « Restore » notice under the banner (module on demand).
@@ -100,6 +106,7 @@ export function createProjectMore(head, docsBox) {
     const project = current();
     const trigger = event.target.closest('[data-pp-trust]');
     if (project && trigger) void showTrustCurrentVersionsDialog(worktreeOf(project).id, project.title || project.id, { trigger }).catch((error) => setStatus(error.message));
+    if (event.target.closest('[data-pp-trust-undo]')) confirmReviewUndo(state.trustDone?.id);
     if (project && event.target.closest('[data-pp-scope]')) {
       showSettingsPage();
       scope(50);

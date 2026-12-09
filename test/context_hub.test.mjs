@@ -4073,7 +4073,7 @@ test("Context Room Home combines global review queues without nesting another Ho
   assert.doesNotMatch(rootSource, /contextRoomReviewHistory|Review history|contextHubHistoryItems|localReviewHistory/);
   assert.match(rootSource, /id="contextHubManageProjects"[^>]*>Manage projects…</);
   assert.match(rootSource, /id="openCodexPromptCenter"/);
-  assert.ok(rootSource.indexOf("Review queue") < rootSource.indexOf("<h2>Context health</h2>"));
+  assert.ok(rootSource.indexOf('tabindex="-1">To review</h2>') < rootSource.indexOf("<h2>Context health</h2>"));
   assert.doesNotMatch(rootSource, /Your sections/);
   assert.doesNotMatch(rootSource, /id="contextHubHome"/);
   assert.doesNotMatch(rootSource, /id="contextHubHomeProjectFrame"/);

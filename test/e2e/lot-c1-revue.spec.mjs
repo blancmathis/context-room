@@ -55,7 +55,9 @@ test("@daily F1: in a project just added, the queue opens with Accept; A writes 
     await page.goto(hub.origin + "/?hub=1");
     await page.locator('a[href*="' + hub.id + '"]').first().click();
     await expect(page.locator("#projectPageHead h2")).toHaveText("Fresh Notes", { timeout: 30_000 });
-    await page.getByRole("button", { name: /README\.md Review/ }).first().click();
+    // P1-9: where the app is (« project selected », « ready ») is not shown as a message.
+    await expect(page.locator("#status")).toBeHidden();
+    await page.getByRole("button", { name: /README\.md To review/ }).first().click();
     const card = page.locator("#reviewFlowBar");
     await expect(card).toContainText("Not accepted yet", { timeout: 15_000 });
     await expect(card.locator('[data-review-flow="accept"]')).toBeVisible();
@@ -151,7 +153,7 @@ test("@daily P1-14: after the last decision of the flow, the project says Nothin
     await page.goto(hub.origin + "/?hub=1");
     await page.locator('a[href*="' + hub.id + '"]').first().click();
     await expect(page.locator("#projectPageHead .pp-count")).toHaveText("2 to review", { timeout: 30_000 });
-    await page.getByRole("button", { name: /README\.md Review/ }).first().click();
+    await page.getByRole("button", { name: /README\.md To review/ }).first().click();
     const card = page.locator("#reviewFlowBar");
     await expect(card).toContainText("1 of 2", { timeout: 15_000 });
     await expect(card.locator('[data-review-flow="accept"]')).toBeVisible();
@@ -180,7 +182,16 @@ test("@daily F6: after Trust, the count and the banner follow at once", async ({
     await ask.getByRole("button", { name: "Trust 2 files" }).click();
     await expect(page.locator("#projectPageHead .pp-count")).toHaveText("Nothing to review", { timeout: 4_000 });
     await expect(page.locator("[data-pp-trust]")).toBeHidden({ timeout: 4_000 });
-    await expect(page.getByRole("button", { name: /README\.md Review/ })).toHaveCount(0, { timeout: 4_000 });
+    await expect(page.getByRole("button", { name: /README\.md To review/ })).toHaveCount(0, { timeout: 4_000 });
+    // P1-9: the whole confirmation is where Trust was pressed, with its Undo.
+    const done = page.locator("#projectTrust");
+    await expect(done).toContainText("Trusted 2 current versions. Agents now get them.");
+    await page.unroute(/context-hub/);
+    await done.getByRole("button", { name: "Undo…" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /Undo/ }).last().click();
+    await expect(page.locator("#projectPageHead .pp-count")).toHaveText("2 to review", { timeout: 15_000 });
+    await expect(page.locator("[data-pp-trust]")).toBeVisible({ timeout: 15_000 });
+    expect(hub.queued("README.md")).toBe(true);
   } finally {
     await hub.close();
   }

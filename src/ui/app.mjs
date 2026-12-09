@@ -2176,6 +2176,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .context-room-brand-mark { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 36%, transparent); }
     .hub-connection-lost .context-room-brand-mark { background: var(--danger); box-shadow: none; }
     #status[data-hub-lost] { color: var(--danger); font-weight: 600; }
+    #status[data-quiet] { visibility: hidden; }
     .context-room-brand strong { font-size: 12px; line-height: 1.2; font-weight: 820; }
     .workspace-title { flex: 1 1 auto; min-width: 0; padding: 0 8px; color: var(--muted); font: 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .workspace-title:empty { display: none; }
@@ -3671,7 +3672,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
             <section id="reviewQueuePanel" class="docqa-panel">
               <header>
                 <div>
-                  <h2 id="reviewQueueHeading" tabindex="-1">Review queue</h2>
+                  <h2 id="reviewQueueHeading" tabindex="-1">To review</h2>
                   <div id="contextHubSinceLastVisit" class="muted" hidden></div>
                 </div>
                 <div id="reviewSummary" class="review-summary" role="group" aria-label="review metrics"></div>
@@ -8368,6 +8369,7 @@ function confirmReviewUndo(receiptId) {
           body: JSON.stringify({ projectId: receipt.projectId, receiptId, requestId }),
         });
         state.reviewHistoryStale = true;
+        if (state.trustDone?.id === receiptId) state.trustDone = null;
         setStatus("Trust undone · " + receipt.count + " files are back in review");
         refreshReviewCachesAfterBulkReview(receipt.projectId);
         await refreshContextHubReviewQueueAfterUndo();
@@ -9204,7 +9206,7 @@ function renderContextRoomReviewRow(item) {
   return entryStart + '<button class="review-item context-hub-review-row' + active + '" type="button" data-context-room-review="' + escapeHtml(item.id) + '" data-review-lever="' + reviewFlowLever(item.localReview || { path: item.localFile }) + '" title="' + escapeHtml(reviewDescription) + '"' + localSelectionAttributes + (state.sharedContextBusy ? " disabled" : "") + '>'
     + '<span class="context-hub-review-project" data-source="local">' + escapeHtml(projectLabel) + '</span>' + (worktreeLabel ? '<span class="context-hub-worktree-label">' + escapeHtml(worktreeLabel) + '</span>' : '')
     + '<span class="review-file">' + reviewFile + '</span>'
-    + '<span class="context-room-review-row-state">' + staleBadge + snoozeBadge + '<span class="chip high">' + (localNeedsChanges ? "Needs changes" : "Review") + '</span></span>'
+    + '<span class="context-room-review-row-state">' + staleBadge + snoozeBadge + '<span class="chip high">' + (localNeedsChanges ? "Needs changes" : "To review") + '</span></span>'
     + '</button></div>';
 }
 
@@ -9966,7 +9968,7 @@ function renderSharedProposalWorkspace() {
     ? "Codex prompts"
     : projectManagerMode
       ? "Manage projects"
-      : "Review";
+      : "To review";
   if (homeMode) {
     renderContextRoomGlobalReviewQueue();
     if (state.sharedProposalWorkspaceOpen) setSharedProposalWorkspaceOpen(false);
@@ -26170,6 +26172,8 @@ function setStatus(text) {
   if (document.body.classList.contains("hub-connection-lost") && /^(?:ready|loading…?|loading\.\.\.)$/i.test(String(text || "").trim())) return;
   status.textContent = text;
   status.title = text;
+  // T-c1 P1-9: where the app is (ready, project selected, settings…) is not a message: it stays out of sight.
+  status.toggleAttribute("data-quiet", /^(?:ready|settings|selection mode|startup environment open|Context health open|changes waiting for review|review (?:stopped|finished|\d+ of \d+)|project selected(?: · (?!Shared (?:refresh failed|unavailable|offline|sync continuing)).*)?)$/.test(String(text || "").trim()));
   status.toggleAttribute("data-hub-lost", text === hubUnreachableText());
 }
 function rememberButtonLabel(button) {

@@ -61,8 +61,9 @@ export async function showTrustCurrentVersionsDialog(projectId, projectTitle = "
     focusCancel: true,
     onConfirm: async () => {
       await settleReviewFlowSavesBeforeBulkReview();
+      let done;
       try {
-        await api("/api/context-hub/trust-current", {
+        done = await api("/api/context-hub/trust-current", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ projectId, items: preview.items, requestId }),
@@ -73,6 +74,10 @@ export async function showTrustCurrentVersionsDialog(projectId, projectTitle = "
         throw error;
       }
       state.reviewHistoryStale = true;
+      // T-c1 P1-9: the project page says it in full, with Undo (project-more.mjs); the receipt serves that Undo.
+      const receipt = done?.receipt?.id ? { ...done.receipt, projectId, count } : null;
+      if (receipt) state.reviewHistory = [receipt, ...(state.reviewHistory || []).filter((entry) => entry.id !== receipt.id)];
+      state.trustDone = receipt;
       setStatus("Trusted " + count + " current version" + plural + " · undo from Recent decisions");
       // A large Hub rescans for seconds: the page follows the trust now.
       const hub = state.contextHub || {};
