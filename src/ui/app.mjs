@@ -3196,6 +3196,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       .app.sidebar-collapsed .workspace-dock { padding-left: 48px; }
       .shared-proposal-workspace, .app.sidebar-collapsed ~ .shared-proposal-workspace { left: 0; }
       .shared-proposal-workspace-body { grid-template-columns: 1fr; grid-template-rows: minmax(220px, 38vh) minmax(0, 1fr); }
+      .shared-proposal-review-panel { overflow: auto; }
       .context-hub-review-toolbar, .context-room-review-toolbar { grid-template-columns: 1fr 1fr; }
       .settings-section-head { flex-direction: column; }
       .settings-section-actions { justify-content: flex-start; width: 100%; }
@@ -3556,7 +3557,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     body:not(.app-booting):not(.app-recovery) .boot-screen { display: none; }
     @keyframes bootSpin { to { transform: rotate(360deg); } }
     /* Touch targets: 44px on coarse pointers and drawer-size screens. */
-    @media (pointer: coarse) { :root { --fs: 13px; } .global-project-tree-entry, .workspace-title button, [data-context-hub-project-goto], .dock-button, .context-room-brand, .explorer-document-tab, input.search, .global-project-row, .global-project-row-menu, summary, .doc-toc a, .mermaid-document button, .quiet-button, .file-action, main select, main input:not([type=checkbox], [type=radio]), .settings-tab, button:is(.primary, .secondary), .settings-concept-help-button { min-height: 44px !important; } .dock-button { min-width: 44px; } .file-actions .file-action { min-width: 44px; min-height: 44px; } }
+    @media (pointer: coarse) { :root { --fs: 13px; } .global-project-tree-entry, .workspace-title button, [data-context-hub-project-goto], .workspace-dock > .dock-button, .workspace-dock .dock-button, .context-room-brand, .explorer-document-tab, input.search, .global-project-row, .global-project-row-menu, :is(.doc-toc, .review-history-panel, .review-risk-notice) summary, .doc-toc a, .mermaid-document button, .quiet-button, .file-action, .context-hub-review-filter select, .settings-search input, .settings-page :is(button, select, input:not([type=checkbox], [type=radio])) { min-height: 44px; } .workspace-dock .dock-button { min-width: 44px; } .file-actions .file-action { min-width: 44px; min-height: 44px; } }
     /* Coarse pointer first: the drawer contract test slices from the last drawer-width media block. The 44px Explorer button sits at top: 1px in the 46px dock. */
     @media (pointer: coarse), (max-width: 980px) {
       .explorer-open, .sidebar-toggle, .graph-open, .selection-action, .global-explorer-back,
