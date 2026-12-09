@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { buildDocQaReport, createMemoryServer, initializeContextRoomProject, writeGlobalContextRoomPreferences } from "../../src/context_room.mjs";
+import { buildDocQaReport, createMemoryServer, initializeContextRoomProject, writeDocReviewDecision, writeGlobalContextRoomPreferences } from "../../src/context_room.mjs";
 import { contextHubHostRoot, registerContextHubProject } from "../../src/context_hub.mjs";
 
 // T-c1 lot L2 (2026-12-09): the review screen of a project just added to the Hub. One card at the bottom decides,
@@ -112,6 +112,26 @@ test("@daily F7: while « Remove X? » waits, nothing says Saving; Cancel gives 
     await ask.getByRole("button", { name: "Cancel" }).click();
     await expect(card.locator('[data-review-flow="reject"]')).toBeFocused();
     expect(fs.existsSync(path.join(hub.folder, "docs/new.md"))).toBe(true);
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily P1-4: Reject on an accepted doc changed by an agent, opened by URL, brings back the accepted text", async ({ page }) => {
+  const hub = await freshProjectHub();
+  try {
+    const guide = path.join(hub.folder, "docs/guide.md");
+    const accepted = fs.readFileSync(guide, "utf8");
+    writeDocReviewDecision(hub.folder, "docs/guide.md", { status: "verified" });
+    fs.writeFileSync(guide, accepted + "\nA line from an agent.\n");
+    await page.goto(hub.file("docs/guide.md"));
+    const card = page.locator("#reviewFlowBar");
+    await expect(card).toContainText("This file changed", { timeout: 30_000 });
+    await expect(card).toContainText("Accept or reject, then edit.");
+    await expect(card.locator('[data-review-flow="reject"]')).toBeVisible();
+    await page.keyboard.press("r");
+    await expect.poll(() => fs.readFileSync(guide, "utf8"), { timeout: 30_000 }).toBe(accepted);
+    await expect.poll(() => hub.queued("docs/guide.md"), { timeout: 15_000 }).toBe(false);
   } finally {
     await hub.close();
   }

@@ -1241,7 +1241,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     @media (min-width: 1280px) {
       .doc-reader-layout.has-toc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 220px); gap: var(--space-6); align-items: start; }
       .doc-reader-layout.has-toc > .doc-reader-body { grid-column: 1; grid-row: 1; min-width: 0; }
-      .doc-reader-layout.has-toc > .doc-toc { grid-column: 2; grid-row: 1; position: sticky; top: 0; max-height: calc(100vh - 220px); overflow: auto; margin: 0; }
+      .doc-reader-layout.has-toc > .doc-toc { grid-column: 2; grid-row: 1; position: sticky; top: 0; max-height: calc(100vh - 220px - var(--review-card-space, 0px)); overflow: auto; margin: 0; }
     }
     .mermaid-document { margin: var(--space-5) 0; border: 1px solid var(--file-line); border-radius: 10px; overflow: hidden; background: var(--file-panel-bg); }
     .mermaid-render { min-height: 120px; padding: var(--space-5); overflow: auto; color: var(--file-fg); text-align: center; }
@@ -7724,7 +7724,7 @@ function reviewRejectKind() {
   const change = activeExternalChange();
   if (change && change.path === state.selected) return activeFileConflict() || state.selectedReadOnly || state.selectedStartupContext?.readOnly ? "" : change.source === "review" && change.changeKind === "added" ? "new" : "diff";
   const item = !reviewFlowShownItem() && soloDocReview() && reviewQueueItemForPath(state.selected);
-  return !item ? "" : item.review?.status === "verified" && item.reviewReason !== "dependency-changed" ? "diff" : item.reviewReason === "added" ? "new" : "";
+  return !item ? "" : item.reviewReason === "changed" ? "diff" : item.reviewReason === "added" ? "new" : "";
 }
 
 // A file opened alone with changes to review: the same card, with Later and the keys.
@@ -7745,9 +7745,12 @@ function reviewCardState() {
   if (change) return change.source === "review" && change.changeKind === "added" ? "This file is new" : "This file changed";
   const item = reviewQueueItemForPath(state.selected);
   if (!item) return "";
-  if (item.reviewReason === "dependency-changed") return "A doc it depends on changed";
-  const diff = state.selectedDiff;
-  return item.review?.status === "verified" ? "Changed by an agent" + (diff?.changed ? " · +" + diff.additions + " −" + diff.deletions : "") : item.reviewReason === "added" ? "New file · not accepted yet" : "Not accepted yet";
+  const reason = item.reviewReason, diff = state.selectedDiff;
+  if (reason === "dependency-changed") return "A doc it depends on changed";
+  if (reason === "added") return "New file · not accepted yet";
+  // "unverified-current": the file is as Git has it and nobody accepted it yet.
+  if (item.initialReview || reason === "unverified-current") return "Not accepted yet";
+  return "Changed by an agent" + (diff?.changed ? " · +" + diff.additions + " −" + diff.deletions : "");
 }
 
 async function acceptReviewFlowItem(decision = "accept") {
