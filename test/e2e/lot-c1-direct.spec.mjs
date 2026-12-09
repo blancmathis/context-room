@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { removeWatchedPathByAgent } from "../../src/context_room.mjs";
+import { execFileSync } from "node:child_process";
 import { lotHub } from "./lot-t-hub.mjs";
 
 // T-c1 lot L4 (2026-12-09): the pages follow what agents do, by themselves. Each test runs on its own temporary Hub;
@@ -21,7 +21,8 @@ test("@daily F2: a file an agent writes, then a folder it takes out of review, r
     await expect(head).toContainText("5 to review", { timeout: 10_000 });
     await expect(page.locator(".review-item", { hasText: "live-audit.md" }).first()).toBeVisible();
 
-    removeWatchedPathByAgent(hub.notes.folder, "docs/", { actor: "Codex" });
+    // As an agent does it: the command line, in a process of its own (the Hub of this test lives in this process).
+    execFileSync(process.execPath, ["bin/context-room.mjs", "agent", "unwatch", "--root", hub.notes.folder, "--path", "docs/"], { env: { ...process.env, CODEX_THREAD_ID: "lot-l4" }, stdio: "pipe" });
     await expect(page.locator("#projectWatchRemovals")).toContainText("docs/ left review · Codex", { timeout: 10_000 });
     expect(await page.evaluate(() => window.sameLoad)).toBe(true);
 
@@ -76,6 +77,26 @@ test("@daily L2 leftovers: after the last Accept the Trust offer leaves at once 
     await page.getByRole("dialog", { name: "Trust the current versions?" }).getByRole("button", { name: "Trust 4 files" }).click();
     await expect(offer).toContainText("Trusted 4 current versions. Agents now get them.", { timeout: 30_000 });
     await expect(page.locator("#status")).toBeHidden();
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily F5: opening a project asks for its attention once", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    // A slow answer keeps the first request in flight while the page selects the project a second time.
+    let asked = 0;
+    await page.route(/\/api\/context-hub\/attention\?projectId=/, async (route) => {
+      asked += 1;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue().catch(() => {});
+    });
+    await page.goto(hub.page(hub.notes.id));
+    await expect(page.locator("#projectPageHead h2")).toHaveText("Field Notes", { timeout: 30_000 });
+    await expect.poll(() => asked, { timeout: 15_000 }).toBe(1);
+    await page.waitForTimeout(3000);
+    expect(asked).toBe(1);
   } finally {
     await hub.close();
   }

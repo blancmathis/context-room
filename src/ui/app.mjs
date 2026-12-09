@@ -17176,7 +17176,20 @@ function wireGlobalProjectInspection(project) {
   }));
 }
 
-async function loadContextAttention(project) {
+// T-c1 F5: opening a project selects it twice; the second caller shares the request in flight.
+const contextAttentionInFlight = new Map();
+function loadContextAttention(project) {
+  const key = globalProjectSelectedWorktree(project)?.id || "";
+  const pending = contextAttentionInFlight.get(key);
+  if (pending) return pending;
+  const request = readContextAttention(project);
+  contextAttentionInFlight.set(key, request);
+  const done = () => { if (contextAttentionInFlight.get(key) === request) contextAttentionInFlight.delete(key); };
+  request.then(done, done);
+  return request;
+}
+
+async function readContextAttention(project) {
   const worktree = globalProjectSelectedWorktree(project);
   if (!worktree?.id) return null;
   state.contextAttentionLoading = true;
