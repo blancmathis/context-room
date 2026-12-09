@@ -8370,6 +8370,8 @@ function confirmReviewUndo(receiptId) {
           body: JSON.stringify({ projectId: receipt.projectId, receiptId, requestId }),
         });
         state.reviewHistoryStale = true;
+        // The files are back in review: the 15 s window of their decision must not hide them.
+        decidedReviews.clear();
         if (state.trustDone?.id === receiptId) state.trustDone = null;
         setStatus("Trust undone · " + receipt.count + " files are back in review");
         refreshReviewCachesAfterBulkReview(receipt.projectId);
@@ -8392,6 +8394,7 @@ function confirmReviewUndo(receiptId) {
         body: JSON.stringify({ projectId: receipt.projectId, receiptId, requestId }),
       });
       state.reviewHistoryStale = true;
+      decidedReviews.clear();
       setStatus("Acceptance undone · " + receipt.path + " is back in review");
       refreshReviewCachesAfterBulkReview(receipt.projectId, receipt.path);
       await refreshContextHubReviewQueueAfterUndo();
@@ -8495,6 +8498,8 @@ async function refreshContextHubReviewQueueAfterUndo() {
     if (applyContextHubSnapshot(catalog, ticket)) state.contextHubReviewQueueReady = true;
   } catch {}
   renderContextRoomGlobalReviewQueue();
+  // T-c1 F6: the project page follows the undo at once, not at the next periodic read.
+  syncProjectPage();
 }
 
 async function openContextHubProjectDestination(projectKey, destination) {

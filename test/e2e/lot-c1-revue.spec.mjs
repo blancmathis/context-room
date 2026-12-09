@@ -198,7 +198,8 @@ test("@daily F6: after Trust, the count and the banner follow at once", async ({
     // P1-9: the whole confirmation is where Trust was pressed, with its Undo.
     const done = page.locator("#projectTrust");
     await expect(done).toContainText("Trusted 2 current versions. Agents now get them.");
-    await page.unroute(/context-hub/);
+    // The Hub answers at its own speed again (unroute(/context-hub/) removed nothing: the pattern differs).
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     await done.getByRole("button", { name: "Undo…" }).click();
     await page.getByRole("dialog").getByRole("button", { name: /Undo/ }).last().click();
     await expect(page.locator("#projectPageHead .pp-count")).toHaveText("2 to review", { timeout: 15_000 });
