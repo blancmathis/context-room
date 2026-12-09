@@ -2,7 +2,7 @@
 // (Enter opens the first result), the first « # » heading next to the name, and the other files folded away.
 // Loaded on demand by the project page. The first part is pure data, tested without a browser.
 
-/* global escapeHtml, api, setStatus, globalProjectSelectedWorktree, contextHubReviewItems */
+/* global state, escapeHtml, api, setStatus, globalProjectSelectedWorktree, contextHubReviewItems */
 
 const DOC = /\.(md|mdx|markdown|txt|html?)$/i;
 const FOLDER_ROWS = 12;
@@ -48,7 +48,7 @@ export function filterDocs(docs, query) {
 }
 
 const CSS = `
-.pd{display:grid;gap:10px;padding:12px 20px}
+.pd{display:grid;gap:10px;padding:12px var(--page-gutter)}
 .pd-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .pd-head h2{margin:0;font-size:15px}
 .pd-head input{flex:1 1 260px;min-width:0;min-height:34px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--text);font:inherit}
@@ -60,17 +60,24 @@ const CSS = `
 .pd-list{display:grid;margin:0;padding:0;list-style:none}
 .pd-list li{display:grid;grid-template-columns:12px minmax(0,auto) minmax(0,1fr) auto;align-items:baseline;gap:6px;min-height:32px}
 .pd-list li>i{font-style:normal;color:var(--accent)}
-.pd-list small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pd-list small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.pd-solo button{grid-column:span 2}
 .pd-list time{font-size:13px;white-space:nowrap}
 .pd-list button{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pd-more{border:0;background:none;color:var(--accent);font:inherit;padding:4px 0 4px 18px;cursor:pointer}
 .pd-empty{margin:0;color:var(--muted)}
 @media (min-width:981px){.pd-cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (min-width:1280px){.pd-cols{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (pointer:coarse){.pd-list li,.pd-cols summary,.pd-more,.pd-head input,.pd-head select{min-height:44px}.pd-list li{align-items:center}}
 `;
 
-export function createProjectDocs(box, open) {
+/** The docs in the order of the project's index (the accepted docs it links, in its order), then the others by path. */
+export function byIndex(docs, sequence) {
+  const place = new Map((sequence || []).map((entry, index) => [entry.path, index]));
+  const rank = (doc) => place.get(doc.path) ?? place.size;
+  return [...docs].sort((a, b) => rank(a) - rank(b) || a.path.localeCompare(b.path));
+}
+
+export function createProjectDocs(box, open, changed) {
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.append(style);
@@ -102,8 +109,10 @@ export function createProjectDocs(box, open) {
   const row = (doc, review, detail) => {
     const name = nameOf(doc.path);
     const title = doc.title && fold(doc.title) !== fold(name.replace(DOC, '')) ? doc.title : '';
-    return '<li><i aria-hidden="true">' + (review.has(doc.path) ? '●' : '') + '</i><button type="button" class="pp-link" data-pd-open="' + escapeHtml(doc.path) + '" title="' + escapeHtml(doc.path) + '"'
-      + (review.has(doc.path) ? ' aria-label="' + escapeHtml(name) + ', to review"' : '') + '>' + escapeHtml(name) + '</button><small>' + escapeHtml(detail ?? title) + '</small><time>' + escapeHtml(when(doc.updatedAt)) + '</time></li>';
+    const text = detail ?? title;
+    // Without a heading the name takes the room: no gap before the date.
+    return '<li' + (text ? '' : ' class="pd-solo"') + '><i aria-hidden="true">' + (review.has(doc.path) ? '●' : '') + '</i><button type="button" class="pp-link" data-pd-open="' + escapeHtml(doc.path) + '" title="' + escapeHtml(doc.path) + '"'
+      + (review.has(doc.path) ? ' aria-label="' + escapeHtml(name) + ', to review"' : '') + '>' + escapeHtml(name) + '</button>' + (text ? '<small>' + escapeHtml(text) + '</small>' : '') + '<time>' + escapeHtml(when(doc.updatedAt)) + '</time></li>';
   };
   const folderBlock = ([folder, docs], review, root, touch) => {
     const all = more.has(folder) || docs.length <= FOLDER_ROWS;
@@ -115,7 +124,16 @@ export function createProjectDocs(box, open) {
   function draw(project) {
     const data = cache.get(id);
     const review = new Set(contextHubReviewItems().filter((item) => item.type === 'local' && item.projectId === id).map((item) => item.path));
-    const key = JSON.stringify([id, data?.read, input.value, sort.value, [...more], [...review]]);
+    // « Reading order » is a sort, offered when the project has an index (README.md, docs/index.md): never a list of its own.
+    const map = state.docNavigation;
+    const order = map?.value?.index && map.key.split('|')[0] === id ? map.value.sequence || [] : null;
+    const option = sort.querySelector('[value=order]');
+    if (order && !option) sort.insertAdjacentHTML('beforeend', '<option value="order">Reading order</option>');
+    else if (!order && option) {
+      if (sort.value === 'order') sort.value = 'folder';
+      option.remove();
+    }
+    const key = JSON.stringify([id, data?.read, input.value, sort.value, [...more], [...review], order && map.key]);
     if (key === drawn) return;
     drawn = key;
     shown = [];
@@ -125,8 +143,8 @@ export function createProjectDocs(box, open) {
     const { docs, others } = splitDocs(data.files);
     heading.textContent = 'All docs · ' + docs.length;
     const query = input.value.trim();
-    const dated = sort.value === 'date';
-    shown = query ? filterDocs(docs, query) : dated ? byDate(docs) : [];
+    const dated = sort.value !== 'folder';
+    shown = query ? filterDocs(docs, query) : sort.value === 'order' ? byIndex(docs, order) : dated ? byDate(docs) : [];
     const flat = (items) => '<ul class="pd-list">' + items.map((doc) => row(doc, review, folderOf(doc.path))).join('') + '</ul>';
     list.innerHTML = (query ? (shown.length ? flat(shown) : '<p class="pd-empty">No doc matches « ' + escapeHtml(query) + ' ».</p>')
       : dated ? flat(shown)
@@ -155,6 +173,11 @@ export function createProjectDocs(box, open) {
 
   let current = null;
   return {
+    /** How many docs sit under a folder of the shown project; null until the list is read. */
+    count(folder) {
+      const files = cache.get(id)?.files;
+      return files ? splitDocs(files).docs.filter((doc) => doc.path.startsWith(folder + '/')).length : null;
+    },
     /** Called on each sync of the project page; reads the list on each entry and on each return to the page. */
     show(project) {
       const worktree = project && globalProjectSelectedWorktree(project);
@@ -179,6 +202,7 @@ export function createProjectDocs(box, open) {
             if (!data || cache.get(next)?.read > read) return;
             cache.set(next, data);
             if (id === next) draw(current);
+            changed?.();
           });
       }
       draw(project);

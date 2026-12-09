@@ -17,7 +17,7 @@ test("@daily the Trust banner says what Trust does, leads to Documents to review
   try {
     await openNotes(page, hub);
     const offer = page.locator("#projectTrust");
-    await expect(offer).toContainText("No file of this project has an accepted version yet", { timeout: 30_000 });
+    await expect(offer).toContainText("No file is accepted yet, so agents get none.", { timeout: 30_000 });
     // The effect of the button, before a press.
     await expect(offer).toContainText("Trust shows the list first, then accepts each file as it is now");
     await expect(offer.getByRole("button", { name: "Trust the current versions…" })).toBeVisible();

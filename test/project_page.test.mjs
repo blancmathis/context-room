@@ -10,9 +10,11 @@ import { readProjectPage, writeProjectPage, projectPagesPath } from '../src/cont
 
 const keys = (tiles) => tiles.map(projectTileKey);
 
-test('the default project page starts with the agent files, then the top-level folders; Recent docs is opt-in', () => {
-  assert.deepEqual(keys(defaultProjectTiles(['docs', 'brand'])), ['agents', 'folder:docs', 'folder:brand']);
-  assert.equal(defaultProjectTiles(['docs'])[1].size, 'half');
+test('the default project page has one tile per top-level folder; Agent files and Recent docs are opt-in', () => {
+  // « Agent files » is no default tile any more: the header already has « What agents load » (T-c1, P2-10).
+  assert.deepEqual(keys(defaultProjectTiles(['docs', 'brand'])), ['folder:docs', 'folder:brand']);
+  assert.equal(defaultProjectTiles(['docs'])[0].size, 'half');
+  assert.ok(!keys(defaultProjectTiles(['docs'])).includes('agents'));
   assert.ok(!keys(defaultProjectTiles(['docs'])).includes('recent'));
 });
 
@@ -29,7 +31,7 @@ test('normalize drops unknown tiles, unsafe paths and repeats; no list means the
 });
 
 test('each gesture returns a new list and never mutates', () => {
-  const start = defaultProjectTiles(['docs', 'brand']);
+  const start = [{ type: 'agents', size: 'full' }, ...defaultProjectTiles(['docs', 'brand'])];
   const frozen = JSON.stringify(start);
   assert.deepEqual(keys(moveProjectTile(start, 'folder:brand', -1)), ['agents', 'folder:brand', 'folder:docs']);
   assert.equal(moveProjectTile(start, 'agents', -1), start, 'the first tile cannot go up');

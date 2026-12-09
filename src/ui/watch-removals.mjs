@@ -4,7 +4,7 @@
 
 /* global api, escapeHtml, setStatus, refreshContextHubReviewQueueAfterUndo */
 
-const STYLE = `.wr-box{display:grid;gap:6px;margin:6px 0 10px}
+const STYLE = `.wr-box{display:grid;gap:6px;margin:6px var(--page-gutter) 10px}
 .wr-box p{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0;padding:8px 12px;border:1px solid var(--line);border-left:3px solid var(--warn,#c80);border-radius:8px}
 .wr-box span{flex:1 1 240px}
 .wr-box button{min-height:44px;min-width:44px}`;

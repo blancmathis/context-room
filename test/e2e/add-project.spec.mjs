@@ -130,7 +130,7 @@ test("@smoke Trust the current versions from the project page leaves a receipt t
     await page.getByRole("dialog", { name: "Trust the current versions?" }).getByRole("button", { name: "Cancel" }).click();
     await expect(page.locator("#projectPageHead h2")).toHaveText("Existing Docs");
     const offer = page.locator("#projectTrust");
-    await expect(offer).toContainText("No file of this project has an accepted version yet", { timeout: 30_000 });
+    await expect(offer).toContainText("No file is accepted yet, so agents get none.", { timeout: 30_000 });
     expect(listReads).toBe(1);
     await offer.getByRole("button", { name: "Trust the current versions…" }).click();
     const trust = page.getByRole("dialog", { name: "Trust the current versions?" });
@@ -160,7 +160,7 @@ test("@smoke Trust the current versions from the project page leaves a receipt t
     await expect(page.locator("#status")).toContainText("Trust undone");
     await projectRow(page, "Existing Docs").click();
     await expect(page.locator("#projectPageHead h2")).toHaveText("Existing Docs");
-    await expect(offer).toContainText("No file of this project has an accepted version yet", { timeout: 30_000 });
+    await expect(offer).toContainText("No file is accepted yet, so agents get none.", { timeout: 30_000 });
     expect(listReads).toBe(2);
     expect(errors).toEqual([]);
     expect(failed).toEqual([]);
