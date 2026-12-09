@@ -58,18 +58,17 @@ test("@daily the Trust banner says what Trust does, leads to Documents to review
   }
 });
 
-test("@daily « All docs » in the project header puts the cursor in the filter", async ({ page }) => {
+test("@daily « All docs » comes first on the project page: its filter is on screen on a short window, with no button to reach it", async ({ page }) => {
   const hub = await lotHub();
   try {
+    await page.setViewportSize({ width: 1280, height: 420 });
     await openNotes(page, hub);
     const filter = page.locator("#projectDocs [data-pd-filter]");
     await expect(page.locator("#projectDocs")).toContainText("guide.md", { timeout: 30_000 });
-    const button = page.locator("#projectPageHead").getByRole("button", { name: "All docs" });
-    await expect(button).toBeVisible();
-    await page.setViewportSize({ width: 1280, height: 420 });
-    await button.click();
-    await expect(filter).toBeFocused();
+    // T-c1, P1-3: the docs are the first block, so the header has no second « All docs » that scrolls to them.
+    await expect(page.locator("#projectPageHead").getByRole("button", { name: "All docs" })).toHaveCount(0);
     await expect(filter).toBeInViewport();
+    await filter.click();
     // What is typed next filters the docs.
     await page.keyboard.type("plan");
     await expect(page.locator("#projectDocs [data-pd-open]")).toHaveText(["plan.md"]);

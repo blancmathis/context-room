@@ -437,9 +437,9 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .notebook-space-item .notebook-space-resume { grid-row: 2; grid-column: 1 / -1; border-color: var(--accent); font-weight: 780; }
     .documents-map { display: grid; gap: 2px; padding: 6px; }
     .docs-map-group > summary { min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 4px 10px; list-style: none; color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 700; }
-    .docs-map-group > summary::-webkit-details-marker, summary.global-project-watch-filter::-webkit-details-marker { display: none; }
-    .docs-map-group > summary::before { content: "▸"; width: 1em; }
-    .docs-map-group[open] > summary::before { content: "▾"; }
+    .docs-map-group > summary::-webkit-details-marker, .global-project-group > summary::-webkit-details-marker, summary.global-project-watch-filter::-webkit-details-marker { display: none; }
+    .docs-map-group > summary::before, .global-project-group > summary::before { content: "▸"; width: 1em; }
+    .docs-map-group[open] > summary::before, .global-project-group[open] > summary::before { content: "▾"; }
     .docs-map-group > summary span { font-weight: 500; font-variant-numeric: tabular-nums; }
     .docs-map-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
     .docs-map-group li { display: grid; gap: 2px; padding: 0 0 6px; }
@@ -8635,10 +8635,11 @@ function renderGlobalProjectExplorer() {
   };
   // Shared projects without a local folder are not daily work: one folded group at the end (a search lists them flat).
   const sharedOnly = needle ? [] : projects.filter((project) => project.mode === "shared");
-  const sharedOnlyOpen = state.sharedOnlyProjectsOpen || sharedOnly.some((project) => project.projectKey === state.sharedProposalProject);
+  // Up to 3 rows stay in view (a fold would save nothing); a longer group is folded until the person opens it.
+  const sharedOnlyOpen = (state.sharedOnlyProjectsOpen ?? sharedOnly.length <= 3) || sharedOnly.some((project) => project.projectKey === state.sharedProposalProject);
   updateGlobalExplorerMarkup(list, projects.length
       ? projects.filter((project) => !sharedOnly.includes(project)).map(projectRow).join("")
-        + (sharedOnly.length ? '<details class="global-project-group" data-global-project-group' + (sharedOnlyOpen ? ' open' : '') + '><summary>Shared, no local folder · ' + sharedOnly.length + '</summary>' + sharedOnly.map(projectRow).join("") + '</details>' : "")
+        + (sharedOnly.length ? '<details class="global-project-group" data-global-project-group' + (sharedOnlyOpen ? '="open" open' : '') + '><summary>Shared, no local folder · ' + sharedOnly.length + '</summary>' + sharedOnly.map(projectRow).join("") + '</details>' : "")
     : state.contextHub
       ? (notListed
         ? '<div class="global-project-explorer-empty">Every project is hidden. A search or ⌘K still finds them.</div>'
@@ -27378,7 +27379,11 @@ el("contextRoomReviewLimit")?.addEventListener("click", (event) => {
 });
 // The folded group of Shared projects without a local folder stays as the person left it through a redraw.
 el("globalProjectList")?.addEventListener("toggle", (event) => {
-  if (event.target.matches?.("[data-global-project-group]")) state.sharedOnlyProjectsOpen = event.target.open;
+  const group = event.target;
+  // Only a press of the person counts: a group drawn open also sends « toggle ».
+  if (!group.matches?.("[data-global-project-group]") || group.open === (group.dataset.globalProjectGroup === "open")) return;
+  state.sharedOnlyProjectsOpen = group.open;
+  group.dataset.globalProjectGroup = group.open ? "open" : "";
 }, true);
 // The project name in the breadcrumb leaves the doc for its project page (the project stays selected).
 el("workspaceTitle").addEventListener("click", async (event) => {

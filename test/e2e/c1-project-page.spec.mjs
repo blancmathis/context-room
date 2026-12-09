@@ -103,8 +103,8 @@ test("@layout the Projects list gives the row to the name, shows the count alone
   const hub = await lotHub();
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
-    // Three Shared projects without a local folder join every catalogue the Hub sends, so no later snapshot drops them.
-    const extra = ["Agent Factory Shared Library", "Peerlab Site", "Prospection"].map((title, index) => ({ id: "c1-" + index, projectKey: "shared:c1:" + index, title, mode: "shared", sharedProposalCount: index === 1 ? 2 : 0, sharedStatus: { online: true } }));
+    // Five Shared projects without a local folder join every catalogue the Hub sends, so no later snapshot drops them.
+    const extra = ["Agent Factory Shared Library", "Peerlab Site", "Prospection", "Studio Docs", "Team Notes"].map((title, index) => ({ id: "c1-" + index, projectKey: "shared:c1:" + index, title, mode: "shared", sharedProposalCount: index === 1 ? 2 : 0, sharedStatus: { online: true } }));
     await page.route(/\/api\/context-hub/, async (route) => {
       const response = await route.fetch();
       const json = await response.json().catch(() => null);
@@ -117,7 +117,7 @@ test("@layout the Projects list gives the row to the name, shows the count alone
     await expect.poll(() => page.evaluate(() => {
       const group = document.querySelector("#globalProjectList [data-global-project-group]");
       return group ? { open: group.open, summary: group.querySelector("summary").textContent, rows: group.querySelectorAll(".global-project-row").length } : null;
-    }), { timeout: 30_000 }).toEqual({ open: false, summary: "Shared, no local folder · 3", rows: 3 });
+    }), { timeout: 30_000 }).toEqual({ open: false, summary: "Shared, no local folder · 5", rows: 5 });
     // A local project: the whole name shows; on the right the count alone, and the state is read aloud and in the hover title.
     const row = list.locator(".global-project-row", { hasText: "Field Notes" });
     await expect(row.locator(".global-project-row-side b")).toHaveText(/^\d+$/);
@@ -140,6 +140,12 @@ test("@layout the Projects list gives the row to the name, shows the count alone
       const row = document.querySelector('#globalProjectList [data-global-project-key="shared:c1:1"]');
       return { count: row?.querySelector(".global-project-row-side b")?.textContent, open: row?.closest("details")?.open };
     })).toEqual({ count: "3", open: true });
+    await expect(shared).toBeVisible();
+
+    // A short group (3 rows or fewer) is drawn open: a fold would hide rows and save nothing.
+    extra.length = 2;
+    await page.reload();
+    await expect(list.locator("[data-global-project-group] > summary")).toHaveText("Shared, no local folder · 2", { timeout: 30_000 });
     await expect(shared).toBeVisible();
   } finally {
     await hub.close();

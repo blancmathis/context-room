@@ -142,7 +142,9 @@ test("@layout shortcuts are edited on the page, pinned from the tree, and kept a
     await waitForBoot(page);
     await expect(page.getByRole("button", { name: "File README.md", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Folder docs", exact: true })).toHaveCount(0);
-    await expect(tiles.first()).toHaveAttribute("data-tile-type", "agents");
+    // The saved list is kept as it is: no « Agent files » tile comes back by default (T-c1, P2-10).
+    await expect(tiles.first()).toHaveAttribute("data-tile-type", "file");
+    await expect(page.locator('#projectTiles [data-tile-type="agents"]')).toHaveCount(0);
 
     // A file shortcut opens the document.
     await page.getByRole("button", { name: "File README.md", exact: true }).click();
