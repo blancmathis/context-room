@@ -3120,7 +3120,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .graph-toolbar-controls label { display: grid; gap: 3px; color: var(--muted); font-size: var(--fs); }
     .graph-toolbar-controls input, .graph-toolbar-controls select { height: 32px; min-width: 104px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); }
     .graph-toolbar-controls input { width: min(28vw, 280px); padding: 0 10px; }
-    .graph-filterbar { min-height: 38px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; padding: 6px var(--workbench-gutter); border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--fs); }
+    .graph-filterbar { min-height: 38px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 6px var(--workbench-gutter); border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--fs); }
     .graph-filterbar label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
     .graph-filterbar input { accent-color: var(--accent); }
     .graph-compact-filter select { height: 28px; max-width: 112px; padding: 0 24px 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); font-size: var(--fs); }
