@@ -59,11 +59,21 @@ test('review card decides the whole file: Accept, Reject, Later, then the naviga
   flow.last = { path: 'docs/b.md', result: 'accepted' };
   assert.doesNotMatch(api.flowBar({ flow, item, lever, why: '', accept: true, reject: 'diff' }), /review-flow-last/);
 
-  // A file opened alone: the two choices, no keys, no navigation.
-  const solo = api.flowBar({ accept: true, reject: 'diff' });
-  assert.deepEqual([...solo.matchAll(/data-review-flow="(\w+)"/g)].map((match) => match[1]), ['accept', 'reject']);
-  assert.doesNotMatch(solo, /<kbd>/);
-  assert.match(solo, /This file changed/);
+  // T-c1 P2-7: « Why… Effect… » waits behind « ? ».
+  assert.match(html, /<details class="review-flow-help"><summary aria-label="Why review this file">\?<\/summary><p class="review-flow-why"><strong>Why<\/strong> Agents read it\./);
+  // T-c1 P1-6: a file opened alone gets the same card: what it is, how to edit it, Accept, Reject, Later and the keys.
+  const solo = api.flowBar({ state: 'This file changed', accept: true, reject: 'diff' });
+  assert.deepEqual([...solo.matchAll(/data-review-flow="(\w+)"/g)].map((match) => match[1]), ['accept', 'reject', 'later']);
+  assert.match(solo, /data-review-flow="later"[^>]*>Later <kbd>L<\/kbd>/);
+  assert.match(solo, /<strong>This file changed<\/strong> · Accept or reject, then edit\./);
+  // P1-4: without a Reject that changes something, Accept and Later only.
+  const first = api.flowBar({ state: 'Not accepted yet', accept: true, reject: '' });
+  assert.deepEqual([...first.matchAll(/data-review-flow="(\w+)"/g)].map((match) => match[1]), ['accept', 'later']);
+  assert.match(first, /<strong>Not accepted yet<\/strong> · Accept, then edit\./);
+  // F7: while « Remove X? » waits, the card says so and nothing says « Saving… ».
+  const asking = api.flowBar({ flow: { ...flow, busy: true }, item, lever, why: '', accept: true, reject: 'new', asking: true });
+  assert.match(asking, /Waiting for your answer/);
+  assert.doesNotMatch(asking, /Saving…/);
 });
 
 test('review top bar says what is left and decides nothing', () => {
@@ -78,6 +88,6 @@ test('review top bar says what is left and decides nothing', () => {
   const html = api.document([{ kind: 'context', rows: [{ line: 'same' }] }, { kind: 'change', id: 'c1', rows }]);
   assert.match(html, /class="doc-editor external-review-doc review-rendered"/);
   assert.match(html, /data-external-block-decision="accept" data-external-block-id="c1"[^>]*>OK<\/button>/);
-  assert.match(html, /data-external-block-decision="reject" data-external-block-id="c1"[^>]*>x<\/button>/);
+  assert.match(html, /data-external-block-decision="reject" data-external-block-id="c1"[^>]*>✕<\/button>/);
   assert.match(api.document([{ kind: 'context', rows }]), /No change in the text\./);
 });

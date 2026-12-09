@@ -14,10 +14,13 @@ const when = (at) => {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 
+// T-c1 F3: a notice the owner answered never comes back from a Hub snapshot older than the answer.
+const answered = new Set();
+
 // entries: [{ id, title, watchRemovals }] (one per worktree). place(box) puts a new box on the page.
 export function renderWatchRemovals(boxId, place, entries, withProject) {
   let box = document.getElementById(boxId);
-  const items = entries.flatMap((entry) => (entry.watchRemovals || []).map((notice) => ({ entry, notice })));
+  const items = entries.flatMap((entry) => (entry.watchRemovals || []).filter((notice) => !answered.has(notice.id)).map((notice) => ({ entry, notice })));
   if (!items.length) return box?.remove();
   if (!document.getElementById('wrStyle')) document.head.insertAdjacentHTML('beforeend', '<style id="wrStyle">' + STYLE + '</style>');
   if (!box) {
@@ -53,6 +56,7 @@ async function act(event) {
   try {
     await api('/api/context-hub/watch-removal', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: button.dataset.wrProject, id: button.dataset.wrId, action: button.dataset.wr }) });
     setStatus(restore ? name + ' is under review again' : name + ' stays out of review');
+    answered.add(button.dataset.wrId);
     // Every box with this notice (home and project page) drops it now; the Hub snapshot follows.
     document.querySelectorAll('.wr-box [data-wr-id="' + CSS.escape(button.dataset.wrId) + '"]').forEach((item) => {
       const box = item.closest('.wr-box');

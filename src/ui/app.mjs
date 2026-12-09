@@ -1241,7 +1241,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     @media (min-width: 1280px) {
       .doc-reader-layout.has-toc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 220px); gap: var(--space-6); align-items: start; }
       .doc-reader-layout.has-toc > .doc-reader-body { grid-column: 1; grid-row: 1; min-width: 0; }
-      .doc-reader-layout.has-toc > .doc-toc { grid-column: 2; grid-row: 1; position: sticky; top: 0; max-height: calc(100vh - 220px); overflow: auto; margin: 0; }
+      .doc-reader-layout.has-toc > .doc-toc { grid-column: 2; grid-row: 1; position: sticky; top: 0; max-height: calc(100vh - 220px - var(--review-card-space, 0px)); overflow: auto; margin: 0; }
     }
     .mermaid-document { margin: var(--space-5) 0; border: 1px solid var(--file-line); border-radius: 10px; overflow: hidden; background: var(--file-panel-bg); }
     .mermaid-render { min-height: 120px; padding: var(--space-5); overflow: auto; color: var(--file-fg); text-align: center; }
@@ -1365,7 +1365,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .review-risk-notice code { overflow-wrap: anywhere; }
     .doc-review-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: var(--space-2) var(--space-4) 0; padding: var(--space-2) var(--space-3); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 9%, transparent); font: 13px/1.5 Inter, ui-sans-serif, system-ui, sans-serif; }
     .doc-review-banner em { margin-left: auto; color: var(--muted); font-style: normal; }
-    @media (pointer: coarse) { .doc-review-banner button { min-height: 44px; } }
     .initial-review-notice { margin: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--text); font: 13px/1.5 Inter, ui-sans-serif, system-ui, sans-serif; }
     .conflict-panel { position: sticky; top: 0; z-index: 8; margin: var(--space-4); border: 1px solid color-mix(in srgb, var(--warning) 54%, var(--line)); border-radius: 16px; background: color-mix(in srgb, var(--warning) 12%, var(--panel)); box-shadow: 0 14px 44px rgba(0,0,0,0.24); padding: var(--space-4); display: grid; gap: var(--space-3); font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: var(--text); }
     .external-review-actions { align-items: center; flex-wrap: wrap; justify-content: flex-end; }
@@ -2177,6 +2176,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .context-room-brand-mark { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 36%, transparent); }
     .hub-connection-lost .context-room-brand-mark { background: var(--danger); box-shadow: none; }
     #status[data-hub-lost] { color: var(--danger); font-weight: 600; }
+    #status[data-quiet] { visibility: hidden; }
     .context-room-brand strong { font-size: 12px; line-height: 1.2; font-weight: 820; }
     .workspace-title { flex: 1 1 auto; min-width: 0; padding: 0 8px; color: var(--muted); font: 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .workspace-title:empty { display: none; }
@@ -3672,7 +3672,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
             <section id="reviewQueuePanel" class="docqa-panel">
               <header>
                 <div>
-                  <h2 id="reviewQueueHeading" tabindex="-1">Review queue</h2>
+                  <h2 id="reviewQueueHeading" tabindex="-1">To review</h2>
                   <div id="contextHubSinceLastVisit" class="muted" hidden></div>
                 </div>
                 <div id="reviewSummary" class="review-summary" role="group" aria-label="review metrics"></div>
@@ -6232,12 +6232,22 @@ function contextHubProjectUnavailableReason(project) {
   return project?.unavailableReason || (project?.mode === "shared" ? "Shared without local folder" : "folder unavailable");
 }
 
+// T-c1 F12, P1-8: one number and one word for a project, everywhere: its files and its proposals together.
+function projectToReviewCount(project) {
+  const key = project?.projectKey;
+  return Number(project?.localReviewCount || 0) + Number(project?.sharedProposalCount || 0)
+    + (state.contextHub?.items || []).filter((item) => (item.type === "local-proposal" || item.type === "local-asset") && contextHubProjectForItem(item)?.projectKey === key).length;
+}
+
 function contextHubProjectAttentionLabel(project) {
   if (contextHubProjectSharedRecovery(project)) return "Recovery required";
   const reviewCount = Number(project?.localReviewCount || 0);
   const proposalCount = Number(project?.sharedProposalCount || 0);
-  const work = [
-    reviewCount ? reviewCount + " review" + (reviewCount === 1 ? "" : "s") : "",
+  // Where the local files are not known (unavailable, not inspected), only the proposals are said.
+  const known = project?.mode !== "shared" && project?.available !== false && contextHubLocalReviewsConfirmed(project);
+  const all = known ? projectToReviewCount(project) : 0;
+  const work = known ? (all ? [all + " to review"] : []) : [
+    reviewCount ? reviewCount + " to review" : "",
     proposalCount ? proposalCount + " proposal" + (proposalCount === 1 ? "" : "s") : "",
   ].filter(Boolean);
   if (project?.mode === "shared") {
@@ -7693,6 +7703,7 @@ async function openReviewFlowItem() {
   renderReviewFlowBar();
   setStatus("review " + (flow.index + 1) + " of " + flow.items.length);
   if (item.projectId === state.activeProjectLocationId) {
+    await state.openedProjectQueue;
     await openContextHubLocalReview(item.review);
     return;
   }
@@ -7718,18 +7729,39 @@ function reviewFlowAcceptAvailable() {
 }
 
 // What Reject does on the shown file. "diff": its changes go, the accepted text is back.
-// "new": a file never accepted is removed.
-// "first": a file never accepted is marked as needing changes. "version": the Hub rejects this version.
+// "new": a file never accepted and not in Git is removed. T-c1 P1-4: a file without an accepted version
+// in Git, or with only a dependency change, gets no Reject (it would change nothing): Accept and Later.
 function reviewRejectKind() {
   const change = activeExternalChange();
   if (change && change.path === state.selected) return activeFileConflict() || state.selectedReadOnly || state.selectedStartupContext?.readOnly ? "" : change.source === "review" && change.changeKind === "added" ? "new" : "diff";
-  if (secondaryReviewActionForSelectedFile()) return "first";
-  return document.querySelector("[data-doc-review-banner] [data-doc-review]") ? "version" : "";
+  const item = !reviewFlowShownItem() && soloDocReview() && reviewQueueItemForPath(state.selected);
+  return !item ? "" : item.reviewReason === "changed" ? "diff" : item.reviewReason === "added" ? "new" : "";
 }
 
-// A file opened alone with changes to review: the card offers Accept and Reject, without keys.
+// A file opened alone with changes to review: the same card, with Later and the keys.
 function soloReviewChange() {
   return state.page === "file" && !activeFileConflict() ? activeExternalChange() : null;
+}
+
+// T-c1 P1-6: a doc in « To review » opened alone (tree, URL, reload) is decided by the card, not a banner.
+function soloDocReview() {
+  const path = state.selected;
+  return state.page === "file" && state.mode === "view" && !IS_HOSTED_CONTEXT_ROOM && !state.selectedReadOnly && !state.selectedStartupContext
+    && !activeFileConflict() && !activeExternalChange() && Boolean(path) && docAwaitingReview(path);
+}
+
+// What the card says about the shown file. P1-5: a file without an accepted version is « Not accepted yet ».
+function reviewCardState() {
+  const change = soloReviewChange();
+  if (change) return change.source === "review" && change.changeKind === "added" ? "This file is new" : "This file changed";
+  const item = reviewQueueItemForPath(state.selected);
+  if (!item) return "";
+  const reason = item.reviewReason, diff = state.selectedDiff;
+  if (reason === "dependency-changed") return "A doc it depends on changed";
+  if (reason === "added") return "New file · not accepted yet";
+  // "unverified-current": the file is as Git has it and nobody accepted it yet.
+  if (item.initialReview || reason === "unverified-current") return "Not accepted yet";
+  return "Changed by an agent" + (diff?.changed ? " · +" + diff.additions + " −" + diff.deletions : "");
 }
 
 async function acceptReviewFlowItem(decision = "accept") {
@@ -7748,7 +7780,14 @@ async function decideReviewFlow(action) {
   const flow = currentReviewFlow();
   const item = reviewFlowShownItem();
   if (!item) {
-    if (soloReviewChange()) requestAllExternalReviewBlocksDecision(action);
+    if (action === "later") return void goHub();
+    if (action !== "accept" && action !== "reject") return;
+    if (soloReviewChange()) return void requestAllExternalReviewBlocksDecision(action);
+    if (!soloDocReview() || action === "reject" && !reviewRejectKind()) return;
+    if (action === "accept") return void decideDocReview();
+    // Reject opens the review of the file (what goes is shown), then decides it as in the flow.
+    await openContextHubLocalReview({ path: state.selected });
+    if (soloReviewChange()) requestAllExternalReviewBlocksDecision("reject");
     return;
   }
   if (!flow || flow.busy) return;
@@ -7778,25 +7817,7 @@ async function decideReviewFlow(action) {
     return;
   }
   if (action !== "accept" && action !== "reject") return;
-  const reject = action === "reject" ? reviewRejectKind() : "";
-  if (action === "reject" && !reject) return;
-  if (reject === "version") {
-    flow.busy = true;
-    renderReviewFlowBar();
-    let done;
-    try {
-      done = await decideDocReview("reject");
-    } finally {
-      flow.busy = false;
-      renderReviewFlowBar();
-    }
-    if (!done) return;
-    flow.results[item.id] = "changes";
-    flow.last = { path: item.path, result: "changes" };
-    flow.index += 1;
-    await openReviewFlowItem();
-    return;
-  }
+  if (action === "reject" && !reviewRejectKind()) return;
   const change = activeExternalChange();
   const onExternalChange = Boolean(change && change.path === state.selected);
   const quickExternalAccept = onExternalChange && action === "accept" && externalChangeAcceptKeepsDisk(change);
@@ -7806,6 +7827,7 @@ async function decideReviewFlow(action) {
     const decision = reviewFlowDecisionFor(item, status, quickExternalAccept ? change : null);
     if (quickExternalAccept) resetExternalChangeState({ discardReview: true });
     flow.results[item.id] = "saving";
+    if (status === "verified") noteReviewsDecided(item.projectId, [item.path]);
     flow.last = { path: item.path, result: status === "verified" ? "accepted" : "changes" };
     flow.index += 1;
     // Leaving the project reloads the page: that open waits for the saves
@@ -8025,6 +8047,8 @@ function settleReviewFlowDecision(record, failure) {
   const flow = currentReviewFlow();
   if (!flow || (record.flowStartedAt && flow.startedAt !== record.flowStartedAt) || !(record.itemId in (flow.results || {}))) return false;
   if (failure) {
+    // The file is still to review: the next snapshot lists it again.
+    decidedReviews.delete((record.projectId || state.activeProjectLocationId) + " > " + record.path);
     flow.results[record.itemId] = "failed";
     const item = flow.items.find((entry) => entry.id === record.itemId);
     const project = new Set(flow.items.map((entry) => entry.projectId)).size > 1 ? item?.projectTitle || "" : "";
@@ -8099,6 +8123,7 @@ function scheduleReviewFlowSavesSettled() {
 // Other decision paths end in applyReviewDecision; the flow moves on once the caller has finished.
 // status: verified, needs_changes, rejected (the accepted text is back) or removed (a new file was rejected).
 function noteReviewFlowDecision(path, status, backup) {
+  if (status !== "needs_changes") noteReviewsDecided(state.activeProjectLocationId, [path]);
   const flow = currentReviewFlow();
   const item = flow && !flow.done ? flow.items[flow.index] : null;
   const result = { verified: "accepted", needs_changes: "changes", rejected: "rejected", removed: "rejected" }[status];
@@ -8172,10 +8197,11 @@ function loadReviewScreen() {
 }
 
 // The card at the bottom decides a whole file: in a flow, or on a file opened alone with changes.
+let reviewAsking = false, reviewFocusReject = false;
 function renderReviewFlowBar() {
   let bar = el("reviewFlowBar");
   const item = reviewFlowShownItem();
-  if (!item && !soloReviewChange()) {
+  if (!item && !soloReviewChange() && !soloDocReview()) {
     if (bar) bar.hidden = true;
     return;
   }
@@ -8198,8 +8224,10 @@ function renderReviewFlowBar() {
   bar.setAttribute("aria-label", item ? "Review in flow" : "Review this file");
   bar.toggleAttribute("data-solo", !item);
   bar.hidden = false;
+  // F7 (T-c1): after Cancel on « Remove X? », the focus goes back to Reject.
+  window.setTimeout(() => { if (reviewFocusReject && ![...document.querySelectorAll("[aria-modal='true']")].some((node) => node.getClientRects().length)) { reviewFocusReject = false; bar.querySelector('[data-review-flow="reject"]')?.focus(); } }, 50);
   if (!item) {
-    setReviewFlowMarkup(bar, reviewScreen.flowBar({ accept: true, reject: reviewRejectKind() }));
+    setReviewFlowMarkup(bar, reviewScreen.flowBar({ state: reviewCardState(), asking: reviewAsking, accept: true, reject: reviewRejectKind() }));
     return;
   }
   const flow = currentReviewFlow();
@@ -8210,7 +8238,7 @@ function renderReviewFlowBar() {
   const live = state.docqa?.queue?.find((entry) => entry.path === item.path);
   const changed = Boolean(item.currentHash && live?.currentHash && live.currentHash !== item.currentHash);
   // Back on a decided file: Accept and Reject replace that decision.
-  setReviewFlowMarkup(bar, reviewScreen.flowBar({ flow, item, lever, why, changed, accept: reviewFlowAcceptAvailable(), reject: reviewRejectKind() }));
+  setReviewFlowMarkup(bar, reviewScreen.flowBar({ flow, item, lever, why, changed, state: reviewCardState(), asking: reviewAsking, accept: reviewFlowAcceptAvailable(), reject: reviewRejectKind() }));
 }
 
 function renderReviewFlowPanel() {
@@ -8291,7 +8319,8 @@ function renderReviewHistoryPanel() {
   if (!panel) return;
   if (IS_HOSTED_CONTEXT_ROOM) { panel.hidden = true; return; }
   if (!state.reviewHistory || state.reviewHistoryStale || Date.now() - (state.reviewHistoryAt || 0) > 15000) queueMicrotask(loadReviewHistory);
-  const receipts = state.reviewHistory || [];
+  // T-c1 P2-2: a save by the human in the app ("internal") is not a decision to list; it has no Undo here.
+  const receipts = (state.reviewHistory || []).filter((receipt) => receipt.source !== "internal");
   // Nothing decided yet: no empty card.
   panel.hidden = !receipts.length;
   if (!receipts.length) return;
@@ -8341,6 +8370,9 @@ function confirmReviewUndo(receiptId) {
           body: JSON.stringify({ projectId: receipt.projectId, receiptId, requestId }),
         });
         state.reviewHistoryStale = true;
+        // The files are back in review: the 15 s window of their decision must not hide them.
+        decidedReviews.clear();
+        if (state.trustDone?.id === receiptId) state.trustDone = null;
         setStatus("Trust undone · " + receipt.count + " files are back in review");
         refreshReviewCachesAfterBulkReview(receipt.projectId);
         await refreshContextHubReviewQueueAfterUndo();
@@ -8362,6 +8394,7 @@ function confirmReviewUndo(receiptId) {
         body: JSON.stringify({ projectId: receipt.projectId, receiptId, requestId }),
       });
       state.reviewHistoryStale = true;
+      decidedReviews.clear();
       setStatus("Acceptance undone · " + receipt.path + " is back in review");
       refreshReviewCachesAfterBulkReview(receipt.projectId, receipt.path);
       await refreshContextHubReviewQueueAfterUndo();
@@ -8413,6 +8446,16 @@ function dropProjectFromReviewFlow(projectId, path = "") {
   if (shown && dropped(shown)) openReviewFlowItem().catch((error) => setStatus(error.message));
 }
 
+// F1 (T-c1): a project opened from the Hub home reads its own review queue, so the card offers Accept at once.
+function loadOpenedProjectReviewQueue(projectId) {
+  return state.openedProjectQueue = api("/api/docqa").then((docqa) => {
+    if (state.activeProjectLocationId !== projectId) return;
+    state.docqa = docqa;
+    renderReviewFlowBar();
+    refreshDocReviewBanner();
+  }).catch(() => {});
+}
+
 function refreshReviewCachesAfterBulkReview(projectId, path = "") {
   dropProjectFromReviewFlow(projectId, path);
   if (!projectId || state.activeProjectLocationId !== projectId) return;
@@ -8455,6 +8498,8 @@ async function refreshContextHubReviewQueueAfterUndo() {
     if (applyContextHubSnapshot(catalog, ticket)) state.contextHubReviewQueueReady = true;
   } catch {}
   renderContextRoomGlobalReviewQueue();
+  // T-c1 F6: the project page follows the undo at once, not at the next periodic read.
+  syncProjectPage();
 }
 
 async function openContextHubProjectDestination(projectKey, destination) {
@@ -8942,14 +8987,12 @@ function renderContextHubProjectPicker() {
             + '<span class="context-hub-project-picker-option-meta">' + totalProjects + ' total' + (selected ? ' <span class="context-hub-project-picker-option-check" aria-hidden="true">✓</span>' : "") + '</span>'
             + '</button>';
         }
-        const reviewCount = Number(project.localReviewCount || 0);
-        const proposalCount = Number(project.sharedProposalCount || 0);
+        const toReview = projectToReviewCount(project);
         const meta = [
           project.current ? "current" : "",
           !contextHubLocalReviewsConfirmed(project) || project.available === false
             ? contextHubProjectAttentionLabel(project)
-            : reviewCount ? reviewCount + " review" + (reviewCount === 1 ? "" : "s") : "",
-          proposalCount ? proposalCount + " proposal" + (proposalCount === 1 ? "" : "s") : "",
+            : toReview ? toReview + " to review" : "",
         ].filter(Boolean).join(" · ") || "no pending review";
         return '<button id="contextHubProjectPickerOption-' + index + '" class="context-hub-project-picker-option" type="button" role="option" aria-selected="' + String(selected) + '" data-active="' + String(active) + '" data-context-hub-project-picker-choice="' + escapeHtml(project.projectKey) + '" data-context-hub-project-picker-index="' + index + '"' + (state.sharedContextBusy ? ' disabled' : '') + '>'
           + '<span class="context-hub-project-picker-option-main"><span class="context-hub-project-picker-option-title"><strong>' + escapeHtml(project.title || project.id) + '</strong>' + contextHubProjectSourceBadges(project) + '</span><span class="context-hub-project-picker-option-location" title="' + escapeHtml(contextHubProjectPickerLocation(project)) + '">' + escapeHtml(contextHubProjectPickerLocation(project)) + '</span></span>'
@@ -9169,7 +9212,7 @@ function renderContextRoomReviewRow(item) {
   return entryStart + '<button class="review-item context-hub-review-row' + active + '" type="button" data-context-room-review="' + escapeHtml(item.id) + '" data-review-lever="' + reviewFlowLever(item.localReview || { path: item.localFile }) + '" title="' + escapeHtml(reviewDescription) + '"' + localSelectionAttributes + (state.sharedContextBusy ? " disabled" : "") + '>'
     + '<span class="context-hub-review-project" data-source="local">' + escapeHtml(projectLabel) + '</span>' + (worktreeLabel ? '<span class="context-hub-worktree-label">' + escapeHtml(worktreeLabel) + '</span>' : '')
     + '<span class="review-file">' + reviewFile + '</span>'
-    + '<span class="context-room-review-row-state">' + staleBadge + snoozeBadge + '<span class="chip high">' + (localNeedsChanges ? "Needs changes" : "Review") + '</span></span>'
+    + '<span class="context-room-review-row-state">' + staleBadge + snoozeBadge + '<span class="chip high">' + (localNeedsChanges ? "Needs changes" : "To review") + '</span></span>'
     + '</button></div>';
 }
 
@@ -9720,7 +9763,7 @@ function renderContextRoomGlobalReviewQueue() {
   const hub = state.contextHub || { projects: [] };
   const hubReady = Boolean(state.contextHub);
   // Lot P: a file an agent took out of review gets a « Restore » notice above the queue (module on demand).
-  if (hub.projects.some((project) => (project.worktrees || [project]).some((entry) => entry.watchRemovals?.length)) || el("homeWatchRemovals")) import("/assets/ui/watch-removals.mjs").then((module) => module.renderWatchRemovals("homeWatchRemovals", (box) => queueElement.before(box), state.sharedProposalProject ? [] : hub.projects.flatMap((project) => project.worktrees || [project]), true), () => {});
+  if (hub.projects.some((project) => (project.worktrees || [project]).some((entry) => entry.watchRemovals?.length)) || el("homeWatchRemovals")) import("/assets/ui/watch-removals.mjs").then((module) => module.renderWatchRemovals("homeWatchRemovals", (box) => queueElement.before(box), (state.sharedProposalProject || state.globalExplorerProjectKey) ? [] : hub.projects.flatMap((project) => project.worktrees || [project]), true), () => {});
   // « To review » has no search field since R9: a hidden search text must never thin it out.
   const reviews = contextHubHomeReviewItems("", "active");
   const activeReviews = reviews;
@@ -9931,7 +9974,7 @@ function renderSharedProposalWorkspace() {
     ? "Codex prompts"
     : projectManagerMode
       ? "Manage projects"
-      : "Review";
+      : "To review";
   if (homeMode) {
     renderContextRoomGlobalReviewQueue();
     if (state.sharedProposalWorkspaceOpen) setSharedProposalWorkspaceOpen(false);
@@ -10620,6 +10663,8 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
     state.contextHubBusy = true;
     state.contextHubOpensInFlight += 1;
     state.globalProjectWorktreeIds.set(project.projectKey, targetProjectId);
+    // F1 (T-c1): the queue of the project left behind never decides a file of this one.
+    if (targetProjectId !== state.activeProjectLocationId) state.docqa = null;
     const explorerOpen = openGlobalProjectExplorer(project);
     if (options.pushHistory) {
       window.history.pushState({}, "", workspaceProjectHref(targetProjectId));
@@ -10644,6 +10689,7 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
         : null;
       await explorerOpen;
       if (generation !== state.contextHubPendingOpenGeneration) return;
+      if (project.mode !== "shared") loadOpenedProjectReviewQueue(targetProjectId);
       if (sharedRefresh) setStatus("project selected · refreshing Shared catalogue…");
       else setContextHubProjectOpenedStatus(project, sharedStatus);
     } catch (error) {
@@ -14315,16 +14361,48 @@ function contextHubSnapshotRequestIsCurrent(ticket) {
   );
 }
 
+// T-c1 P1-14, F6: a decision counts at once. The Hub can still answer with a snapshot from before it:
+// for 15 s the decided files are taken out of that snapshot and, unless counted is set, out of its counts.
+const decidedReviews = new Map();
+function noteReviewsDecided(projectId, paths, counted = false) {
+  if (!projectId) return;
+  for (const path of paths) decidedReviews.set(projectId + " > " + path, Date.now() + 15000);
+  withoutDecidedReviews(state.contextHub, counted);
+  syncProjectPage();
+}
+function withoutDecidedReviews(hub, counted = false) {
+  const now = Date.now();
+  for (const [key, until] of decidedReviews) if (until < now) decidedReviews.delete(key);
+  if (!hub?.items || !decidedReviews.size) return hub;
+  const gone = new Map();
+  hub.items = hub.items.flatMap((item) => {
+    if (!item.reviews?.length) return [item];
+    const reviews = item.reviews.filter((review) => {
+      const place = review.worktreeId || item.projectId;
+      if (!decidedReviews.has(place + " > " + review.path)) return true;
+      gone.set(place, (gone.get(place) || 0) + 1);
+      return false;
+    });
+    return reviews.length === item.reviews.length ? [item] : reviews.length ? [{ ...item, reviews, files: reviews.map((review) => review.path), fileCount: reviews.length }] : [];
+  });
+  if (!counted) for (const [place, count] of gone) for (const project of hub.projects || []) {
+    const places = [project, ...project.worktrees || []];
+    if (!places.some((entry) => entry.id === place)) continue;
+    for (const entry of places) if (entry === project || entry.id === place) entry.localReviewCount = Math.max(0, Number(entry.localReviewCount || 0) - count);
+  }
+  return hub;
+}
+
 function applyContextHubSnapshot(catalog, ticket) {
   if (!contextHubSnapshotRequestIsCurrent(ticket)) return false;
-  state.contextHub = sanitizeHostedHubCatalog(catalog);
+  state.contextHub = withoutDecidedReviews(sanitizeHostedHubCatalog(catalog));
   return true;
 }
 
 function applyContextHubMutationCatalog(catalog) {
   if (!catalog) return state.contextHub;
   state.contextHubMutationGeneration += 1;
-  state.contextHub = sanitizeHostedHubCatalog(catalog);
+  state.contextHub = withoutDecidedReviews(sanitizeHostedHubCatalog(catalog));
   state.contextHubReviewQueueReady = true;
   return state.contextHub;
 }
@@ -21972,7 +22050,6 @@ function renderViewer() {
   wireFileActionButtons();
   wireRenderedMarkdownEditor();
   wireDocTapToEdit();
-  document.querySelectorAll("[data-doc-review]").forEach((button) => button.addEventListener("click", () => decideDocReview(button.dataset.docReview)));
   updateCodexReferenceAction();
   if (state.inspectorOpen) loadDocumentContextPanel().catch((error) => setStatus(error.message));
   syncWorkspaceScroll();
@@ -22027,6 +22104,7 @@ function docAwaitingReview(path) {
 // The queue can arrive after the doc is shown (a direct link, a reload): the banner follows it.
 function refreshDocReviewBanner() {
   const path = state.selected;
+  renderReviewFlowBar();
   if (state.page !== "file" || state.mode !== "view" || state.dirty || state.openingFilePath || IS_HOSTED_CONTEXT_ROOM || state.selectedReadOnly || activeFileConflict() || activeExternalChange()) return;
   // A review hint in the top bar ends with the review.
   if (!docAwaitingReview(path) && /^(no changed lines|last_verified synced ·)/.test(el("status")?.textContent || "")) setStatus("");
@@ -22039,13 +22117,12 @@ function refreshDocReviewBanner() {
 // R5: a doc in « To review » shows one line, wherever it is opened from: what changed and Accept / Reject.
 // The Git diff no longer opens by itself (it stays behind « Show Git diff »). The choice runs in an on-demand module.
 function docReviewBannerMarkup(path, diff) {
-  const item = reviewQueueItemForPath(path), reason = item?.reviewReason, added = reason === "added";
-  const choice = state.selectedStartupContext ? '<em>Accept it in To review to edit</em>' : '<button type="button" class="primary" data-doc-review="accept">Accept</button><button type="button" data-doc-review="reject">Reject</button><em>Accept or reject, then edit</em>';
-  return '<div class="doc-review-banner" data-doc-review-banner><strong>' + (added ? "New file from an agent" : reason === "dependency-changed" ? "A doc it depends on changed" : item?.initialReview ? "Not reviewed yet" : "Changed by an agent") + '</strong>' + (diff && !added ? '<span>+' + diff.additions + ' −' + diff.deletions + '</span>' : "") + choice + '</div>';
+  // T-c1 P1-6: the card at the bottom decides and says what changed; this mark turns on line numbers.
+  return state.selectedStartupContext ? '<div class="doc-review-banner" data-doc-review-banner><em>Accept it in To review to edit</em></div>' : '<i data-doc-review-banner hidden></i>';
 }
-function decideDocReview(action) {
+function decideDocReview() {
   return import("/assets/ui/review-banner.mjs")
-    .then((module) => module.decideDocReview(action, { state, api, setStatus, reviewFlowDecisionFor, reviewFlowDecisionRequests, contextHubReviewItems, rejectContextRoomReviews, openContextHubLocalReview, selectFile, renderFiles }))
+    .then((module) => module.decideDocReview({ state, api, setStatus, reviewFlowDecisionFor, reviewFlowDecisionRequests, selectFile, renderFiles, noteReviewsDecided }))
     .catch((error) => setStatus(error.message));
 }
 function docTapEditable() {
@@ -24004,7 +24081,15 @@ async function saveExternalReviewDecision(blocks, viewState) {
     const expectedRevision = state.selectedDiff?.revision;
     if (!expectedRevision) throw new Error("Refresh this diff before reverting it.");
     await loadReviewScreen();
-    if (!await new Promise((resolve) => showConfirmDialog({ ...reviewScreen.removeAsk(change.path), focusCancel: true, onConfirm: () => resolve(true), onClose: () => resolve(false) }))) throw new Error(change.path + " kept · nothing removed");
+    // F7 (T-c1): nothing saves while « Remove X? » waits for an answer.
+    setStatus("");
+    reviewAsking = true;
+    renderReviewFlowBar();
+    const remove = await new Promise((resolve) => showConfirmDialog({ ...reviewScreen.removeAsk(change.path), focusCancel: true, onConfirm: () => resolve(true), onClose: () => resolve(false) }));
+    reviewAsking = false;
+    reviewFocusReject = !remove;
+    renderReviewFlowBar();
+    if (!remove) throw new Error(change.path + " kept · nothing removed");
     const removed = await api("/api/file/revert", {
       targetProjectId,
       method: "POST",
@@ -26093,6 +26178,8 @@ function setStatus(text) {
   if (document.body.classList.contains("hub-connection-lost") && /^(?:ready|loading…?|loading\.\.\.)$/i.test(String(text || "").trim())) return;
   status.textContent = text;
   status.title = text;
+  // T-c1 P1-9: where the app is (ready, project selected, settings…) is not a message: it stays out of sight.
+  status.toggleAttribute("data-quiet", /^(?:ready|settings|selection mode|startup environment open|Context health open|changes waiting for review|review (?:stopped|finished|\d+ of \d+)|project selected(?: · (?!Shared (?:refresh failed|unavailable|offline|sync continuing)).*)?)$/.test(String(text || "").trim()));
   status.toggleAttribute("data-hub-lost", text === hubUnreachableText());
 }
 function rememberButtonLabel(button) {
@@ -27073,7 +27160,7 @@ document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
   const action = { a: "accept", r: "reject", l: "later", p: "previous" }[String(event.key || "").toLowerCase()];
   const bar = el("reviewFlowBar");
-  if (!action || !bar || bar.hidden || bar.hasAttribute("data-solo")) return;
+  if (!action || !bar || bar.hidden) return;
   if (event.target.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true'], .cm-editor")) return;
   // Nothing is decided behind a dialog.
   if ([...document.querySelectorAll("dialog[open], [aria-modal='true']")].some((node) => node.getClientRects().length)) return;

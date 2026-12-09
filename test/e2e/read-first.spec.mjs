@@ -397,7 +397,7 @@ for (const withGit of [false, true]) test('a doc waiting in To review is not edi
     await page.evaluate(() => { state.autosaveDelayMs = 100; return selectFile('docs/Other.md'); });
     await expect(page.locator('#docReader')).toContainText('Agent rewrote this line.');
     await expect(page.locator('#docReader[data-tap-edit]')).toHaveCount(0);
-    await expect(page.locator('[data-doc-review-banner]')).toContainText('Changed by an agent');
+    await expect(page.locator('#reviewFlowBar [data-review-flow="accept"]')).toBeVisible();
     await page.locator('#docReader .markdown-line', { hasText: 'Agent rewrote this line.' }).click();
     await page.keyboard.type('x');
     await page.waitForTimeout(600);
@@ -407,8 +407,9 @@ for (const withGit of [false, true]) test('a doc waiting in To review is not edi
 });
 
 // R5 acceptance: DESIGN.md changed by an agent, opened from the tree: the text keeps its full width (no Git diff
-// panel opens by itself) and one banner says what changed, with Accept / Reject. Accept makes it a normal doc.
-test('a changed doc opened from the tree shows the review banner, not the Git diff panel', async ({ page }) => {
+// panel opens by itself) and the card at the bottom says what changed, with Accept / Reject (T-c1 P1-6: no banner
+// with its own buttons). Accept makes it a normal doc.
+test('a changed doc opened from the tree shows the review card, not the Git diff panel', async ({ page }) => {
   const f = await assistantFixture();
   try {
     const file = path.join(f.root, 'docs/DESIGN.md');
@@ -433,11 +434,11 @@ test('a changed doc opened from the tree shows the review banner, not the Git di
     await page.locator('#files [data-file-path="docs/DESIGN.md"]').click();
     // On a phone the Explorer is a drawer over the doc: close it to reach the banner.
     if ((page.viewportSize()?.width || 1280) < 820) await page.getByRole('button', { name: 'Close explorer' }).click();
-    const banner = page.locator('[data-doc-review-banner]');
+    const banner = page.locator('#reviewFlowBar');
     await expect(banner).toContainText('Changed by an agent');
     await expect(banner).toContainText(/\+3 −1/);
-    await expect(banner.getByRole('button', { name: 'Accept', exact: true })).toBeVisible();
-    await expect(banner.getByRole('button', { name: 'Reject', exact: true })).toBeVisible();
+    await expect(banner.locator('[data-review-flow="accept"]')).toBeVisible();
+    await expect(banner.locator('[data-review-flow="reject"]')).toBeVisible();
     await expect(page.locator('#docReader')).toContainText('rewritten by an agent');
     await expect(page.locator('.diff-panel')).toHaveCount(0);
     // Full width: the file panel fills the viewer; nothing sits beside it.
@@ -458,16 +459,16 @@ test('a changed doc opened from the tree shows the review banner, not the Git di
     await expect(page.locator('details.file-menu[open]')).toHaveCount(0);
     await expect(more).toBeFocused();
 
-    await banner.getByRole('button', { name: 'Accept', exact: true }).click();
-    await expect(banner).toHaveCount(0);
+    await banner.locator('[data-review-flow="accept"]').click();
+    await expect(banner).toBeHidden();
     await expect(page.locator('#docReader[data-tap-edit]')).toBeVisible();
     expect(fs.readFileSync(file, 'utf8')).toBe(agentText);
     expect(await page.evaluate(() => state.docqa.queue.some((item) => item.path === 'docs/DESIGN.md'))).toBe(false);
   } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
 });
 
-// PR #170 review: in a project served alone there is no Hub item; Reject opens the review and says so.
-test('Reject on the review banner without a Hub item opens the review and says why', async ({ page }) => {
+// T-c1 P1-4: a doc never accepted gets no Reject that would change nothing: the card offers Accept and Later.
+test('a doc never accepted, opened alone, offers Accept and Later, not an empty Reject', async ({ page }) => {
   const f = await assistantFixture();
   try {
     await page.goto(f.url); await page.waitForFunction(() => Boolean(state.ownerMutationNonce && state.projectId));
@@ -478,9 +479,13 @@ test('Reject on the review banner without a Hub item opens the review and says w
       return Boolean(state.docqa?.queue?.some((item) => item.path === 'docs/Other.md'));
     }), { timeout: 10_000 }).toBe(true);
     await page.evaluate(() => selectFile('docs/Other.md'));
-    await page.locator('[data-doc-review-banner]').getByRole('button', { name: 'Reject', exact: true }).click();
-    await expect.poll(() => page.evaluate(() => state.reviewModePath)).toBe('docs/Other.md');
-    await expect(page.locator('#status')).toContainText('reject it here');
+    const card = page.locator('#reviewFlowBar');
+    await expect(card).toContainText('Not accepted yet · Accept, then edit.');
+    await expect(card.locator('[data-review-flow="accept"]')).toBeVisible();
+    await expect(card.locator('[data-review-flow="later"]')).toBeVisible();
+    await expect(card.locator('[data-review-flow="reject"]')).toHaveCount(0);
+    await page.keyboard.press('r');
+    await page.waitForTimeout(300);
     expect(fs.readFileSync(file, 'utf8')).toBe(agentText);
   } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
 });
@@ -543,7 +548,7 @@ test('a README reads as clean text with its image; line numbers only in review',
       return Boolean(state.docqa?.queue?.some((item) => item.path === 'docs/README.md'));
     }), { timeout: 10_000 }).toBe(true);
     await page.evaluate(() => selectFile('docs/README.md'));
-    await expect(page.locator('[data-doc-review-banner]')).toBeVisible();
+    await expect(page.locator('[data-doc-review-banner]')).toHaveCount(1);
     await expect(reader.locator('img.markdown-image')).toHaveCount(1);
     expect(await reader.locator('p.markdown-line').first().evaluate((line) => getComputedStyle(line, '::before').content)).toBe('"3"');
   } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
@@ -653,7 +658,7 @@ test('a changed external link shows its target under the review banner', async (
       return state.docqa?.queue?.find((item) => item.path === 'docs/Links.md')?.reviewReason || null;
     }), { timeout: 10_000 }).toBe('changed');
     await page.evaluate(() => selectFile('docs/Links.md'));
-    await expect(page.locator('[data-doc-review-banner]')).toContainText('Changed by an agent');
+    await expect(page.locator('#reviewFlowBar')).toContainText('Changed by an agent');
     const line = page.locator('#docReader .markdown-line', { hasText: 'first.' });
     await expect(line.locator('.markdown-link-target')).toBeVisible();
     await expect.poll(() => line.evaluate((node) => node.innerText.trim())).toBe('Read [docs](https://other.example/b) first.');

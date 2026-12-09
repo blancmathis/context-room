@@ -395,11 +395,13 @@ test("Context Hub ignores stale snapshots after a newer request or mutation", ()
     beginContextHubSnapshotRequest,
     applyContextHubSnapshot,
     applyContextHubMutationCatalog,
+    noteReviewsDecided,
   } = Function(
     "state",
     "sanitizeHostedHubCatalog",
-    helperSource + "; return { beginContextHubSnapshotRequest, applyContextHubSnapshot, applyContextHubMutationCatalog };",
-  )(state, (catalog) => ({ ...catalog }));
+    "syncProjectPage",
+    helperSource + "; return { beginContextHubSnapshotRequest, applyContextHubSnapshot, applyContextHubMutationCatalog, noteReviewsDecided };",
+  )(state, (catalog) => ({ ...catalog }), () => {});
 
   const first = beginContextHubSnapshotRequest();
   const second = beginContextHubSnapshotRequest();
@@ -416,6 +418,29 @@ test("Context Hub ignores stale snapshots after a newer request or mutation", ()
   const afterMutation = beginContextHubSnapshotRequest();
   assert.equal(applyContextHubSnapshot({ revision: "fresh-after-archive" }, afterMutation), true);
   assert.equal(state.contextHub.revision, "fresh-after-archive");
+
+  // T-c1 P1-14: a decision counts at once, and a snapshot from before it does not bring the file back.
+  const stale = () => ({
+    projects: [{ id: "p1", projectKey: "k1", localReviewCount: 2, worktrees: [{ id: "p1", localReviewCount: 2 }] }, { id: "p2", projectKey: "k2", localReviewCount: 1 }],
+    items: [
+      { type: "local", projectId: "p1", reviews: [{ path: "README.md" }, { path: "docs/a.md" }] },
+      { type: "local", projectId: "p2", reviews: [{ path: "README.md" }] },
+      { type: "shared", id: "s1" },
+    ],
+  });
+  assert.equal(applyContextHubSnapshot(stale(), beginContextHubSnapshotRequest()), true);
+  noteReviewsDecided("p1", ["README.md"]);
+  for (const round of [1, 2]) {
+    assert.deepEqual(state.contextHub.items[0].reviews.map((review) => review.path), ["docs/a.md"], "round " + round);
+    assert.deepEqual(state.contextHub.projects.map((project) => project.localReviewCount), [1, 1]);
+    assert.equal(state.contextHub.projects[0].worktrees[0].localReviewCount, 1);
+    assert.equal(state.contextHub.items.length, 3);
+    applyContextHubSnapshot(stale(), beginContextHubSnapshotRequest());
+  }
+  // The last file of a project: its row leaves the list, the other project keeps its own README.md.
+  noteReviewsDecided("p1", ["docs/a.md"]);
+  assert.deepEqual(state.contextHub.items.map((item) => item.projectId || item.id), ["p2", "s1"]);
+  assert.deepEqual(state.contextHub.projects.map((project) => project.localReviewCount), [0, 1]);
 });
 
 test("Settings drafts and modal boundaries survive asynchronous UI work", () => {

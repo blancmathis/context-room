@@ -24,9 +24,18 @@ test("@daily a folder an agent took out of review shows Restore on the home page
     await expect(page.locator("#projectPageHead h2")).toHaveText("Field Notes", { timeout: 30_000 });
     const notice = page.locator("#projectWatchRemovals");
     await expect(notice).toContainText("docs/ left review · Codex", { timeout: 30_000 });
+    // T-c1 F3: one notice on the screen, and it leaves at once (the Hub answers late on purpose).
+    await expect(page.locator(".wr-box p")).toHaveCount(1);
+    await page.route(/\/api\/context-hub(\/(review-queue|refresh|attention))?(\?|$)/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      await route.continue().catch(() => {});
+    });
     await notice.getByRole("button", { name: "Restore review of docs/" }).click();
     await expect(page.locator("#status")).toContainText("docs/ is under review again");
-    await expect(notice).toHaveCount(0);
+    await expect(page.locator(".wr-box")).toHaveCount(0, { timeout: 3_000 });
+    await page.waitForTimeout(1500);
+    await expect(page.locator(".wr-box")).toHaveCount(0);
+    await page.unroute(/context-hub/);
     expect(readMemoryWebappSettings(hub.notes.folder).watchAllow).toContain("docs/");
     expect(listWatchRemovals(hub.notes.folder)).toEqual([]);
 

@@ -104,7 +104,7 @@ const ICONS = {
 };
 ICONS.all = ICONS.folder;
 
-/* global state, el, escapeHtml, api, setStatus, renderGlobalProjectExplorer, renderContextHealth, openContextHubProject,
+/* global state, el, escapeHtml, api, setStatus, projectToReviewCount, renderGlobalProjectExplorer, renderContextHealth, openContextHubProject,
    openGlobalProjectInspection, openContextHubProjectPicker, returnToGlobalContextHubHome, globalProjectSelectedWorktree,
    globalProjectExplorerPageKey, globalProjectExpandedFolderKey, loadGlobalProjectExplorerPage, isExplorerCollapsed,
    isExplorerDesktopViewport, setExplorerCollapsedFromUser, applyExplorerCollapsed, agentContextProvider, AGENT_PROVIDER_LABELS,
@@ -113,7 +113,7 @@ ICONS.all = ICONS.folder;
 
 // A copy on an unmounted disk keeps its root but is not available: no request goes to it.
 const mounted = (worktree) => Boolean(worktree?.root) && worktree.available !== false;
-const reviewCount = (project) => Number(project?.localReviewCount || 0) + Number(project?.sharedProposalCount || 0);
+const reviewCount = (project) => projectToReviewCount(project);
 const fileRow = (file, detail, right = '') => '<li>' + (file.path ? '<button type="button" class="pp-link" data-pp-open="' + escapeHtml(file.path) + '">' + escapeHtml(file.name) + '</button>' : '<span>' + escapeHtml(file.name) + '</span>')
   + '<small>' + escapeHtml(detail) + '</small>' + (right ? '<span>' + escapeHtml(right) + '</span>' : '') + '</li>';
 
@@ -497,13 +497,12 @@ export function createProjectPage() {
       for (const { row } of rows) anchor.before(row);
       anchor?.remove();
       // The count is the project's whole review, not the rows shown (the list stops at 80).
-      const proposals = (key) => all.filter((item) => (item.type === 'local-proposal' || item.type === 'local-asset') && contextHubProjectForItem(item)?.projectKey === key).length;
       rows.forEach(({ row, owner }, index) => {
         if (!owner || owner.projectKey === rows[index - 1]?.owner?.projectKey) return;
         const header = document.createElement('div');
         header.className = 'pp-group';
         header.dataset.ppGroup = owner.projectKey;
-        header.innerHTML = '<strong>' + escapeHtml(owner.title || owner.id) + ' · ' + (reviewCount(owner) + proposals(owner.projectKey)) + '</strong><button class="secondary" type="button">Open project ›</button>';
+        header.innerHTML = '<strong>' + escapeHtml(owner.title || owner.id) + ' · ' + reviewCount(owner) + '</strong><button class="secondary" type="button">Open project ›</button>';
         header.addEventListener('click', (event) => {
           event.stopPropagation();
           void openGlobalProjectExplorer(owner).catch((error) => setStatus(error.message));

@@ -431,7 +431,7 @@ test("app presents a compact review-first workspace", () => {
   assert.match(html, /async function handleBrandHomeAction\(\) \{[\s\S]*if \(state\.page === "hub"\) \{[^}]*if \(IS_GLOBAL_CONTEXT_ROOM && state\.globalExplorerProjectKey\) await returnToGlobalContextHubHome\(\);\s*return;\s*\}\s*await waitForReviewFinalizationBeforeNavigation\(\);[\s\S]*goHub\(\);/);
   assert.match(html, /el\("brandHome"\)\.addEventListener\("click", \(\) => handleBrandHomeAction\(\)\.catch/);
   assert.match(html, /el\("settingsButton"\)\.addEventListener\("click", showSettingsPage\)/);
-  assert.match(html, /<h2 id="reviewQueueHeading" tabindex="-1">Review queue<\/h2>/);
+  assert.match(html, /<h2 id="reviewQueueHeading" tabindex="-1">To review<\/h2>/);
   assert.match(html, /hubDisclosuresOpen:\s*new Set\(\)/);
   assert.match(html, /data-hub-disclosure=/);
   assert.doesNotMatch(html, /@keyframes workbenchGridDrift/);
@@ -7349,7 +7349,7 @@ test("rendered app supports selectable file themes and colored markdown reading"
   assert.match(html, /api\("\/api\/context-hub\/preferences"/);
   assert.match(source, /url\.pathname === "\/api\/context-hub\/project-settings"/);
   assert.match(source, /writeMemoryWebappSettings\(project\.root, projectInput, \{\s*migrateLegacyReview: true,\s*expectedRootIdentity: project\.rootIdentity,\s*beforeMutation: beforeManagedControlMutation,\s*base: scopeBase,\s*\}\)/);
-  assert.match(html, /function applyContextHubSnapshot\(catalog, ticket\) \{[\s\S]*state\.contextHub = sanitizeHostedHubCatalog\(catalog\);[\s\S]*return true;/);
+  assert.match(html, /function applyContextHubSnapshot\(catalog, ticket\) \{[\s\S]*state\.contextHub = withoutDecidedReviews\(sanitizeHostedHubCatalog\(catalog\)\);[\s\S]*return true;/);
   assert.match(html, /applyContextHubSnapshot\(contextHub, ticket\)[\s\S]*if \(state\.page === "settings" && !state\.settingsDirtyGroups\.size\) renderSettingsPanel\(\);/);
   assert.match(html, /Block Git operations while review is pending/);
   assert.match(html, /data-review-gate-operation value="commit"/);
@@ -7467,7 +7467,9 @@ test("rendered app supports selectable file themes and colored markdown reading"
   assert.match(html, /\.file-title\.unsaved::after \{ content: " ●";/);
   assert.match(html, /el\("saveSettings"\)\?\.addEventListener\("click", \(\) => saveSettings\(\)\.catch\(\(error\) => setStatus\(error\.message\)\)\)/);
   assert.doesNotMatch(html, /function autoOpenGitDiffEnabled\(\)|function collapsedByGitDiffPreference\(diff\)/);
-  assert.match(html, /function docReviewBannerMarkup\(path, diff\)[\s\S]{0,800}data-doc-review="accept">Accept<\/button><button type="button" data-doc-review="reject">Reject<\/button>/);
+  // T-c1 P1-6: the card at the bottom decides a doc opened alone; the banner is only a mark (line numbers).
+  assert.match(html, /function docReviewBannerMarkup\(path, diff\)[\s\S]{0,400}'<i data-doc-review-banner hidden><\/i>'/);
+  assert.doesNotMatch(html, /data-doc-review="(accept|reject)"/);
   assert.match(html, /import\("\/assets\/ui\/review-banner\.mjs"\)/);
   assert.match(html, /showHiddenFiles:\s*el\("showHiddenFiles"\)\?\.checked !== false/);
   assert.match(html, /const sounds = \{[\s\S]*enabled:\s*el\("interfaceSoundsEnabled"\)\?\.checked !== false/);
@@ -8866,7 +8868,7 @@ test("disk changes stay pending for review instead of silently reloading the ope
   assert.match(reviewSource, /data-external-block-id/);
   assert.match(reviewSource, /data-external-review-jump="first"/);
   assert.match(reviewSource, />OK<\/button>/);
-  assert.match(reviewSource, />x<\/button>/);
+  assert.match(reviewSource, />✕<\/button>/);
   assert.match(reviewSource, />First change<\/button>/);
   // One place decides a whole file: the card at the bottom. No « Accept all / Reject all » at the top.
   assert.doesNotMatch(html + reviewSource, /data-external-review-all|Accept all|Reject all/);
@@ -8879,7 +8881,8 @@ test("disk changes stay pending for review instead of silently reloading the ope
   assert.match(html, /chooseExternalReviewBlock/);
   assert.match(html, /function chooseAllExternalReviewBlocks\(decision, whole = false\)/);
   assert.doesNotMatch(html, /function wireExternalReviewAllButtons/);
-  assert.match(html, /if \(soloReviewChange\(\)\) requestAllExternalReviewBlocksDecision\(action\);/);
+  // T-c1 P1-6: the card of a file opened alone decides it too, with Later.
+  assert.match(html, /if \(soloReviewChange\(\)\) return void requestAllExternalReviewBlocksDecision\(action\);/);
   assert.match(html, /function wireExternalReviewJumpButtons\(root = document\)/);
   assert.match(html, /if \(focusFirstExternalReviewChange\(\)\) setStatus\("showing first change"\);/);
   assert.match(html, /updateExternalReviewBlockInPlace\(blocks, blockId, viewState\)/);

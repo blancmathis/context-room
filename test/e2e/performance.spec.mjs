@@ -167,7 +167,9 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
     response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
   }).on("error", reject));
   expect(reviewScreen.status).toBe(200);
-  expect(zlib.brotliCompressSync(reviewScreen.body).length).toBeLessThan(4_000);
+  // 4 000 -> 4 300 on 2026-12-09 (T-c1 L2): one card for a file opened alone too (what the file is, Later, the keys),
+  // « Why… Effect… » behind « ? », « Waiting for your answer » during « Remove X? »: 4 066 measured.
+  expect(zlib.brotliCompressSync(reviewScreen.body).length).toBeLessThan(4_300);
   // « Skills & MCP » (decision 11) loads on the first press from the project page: 3 290 on 2026-11-13, limit +10 %.
   // The project page gained ~270 for its button and the load (7 913, inside its 8 400).
   const skillsMcp = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/skills-mcp.mjs", samples[0].jsUrls[0]), (response) => {

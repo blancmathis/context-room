@@ -55,18 +55,19 @@ test("@daily n° 1: Back and Forward step through home, project and doc, with on
   expect(errors).toEqual([]);
 });
 
-test("@daily n° 5: a doc waiting for review shows Accept and Reject by URL, after a reload and never Mark verified", async ({ page }) => {
+test("@daily n° 5: a doc waiting for review shows the review card by URL, after a reload and never Mark verified", async ({ page }) => {
   const data = fixture();
   const errors = watchErrors(page, data);
   await page.goto(atlasUrl(data, "&view=file&file=AGENTS.md"));
   await waitForBoot(page);
-  const banner = page.locator("[data-doc-review-banner]");
-  await expect(banner).toBeVisible({ timeout: 15_000 });
-  await expect(banner.locator('[data-doc-review="accept"]')).toBeVisible();
-  await expect(banner.locator('[data-doc-review="reject"]')).toBeVisible();
+  // T-c1 P1-6: one card at the bottom, the same as in the flow (no banner with its own buttons).
+  const card = page.locator("#reviewFlowBar");
+  await expect(card.locator('[data-review-flow="accept"]')).toBeVisible({ timeout: 15_000 });
+  await expect(card.locator('[data-review-flow="later"]')).toBeVisible();
+  await expect(page.locator("[data-doc-review]")).toHaveCount(0);
   await page.reload();
   await waitForBoot(page);
-  await expect(banner).toBeVisible({ timeout: 15_000 });
+  await expect(card.locator('[data-review-flow="accept"]')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Mark verified" })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -106,7 +107,7 @@ test("n° 9: the review hint in the top bar ends when the doc no longer waits fo
   const errors = watchErrors(page, data);
   await page.goto(atlasUrl(data, "&view=file&file=AGENTS.md"));
   await waitForBoot(page);
-  await expect(page.locator("[data-doc-review-banner]")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#reviewFlowBar [data-review-flow=\"accept\"]")).toBeVisible({ timeout: 15_000 });
   // While the doc waits, the hint stays; once its queue entry is gone (accepted elsewhere), the next refresh clears it.
   const status = page.locator("#status");
   await page.evaluate(() => { setStatus("no changed lines here · accept the file to close its review"); refreshDocReviewBanner(); });
@@ -117,5 +118,6 @@ test("n° 9: the review hint in the top bar ends when the doc no longer waits fo
   });
   await expect(status).toHaveText("");
   await expect(page.locator("[data-doc-review-banner]")).toHaveCount(0);
+  await expect(page.locator("#reviewFlowBar")).toBeHidden();
   expect(errors).toEqual([]);
 });
