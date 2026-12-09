@@ -7349,7 +7349,7 @@ test("rendered app supports selectable file themes and colored markdown reading"
   assert.match(html, /api\("\/api\/context-hub\/preferences"/);
   assert.match(source, /url\.pathname === "\/api\/context-hub\/project-settings"/);
   assert.match(source, /writeMemoryWebappSettings\(project\.root, projectInput, \{\s*migrateLegacyReview: true,\s*expectedRootIdentity: project\.rootIdentity,\s*beforeMutation: beforeManagedControlMutation,\s*base: scopeBase,\s*\}\)/);
-  assert.match(html, /function applyContextHubSnapshot\(catalog, ticket\) \{[\s\S]*state\.contextHub = sanitizeHostedHubCatalog\(catalog\);[\s\S]*return true;/);
+  assert.match(html, /function applyContextHubSnapshot\(catalog, ticket\) \{[\s\S]*state\.contextHub = withoutDecidedReviews\(sanitizeHostedHubCatalog\(catalog\)\);[\s\S]*return true;/);
   assert.match(html, /applyContextHubSnapshot\(contextHub, ticket\)[\s\S]*if \(state\.page === "settings" && !state\.settingsDirtyGroups\.size\) renderSettingsPanel\(\);/);
   assert.match(html, /Block Git operations while review is pending/);
   assert.match(html, /data-review-gate-operation value="commit"/);

@@ -81,10 +81,13 @@ test("@smoke an empty Hub offers Add a project and an existing folder appears in
     await expect(trust).toHaveCount(0);
     await expect(page.locator("#status")).toContainText("Trusted 1 current version");
     // R12: the new project opens on its own page, not in a Files view; once trusted, nothing waits and no offer stays.
+    // T-c1 P1-9: the place of the offer says what Trust did, with its Undo.
     await expect(page.locator("#projectPageHead h2")).toHaveText("Existing Docs");
     await expect(page.locator("#explorerViewPanel")).toHaveCount(0);
     await expect(page.locator("#projectPageHead .pp-count")).toHaveText("Nothing to review", { timeout: 30_000 });
-    await expect(page.locator("#projectTrust")).toBeHidden();
+    await expect(page.locator("#projectTrust [data-pp-trust]")).toHaveCount(0);
+    await expect(page.locator("#projectTrust")).toContainText("Trusted 1 current version.");
+    await expect(page.locator("#projectTrust").getByRole("button", { name: "Undo…" })).toBeVisible();
     expect(errors).toEqual([]);
   } finally {
     await hub.close();
@@ -137,7 +140,9 @@ test("@smoke Trust the current versions from the project page leaves a receipt t
     await expect(trust.getByRole("list", { name: "1 file to trust" })).toContainText("docs/guide.md");
     await trust.getByRole("button", { name: "Trust 1 file" }).click();
     await expect(page.locator("#status")).toContainText("Trusted 1 current version · undo from Recent decisions");
-    await expect(offer).toBeHidden({ timeout: 30_000 });
+    // T-c1 P1-9: the offer leaves; the confirmation takes its place until the page is read again.
+    await expect(offer.locator("[data-pp-trust]")).toHaveCount(0, { timeout: 30_000 });
+    await expect(offer).toContainText("Trusted 1 current version.");
     expect(listReads).toBe(2);
 
     // An agent then changes the accepted file: it waits for review, and the offer does not come back (a version is accepted).
@@ -373,7 +378,8 @@ test("Trust from the project page survives a Hub refresh and leaves the page cur
     await trust.getByRole("button", { name: /^Trust \d+ files?$/ }).click();
     await expect(page.locator("#status")).toContainText("Trusted");
     // No reload: the offer and the count follow the trust at once.
-    await expect(offer).toBeHidden({ timeout: 3_000 });
+    await expect(offer.locator("[data-pp-trust]")).toHaveCount(0, { timeout: 3_000 });
+    await expect(offer).toContainText("Trusted");
     await expect(page.locator("#projectPageHead .pp-count")).toHaveText("Nothing to review", { timeout: 3_000 });
     expect(failed).toEqual([]);
   } finally {
