@@ -22267,6 +22267,8 @@ export function createMemoryServer({
             path: requestUrl.pathname,
             source: "mutation",
           });
+          // A decision in a Hub project writes outside its folder: the Hub snapshot follows it too.
+          if (path.resolve(requestRoot) !== path.resolve(root)) followProjectWriteInHub();
         }
       }
     }

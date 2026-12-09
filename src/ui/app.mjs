@@ -8134,7 +8134,7 @@ function scheduleReviewFlowSavesSettled() {
 // Other decision paths end in applyReviewDecision; the flow moves on once the caller has finished.
 // status: verified, needs_changes, rejected (the accepted text is back) or removed (a new file was rejected).
 function noteReviewFlowDecision(path, status, backup) {
-  if (status !== "needs_changes") noteReviewsDecided(state.activeProjectLocationId, [path]);
+  if (status !== "needs_changes") noteReviewsDecided(state.activeProjectLocationId, [path], false, status === "verified");
   const flow = currentReviewFlow();
   const item = flow && !flow.done ? flow.items[flow.index] : null;
   const result = { verified: "accepted", needs_changes: "changes", rejected: "rejected", removed: "rejected" }[status];
@@ -9815,7 +9815,9 @@ function renderContextRoomGlobalReviewQueue() {
   if (state.reviewQueueShowAll !== state.sharedProposalProject) state.reviewQueueShowAll = "";
   const foldedQueue = IS_GLOBAL_CONTEXT_ROOM && Boolean(state.sharedProposalProject) && !state.reviewQueueShowAll && renderedReviews.length > PROJECT_PAGE_REVIEW_ROWS;
   const visibleReviews = renderedReviews.slice(0, foldedQueue ? PROJECT_PAGE_REVIEW_ROWS : CONTEXT_HUB_HOME_REVIEW_LIMIT);
-  const allPendingReviews = contextHubHomeReviewItems("", "all", { ignoreUserFilters: true });
+  // T-c1 L4: on a project page, what waits in the other projects is not « still pending » here.
+  const pageProject = IS_GLOBAL_CONTEXT_ROOM && state.sharedProposalProject ? { projectKey: state.sharedProposalProject } : null;
+  const allPendingReviews = contextHubHomeReviewItems("", "all", { ignoreUserFilters: true }).filter((item) => !pageProject || contextHubItemMatchesProject(item, pageProject));
   const hasUnrepresentedLocalReviews = Number(s.needsReview || 0) > currentProjectQueue.length;
   const sharedReviewCoverageConfirmed = Boolean(
     !(state.contextHub?.repositoryErrors || []).length
@@ -14375,9 +14377,11 @@ function contextHubSnapshotRequestIsCurrent(ticket) {
 // T-c1 P1-14, F6: a decision counts at once. The Hub can still answer with a snapshot from before it:
 // for 15 s the decided files are taken out of that snapshot and, unless counted is set, out of its counts.
 const decidedReviews = new Map();
-function noteReviewsDecided(projectId, paths, counted = false) {
+function noteReviewsDecided(projectId, paths, counted = false, accepted = true) {
   if (!projectId) return;
   for (const path of paths) decidedReviews.set(projectId + " > " + path, Date.now() + 15000);
+  // T-c1 L4: one accepted file ends the offer of a first Trust; the Hub snapshot only says so later.
+  if (accepted) decidedReviews.set("accepted > " + projectId, Date.now() + 15000);
   withoutDecidedReviews(state.contextHub, counted);
   syncProjectPage();
 }
@@ -14385,6 +14389,9 @@ function withoutDecidedReviews(hub, counted = false) {
   const now = Date.now();
   for (const [key, until] of decidedReviews) if (until < now) decidedReviews.delete(key);
   if (!hub?.items || !decidedReviews.size) return hub;
+  for (const project of hub.projects || []) for (const entry of [project, ...project.worktrees || []]) {
+    if (decidedReviews.has("accepted > " + entry.id)) project.trustOffered = entry.trustOffered = false;
+  }
   const gone = new Map();
   hub.items = hub.items.flatMap((item) => {
     if (!item.reviews?.length) return [item];

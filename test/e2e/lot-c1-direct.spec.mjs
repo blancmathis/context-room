@@ -40,3 +40,43 @@ test("@daily F2: a file an agent writes, then a folder it takes out of review, r
     await hub.close();
   }
 });
+
+test("@daily L2 leftovers: after the last Accept the Trust offer leaves at once and nothing is « still pending »; after Trust the top bar stays quiet", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    // Old Trial has one file and no accepted version; Field Notes keeps 4 files to review meanwhile.
+    await page.goto(hub.page(hub.trial.id));
+    const head = page.locator("#projectPageHead");
+    await expect(head.locator("h2")).toHaveText("Old Trial", { timeout: 30_000 });
+    const offer = page.locator("#projectTrust");
+    await expect(offer).toContainText("No file is accepted yet, so agents get none.", { timeout: 30_000 });
+    await page.locator(".review-item").first().click();
+    await expect(page.locator('#reviewFlowBar [data-review-flow="accept"]')).toBeVisible({ timeout: 15_000 });
+    await page.keyboard.press("a");
+    await expect(head).toContainText("Nothing to review", { timeout: 15_000 });
+    // One file is accepted: the offer of a first Trust is over, before the Hub reads the project again.
+    await expect(offer).toBeHidden({ timeout: 3_000 });
+    const queue = page.locator("#reviewQueue");
+    await expect(queue).not.toContainText("Review work is still pending");
+    // The Hub snapshot that follows the decision must not bring the offer back.
+    await page.waitForTimeout(4000);
+    await expect(offer).toBeHidden();
+    await expect(queue).not.toContainText("Review work is still pending");
+    await page.reload();
+    await expect(head.locator("h2")).toHaveText("Old Trial", { timeout: 30_000 });
+    await expect(head).toContainText("Nothing to review", { timeout: 30_000 });
+    await expect(queue).toContainText(/Everything (in this project )?is reviewed/, { timeout: 15_000 });
+    await expect(queue).not.toContainText("Review work is still pending");
+    await expect(offer).toBeHidden();
+
+    // Trust on the other project: its banner says it in full, the top bar does not repeat it.
+    await page.goto(hub.page(hub.notes.id));
+    await expect(head.locator("h2")).toHaveText("Field Notes", { timeout: 30_000 });
+    await offer.getByRole("button", { name: "Trust the current versions…" }).click();
+    await page.getByRole("dialog", { name: "Trust the current versions?" }).getByRole("button", { name: "Trust 4 files" }).click();
+    await expect(offer).toContainText("Trusted 4 current versions. Agents now get them.", { timeout: 30_000 });
+    await expect(page.locator("#status")).toBeHidden();
+  } finally {
+    await hub.close();
+  }
+});

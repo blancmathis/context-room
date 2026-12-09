@@ -54,6 +54,9 @@ export function createProjectMore(head, docsBox) {
     const done = !offer && worktree && state.trustDone?.projectId === worktree.id && state.trustDone;
     const kind = offer ? 'offer' : done ? 'done' : '';
     trust.hidden = !kind;
+    // The banner says the Trust in full: the top bar does not repeat it, cut short.
+    const bar = document.getElementById('status');
+    if (done && bar?.textContent.startsWith('Trusted ')) bar.setAttribute('data-quiet', '');
     // A Hub refresh must not replace the button under a click.
     if (kind && trust.dataset.kind !== kind) {
       trust.dataset.kind = kind;
