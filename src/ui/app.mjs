@@ -377,8 +377,9 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .global-project-row-title { min-width: 0; display: flex; align-items: center; gap: 6px; }
     .global-project-row-title > :not(strong) { flex: none; }
     .global-project-row-title strong { min-width: min(4.5em, 100%); overflow: hidden; font-size: 12px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
-    .global-project-row-side { flex: 0 100 auto; max-width: 50%; min-width: 0; display: flex; color: var(--muted); font-size: 9px; white-space: nowrap; }
-    .global-project-row-side > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .global-project-row-side { flex: none; min-width: 0; display: flex; color: var(--muted); font-size: 9px; white-space: nowrap; }
+    .global-project-row-side b { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .global-project-group > summary { min-height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 600; }
     .global-project-row-wrap { position: relative; min-width: 0; }
     .global-project-row-wrap .global-project-row { padding-right: 44px; }
     .global-project-row-menu { position: absolute; top: 0; right: 0; bottom: 0; width: 44px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; }
@@ -436,9 +437,9 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .notebook-space-item .notebook-space-resume { grid-row: 2; grid-column: 1 / -1; border-color: var(--accent); font-weight: 780; }
     .documents-map { display: grid; gap: 2px; padding: 6px; }
     .docs-map-group > summary { min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 4px 10px; list-style: none; color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 700; }
-    .docs-map-group > summary::-webkit-details-marker, summary.global-project-watch-filter::-webkit-details-marker { display: none; }
-    .docs-map-group > summary::before { content: "▸"; width: 1em; }
-    .docs-map-group[open] > summary::before { content: "▾"; }
+    .docs-map-group > summary::-webkit-details-marker, .global-project-group > summary::-webkit-details-marker, summary.global-project-watch-filter::-webkit-details-marker { display: none; }
+    .docs-map-group > summary::before, .global-project-group > summary::before { content: "▸"; width: 1em; }
+    .docs-map-group[open] > summary::before, .global-project-group[open] > summary::before { content: "▾"; }
     .docs-map-group > summary span { font-weight: 500; font-variant-numeric: tabular-nums; }
     .docs-map-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
     .docs-map-group li { display: grid; gap: 2px; padding: 0 0 6px; }
@@ -1821,7 +1822,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .review-queue-tools { border-bottom: 1px solid var(--line); }
     .review-queue-tools > summary { padding: 12px var(--workbench-gutter); color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 600; line-height: 20px; }
     .review-queue-tools [data-review-cleanup] { margin: 6px var(--space-4); }
-    #reviewQueuePanel > .review-flow-panel, #reviewQueuePanel > .review-history-panel { margin-inline: var(--space-4); }
+    #reviewQueuePanel > .review-flow-panel, #reviewQueuePanel > .review-history-panel { margin-inline: var(--page-gutter); }
     .review-history-panel summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; font-weight: 600; }
     .review-history-hint { margin: 4px 0 8px; color: var(--muted); font-size: 12px; }
     .review-history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -1829,7 +1830,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .review-history-what { display: grid; gap: 2px; min-width: 0; }
     .review-history-what strong { overflow-wrap: anywhere; font-size: 13px; }
     .review-history-what span { color: var(--muted); font-size: 12px; }
-    .context-hub-list-limit { padding: 9px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; line-height: 1.4; }
+    .context-hub-list-limit { padding: 9px var(--page-gutter); border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; line-height: 1.4; }
     .context-hub-review-list.review-list { max-height: min(36vh, 340px); }
     .review-item.context-hub-review-row { width: 100%; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 10px; padding-block: 6px; }
     .review-item.context-hub-review-row .review-top { flex: none; align-items: center; gap: 8px; }
@@ -2740,6 +2741,8 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       margin: 0 auto;
     }
     .docqa-grid { display: grid; gap: 0; }
+    /* One gutter for every block of the home page and of the project page (20 px, 12 px on a phone). */
+    .docqa-home { --page-gutter: var(--workbench-gutter); }
     .docqa-panel, .settings-card, .proposal-review-shell {
       border: 0;
       border-radius: 0;
@@ -3231,6 +3234,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       .settings-field input, .settings-field select, .settings-field textarea,
       .shared-skills-form input, .shared-skills-form select, .shared-skills-form textarea { width: 100%; min-width: 0; }
       .settings-section-head, .docqa-panel > header, .proposal-review-head { padding: var(--workbench-gutter-compact); }
+      .docqa-home { --page-gutter: var(--workbench-gutter-compact); }
       .settings-section-body, .hub-folders { padding-inline: var(--workbench-gutter-compact); }
       .hub-disclosure summary, .docqa-disclosure summary,
       .hub-disclosure-body { padding-inline: var(--workbench-gutter-compact); }
@@ -3291,7 +3295,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
         transform: none;
       }
       .clear-search { min-width: 40px; }
-      .tree button, .global-project-row, .global-project-tree-entry { min-height: 44px; }
+      .tree button, .global-project-row, .global-project-tree-entry, .global-project-group > summary { min-height: 44px; }
       .context-hub-home-project-destination { min-height: 44px; }
       .search-row .search { min-height: 44px; font-size: 13px; }
       .explorer-open, .sidebar-toggle, .graph-open, .selection-action, .global-explorer-back { width: 40px; min-width: 40px; height: 40px; }
@@ -4264,6 +4268,7 @@ const CONTEXT_ROOM_TOAST_STORAGE_KEY = "context-room:toast:v1";
 const AGENT_COMMAND_ACK_STORAGE_PREFIX = "context-room:last-agent-command-id:";
 const AGENT_COMMAND_MAX_AGE_MS = 60_000;
 const CONTEXT_HUB_HOME_REVIEW_LIMIT = 80;
+const PROJECT_PAGE_REVIEW_ROWS = 5;
 let codexReferenceFrame = 0;
 let codexReferenceFeedbackTimer = 0;
 let contextRoomAudioContext = null;
@@ -8287,8 +8292,9 @@ function renderReviewHistoryPanel() {
   if (IS_HOSTED_CONTEXT_ROOM) { panel.hidden = true; return; }
   if (!state.reviewHistory || state.reviewHistoryStale || Date.now() - (state.reviewHistoryAt || 0) > 15000) queueMicrotask(loadReviewHistory);
   const receipts = state.reviewHistory || [];
-  panel.hidden = !state.reviewHistory;
-  if (!state.reviewHistory) return;
+  // Nothing decided yet: no empty card.
+  panel.hidden = !receipts.length;
+  if (!receipts.length) return;
   if (!panel.dataset.wired) {
     panel.dataset.wired = "1";
     panel.addEventListener("click", (event) => {
@@ -8303,7 +8309,6 @@ function renderReviewHistoryPanel() {
   // summary or a button out from under a click.
   const markup = '<summary>Recent decisions · ' + receipts.length + '</summary>'
     + '<p class="review-history-hint">Undo removes an acceptance. The file stays as it is and goes back to review.</p>'
-    + (receipts.length ? "" : '<p class="review-history-hint">No decisions yet. Files you accept or send back appear here.</p>')
     + '<ul class="review-history-list">' + receipts.map((receipt) => {
       const reason = receipt.action === "accept" && receipt.status === "verified" && !receipt.undo?.available ? REVIEW_HISTORY_REASONS[receipt.undo?.reason] || "" : "";
       return '<li><div class="review-history-what"><strong>' + escapeHtml(receipt.path || (receipt.count ? receipt.count + " files" : "")) + '</strong>'
@@ -8616,16 +8621,25 @@ function renderGlobalProjectExplorer() {
   count.textContent = state.contextHub
     ? projects.length + (needle ? " of " + allProjects.length : notListed ? " · " + notListed + " hidden" : "")
     : "Loading…";
+  // The name takes the row; the count to review stands alone on the right (« ! » = needs a look). The state is in the hover title and read aloud.
+  const projectRow = (project) => {
+    const attention = contextHubProjectAttentionLabel(project);
+    const selected = project.projectKey === state.sharedProposalProject;
+    const worktree = globalProjectSelectedWorktree(project);
+    const waiting = Number(project.localReviewCount || 0) + Number(project.sharedProposalCount || 0);
+    const mark = waiting || (contextHubProjectSharedRecovery(project) || (project.mode !== "shared" && project.available === false) ? "!" : "");
+    return '<div class="global-project-row-wrap"><a class="global-project-row" href="' + escapeHtml(workspaceProjectHref(worktree?.id || project.id)) + '" aria-current="' + String(selected) + '" data-global-project-key="' + escapeHtml(project.projectKey) + '" title="' + escapeHtml(contextHubProjectPickerLocation(project) + " · " + attention) + '">'
+      + '<span class="global-project-row-main"><span class="global-project-row-title"><strong>' + escapeHtml(project.title || project.id) + '</strong></span></span>'
+      + '<span class="global-project-row-side"><span class="sr-only">' + escapeHtml(attention) + '</span>' + (mark ? '<b aria-hidden="true">' + mark + '</b>' : '') + '</span>'
+      + '</a><button class="global-project-row-menu" type="button" data-global-project-menu="' + escapeHtml(project.projectKey) + '" aria-haspopup="menu" aria-label="Project actions · ' + escapeHtml(project.title || project.id) + '">⋯</button></div>';
+  };
+  // Shared projects without a local folder are not daily work: one folded group at the end (a search lists them flat).
+  const sharedOnly = needle ? [] : projects.filter((project) => project.mode === "shared");
+  // Up to 3 rows stay in view (a fold would save nothing); a longer group is folded until the person opens it.
+  const sharedOnlyOpen = (state.sharedOnlyProjectsOpen ?? sharedOnly.length <= 3) || sharedOnly.some((project) => project.projectKey === state.sharedProposalProject);
   updateGlobalExplorerMarkup(list, projects.length
-      ? projects.map((project) => {
-        const attention = contextHubProjectAttentionLabel(project);
-        const selected = project.projectKey === state.sharedProposalProject;
-        const worktree = globalProjectSelectedWorktree(project);
-        return '<div class="global-project-row-wrap"><a class="global-project-row" href="' + escapeHtml(workspaceProjectHref(worktree?.id || project.id)) + '" aria-current="' + String(selected) + '" data-global-project-key="' + escapeHtml(project.projectKey) + '" title="' + escapeHtml(contextHubProjectPickerLocation(project)) + '">'
-          + '<span class="global-project-row-main"><span class="global-project-row-title"><strong>' + escapeHtml(project.title || project.id) + '</strong>' + contextHubProjectSourceBadges(project) + '</span></span>'
-          + '<span class="global-project-row-side"><span>' + escapeHtml(attention) + '</span></span>'
-          + '</a><button class="global-project-row-menu" type="button" data-global-project-menu="' + escapeHtml(project.projectKey) + '" aria-haspopup="menu" aria-label="Project actions · ' + escapeHtml(project.title || project.id) + '">⋯</button></div>';
-      }).join("")
+      ? projects.filter((project) => !sharedOnly.includes(project)).map(projectRow).join("")
+        + (sharedOnly.length ? '<details class="global-project-group" data-global-project-group' + (sharedOnlyOpen ? '="open" open' : '') + '><summary>Shared, no local folder · ' + sharedOnly.length + '</summary>' + sharedOnly.map(projectRow).join("") + '</details>' : "")
     : state.contextHub
       ? (notListed
         ? '<div class="global-project-explorer-empty">Every project is hidden. A search or ⌘K still finds them.</div>'
@@ -9706,7 +9720,7 @@ function renderContextRoomGlobalReviewQueue() {
   const hub = state.contextHub || { projects: [] };
   const hubReady = Boolean(state.contextHub);
   // Lot P: a file an agent took out of review gets a « Restore » notice above the queue (module on demand).
-  if (hub.projects.some((project) => (project.worktrees || [project]).some((entry) => entry.watchRemovals?.length)) || el("homeWatchRemovals")) import("/assets/ui/watch-removals.mjs").then((module) => module.renderWatchRemovals("homeWatchRemovals", (box) => queueElement.before(box), hub.projects.flatMap((project) => project.worktrees || [project]), true), () => {});
+  if (hub.projects.some((project) => (project.worktrees || [project]).some((entry) => entry.watchRemovals?.length)) || el("homeWatchRemovals")) import("/assets/ui/watch-removals.mjs").then((module) => module.renderWatchRemovals("homeWatchRemovals", (box) => queueElement.before(box), state.sharedProposalProject ? [] : hub.projects.flatMap((project) => project.worktrees || [project]), true), () => {});
   // « To review » has no search field since R9: a hidden search text must never thin it out.
   const reviews = contextHubHomeReviewItems("", "active");
   const activeReviews = reviews;
@@ -9743,7 +9757,10 @@ function renderContextRoomGlobalReviewQueue() {
         || !isDeletedReviewQueueItem(item.localReview || item)
       ))
     : reviews;
-  const visibleReviews = renderedReviews.slice(0, CONTEXT_HUB_HOME_REVIEW_LIMIT);
+  // On a project page the docs come first: « To review » shows 5 rows until « Show all N ».
+  if (state.reviewQueueShowAll !== state.sharedProposalProject) state.reviewQueueShowAll = "";
+  const foldedQueue = IS_GLOBAL_CONTEXT_ROOM && Boolean(state.sharedProposalProject) && !state.reviewQueueShowAll && renderedReviews.length > PROJECT_PAGE_REVIEW_ROWS;
+  const visibleReviews = renderedReviews.slice(0, foldedQueue ? PROJECT_PAGE_REVIEW_ROWS : CONTEXT_HUB_HOME_REVIEW_LIMIT);
   const allPendingReviews = contextHubHomeReviewItems("", "all", { ignoreUserFilters: true });
   const hasUnrepresentedLocalReviews = Number(s.needsReview || 0) > currentProjectQueue.length;
   const sharedReviewCoverageConfirmed = Boolean(
@@ -9792,7 +9809,7 @@ function renderContextRoomGlobalReviewQueue() {
   // user chose to hide it.
   if (reviewToolbar) reviewToolbar.hidden = cleanQueue && state.settings?.appearance?.hideEmptyReviewToolbar === true;
   // The filters stay folded until one is on.
-  if (state.sharedProposalProject || state.contextHubSource !== "all") el("reviewQueueTools").open = true;
+  if (state.contextHubSource !== "all") el("reviewQueueTools").open = true;
   summary.innerHTML = cleanQueue
     ? '<div class="review-summary-item"><strong>All clear</strong><span>no review pending</span></div>'
     : hubReady
@@ -9810,7 +9827,8 @@ function renderContextRoomGlobalReviewQueue() {
   const locationsToConfirmMarkup = IS_GLOBAL_CONTEXT_ROOM && !IS_HOSTED_CONTEXT_ROOM ? renderContextHubLocationsToConfirm() : "";
   const unconfirmedReviewMarkup = locationsToConfirmMarkup && sharedReviewCoverageConfirmed
     ? locationsToConfirmMarkup
-    : reviewStateUnconfirmed
+    // Shown after the first reply only, and not while the Hub already reads again: it left by itself and the list jumped.
+    : reviewStateUnconfirmed && state.contextHubReviewQueueReady && (!sharedReviewCoverageConfirmed || !localReviewCoverageConfirmed || state.contextHub?.freshness?.refreshing !== true)
     ? locationsToConfirmMarkup + '<div class="issue review-status-unconfirmed" role="status">' + unconfirmedReviewCopy + ' <button class="quiet-button" type="button" data-review-refresh>Refresh</button></div>'
     : "";
   const emptyQueueCopy = noPendingReviews
@@ -9835,9 +9853,13 @@ function renderContextRoomGlobalReviewQueue() {
   if (restoreDeletionBatchFocus) document.querySelector("[data-review-deletion-batch] > summary")?.focus();
   if (showDeletionBatch) wireDeletionReviewBatch();
   limit.hidden = hiddenReviewCount === 0;
-  limit.textContent = hiddenReviewCount
-    ? "Showing the first " + visibleReviews.length + " of " + renderedReviews.length + " items. Open a project to narrow the queue."
-    : "";
+  // Rewritten only on a change, so a refresh never swaps the button under a press.
+  const limitMarkup = foldedQueue
+    ? '<button class="quiet-button" type="button" data-review-show-all>Show all ' + renderedReviews.length + '</button>'
+    : hiddenReviewCount
+      ? "Showing the first " + visibleReviews.length + " of " + renderedReviews.length + " items." + (state.sharedProposalProject ? "" : " Open a project to narrow the queue.")
+      : "";
+  if (limit.renderedMarkup !== limitMarkup) limit.innerHTML = limit.renderedMarkup = limitMarkup;
   renderContextRoomOtherAttention();
   enforceHostedHubSourceFilters();
   configureHostedSharedDocumentAction();
@@ -11834,6 +11856,8 @@ async function applyWorkspaceUrlState({ reason = "history", force = false } = {}
     } else if (["project-manager", "codex-prompts"].includes(target.view)) {
       openContextRoomView(target.view);
     } else {
+      // Back or Forward to a project page: « To review » is the project's own again. A file opened in another project keeps the scope.
+      if (projectChanged && requestedProject) state.sharedProposalProject = requestedProject.projectKey;
       showHome();
       if (proposalReturnFocusId) focusContextRoomHubReturnTarget(proposalReturnFocusId);
     }
@@ -20632,7 +20656,11 @@ async function handleBrandHomeAction() {
     assignWorkspaceLocation(homeUrl);
     return;
   }
-  if (state.page === "hub") return;
+  if (state.page === "hub") {
+    // On a project page the brand leads back to the home page (all projects).
+    if (IS_GLOBAL_CONTEXT_ROOM && state.globalExplorerProjectKey) await returnToGlobalContextHubHome();
+    return;
+  }
   await waitForReviewFinalizationBeforeNavigation();
   goHub();
 }
@@ -22570,6 +22598,7 @@ async function loadDocNavigation({ force = false } = {}) {
     if (request === navigation.request) navigation.loading = false;
   }
   renderDocumentsMap();
+  syncProjectPage();
   document.querySelectorAll("[data-doc-pager]").forEach((nav) => { nav.innerHTML = docPagerMarkup(nav.dataset.docPager); });
   return navigation.value;
 }
@@ -22588,6 +22617,8 @@ function renderDocumentsMap() {
   panel.hidden = !docNavigationAvailable();
   if (panel.hidden) return;
   scheduleDocNavigationLoad();
+  // In the Hub the project page lists every doc once: the index order is a sort of « All docs », not a third list.
+  if (IS_GLOBAL_CONTEXT_ROOM) { panel.hidden = true; return; }
   const navigation = state.docNavigation;
   const value = navigation.value;
   // Without an index the map only repeats « All docs » (the project page): it shows when an index orders the docs.
@@ -27339,6 +27370,21 @@ el("settingsButton").addEventListener("click", showSettingsPage);
 el("graphOpen")?.addEventListener("click", () => showGraphPage({ scope: "global" }).catch((error) => setStatus(error.message)));
 el("graphLocal")?.addEventListener("click", () => showGraphPage({ scope: "local", path: state.selected }).catch((error) => setStatus(error.message)));
 el("brandHome").addEventListener("click", () => handleBrandHomeAction().catch((error) => setStatus(error.message)));
+el("contextRoomReviewLimit")?.addEventListener("click", (event) => {
+  if (!event.target.closest("[data-review-show-all]")) return;
+  state.reviewQueueShowAll = state.sharedProposalProject;
+  renderContextRoomGlobalReviewQueue();
+  // The button is gone: the keyboard goes to the first row it revealed.
+  el("reviewQueue")?.querySelectorAll(":scope > [data-context-room-review-entry]")[PROJECT_PAGE_REVIEW_ROWS]?.querySelector("button, a")?.focus();
+});
+// The folded group of Shared projects without a local folder stays as the person left it through a redraw.
+el("globalProjectList")?.addEventListener("toggle", (event) => {
+  const group = event.target;
+  // Only a press of the person counts: a group drawn open also sends « toggle ».
+  if (!group.matches?.("[data-global-project-group]") || group.open === (group.dataset.globalProjectGroup === "open")) return;
+  state.sharedOnlyProjectsOpen = group.open;
+  group.dataset.globalProjectGroup = group.open ? "open" : "";
+}, true);
 // The project name in the breadcrumb leaves the doc for its project page (the project stays selected).
 el("workspaceTitle").addEventListener("click", async (event) => {
   if (!event.target.closest("[data-crumb-project]")) return;

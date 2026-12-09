@@ -63,7 +63,7 @@ test("@layout an old Files view link opens the project page it named, and nothin
   expect(failed).toEqual([]);
 });
 
-test("@layout the project page shows its own review first, then shortcuts that lead into the tree", async ({ page }) => {
+test("@layout the project page shows its docs first, then its own review, then shortcuts that lead into the tree", async ({ page }) => {
   const data = fixture();
   let projectKey = "";
   try {
@@ -78,13 +78,17 @@ test("@layout the project page shows its own review first, then shortcuts that l
     await expect(page.locator('[data-global-explorer-mode="project"]')).toHaveText("Atlas");
     await expect(page.locator('[data-global-explorer-mode="projects"]')).toHaveAttribute("aria-label", "Back to projects");
 
-    // Default shortcuts: the agent files first, then each top-level folder. A folder does not look like a file.
+    // Default shortcuts: one per top-level folder, with its number of docs. « Agent files » is no default tile: the header has « What agents load ».
     const tiles = page.locator("#projectTiles [data-project-tile]");
-    await expect(tiles.first()).toHaveAttribute("data-tile-type", "agents");
+    await expect(page.locator('#projectTiles [data-tile-type="agents"]')).toHaveCount(0);
+    await expect(tiles.first()).toHaveAttribute("data-tile-type", "folder");
     const docsTile = page.getByRole("button", { name: "Folder docs", exact: true });
     await expect(docsTile).toBeVisible();
+    await expect(docsTile.locator("small")).toHaveText(/^\d+ docs?$/);
     await expect(page.locator("#reviewQueuePanel")).toBeVisible();
-    const order = await page.evaluate(() => ["#projectPageHead", "#reviewQueuePanel", "#projectTiles"].map((selector) => Math.round(document.querySelector(selector).getBoundingClientRect().top)));
+    await expect(page.locator("#projectDocs")).toBeVisible();
+    // The docs come first (Mathis, 2026-11-11), then « To review », then the shortcuts.
+    const order = await page.evaluate(() => ["#projectPageHead", "#projectDocs", "#reviewQueuePanel", "#projectTiles"].map((selector) => Math.round(document.querySelector(selector).getBoundingClientRect().top)));
     expect(order, JSON.stringify(order)).toEqual([...order].sort((a, b) => a - b));
 
     // A folder shortcut opens that folder in the tree.
@@ -93,8 +97,8 @@ test("@layout the project page shows its own review first, then shortcuts that l
     await expect(docsFolder).toHaveAttribute("aria-expanded", "true");
     await expect(docsFolder).toBeFocused();
 
-    // The agent files shortcut opens « What agents load »; Close hides it again.
-    await tiles.first().click();
+    // « What agents load » in the header opens the panel; Close hides it again.
+    await page.locator("#projectPageHead [data-pp-agents]").click();
     await expect(page.locator("#contextHealthPanel")).toBeVisible();
     await expect(page.locator("#contextHealthPanel h2").first()).toHaveText("What agents load");
     await page.locator("#contextHealthPanel [data-pp-close]").click();
@@ -138,7 +142,9 @@ test("@layout shortcuts are edited on the page, pinned from the tree, and kept a
     await waitForBoot(page);
     await expect(page.getByRole("button", { name: "File README.md", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Folder docs", exact: true })).toHaveCount(0);
-    await expect(tiles.first()).toHaveAttribute("data-tile-type", "agents");
+    // The saved list is kept as it is: no « Agent files » tile comes back by default (T-c1, P2-10).
+    await expect(tiles.first()).toHaveAttribute("data-tile-type", "file");
+    await expect(page.locator('#projectTiles [data-tile-type="agents"]')).toHaveCount(0);
 
     // A file shortcut opens the document.
     await page.getByRole("button", { name: "File README.md", exact: true }).click();

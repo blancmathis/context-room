@@ -188,7 +188,7 @@ test("shared proposal review keeps navigation and explicit completion in the pro
   assert.match(html, /id="contextRoomReviewSourceFilter"/);
   assert.doesNotMatch(html, /id="contextRoomReviewSearch"/, "R9: the project page filters its docs; the queue has no search field");
   assert.match(html, /data-context-room-review/);
-  assert.match(html, /visibleReviews = renderedReviews\.slice\(0, CONTEXT_HUB_HOME_REVIEW_LIMIT\)/);
+  assert.match(html, /visibleReviews = renderedReviews\.slice\(0, foldedQueue \? PROJECT_PAGE_REVIEW_ROWS : CONTEXT_HUB_HOME_REVIEW_LIMIT\)/);
   assert.match(html, /const visibleEntries = entries\.slice\(0, Math\.max\(40, Number\(state\.proposalReviewVisibleCount \|\| 40\)\)\)/);
   assert.match(html, /data-proposal-review-more/);
   assert.match(html, /const overviewFiles = files\.slice\(0, 12\)/);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { splitDocs, groupByFolder, byDate, filterDocs, folderOf } from '../src/ui/project-docs.mjs';
+import { splitDocs, groupByFolder, byDate, byIndex, filterDocs, folderOf } from '../src/ui/project-docs.mjs';
 import { NOTEBOOK_WEB_ASSETS } from '../src/notebook_web_assets.mjs';
 
 const files = [
@@ -28,6 +28,19 @@ test('All docs groups by folder with the root first, then sorts by date when ask
   ]);
   assert.deepEqual(byDate(docs).map((doc) => doc.path), ['CONTEXT.md', 'docs/INSTALLATION.md', 'README.md', 'docs/recherche/Pratiques.md']);
   assert.equal(folderOf('README.md'), '');
+});
+
+test('Reading order is a sort of All docs: the docs the index links come first, in its order, then the others by path', () => {
+  const { docs } = splitDocs(files);
+  const sequence = [{ path: 'docs/recherche/Pratiques.md' }, { path: 'README.md' }];
+  assert.deepEqual(byIndex(docs, sequence).map((doc) => doc.path), ['docs/recherche/Pratiques.md', 'README.md', 'CONTEXT.md', 'docs/INSTALLATION.md']);
+  assert.deepEqual(byIndex(docs, []).map((doc) => doc.path), ['CONTEXT.md', 'docs/INSTALLATION.md', 'docs/recherche/Pratiques.md', 'README.md']);
+  // The project page lists the docs once: no third list in the Hub, no 3-column grid, no « All docs » twice in the header.
+  const source = fs.readFileSync(new URL('../src/ui/project-docs.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /min-width:1280px/);
+  assert.match(source, /<option value="order">Reading order<\/option>/);
+  const app = fs.readFileSync(new URL('../src/ui/app.mjs', import.meta.url), 'utf8');
+  assert.match(app, /if \(IS_GLOBAL_CONTEXT_ROOM\) \{ panel\.hidden = true; return; \}/);
 });
 
 test('the filter of All docs puts a name that starts with the query first and reads the heading, without accents', () => {

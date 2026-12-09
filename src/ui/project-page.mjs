@@ -33,8 +33,8 @@ export function normalizeProjectPage(raw) {
   return { version: 1, tiles };
 }
 
-/** The default page: the agent files first, then one tile per top-level folder of the tree. « Recent docs » is opt-in. */
-export const defaultProjectTiles = (folders = []) => [{ type: 'agents', size: 'full' }, ...folders.map((path) => ({ type: 'folder', path, size: 'half' }))];
+/** The default page: one tile per top-level folder of the tree. « Agent files » (the header has « What agents load ») and « Recent docs » are opt-in. */
+export const defaultProjectTiles = (folders = []) => folders.map((path) => ({ type: 'folder', path, size: 'half' }));
 
 /** Each change returns a new list and never mutates. */
 export function moveProjectTile(tiles, key, delta) {
@@ -60,12 +60,12 @@ const TILE_INFO = {
 const tileName = (tile) => TILE_INFO[tile.type]?.[0] || tile.path.split('/').pop() + (tile.type === 'folder' ? '/' : '');
 
 const CSS = `
-#projectPageHead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;padding:4px 0 2px}
+#projectPageHead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;padding:4px var(--page-gutter) 2px}
 #projectPageHead h2{margin:0;font-size:20px}
-#projectPageHead .pp-count{color:var(--muted)}
+#projectPageHead .pp-count{border:0;padding:0;background:none;color:var(--muted);font:inherit}
+#projectPageHead button.pp-count{cursor:pointer;text-decoration:underline}
 #projectPageHead .pp-end{margin-left:auto}
-#projectPageHead .pp-back{display:none}
-.pp-tiles{display:grid;gap:10px}
+.pp-tiles{display:grid;gap:10px;padding:12px var(--page-gutter)}
 .pp-tiles-head{display:flex;align-items:center;gap:10px}
 .pp-tiles-head h2{margin:0;font-size:15px}
 .pp-tiles-head button{margin-left:auto}
@@ -77,14 +77,12 @@ const CSS = `
 .pp-tile svg{grid-row:span 2;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6}
 .pp-tile strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pp-tile small{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pp-tile[data-tile-type=folder],.pp-tile[data-tile-type=all]{background:color-mix(in srgb,var(--accent) 9%,transparent);border-color:transparent}
-.pp-tile[data-tile-type=file]{border-style:dashed}
 .pp-edit{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .pp-edit button,.pp-add button{min-width:34px;min-height:34px}
 .pp-add{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--muted)}
 .pp-empty{color:var(--muted);margin:0}
 #reviewQueuePanel.pp-none{display:none!important}
-.pp-group{display:flex;align-items:center;gap:10px;padding:14px 0 4px;cursor:pointer}
+.pp-group{display:flex;align-items:center;gap:10px;padding:14px var(--page-gutter) 4px;cursor:pointer}
 .pp-group button{margin-left:auto}
 .pp-levels{display:grid;gap:6px;margin-bottom:12px}
 .pp-levels h3,.pp-recent h3{margin:0;font-size:14px}
@@ -94,7 +92,6 @@ const CSS = `
 .pp-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-height:36px}
 .pp-list li>span:last-child{margin-left:auto;color:var(--muted)}
 .pp-link{border:0;background:none;color:var(--accent);font:inherit;padding:4px 0;min-height:32px;cursor:pointer;text-align:left}
-@media (max-width:980px){#projectPageHead .pp-back{display:inline-flex}}
 @media (max-width:639px){.pp-grid>li.pp-half{grid-column:span 2}}
 @media (pointer:coarse){.pp-edit button,.pp-add button,#projectPageHead button,.pp-tiles-head button,.pp-link,.pp-group button{min-height:44px;min-width:44px}}
 `;
@@ -138,10 +135,11 @@ export function createProjectPage() {
   docsBox.id = 'projectDocs';
   docsBox.hidden = true;
   let docsView = null;
+  let docCount = null;
   let moreView = null;
-  queue?.before(head);
+  // Order: docs, « To review », shortcuts.
+  queue?.before(head, docsBox);
   queue?.after(tiles);
-  tiles.after(docsBox);
   // « What agents load »: the agent files of each level (global, root, subfolders) with their tokens, above the checks.
   const levelsBox = document.createElement('section');
   levelsBox.className = 'pp-levels';
@@ -386,9 +384,12 @@ export function createProjectPage() {
     const name = tileName(tile);
     const hint = tile.path || TILE_INFO[tile.type][1];
     const kind = tile.type === 'folder' ? 'Folder' : tile.type === 'file' ? 'File' : '';
+    // Under the name: a folder's doc count, a file's folder.
+    const docs = tile.type === 'folder' ? docCount?.(tile.path) : null;
+    const sub = !kind ? hint : docs != null ? docs + (docs === 1 ? ' doc' : ' docs') : tile.type === 'file' && tile.path.includes('/') ? tile.path.slice(0, tile.path.lastIndexOf('/') + 1) : kind;
     return '<li class="pp-' + tile.size + '"><button class="pp-tile" type="button" data-tile-type="' + tile.type + '" data-project-tile="' + key + '" title="' + escapeHtml(hint) + '"'
       + (kind ? ' aria-label="' + kind + ' ' + escapeHtml(name.replace(/\/$/, '')) + '"' : '') + '>'
-      + '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[tile.type] + '</svg><strong>' + escapeHtml(name) + '</strong><small>' + escapeHtml(kind ? kind + ' · ' + hint : hint) + '</small></button>'
+      + '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[tile.type] + '</svg><strong>' + escapeHtml(name) + '</strong><small>' + escapeHtml(sub) + '</small></button>'
       + (editing ? '<span class="pp-edit">'
         + '<button type="button" data-tile-move="-1" data-tile-key="' + key + '" aria-label="Move ' + escapeHtml(name) + ' up"' + (index ? '' : ' disabled') + '>↑</button>'
         + '<button type="button" data-tile-move="1" data-tile-key="' + key + '" aria-label="Move ' + escapeHtml(name) + ' down"' + (index < count - 1 ? '' : ' disabled') + '>↓</button>'
@@ -421,7 +422,7 @@ export function createProjectPage() {
     if (project || docsView) (docsView ||= import('/assets/ui/project-docs.mjs').then((module) => module.createProjectDocs(docsBox, (filePath) => {
       const now = currentProject();
       if (now) openFile(now, filePath);
-    }))).then((view) => view.show(currentProject()), (error) => setStatus(error.message));
+    }, sync))).then((view) => { docCount = view.count; view.show(currentProject()); }, (error) => setStatus(error.message));
     // Trust, notebooks and ⋯ (R12) are their own module too.
     if (project || moreView) (moreView ||= import('/assets/ui/project-more.mjs').then((module) => module.createProjectMore(head, docsBox))).then((view) => view.show(currentProject()), (error) => setStatus(error.message));
     group();
@@ -440,10 +441,9 @@ export function createProjectPage() {
     if (!pages.has(project.projectKey)) void load(project);
     const all = (state.contextHub?.projects || []).reduce((sum, item) => sum + reviewCount(item), 0);
     setHead('<button class="secondary pp-back" type="button" data-pp-home>‹ To review' + (all ? ' · ' + all : '') + '</button><h2>' + escapeHtml(project.title || project.id) + '</h2>'
-      + '<span class="pp-count">' + (toReview ? toReview + ' to review' : project.localReviewCount == null && project.available !== false ? 'Checking…' : 'Nothing to review') + '</span>'
-      + '<button class="secondary pp-end" type="button" data-pp-docs>All docs</button>'
-      + '<button class="secondary" type="button" data-pp-tools aria-expanded="' + toolsOpen + '">Skills &amp; MCP ›</button>'
-      + '<button class="secondary" type="button" data-pp-agents aria-expanded="' + String(Boolean(state.projectAgentsOpen)) + '">What agents load ›</button>');
+      + (toReview ? '<button class="pp-count" type="button" data-pp-queue>' + toReview + ' to review</button>' : '<span class="pp-count">' + (project.localReviewCount == null && project.available !== false ? 'Checking…' : 'Nothing to review') + '</span>')
+      + '<button class="secondary pp-end" type="button" data-pp-tools aria-expanded="' + toolsOpen + '">Skills &amp; MCP</button>'
+      + '<button class="secondary" type="button" data-pp-agents aria-expanded="' + String(Boolean(state.projectAgentsOpen)) + '">What agents load</button>');
     const list = tilesOf(project);
     const keys = new Set(list.map(projectTileKey));
     const addable = [{ type: 'agents' }, { type: 'all' }, { type: 'recent' }, ...(rootFolders(project) || []).map((path) => ({ type: 'folder', path }))]
@@ -525,6 +525,7 @@ export function createProjectPage() {
     const project = currentProject();
     if (!project) return;
     if (event.target.closest('[data-pp-home]')) void returnToGlobalContextHubHome().catch((error) => setStatus(error.message));
+    else if (event.target.closest('[data-pp-queue]')) queue?.scrollIntoView({ block: 'start' });
     else if (event.target.closest('[data-pp-agents]')) {
       if (state.projectAgentsOpen) closeAgents();
       else openAgents(project);
