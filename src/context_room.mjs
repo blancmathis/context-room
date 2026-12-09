@@ -17644,7 +17644,10 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
     const resolvedTarget = path.resolve(target);
     if (watchedTargets.has(resolvedTarget)) return true;
     try {
-      watchers.push(fs.watch(resolvedTarget, { persistent: false, ...options }, (_event, fileName) => scheduleInvalidation(resolvedTarget, fileName)));
+      const watcher = fs.watch(resolvedTarget, { persistent: false, ...options }, (_event, fileName) => scheduleInvalidation(resolvedTarget, fileName));
+      // A watched folder that goes away must not stop the Hub.
+      watcher.on("error", () => {});
+      watchers.push(watcher);
       watchedTargets.add(resolvedTarget);
       return true;
     } catch {
@@ -21559,6 +21562,7 @@ export function createMemoryServer({
       .then(() => contextHubSnapshotRefresh(resolvedRoot, options))
       .then((snapshot) => {
         prepareContextHubSnapshot(snapshot);
+        watchHubProjects(snapshot);
         scheduleAuthorizedCleanup();
         return snapshot;
       });
@@ -21640,16 +21644,66 @@ export function createMemoryServer({
   const serverBackgroundRoots = new Set([retainBackgroundWorkerRoot(root)]);
   let serverShutdownPromise = Promise.resolve();
   const backgroundWatchStops = new Map();
+  // T-c1 F2: a file written in a Hub project left the Hub snapshot as it was for 30 s, and the open page, which
+  // asks once on the event, got the old one. The snapshot is rebuilt now (local, no Shared fetch) and its
+  // « context-hub-refresh » event tells the pages. A stream of writes rebuilds a third of the time at most.
+  const hubFollow = { timer: null, running: false, again: false, endedAt: 0, tookMs: 0 };
+  const followProjectWriteInHub = () => {
+    if (remoteAccess) return;
+    if (hubFollow.running) { hubFollow.again = true; return; }
+    if (hubFollow.timer) return;
+    hubFollow.timer = setTimeout(() => {
+      hubFollow.timer = null;
+      hubFollow.running = true;
+      hubFollow.again = false;
+      const startedAt = Date.now();
+      void Promise.resolve()
+        .then(() => scheduleContextHubSnapshotRefresh(resolvedContextHubRoot, { refreshShared: false, force: true }))
+        .catch(() => {})
+        .then(() => {
+          hubFollow.running = false;
+          hubFollow.endedAt = Date.now();
+          hubFollow.tookMs = hubFollow.endedAt - startedAt;
+          if (hubFollow.again) followProjectWriteInHub();
+        });
+    }, Math.max(300, hubFollow.endedAt + 2 * hubFollow.tookMs - Date.now()));
+    hubFollow.timer.unref?.();
+  };
+  // The home counts every project: each folder of the Hub is watched, not only the ones a page opened. One folder
+  // per turn of the loop, so that a first read of the Hub with many projects never holds a request.
+  const hubWatchQueue = [];
+  let hubWatchTimer = null;
+  const watchHubProjects = (snapshot) => {
+    if (remoteAccess) return;
+    for (const project of snapshot?.projects || []) {
+      for (const place of [project, ...project.worktrees || []]) {
+        const placeRoot = place?.available !== false && place?.root ? path.resolve(place.root) : "";
+        if (placeRoot && !backgroundWatchStops.has(placeRoot) && !hubWatchQueue.includes(placeRoot)) hubWatchQueue.push(placeRoot);
+      }
+    }
+    const next = () => {
+      hubWatchTimer = null;
+      const placeRoot = hubWatchQueue.shift();
+      if (!placeRoot || backgroundWatchStops.size >= 80) { hubWatchQueue.length = 0; return; }
+      try { if (fs.statSync(placeRoot).isDirectory()) watchRuntimeRoot(placeRoot); } catch {}
+      if (hubWatchQueue.length) { hubWatchTimer = setTimeout(next, 20); hubWatchTimer.unref?.(); }
+    };
+    if (hubWatchQueue.length && !hubWatchTimer) { hubWatchTimer = setTimeout(next, 20); hubWatchTimer.unref?.(); }
+  };
   const watchRuntimeRoot = (watchRoot) => {
     const resolvedRoot = path.resolve(watchRoot);
     if (backgroundWatchStops.has(resolvedRoot)) return;
     backgroundWatchStops.set(resolvedRoot, watchBackgroundInputs(resolvedRoot, {
-      onInvalidate: ({ path: changedPath }) => runtimeEvents.publish("state-invalidated", {
-        root: resolvedRoot,
-        projectId: contextRoomProjectId(resolvedRoot),
-        path: changedPath,
-        source: "filesystem",
-      }),
+      onInvalidate: ({ path: changedPath }) => {
+        runtimeEvents.publish("state-invalidated", {
+          root: resolvedRoot,
+          projectId: contextRoomProjectId(resolvedRoot),
+          path: changedPath,
+          source: "filesystem",
+        });
+        // Git's own files and installed packages are never reviewed.
+        if (resolvedRoot !== path.resolve(root) && !/(?:^|\/)(?:\.git|node_modules)\//.test(String(changedPath || ""))) followProjectWriteInHub();
+      },
     }));
   };
   if (persistentDocumentGraphLayout) warmDocumentRelationsGraphLayout();
@@ -22265,6 +22319,11 @@ export function createMemoryServer({
     contextHubProjectSyncs.clear();
     for (const stopWatch of backgroundWatchStops.values()) stopWatch();
     backgroundWatchStops.clear();
+    clearTimeout(hubFollow.timer);
+    hubFollow.timer = null;
+    clearTimeout(hubWatchTimer);
+    hubWatchTimer = null;
+    hubWatchQueue.length = 0;
     for (const workerRoot of serverBackgroundRoots) {
       if (releaseBackgroundWorkerRoot(workerRoot) > 0) continue;
       const closingToken = Symbol(workerRoot);

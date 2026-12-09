@@ -1,0 +1,42 @@
+import { test, expect } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
+import { removeWatchedPathByAgent } from "../../src/context_room.mjs";
+import { lotHub } from "./lot-t-hub.mjs";
+
+// T-c1 lot L4 (2026-12-09): the pages follow what agents do, by themselves. Each test runs on its own temporary Hub;
+// ~/.context-room is never read.
+test.use({ serviceWorkers: "block", viewport: { width: 1280, height: 800 } });
+
+test("@daily F2: a file an agent writes, then a folder it takes out of review, reach the project page and the home without a reload", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await page.goto(hub.page(hub.notes.id));
+    const head = page.locator("#projectPageHead");
+    await expect(head.locator("h2")).toHaveText("Field Notes", { timeout: 30_000 });
+    await expect(head).toContainText("4 to review", { timeout: 30_000 });
+    // A reload would lose this mark.
+    await page.evaluate(() => { window.sameLoad = true; });
+    fs.writeFileSync(path.join(hub.notes.folder, "docs", "live-audit.md"), "# Live audit\n\nWritten by an agent.\n");
+    await expect(head).toContainText("5 to review", { timeout: 10_000 });
+    await expect(page.locator(".review-item", { hasText: "live-audit.md" }).first()).toBeVisible();
+
+    removeWatchedPathByAgent(hub.notes.folder, "docs/", { actor: "Codex" });
+    await expect(page.locator("#projectWatchRemovals")).toContainText("docs/ left review · Codex", { timeout: 10_000 });
+    expect(await page.evaluate(() => window.sameLoad)).toBe(true);
+
+    // The home counts a project no page has opened yet.
+    await page.goto(hub.origin + "/?hub=1&view=hub&explorer=collapsed");
+    const projects = page.getByRole("region", { name: "Projects" });
+    await expect(projects).toContainText(/Old Trial\s*Local\s*1 to review/, { timeout: 30_000 });
+    await page.evaluate(() => { window.sameLoad = true; });
+    // The folders of the Hub are watched one after the other, just after its first read.
+    await page.waitForTimeout(1000);
+    fs.writeFileSync(path.join(hub.trial.folder, "docs", "second.md"), "# Second\n");
+    await expect(page.getByRole("button", { name: "Old Trial docs/ second.md To review" })).toBeVisible({ timeout: 10_000 });
+    await expect(projects).toContainText(/Old Trial\s*Local\s*2 to review/);
+    expect(await page.evaluate(() => window.sameLoad)).toBe(true);
+  } finally {
+    await hub.close();
+  }
+});
