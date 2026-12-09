@@ -8319,7 +8319,8 @@ function renderReviewHistoryPanel() {
   if (!panel) return;
   if (IS_HOSTED_CONTEXT_ROOM) { panel.hidden = true; return; }
   if (!state.reviewHistory || state.reviewHistoryStale || Date.now() - (state.reviewHistoryAt || 0) > 15000) queueMicrotask(loadReviewHistory);
-  const receipts = state.reviewHistory || [];
+  // T-c1 P2-2: a save by the human in the app ("internal") is not a decision to list; it has no Undo here.
+  const receipts = (state.reviewHistory || []).filter((receipt) => receipt.source !== "internal");
   // Nothing decided yet: no empty card.
   panel.hidden = !receipts.length;
   if (!receipts.length) return;
@@ -9757,7 +9758,7 @@ function renderContextRoomGlobalReviewQueue() {
   const hub = state.contextHub || { projects: [] };
   const hubReady = Boolean(state.contextHub);
   // Lot P: a file an agent took out of review gets a « Restore » notice above the queue (module on demand).
-  if (hub.projects.some((project) => (project.worktrees || [project]).some((entry) => entry.watchRemovals?.length)) || el("homeWatchRemovals")) import("/assets/ui/watch-removals.mjs").then((module) => module.renderWatchRemovals("homeWatchRemovals", (box) => queueElement.before(box), state.sharedProposalProject ? [] : hub.projects.flatMap((project) => project.worktrees || [project]), true), () => {});
+  if (hub.projects.some((project) => (project.worktrees || [project]).some((entry) => entry.watchRemovals?.length)) || el("homeWatchRemovals")) import("/assets/ui/watch-removals.mjs").then((module) => module.renderWatchRemovals("homeWatchRemovals", (box) => queueElement.before(box), (state.sharedProposalProject || state.globalExplorerProjectKey) ? [] : hub.projects.flatMap((project) => project.worktrees || [project]), true), () => {});
   // « To review » has no search field since R9: a hidden search text must never thin it out.
   const reviews = contextHubHomeReviewItems("", "active");
   const activeReviews = reviews;

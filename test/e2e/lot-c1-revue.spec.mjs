@@ -68,6 +68,18 @@ test("@daily F1: in a project just added, the queue opens with Accept; A writes 
     expect(hub.queued("README.md")).toBe(true);
     await page.keyboard.press("a");
     await expect.poll(() => hub.queued("README.md"), { timeout: 15_000 }).toBe(false);
+    // P2-2: a save by the human in the app is not a line of « Recent decisions ».
+    const lines = await page.evaluate(() => {
+      state.reviewHistory = [
+        { id: "a", action: "accept", status: "verified", source: "internal", path: "README.md", undo: { available: false } },
+        { id: "b", action: "accept", status: "verified", source: "file-review", path: "docs/guide.md", undo: { available: true } },
+      ];
+      state.reviewHistoryAt = Date.now();
+      state.reviewHistoryStale = false;
+      renderReviewHistoryPanel();
+      return [...document.querySelectorAll("#reviewHistoryPanel li strong")].map((node) => node.textContent);
+    });
+    expect(lines).toEqual(["docs/guide.md"]);
   } finally {
     await hub.close();
   }
