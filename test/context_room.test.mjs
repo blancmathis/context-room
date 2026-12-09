@@ -427,7 +427,8 @@ test("app presents a compact review-first workspace", () => {
   assert.doesNotMatch(html, /id="hub" class="dock-button workspace-switch"/);
   assert.doesNotMatch(html, /Back to Home/);
   assert.doesNotMatch(html, /state\.page === "hub" \? "Settings" : "Home"/);
-  assert.match(html, /async function handleBrandHomeAction\(\) \{[\s\S]*if \(state\.page === "hub"\) return;[\s\S]*await waitForReviewFinalizationBeforeNavigation\(\);[\s\S]*goHub\(\);/);
+  // On the home page the brand does nothing; on a project page of the Hub it leads back to the home page (T-c1, P1-2).
+  assert.match(html, /async function handleBrandHomeAction\(\) \{[\s\S]*if \(state\.page === "hub"\) \{[^}]*if \(IS_GLOBAL_CONTEXT_ROOM && state\.globalExplorerProjectKey\) await returnToGlobalContextHubHome\(\);\s*return;\s*\}\s*await waitForReviewFinalizationBeforeNavigation\(\);[\s\S]*goHub\(\);/);
   assert.match(html, /el\("brandHome"\)\.addEventListener\("click", \(\) => handleBrandHomeAction\(\)\.catch/);
   assert.match(html, /el\("settingsButton"\)\.addEventListener\("click", showSettingsPage\)/);
   assert.match(html, /<h2 id="reviewQueueHeading" tabindex="-1">Review queue<\/h2>/);
@@ -8614,7 +8615,7 @@ test("workbench accessibility polish keeps status, labels, menus, tabs, and moda
   assert.match(html, /metadata-tab-interpreted[\s\S]*role="tabpanel" aria-labelledby="metadata-tab-interpreted"/);
   assert.match(html, /class="review-all-clear" role="status"/);
   assert.match(html, /class="context-health-clear" role="status"/);
-  assert.match(html, /\.tree button, \.global-project-row, \.global-project-tree-entry \{ min-height:\s*44px; \}/);
+  assert.match(html, /\.tree button, \.global-project-row, \.global-project-tree-entry, \.global-project-group > summary \{ min-height:\s*44px; \}/);
   assert.match(html, /prefers-reduced-motion:[\s\S]*\.boot-indicator, \.context-room-proposal-opening-indicator \{ animation:\s*none !important;/);
 });
 

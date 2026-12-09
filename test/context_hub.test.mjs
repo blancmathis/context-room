@@ -5012,7 +5012,9 @@ test("Context Room keeps a 150-project registry complete in the live picker whil
   const html = await (await fetch(origin + "/")).text();
   const bundle = contextRoomWebAssetBundle();
   assert.ok(Buffer.byteLength(html) < 100_000);
-  assert.match(bundle.js, /visibleReviews = renderedReviews\.slice\(0, CONTEXT_HUB_HOME_REVIEW_LIMIT\)/);
+  // The home page keeps its bound; a project page shows 5 rows until « Show all N » (T-c1, P1-3).
+  assert.match(bundle.js, /PROJECT_PAGE_REVIEW_ROWS = 5;/);
+  assert.match(bundle.js, /visibleReviews = renderedReviews\.slice\(0, foldedQueue \? PROJECT_PAGE_REVIEW_ROWS : CONTEXT_HUB_HOME_REVIEW_LIMIT\)/);
   // The live picker lists every matching project, uncut; "Go to" adds its document rows after them
   // (before them only for an exact file name).
   assert.match(bundle.js, /needle \? \(exact \? \[\.\.\.docs, \.\.\.projects, \.\.\.actions\] : \[\.\.\.projects, \.\.\.actions, \.\.\.docs\]\)/);
