@@ -1196,8 +1196,16 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     #docReader :is(p, li, blockquote, h1, h2, h3, h4, h5, h6).markdown-line, #docReader .markdown-frontmatter, #docReader .doc-backlinks { max-width: 62ch; }
     #docReader.doc-editor, .markdown-editor-shell .doc-editor { font: 17px/1.7 system-ui, sans-serif; }
     .file-panel .markdown-editor-shell .doc-editor { padding-right: max(22px, calc(100% - 62ch - 36px)); }
-    #docReader :is(.markdown-line:is(.code, .fence, .table), .markdown-inline-code) { font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; }
-    #docReader .table { white-space: pre; overflow-x: auto; }
+    #docReader :is(.markdown-line:is(.code, .fence), .markdown-inline-code) { font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .markdown-table { overflow-x: auto; border-collapse: collapse; margin: .4em 0; }
+    .markdown-table > .markdown-line.md-row.table { display: table-row; white-space: normal; font: inherit; }
+    .markdown-table > .markdown-line.md-row.table-sep { display: none; }
+    :is(#docReader, .review-rendered) .markdown-line.fence { font: 12px/2 system-ui, sans-serif; color: var(--file-muted); }
+    :is(#docReader, .review-rendered) .fence-end { line-height: 1; }
+    .markdown-table .md-cell { display: table-cell; padding: .2em .6em; border: 1px solid var(--line); vertical-align: top; min-width: 5em; }
+    .markdown-table :is(.md-pipe, .md-sign) { display: none; }
+    .markdown-table > .md-row:first-child { background: color-mix(in srgb, var(--line) 45%, transparent); }
+    .md-pipe { color: var(--file-marker); }
     :is(#docReader, #docHighlighter) .markdown-line:not(.md-cursor, .table) :is(.md-sign, :not(.list) > .markdown-marker) { display: none; }
     .file-panel:has([data-doc-review-banner]) #docReader .markdown-line :is(.md-sign, .markdown-marker) { display: inline; }
     .md-sign { color: var(--file-marker); }
@@ -23049,12 +23057,25 @@ function renderMarkdownLines(text, options = {}) {
   let inFence = false;
   const lines = String(text || "").split("\n");
   const decorations = Array.isArray(options.lineDecorations) ? options.lineDecorations : [];
-  return lines.map((line, index) => {
+  return groupMarkdownTables(lines.map((line, index) => {
       const startsFence = /^\s*(\`\`\`|~~~)/.test(line);
       const rendered = renderMarkdownLine(line, index, { ...options, inFence: inFence || startsFence });
       if (startsFence) inFence = !inFence;
       return decorateMarkdownLine(rendered, decorations[index]);
-    }).join("");
+    }), options);
+}
+
+// C1-L3: consecutive table rows share one scrolling wrapper; CSS lays the rows out as a grid. The editor keeps plain lines.
+function groupMarkdownTables(parts, options = {}) {
+  if (options.sourceFaithful) return parts.join("");
+  let open = false;
+  const out = parts.map((part) => {
+    const row = /^<\w+ class="markdown-line[^"]* md-row/.test(part);
+    const prefix = row && !open ? '<div class="markdown-table">' : !row && open ? '</div>' : '';
+    open = row;
+    return prefix + part;
+  });
+  return out.join("") + (open ? '</div>' : '');
 }
 
 function renderMarkdownBlocks(text, options = {}) {
@@ -23111,7 +23132,7 @@ function renderMarkdownBlocks(text, options = {}) {
     if (startsFence) inFence = !inFence;
     index += 1;
   }
-  return output.join("");
+  return groupMarkdownTables(output, options);
 }
 
 function decorateMarkdownLine(rendered, decoration) {
@@ -23186,7 +23207,7 @@ function renderMarkdownLine(line, index, options = {}) {
     const headingId = options.headingSlugs?.get(index);
     return '<' + tag + ' class="markdown-line h' + level + '"' + attrs + (headingId ? ' data-heading-id="' + escapeHtml(headingId) + '"' : '') + ' data-heading-marker="' + escapeHtml(heading[2]) + '" data-heading-text="' + escapeHtml(text) + '"><span class="markdown-marker" aria-hidden="true">' + escapeHtml(prefix) + '</span>' + renderMarkdownInline(content, options) + (suffix ? '<span class="markdown-marker" aria-hidden="true">' + escapeHtml(suffix) + '</span>' : '') + '</' + tag + '>';
   }
-  if (options.inFence) return '<div class="markdown-line ' + (/^\s*(\`\`\`|~~~)/.test(raw) ? "fence" : "code") + '"' + attrs + '>' + escapeHtml(raw || " ").replace(/^(\s*)(\`{3,}|~{3,})/, (_, space, fence) => space + mdSign(fence)) + '</div>';
+  if (options.inFence) return '<div class="markdown-line ' + (/^\s*(\`\`\`|~~~)/.test(raw) ? "fence" + (/^\s*[\x60~]+\s*$/.test(raw) ? " fence-end" : "") : "code") + '"' + attrs + '>' + escapeHtml(raw || " ").replace(/^(\s*)(\`{3,}|~{3,})/, (_, space, fence) => space + mdSign(fence)) + '</div>';
   if (/^\s*[-*_]{3,}\s*$/.test(raw)) return '<div class="markdown-line hr"' + attrs + (options.semantic ? ' role="separator" aria-label="Thematic break"' : '') + '>' + escapeHtml(raw) + '</div>';
   if (trimmed === "---" || trimmed === "...") return '<div class="markdown-line frontmatter"' + attrs + '>' + escapeHtml(raw) + '</div>';
   const quote = raw.match(/^(\s*>+\s?)(.*)$/);
@@ -23200,8 +23221,26 @@ function renderMarkdownLine(line, index, options = {}) {
     return '<' + tag + ' class="markdown-line list"' + attrs + '><span class="markdown-marker"' + (options.semanticListItem ? ' aria-hidden="true"' : '') + '>' + escapeHtml(list[1]) + '</span>' + renderMarkdownInline(list[2], options) + '</' + tag + '>';
   }
   const tag = options.semantic ? "p" : "div";
+  if (/^\s*\|/.test(raw)) return '<' + tag + ' class="markdown-line body table md-row' + (/^[\s|:-]+$/.test(raw) ? ' table-sep' : '') + '"' + attrs + '>' + renderMarkdownTableCells(raw, options) + '</' + tag + '>';
   const image = options.reader && raw.match(/!\[([^\]]*)\]\(<?([^)\s>]+)/), imagePath = image && resolveDocLinkPath(image[2]);
   return '<' + tag + ' class="markdown-line body' + (/^\s*\|/.test(raw) || !options.reader && /!\[/.test(raw) ? " table" : "") + '"' + attrs + '>' + renderMarkdownInline(raw, options) + (imagePath ? '<img class="markdown-image" data-md-image="' + escapeHtml(imagePath) + '" alt="' + escapeHtml(image[1]) + '">' : "") + '</' + tag + '>';
+}
+
+// C1-L3: each cell keeps its pipe (.md-pipe) so the line's text stays the source.
+function renderMarkdownTableCells(raw, options) {
+  const cuts = [];
+  let code = false;
+  for (let at = 0; at < raw.length; at += 1) {
+    if (raw[at] === "\x60") code = !code;
+    else if (raw[at] === "|" && !code && raw[at - 1] !== "\\") cuts.push(at);
+  }
+  const lead = raw.slice(0, cuts[0]), tail = raw.slice(cuts[cuts.length - 1] + 1);
+  const closed = cuts.length > 1 && !tail.trim();
+  const pipe = '<span class="md-pipe">|</span>';
+  const ends = closed ? cuts.slice(0, -1) : cuts;
+  return ends.map((cut, at) => '<span class="md-cell">' + (at ? '' : escapeHtml(lead)) + pipe
+    + renderMarkdownInline(raw.slice(cut + 1, at + 1 < ends.length ? ends[at + 1] : closed ? cuts[cuts.length - 1] : raw.length), options)
+    + (closed && at === ends.length - 1 ? pipe + escapeHtml(tail) : '') + '</span>').join("");
 }
 
 function renderMarkdownInline(value, options = {}) {
@@ -23257,7 +23296,8 @@ function renderMarkdownPlainInline(value, options = {}) {
       if (options.interactiveLinks && docLinkAttrs) return prefix + '<a href="#" class="markdown-path"' + docLinkAttrs + '>' + rawPath + '</a>';
       return prefix + '<span class="markdown-path"' + docLinkAttrs + '>' + rawPath + '</span>';
     }).replace(/\*\*(?=\S)(.*?\S)\*\*/g, "<strong>" + mdSign("**") + "$1" + mdSign("**") + "</strong>")
-      .replace(/(^|[^*\w/])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![*\w])/g, "$1<em>" + mdSign("*") + "$2" + mdSign("*") + "</em>");
+      .replace(/(^|[^*\w/])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![*\w])/g, "$1<em>" + mdSign("*") + "$2" + mdSign("*") + "</em>")
+      .replace(/&lt;((?:https?|mailto):\S*?)&gt;/g, mdSign("&lt;") + "$1" + mdSign("&gt;"));
   }).join("");
 }
 

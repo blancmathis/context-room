@@ -101,7 +101,7 @@ export function createReviewScreen(app) {
       ? '<button class="file-action external-choice bulk" type="button" data-external-review-jump="first" title="Jump to the first change still to review">First change</button>'
       : "";
     return '<div class="file-actions external-review-actions" aria-label="Review file changes">' +
-      '<div class="external-change-stats" title="' + escapeHtml(source + ": " + (change.path || "This file")) + '"><span class="pending">' + left + '</span><span class="add">+' + summary.additions + '</span><span class="del">-' + summary.deletions + '</span></div>' +
+      '<div class="external-change-stats" title="' + escapeHtml(source + ": " + (change.path || "This file")) + '"><span class="pending">' + left + '</span><span class="add">+' + summary.additions + '</span><span class="del"' + (summary.deletions ? '' : ' hidden') + '>-' + summary.deletions + '</span></div>' +
       jump + fileItems +
     '</div>';
   }
