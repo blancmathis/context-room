@@ -14,6 +14,7 @@ export async function decideDocReview(app) {
     await app.api(...requests.baseline);
     await app.api(...requests.review);
     state.reviewHistoryStale = true;
+    app.noteReviewsDecided(state.activeProjectLocationId, [path]);
     state.docqa = await app.api("/api/docqa");
     app.renderFiles({ force: true });
     if (state.selected !== path) return;

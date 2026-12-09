@@ -136,3 +136,52 @@ test("@daily P1-4: Reject on an accepted doc changed by an agent, opened by URL,
     await hub.close();
   }
 });
+
+// P1-14, F6: the Hub answers late on purpose; the page must not wait for it.
+async function slowHub(page, ms = 6000) {
+  await page.route(/\/api\/context-hub(\/(review-queue|refresh|attention))?(\?|$)/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    await route.continue().catch(() => {});
+  });
+}
+
+test("@daily P1-14: after the last decision of the flow, the project says Nothing to review at once", async ({ page }) => {
+  const hub = await freshProjectHub();
+  try {
+    await page.goto(hub.origin + "/?hub=1");
+    await page.locator('a[href*="' + hub.id + '"]').first().click();
+    await expect(page.locator("#projectPageHead .pp-count")).toHaveText("2 to review", { timeout: 30_000 });
+    await page.getByRole("button", { name: /README\.md Review/ }).first().click();
+    const card = page.locator("#reviewFlowBar");
+    await expect(card).toContainText("1 of 2", { timeout: 15_000 });
+    await expect(card.locator('[data-review-flow="accept"]')).toBeVisible();
+    await slowHub(page);
+    await page.keyboard.press("a");
+    await expect(card).toContainText("2 of 2", { timeout: 15_000 });
+    await expect(card.locator('[data-review-flow="accept"]')).toBeVisible();
+    await page.keyboard.press("a");
+    await expect(page.locator("#projectPageHead .pp-count")).toHaveText("Nothing to review", { timeout: 4_000 });
+    await expect.poll(() => buildDocQaReport(hub.folder).queue.length, { timeout: 15_000 }).toBe(0);
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily F6: after Trust, the count and the banner follow at once", async ({ page }) => {
+  const hub = await freshProjectHub();
+  try {
+    await page.goto(hub.origin + "/?hub=1");
+    await page.locator('a[href*="' + hub.id + '"]').first().click();
+    await expect(page.locator("#projectPageHead .pp-count")).toHaveText("2 to review", { timeout: 30_000 });
+    await page.locator("[data-pp-trust]").first().click();
+    const ask = page.getByRole("dialog");
+    await expect(ask.getByRole("button", { name: "Trust 2 files" })).toBeVisible({ timeout: 15_000 });
+    await slowHub(page);
+    await ask.getByRole("button", { name: "Trust 2 files" }).click();
+    await expect(page.locator("#projectPageHead .pp-count")).toHaveText("Nothing to review", { timeout: 4_000 });
+    await expect(page.locator("[data-pp-trust]")).toBeHidden({ timeout: 4_000 });
+    await expect(page.getByRole("button", { name: /README\.md Review/ })).toHaveCount(0, { timeout: 4_000 });
+  } finally {
+    await hub.close();
+  }
+});

@@ -2,7 +2,7 @@
 // Loaded on demand by the banner of the project page, by ⋯ and by a new project. Only a person presses Trust.
 
 /* global state, IS_HOSTED_CONTEXT_ROOM, setStatus, api, showConfirmDialog, settleReviewFlowSavesBeforeBulkReview,
-   refreshReviewCachesAfterBulkReview, refreshContextHubReviewQueueAfterUndo, syncProjectPage */
+   refreshReviewCachesAfterBulkReview, refreshContextHubReviewQueueAfterUndo, noteReviewsDecided */
 
 const SCOPE = "Shorten Documents to review in Settings, or review the files one by one.";
 // Why one trust leaves a file out: the reason the server gives for each file.
@@ -75,14 +75,14 @@ export async function showTrustCurrentVersionsDialog(projectId, projectTitle = "
       state.reviewHistoryStale = true;
       setStatus("Trusted " + count + " current version" + plural + " · undo from Recent decisions");
       // A large Hub rescans for seconds: the page follows the trust now.
-      const hub = state.contextHub || {}, trusted = new Set(preview.items.map((item) => item.path));
+      const hub = state.contextHub || {};
       for (const project of hub.projects || []) {
         const places = [project, ...project.worktrees || []];
         if (!places.some((place) => place.id === projectId)) continue;
         for (const place of places) if (place === project || place.id === projectId) Object.assign(place, { trustOffered: false, localReviewCount: Math.max(0, Number(place.localReviewCount || 0) - count) });
       }
-      hub.items = hub.items?.filter((item) => item.projectId !== projectId || !trusted.has(item.path));
-      syncProjectPage();
+      // T-c1 F6: the rows of the trusted files leave the page too (the count is already taken above).
+      noteReviewsDecided(projectId, preview.items.map((item) => item.path), true);
       refreshReviewCachesAfterBulkReview(projectId);
       await refreshContextHubReviewQueueAfterUndo();
     },

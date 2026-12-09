@@ -6231,12 +6231,22 @@ function contextHubProjectUnavailableReason(project) {
   return project?.unavailableReason || (project?.mode === "shared" ? "Shared without local folder" : "folder unavailable");
 }
 
+// T-c1 F12, P1-8: one number and one word for a project, everywhere: its files and its proposals together.
+function projectToReviewCount(project) {
+  const key = project?.projectKey;
+  return Number(project?.localReviewCount || 0) + Number(project?.sharedProposalCount || 0)
+    + (state.contextHub?.items || []).filter((item) => (item.type === "local-proposal" || item.type === "local-asset") && contextHubProjectForItem(item)?.projectKey === key).length;
+}
+
 function contextHubProjectAttentionLabel(project) {
   if (contextHubProjectSharedRecovery(project)) return "Recovery required";
   const reviewCount = Number(project?.localReviewCount || 0);
   const proposalCount = Number(project?.sharedProposalCount || 0);
-  const work = [
-    reviewCount ? reviewCount + " review" + (reviewCount === 1 ? "" : "s") : "",
+  // Where the local files are not known (unavailable, not inspected), only the proposals are said.
+  const known = project?.mode !== "shared" && project?.available !== false && contextHubLocalReviewsConfirmed(project);
+  const all = known ? projectToReviewCount(project) : 0;
+  const work = known ? (all ? [all + " to review"] : []) : [
+    reviewCount ? reviewCount + " to review" : "",
     proposalCount ? proposalCount + " proposal" + (proposalCount === 1 ? "" : "s") : "",
   ].filter(Boolean);
   if (project?.mode === "shared") {
@@ -7816,6 +7826,7 @@ async function decideReviewFlow(action) {
     const decision = reviewFlowDecisionFor(item, status, quickExternalAccept ? change : null);
     if (quickExternalAccept) resetExternalChangeState({ discardReview: true });
     flow.results[item.id] = "saving";
+    if (status === "verified") noteReviewsDecided(item.projectId, [item.path]);
     flow.last = { path: item.path, result: status === "verified" ? "accepted" : "changes" };
     flow.index += 1;
     // Leaving the project reloads the page: that open waits for the saves
@@ -8035,6 +8046,8 @@ function settleReviewFlowDecision(record, failure) {
   const flow = currentReviewFlow();
   if (!flow || (record.flowStartedAt && flow.startedAt !== record.flowStartedAt) || !(record.itemId in (flow.results || {}))) return false;
   if (failure) {
+    // The file is still to review: the next snapshot lists it again.
+    decidedReviews.delete((record.projectId || state.activeProjectLocationId) + " > " + record.path);
     flow.results[record.itemId] = "failed";
     const item = flow.items.find((entry) => entry.id === record.itemId);
     const project = new Set(flow.items.map((entry) => entry.projectId)).size > 1 ? item?.projectTitle || "" : "";
@@ -8109,6 +8122,7 @@ function scheduleReviewFlowSavesSettled() {
 // Other decision paths end in applyReviewDecision; the flow moves on once the caller has finished.
 // status: verified, needs_changes, rejected (the accepted text is back) or removed (a new file was rejected).
 function noteReviewFlowDecision(path, status, backup) {
+  if (status !== "needs_changes") noteReviewsDecided(state.activeProjectLocationId, [path]);
   const flow = currentReviewFlow();
   const item = flow && !flow.done ? flow.items[flow.index] : null;
   const result = { verified: "accepted", needs_changes: "changes", rejected: "rejected", removed: "rejected" }[status];
@@ -8965,14 +8979,12 @@ function renderContextHubProjectPicker() {
             + '<span class="context-hub-project-picker-option-meta">' + totalProjects + ' total' + (selected ? ' <span class="context-hub-project-picker-option-check" aria-hidden="true">✓</span>' : "") + '</span>'
             + '</button>';
         }
-        const reviewCount = Number(project.localReviewCount || 0);
-        const proposalCount = Number(project.sharedProposalCount || 0);
+        const toReview = projectToReviewCount(project);
         const meta = [
           project.current ? "current" : "",
           !contextHubLocalReviewsConfirmed(project) || project.available === false
             ? contextHubProjectAttentionLabel(project)
-            : reviewCount ? reviewCount + " review" + (reviewCount === 1 ? "" : "s") : "",
-          proposalCount ? proposalCount + " proposal" + (proposalCount === 1 ? "" : "s") : "",
+            : toReview ? toReview + " to review" : "",
         ].filter(Boolean).join(" · ") || "no pending review";
         return '<button id="contextHubProjectPickerOption-' + index + '" class="context-hub-project-picker-option" type="button" role="option" aria-selected="' + String(selected) + '" data-active="' + String(active) + '" data-context-hub-project-picker-choice="' + escapeHtml(project.projectKey) + '" data-context-hub-project-picker-index="' + index + '"' + (state.sharedContextBusy ? ' disabled' : '') + '>'
           + '<span class="context-hub-project-picker-option-main"><span class="context-hub-project-picker-option-title"><strong>' + escapeHtml(project.title || project.id) + '</strong>' + contextHubProjectSourceBadges(project) + '</span><span class="context-hub-project-picker-option-location" title="' + escapeHtml(contextHubProjectPickerLocation(project)) + '">' + escapeHtml(contextHubProjectPickerLocation(project)) + '</span></span>'
@@ -14341,16 +14353,48 @@ function contextHubSnapshotRequestIsCurrent(ticket) {
   );
 }
 
+// T-c1 P1-14, F6: a decision counts at once. The Hub can still answer with a snapshot from before it:
+// for 15 s the decided files are taken out of that snapshot and, unless counted is set, out of its counts.
+const decidedReviews = new Map();
+function noteReviewsDecided(projectId, paths, counted = false) {
+  if (!projectId) return;
+  for (const path of paths) decidedReviews.set(projectId + " > " + path, Date.now() + 15000);
+  withoutDecidedReviews(state.contextHub, counted);
+  syncProjectPage();
+}
+function withoutDecidedReviews(hub, counted = false) {
+  const now = Date.now();
+  for (const [key, until] of decidedReviews) if (until < now) decidedReviews.delete(key);
+  if (!hub?.items || !decidedReviews.size) return hub;
+  const gone = new Map();
+  hub.items = hub.items.flatMap((item) => {
+    if (!item.reviews?.length) return [item];
+    const reviews = item.reviews.filter((review) => {
+      const place = review.worktreeId || item.projectId;
+      if (!decidedReviews.has(place + " > " + review.path)) return true;
+      gone.set(place, (gone.get(place) || 0) + 1);
+      return false;
+    });
+    return reviews.length === item.reviews.length ? [item] : reviews.length ? [{ ...item, reviews, files: reviews.map((review) => review.path), fileCount: reviews.length }] : [];
+  });
+  if (!counted) for (const [place, count] of gone) for (const project of hub.projects || []) {
+    const places = [project, ...project.worktrees || []];
+    if (!places.some((entry) => entry.id === place)) continue;
+    for (const entry of places) if (entry === project || entry.id === place) entry.localReviewCount = Math.max(0, Number(entry.localReviewCount || 0) - count);
+  }
+  return hub;
+}
+
 function applyContextHubSnapshot(catalog, ticket) {
   if (!contextHubSnapshotRequestIsCurrent(ticket)) return false;
-  state.contextHub = sanitizeHostedHubCatalog(catalog);
+  state.contextHub = withoutDecidedReviews(sanitizeHostedHubCatalog(catalog));
   return true;
 }
 
 function applyContextHubMutationCatalog(catalog) {
   if (!catalog) return state.contextHub;
   state.contextHubMutationGeneration += 1;
-  state.contextHub = sanitizeHostedHubCatalog(catalog);
+  state.contextHub = withoutDecidedReviews(sanitizeHostedHubCatalog(catalog));
   state.contextHubReviewQueueReady = true;
   return state.contextHub;
 }
@@ -22070,7 +22114,7 @@ function docReviewBannerMarkup(path, diff) {
 }
 function decideDocReview() {
   return import("/assets/ui/review-banner.mjs")
-    .then((module) => module.decideDocReview({ state, api, setStatus, reviewFlowDecisionFor, reviewFlowDecisionRequests, selectFile, renderFiles }))
+    .then((module) => module.decideDocReview({ state, api, setStatus, reviewFlowDecisionFor, reviewFlowDecisionRequests, selectFile, renderFiles, noteReviewsDecided }))
     .catch((error) => setStatus(error.message));
 }
 function docTapEditable() {
