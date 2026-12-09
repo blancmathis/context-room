@@ -7467,7 +7467,9 @@ test("rendered app supports selectable file themes and colored markdown reading"
   assert.match(html, /\.file-title\.unsaved::after \{ content: " ●";/);
   assert.match(html, /el\("saveSettings"\)\?\.addEventListener\("click", \(\) => saveSettings\(\)\.catch\(\(error\) => setStatus\(error\.message\)\)\)/);
   assert.doesNotMatch(html, /function autoOpenGitDiffEnabled\(\)|function collapsedByGitDiffPreference\(diff\)/);
-  assert.match(html, /function docReviewBannerMarkup\(path, diff\)[\s\S]{0,800}data-doc-review="accept">Accept<\/button><button type="button" data-doc-review="reject">Reject<\/button>/);
+  // T-c1 P1-6: the card at the bottom decides a doc opened alone; the banner is only a mark (line numbers).
+  assert.match(html, /function docReviewBannerMarkup\(path, diff\)[\s\S]{0,400}'<i data-doc-review-banner hidden><\/i>'/);
+  assert.doesNotMatch(html, /data-doc-review="(accept|reject)"/);
   assert.match(html, /import\("\/assets\/ui\/review-banner\.mjs"\)/);
   assert.match(html, /showHiddenFiles:\s*el\("showHiddenFiles"\)\?\.checked !== false/);
   assert.match(html, /const sounds = \{[\s\S]*enabled:\s*el\("interfaceSoundsEnabled"\)\?\.checked !== false/);
@@ -8866,7 +8868,7 @@ test("disk changes stay pending for review instead of silently reloading the ope
   assert.match(reviewSource, /data-external-block-id/);
   assert.match(reviewSource, /data-external-review-jump="first"/);
   assert.match(reviewSource, />OK<\/button>/);
-  assert.match(reviewSource, />x<\/button>/);
+  assert.match(reviewSource, />✕<\/button>/);
   assert.match(reviewSource, />First change<\/button>/);
   // One place decides a whole file: the card at the bottom. No « Accept all / Reject all » at the top.
   assert.doesNotMatch(html + reviewSource, /data-external-review-all|Accept all|Reject all/);

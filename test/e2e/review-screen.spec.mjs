@@ -110,7 +110,7 @@ test('@daily Reject on a new file asks first; Cancel keeps it, Remove removes it
   try {
     await openReview(page, f, NEW_FILE, 'docs/New.md');
     const bar = page.locator('#reviewFlowBar');
-    await expect(bar).toContainText('This file is new · Accept keeps it. Reject removes it.');
+    await expect(bar).toContainText('This file is new · Accept or reject, then edit.');
     const reject = bar.locator('[data-review-flow="reject"]');
     await reject.click();
     const dialog = page.getByRole('dialog', { name: 'Remove New.md?' });

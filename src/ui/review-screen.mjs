@@ -20,6 +20,9 @@ html[data-reading-size] .external-review-doc.review-rendered { font-size: var(--
 .review-flow-bar[hidden] { display: none; }
 .review-flow-where { font-size: 13px; }
 .review-flow-why, .review-flow-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.review-flow-help { display: inline-block; margin-left: 6px; }
+.review-flow-help summary { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 50%; list-style: none; cursor: pointer; }
+.review-flow-help summary::-webkit-details-marker { display: none; }
 .review-flow-note { color: var(--text); }
 .review-flow-failures summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
 .review-flow-failures ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
@@ -30,9 +33,7 @@ html[data-reading-size] .external-review-doc.review-rendered { font-size: var(--
 .review-flow-busy { color: var(--muted); font-size: 12px; }
 body:has(.review-flow-bar:not([hidden])) .review-workspace { box-sizing: border-box; padding-bottom: var(--review-card-space, 160px); }
 body:has(.review-flow-bar:not([hidden])) :is(.external-review-doc, #docReader) { padding-bottom: 24px; }
-/* In a flow the card decides: the banner keeps its sentence, not a second pair of buttons. */
-body:has(.review-flow-bar:not([hidden]) [data-review-flow="accept"]) [data-doc-review-banner] button { display: none; }
-@media (pointer: coarse) { .external-review-block-controls .external-choice { min-width: 44px; min-height: 44px; } }
+@media (pointer: coarse) { :is(.external-review-block-controls .external-choice, .review-flow-help summary) { min-width: 44px; min-height: 44px; } }
 @media (max-width: 639px) {
   .external-review-doc.review-rendered { font-size: 16px; }
   .review-rendered .external-review-block.change { grid-template-columns: minmax(0, 1fr); }
@@ -40,7 +41,6 @@ body:has(.review-flow-bar:not([hidden]) [data-review-flow="accept"]) [data-doc-r
   .external-review-block-controls .external-choice { min-width: 44px; min-height: 44px; }
   .review-rendered .external-review-line::before { left: -1.05em; }
   .review-flow-bar { bottom: 8px; padding: 10px 12px; }
-  .review-flow-why { display: none; }
   .review-flow-actions kbd { display: none; }
 }
 `;
@@ -58,8 +58,6 @@ const DECIDED = {
 const REJECT_HINT = {
   diff: "Reject the whole file: it goes back to its accepted text",
   new: "Reject this new file: it is removed",
-  first: "Reject: the file needs changes. The file itself is not modified",
-  version: "Reject this version of the file",
 };
 
 function fileName(path) {
@@ -140,7 +138,7 @@ export function createReviewScreen(app) {
       app.renderExternalReviewRows(block.rows, { finalLineStart: options.finalLineStart }) +
       '<div class="external-review-block-controls" role="group" aria-label="Review this change">' +
         '<button class="file-action primary external-choice icon" type="button" data-external-block-decision="accept" data-external-block-id="' + id + '" title="Accept this change" aria-label="Accept this change">OK</button>' +
-        '<button class="file-action danger-action external-choice icon" type="button" data-external-block-decision="reject" data-external-block-id="' + id + '" title="Reject this change" aria-label="Reject this change">x</button>' +
+        '<button class="file-action danger-action external-choice icon" type="button" data-external-block-decision="reject" data-external-block-id="' + id + '" title="Reject this change" aria-label="Reject this change">✕</button>' +
       '</div>' +
     '</div>';
   }
@@ -156,38 +154,39 @@ export function createReviewScreen(app) {
   // The card at the bottom. In a flow: where we are, why, the last decision, then the choices.
   // Outside a flow (a file opened alone with changes): Accept and Reject only.
   // Order: the decision first and always at the same place, the navigation after it.
-  function flowBar({ flow = null, item = null, lever = null, why = "", changed = false, accept = false, reject = "" }) {
+  function flowBar({ flow = null, item = null, lever = null, why = "", changed = false, state = "", asking = false, accept = false, reject = "" }) {
     const busy = Boolean(flow?.busy);
     const disabled = busy ? " disabled" : "";
     const result = item ? flow.results[item.id] : "";
     const decided = DECIDED[result] || "";
     const saving = result === "saving";
     const button = (action, label, key, hint, className) => '<button type="button"' + (className ? ' class="' + className + '"' : "") + ' data-review-flow="' + action + '"'
-      + (hint ? ' title="' + escapeHtml(hint) + '"' : "") + disabled + '>' + label + (key && item ? ' <kbd>' + key + '</kbd>' : "") + '</button>';
+      + (hint ? ' title="' + escapeHtml(hint) + '"' : "") + disabled + '>' + label + (key ? ' <kbd>' + key + '</kbd>' : "") + '</button>';
+    // F7 (T-c1): while « Remove X? » waits, nothing is saving.
+    const status = asking ? '<span class="review-flow-busy" role="status">Waiting for your answer</span>' : busy ? '<span class="review-flow-busy" role="status">Saving…</span>' : "";
+    const later = (next) => button("later", next ? "Next" : "Later", "L", next ? "Go to the next file" : "Decide later: the file stays in To review", "");
     const acceptButton = !saving && accept ? button("accept", "Accept", "A", "Accept: agents get this version", "primary") : "";
     const rejectButton = !saving && reject ? button("reject", "Reject", "R", REJECT_HINT[reject] || REJECT_HINT.version, "") : "";
+    // A file opened alone (tree, URL, reload): the same card, with what the file is and how to edit it (F9).
     if (!item) {
-      const fresh = reject === "new";
-      return '<div class="review-flow-where"><strong>' + (fresh ? "This file is new" : "This file changed") + '</strong> · Accept keeps ' + (fresh ? "it." : "the new text.")
-        + (fresh ? " Reject removes it." : reject ? " Reject brings back the accepted text." : "") + '</div>'
-        + '<div class="review-flow-actions">' + acceptButton + rejectButton
-        + (acceptButton || rejectButton ? "" : '<span class="review-flow-busy" role="status">Saving…</span>') + '</div>';
+      return '<div class="review-flow-where"><strong>' + escapeHtml(state) + '</strong> · ' + (reject ? "Accept or reject, then edit." : "Accept, then edit.") + '</div>'
+        + '<div class="review-flow-actions">' + acceptButton + rejectButton + later(false) + '<span class="review-flow-gap"></span>' + status + '</div>';
     }
     const last = flow.last && flow.last.path !== item.path ? lastDecisionText(flow.last) : "";
     return '<div class="review-flow-where"><strong>' + (flow.index + 1) + ' of ' + flow.items.length + '</strong> · '
-        + escapeHtml(item.projectTitle || "Project") + ' · ' + escapeHtml(lever.label) + '</div>'
+        + escapeHtml(item.projectTitle || "Project") + ' · ' + escapeHtml(lever.label) + (state ? ' · ' + escapeHtml(state) : "")
+        // P2-7 (T-c1): the same « Why… Effect… » for each file waits behind « ? ».
+        + '<details class="review-flow-help"><summary aria-label="Why review this file">?</summary><p class="review-flow-why"><strong>Why</strong> ' + escapeHtml(why) + ' <strong>Effect</strong> ' + escapeHtml(lever.effect) + '</p></details></div>'
       + (last ? '<p class="review-flow-note review-flow-last" role="status">' + escapeHtml(last) + '</p>' : "")
-      + '<p class="review-flow-why"><strong>Why</strong> ' + escapeHtml(why) + ' <strong>Effect</strong> ' + escapeHtml(lever.effect) + '</p>'
       + (changed ? '<p class="review-flow-note">Changed since this review started. You decide on the version shown.</p>' : "")
       + (decided ? '<p class="review-flow-note review-flow-decided" role="status"><strong>Decided</strong> ' + escapeHtml(decided) + (acceptButton || rejectButton ? " Decide again to change it." : "") + '</p>' : "")
       + failuresMarkup(flow.failures || [])
       + '<div class="review-flow-actions">' + acceptButton + rejectButton
-      + button("later", decided ? "Next" : "Later", "L", decided ? "Go to the next file" : "Decide later: the file stays in To review", "")
+      + later(decided)
       + '<span class="review-flow-gap"></span>'
       + (flow.index > 0 ? button("previous", "Previous", "P", "Go back to the file before", "quiet-button") : "")
       + button("stop", "Stop", "", "Stop this review: your decisions are kept", "quiet-button")
-      + (busy ? '<span class="review-flow-busy" role="status">Saving…</span>' : "")
-      + '</div>';
+      + status + '</div>';
   }
 
   // Lot I: the reading area ends above the card.
