@@ -134,8 +134,8 @@ test("@layout the Projects list gives the row to the name, shows the count alone
     // A local project: the whole name shows; on the right the count alone, and the state is read aloud and in the hover title.
     const row = list.locator(".global-project-row", { hasText: "Field Notes" });
     await expect(row.locator(".global-project-row-side b")).toHaveText(/^\d+$/);
-    await expect(row.locator(".global-project-row-side .sr-only")).toHaveText(/\d+ reviews?/);
-    await expect(row).toHaveAttribute("title", /Field Notes · \d+ reviews?$/);
+    await expect(row.locator(".global-project-row-side .sr-only")).toHaveText(/^\d+ to review$/);
+    await expect(row).toHaveAttribute("title", /Field Notes · \d+ to review$/);
     await expect(row.locator(".context-hub-source")).toHaveCount(0);
     expect(await row.locator("strong").evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     // The group opens on a press and stays open through a redraw.
