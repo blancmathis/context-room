@@ -3,7 +3,7 @@
 
 const CSS = `
 .external-choice { border-radius: 999px; font: 700 13px/1 Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: 0; }
-.external-choice.bulk { padding: 5px 10px; font-size: 11px; }
+.external-choice.bulk { padding: 5px 10px; font-size: var(--fs); }
 .external-review-doc.review-rendered { font: 17px/1.7 system-ui, sans-serif; white-space: normal; }
 html[data-reading-size] .external-review-doc.review-rendered { font-size: var(--reader-size, 15px); }
 .review-rendered .markdown-line:not(.table, .code, .fence) { max-width: 62ch; }
@@ -26,7 +26,7 @@ html[data-reading-size] .external-review-doc.review-rendered { font-size: var(--
 .review-flow-note { color: var(--text); }
 .review-flow-failures summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
 .review-flow-failures ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
-.review-flow-actions kbd { margin-left: 6px; font-size: 11px; color: var(--muted); }
+.review-flow-actions kbd { margin-left: 6px; font-size: var(--fs); color: var(--muted); }
 .review-flow-actions .primary kbd { color: inherit; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; }
 .review-flow-gap { flex: 1 1 auto; }
 .review-flow-bar .review-flow-actions button { min-height: 48px; }
