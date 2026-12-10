@@ -524,13 +524,14 @@ test('a README reads as clean text with its image; line numbers only in review',
       const rows = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
       return {
         numbers: [...node.querySelectorAll('.markdown-line')].map((line) => getComputedStyle(line, '::before').content).filter((content) => !['none', 'normal'].includes(content)),
-        prose: getComputedStyle(prose).fontFamily, table: getComputedStyle(node.querySelector('.markdown-line.table')).fontFamily,
+        prose: getComputedStyle(prose).fontFamily, table: [...node.querySelectorAll('.markdown-table > .markdown-line.table')].map((row) => getComputedStyle(row).display === 'none' ? ['none'] : [getComputedStyle(row).display, ...[...row.querySelectorAll('.md-cell')].map((cell) => getComputedStyle(cell).display + ' ' + cell.innerText.trim())]),
         perLine: prose.textContent.length / rows, rows,
       };
     });
     expect(look.numbers).toEqual([]);
     expect(look.prose).not.toMatch(/mono/i);
-    expect(look.table).toMatch(/mono/i);
+    // T-c1 P1-7: a table reads as a grid (rows and cells; the |---| row and the pipes are not shown), not as monospace source.
+    expect(look.table).toEqual([['table-row', 'table-cell Name', 'table-cell Role'], ['none']]);
     test.info().annotations.push({ type: 'characters per line', description: String(Math.round(look.perLine)) });
     // The measure aims at 68-72 characters; system fonts differ by platform, so the check is wider. Phones are narrower.
     if ((page.viewportSize()?.width || 1280) >= 1000) { expect(look.perLine).toBeGreaterThan(58); expect(look.perLine).toBeLessThan(84); }
