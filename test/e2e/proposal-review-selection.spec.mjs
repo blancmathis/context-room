@@ -837,8 +837,10 @@ test("@smoke review filters and stale snapshots never masquerade as an all-clear
       freshness: { generatedAt: new Date().toISOString(), ageMs: 0, fresh: true, refreshing: false },
     };
     state.contextHubReviewQueueReady = true;
-    state.sharedProposalProject = emptyProject.projectKey;
-    state.contextHubSource = "all";
+    // T-c1 L4: a project page is not a filter (what waits in another project is not « still pending » there).
+    // The source filter is one: « Local » hides the only pending review, a Shared one.
+    state.sharedProposalProject = "";
+    state.contextHubSource = "local";
     state.sharedProposalSearch = "";
     renderContextRoomGlobalReviewQueue();
     const result = {
@@ -846,7 +848,7 @@ test("@smoke review filters and stale snapshots never masquerade as an all-clear
       allClear: Boolean(document.querySelector(".review-all-clear")),
       queueText: document.querySelector("#reviewQueue")?.textContent || "",
     };
-    state.sharedProposalProject = "";
+    state.contextHubSource = "all";
     renderContextRoomGlobalReviewQueue();
     result.pendingVisible = Boolean([...document.querySelectorAll("[data-context-room-review-entry]")]
       .find((entry) => entry.getAttribute("data-context-room-review-entry") === pending.id));

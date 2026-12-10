@@ -91,7 +91,7 @@ test('a huge page skips the quadratic table and still marks the middle', () => {
 test('the module is served and loaded on demand from the main script', () => {
   assert.equal(NOTEBOOK_WEB_ASSETS.get('/assets/ui/html-review.mjs')?.file, 'ui/html-review.mjs');
   const app = fs.readFileSync(new URL('../src/ui/app.mjs', import.meta.url), 'utf8');
-  assert.match(app, /import\("\/assets\/ui\/html-review\.mjs"\)/);
+  assert.match(app, /importUi\("\/assets\/ui\/html-review\.mjs"\)/);
   assert.match(app, /module\.mount\(htmlReview, externalChange\)/);
   // The module uses the app's own helpers (globals of its classic script).
   for (const name of ['externalReviewBaseContent', 'sanitizedHtmlPreviewDocument', 'wireHtmlPreviewNavigation']) assert.match(app, new RegExp('\\nfunction ' + name + '\\('));

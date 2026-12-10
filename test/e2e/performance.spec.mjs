@@ -131,7 +131,9 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   // 8 800 -> 8 900 on 2026-11-29: « Checking… » until the project's count is known (A-bugs n° 6): 8 792.
   // 2026-11-30 (lot T): the markup of one level left for project-levels.mjs; with « All docs » in the header and
   // Retry after a failed read the page is at 8 534. The limit stays.
-  expect(zlib.brotliCompressSync(projectPage.body).length).toBeLessThan(8_900);
+  // 8 900 -> 9 000 on 2026-12-10 (T-c1 L4): 8 793 before; the hook of the « Folder not found » page (its own module,
+  // below) and the loader that asks a failed module once more (F16) bring it to 8 880.
+  expect(zlib.brotliCompressSync(projectPage.body).length).toBeLessThan(9_000);
   // The Markdown editor core (undo, pointer selection, caret, find) moved out of the main script in R7 and loads with
   // the first Markdown doc: 4 333 on 2026-11-13 (the main script lost 3 282), limit +10 %.
   // R2 (tap to edit, autosave) adds the tap-to-caret mapping: ~4 830, limit raised to 5 400.
@@ -220,6 +222,14 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   }).on("error", reject));
   expect(watchRemovals.status).toBe(200);
   expect(zlib.brotliCompressSync(watchRemovals.body).length).toBeLessThan(1_650);
+  // T-c1 L4 (2026-12-10): the page of a project whose folder is gone loads only for such a project: 1 201, limit +10 %.
+  const projectGone = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/project-gone.mjs", samples[0].jsUrls[0]), (response) => {
+    const chunks = [];
+    response.on("data", (chunk) => chunks.push(chunk));
+    response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
+  }).on("error", reject));
+  expect(projectGone.status).toBe(200);
+  expect(zlib.brotliCompressSync(projectGone.body).length).toBeLessThan(1_320);
   // Lot T (2026-11-30): the markup of one level of « What agents load » loads when the panel opens: 902, limit +10 %.
   const projectLevels = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/project-levels.mjs", samples[0].jsUrls[0]), (response) => {
     const chunks = [];

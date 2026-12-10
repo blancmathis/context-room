@@ -104,12 +104,12 @@ const ICONS = {
 };
 ICONS.all = ICONS.folder;
 
-/* global state, el, escapeHtml, api, setStatus, projectToReviewCount, renderGlobalProjectExplorer, renderContextHealth, openContextHubProject,
+/* global importUi, state, el, escapeHtml, api, setStatus, projectToReviewCount, renderGlobalProjectExplorer, renderContextHealth, openContextHubProject,
    openGlobalProjectInspection, openContextHubProjectPicker, returnToGlobalContextHubHome, globalProjectSelectedWorktree,
    globalProjectExplorerPageKey, globalProjectExpandedFolderKey, loadGlobalProjectExplorerPage, isExplorerCollapsed,
    isExplorerDesktopViewport, setExplorerCollapsedFromUser, applyExplorerCollapsed, agentContextProvider, AGENT_PROVIDER_LABELS,
    contextHubReviewItems, contextHubProjectForItem, openGlobalProjectExplorer,
-   contextHubPrioritizedProjects */
+   contextHubPrioritizedProjects, contextHubFolderMissing */
 
 // A copy on an unmounted disk keeps its root but is not available: no request goes to it.
 const mounted = (worktree) => Boolean(worktree?.root) && worktree.available !== false;
@@ -138,6 +138,8 @@ export function createProjectPage() {
   let docCount = null;
   let moreView = null;
   // Order: docs, « To review », shortcuts.
+  // P1-18: a folder that is gone gets a notice only (project-gone.mjs).
+  let goneView = null;
   queue?.before(head, docsBox);
   queue?.after(tiles);
   // « What agents load »: the agent files of each level (global, root, subfolders) with their tokens, above the checks.
@@ -325,7 +327,7 @@ export function createProjectPage() {
       levels.set(key, null);
       const asked = generation;
       const keep = (data) => { if (asked === generation) levels.set(key, data); };
-      Promise.all([api('/api/context-hub/project-agents?projectId=' + encodeURIComponent(worktree.id) + '&provider=' + encodeURIComponent(provider)), import('/assets/ui/project-levels.mjs')])
+      Promise.all([api('/api/context-hub/project-agents?projectId=' + encodeURIComponent(worktree.id) + '&provider=' + encodeURIComponent(provider)), importUi('/assets/ui/project-levels.mjs')])
         .then(([data, module]) => { levelMarkup = module.levelMarkup; keep(data); }, (error) => keep({ error: error.message }))
         .finally(sync);
     }
@@ -344,7 +346,7 @@ export function createProjectPage() {
     const id = mounted(worktree) ? worktree.id : '';
     if (!toolsView) {
       if (!id) return;
-      toolsView = import('/assets/ui/skills-mcp.mjs').then((module) => module.createSkillsMcp(tiles, (filePath) => {
+      toolsView = importUi('/assets/ui/skills-mcp.mjs').then((module) => module.createSkillsMcp(tiles, (filePath) => {
         const now = currentProject();
         if (now) openFile(now, filePath);
       }, () => {
@@ -415,16 +417,23 @@ export function createProjectPage() {
       else back?.removeAttribute(name);
     }
     head.hidden = tiles.hidden = !project;
+    const gone = Boolean(project) && contextHubFolderMissing(project);
+    if (gone || goneView) (goneView ||= importUi('/assets/ui/project-gone.mjs').then((module) => module.createProjectGone(head, currentProject))).then((view) => view.show(), (error) => setStatus(error.message));
+    if (gone) {
+      head.querySelector('[data-pp-more]')?.remove();
+      setHead('<button class="secondary pp-back" type="button" data-pp-home>‹ To review</button><h2>' + escapeHtml(project.title || project.id) + '</h2>');
+      return;
+    }
     const toReview = reviewCount(project);
     band(project);
     syncLevels(project);
     syncTools(project);
-    if (project || docsView) (docsView ||= import('/assets/ui/project-docs.mjs').then((module) => module.createProjectDocs(docsBox, (filePath) => {
+    if (project || docsView) (docsView ||= importUi('/assets/ui/project-docs.mjs').then((module) => module.createProjectDocs(docsBox, (filePath) => {
       const now = currentProject();
       if (now) openFile(now, filePath);
     }, sync))).then((view) => { docCount = view.count; view.show(currentProject()); }, (error) => setStatus(error.message));
     // Trust, notebooks and ⋯ (R12) are their own module too.
-    if (project || moreView) (moreView ||= import('/assets/ui/project-more.mjs').then((module) => module.createProjectMore(head, docsBox))).then((view) => view.show(currentProject()), (error) => setStatus(error.message));
+    if (project || moreView) (moreView ||= importUi('/assets/ui/project-more.mjs').then((module) => module.createProjectMore(head, docsBox))).then((view) => view.show(currentProject()), (error) => setStatus(error.message));
     group();
     if (!project) {
       editing = false;
@@ -478,7 +487,7 @@ export function createProjectPage() {
   }
 
   function group() {
-    if (!reviewList) return;
+    if (!reviewList || reviewQueueRedrawHeld()) return;
     watcher.disconnect();
     for (const node of reviewList.querySelectorAll(':scope > .pp-group')) node.remove();
     const project = currentProject();
