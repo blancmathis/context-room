@@ -541,6 +541,10 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .explorer-context-actions[hidden] { display: none; }
     .explorer-context-actions.menu-actions { grid-template-columns: 1fr; }
     .explorer-context-actions.menu-actions button { text-align: left; }
+    .context-room-review-group { margin: 14px 0 4px; color: var(--muted); font-size: var(--fs); font-weight: 600; }
+    .explorer-context-order { display: flex; align-items: center; gap: 4px; }
+    .explorer-context-order > span { flex: 1; padding-left: 10px; color: var(--muted); font-size: var(--fs); }
+    .explorer-context-actions .explorer-context-order button { min-width: 44px; text-align: center; }
     .menu-sep { margin: 2px 4px; border: 0; border-top: 1px solid var(--line); }
     .explorer-context-close { position: absolute; top: 4px; right: 4px; min-width: 36px; min-height: 36px; font-size: 18px; }
     .explorer-context-close + .explorer-context-title { padding-right: 40px; }
@@ -1751,7 +1755,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .context-hub-project-picker-option-meta { align-self: center; color: var(--muted); font-size: var(--fs); line-height: 1.3; text-align: right; white-space: nowrap; }
     /* Lot I: a long reason (« Git folder moved: … ») wraps on two lines inside the row instead of pushing it out. */
     .context-hub-project-picker-option-meta[title] { max-width: 46ch; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .context-hub-project-picker-option-check { color: var(--accent); font-size: 14px; font-weight: 800; }
+    .context-hub-project-picker-option-check { color: var(--accent); font-weight: 700; }
     .context-hub-project-picker-empty { padding: 34px 20px; color: var(--muted); text-align: center; font-size: var(--fs); line-height: 1.5; }
     .context-hub-project-picker-footer { display: flex; justify-content: flex-end; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--panel-strong); }
     .context-hub-project-picker-manage { min-height: 32px; border: 0; border-radius: 7px; padding: 0 10px; background: transparent; color: var(--accent); cursor: pointer; font-size: var(--fs); font-weight: 780; }
@@ -6422,7 +6426,7 @@ function renderGlobalProjectExplorerPage(project, page, depth = 0, filter = "all
     const review = reviews.has(entry.path);
     const fresh = /^(\?\?|A)/.test(reviews.get(entry.path));
     return '<a class="global-project-tree-entry" href="' + escapeHtml(workspaceProjectHref(worktree?.id || project.id, entry.path)) + '" data-kind="file" data-global-project-file="' + escapeHtml(entry.path) + '" data-global-project-key="' + escapeHtml(project.projectKey) + '" style="padding-left:' + (25 + depth * 12) + 'px">'
-      + (review ? '<span class="tree-dot" role="img" aria-label="' + (fresh ? 'New, to review">○' : 'To review">●') : '<span aria-hidden="true">◇') + '</span><span class="global-project-tree-name" title="' + escapeHtml(entry.path) + '">' + escapeHtml(entry.name || entry.path) + '</span><span class="global-project-tree-meta">' + (entry.watchState ? "" : "Not watched") + '</span></a>';
+      + (review ? '<span class="tree-dot" role="img" title="' + (fresh ? 'New, to review" aria-label="New, to review">○' : 'Changed, to review" aria-label="To review">●') : entry.watchState ? '<span title="Watched, nothing to review" aria-hidden="true">◇' : '<span title="Not watched" aria-hidden="true">·') + '</span><span class="global-project-tree-name" title="' + escapeHtml(entry.path) + '">' + escapeHtml(entry.name || entry.path) + '</span><span class="global-project-tree-meta">' + (entry.watchState ? "" : "Not watched") + '</span></a>';
   }).join("");
   const more = page.nextCursor == null ? "" : '<button class="global-project-tree-entry" type="button" data-global-project-more="' + escapeHtml(page.nextCursor) + '" data-global-project-path="' + escapeHtml(page.directory || "") + '" data-global-project-query="' + escapeHtml(page.query || "") + '" data-global-project-key="' + escapeHtml(project.projectKey) + '" style="padding-left:' + (25 + depth * 12) + 'px"><span aria-hidden="true">＋</span><span class="global-project-tree-name">Load more</span><span class="global-project-tree-meta">' + Math.max(0, Number(page.total || 0) - (page.entries || []).length) + ' remaining</span></button>';
   return entries + more;
@@ -6744,13 +6748,13 @@ function renderGlobalProjectFolder(project) {
   const filter = state.globalProjectWatchFilters.get(project.projectKey) || "all";
   const markup = renderGlobalProjectExplorerPage(project, details, 0, filter);
   const visibleCount = (details.entries || []).filter((entry) => globalProjectExplorerEntryMatchesFilter(entry, filter)).length;
-  const locationContent = '<div class="global-project-folder-head"><details><summary class="global-project-watch-filter' + (filter === "all" ? "" : " active") + '" aria-label="Watch filter: ' + filter + '">⋯</summary><div class="global-project-watch-filters" aria-label="Project watch filter">'
+  const locationContent = '<div class="global-project-folder-head"><details><summary class="global-project-watch-filter' + (filter === "all" ? "" : " active") + '" aria-label="Watch filter: ' + filter + '" title="Show all files, watched files or files not watched">⋯</summary><div class="global-project-watch-filters" aria-label="Project watch filter">'
     + [
       ["all", "All"],
       ["watched", "Watched"],
       ["unwatched", "Not watched"],
     ].map(([value, label]) => '<button class="global-project-watch-filter' + (filter === value ? " active" : "") + '" type="button" aria-pressed="' + String(filter === value) + '" data-global-project-watch-filter="' + value + '">' + label + '</button>').join("")
-    + '</div></details><span class="global-project-tree-meta">' + visibleCount + (needle ? " results" : " at root") + '</span></div>'
+    + '</div></details><span class="global-project-tree-meta">' + visibleCount + (needle ? " results" : visibleCount === 1 ? " item" : " items") + '</span></div>'
     + '<div class="global-project-folder-tree">' + (markup || (needle && !IS_HOSTED_HUB
       ? '<div class="global-project-folder-state">No file name matches. <button class="file-action" type="button" data-goto-text-search="' + escapeHtml(needle) + '">Search the text with ⌘K</button></div>'
       : '<div class="global-project-folder-state">No files match this view.</div>')) + '</div>';
@@ -7054,10 +7058,12 @@ function renderGlobalExplorerContextMenu(x, y) {
       + (folderReviews.length ? '<button class="secondary" type="button" data-global-context-snooze-reviews>Snooze reviews… <span class="context-menu-count">' + folderReviews.length + '</span></button>' : '')
       + (project && (target.kind === "file" || target.kind === "folder") ? '<button class="secondary" type="button" data-global-context-pin>Pin to project page</button>' : '')
       + (target.kind === "project"
-        ? '<button class="secondary" type="button" data-global-context-priority="top">Move project to top</button>'
-          + '<button class="secondary" type="button" data-global-context-priority="up">Move project up</button>'
-          + '<button class="secondary" type="button" data-global-context-priority="down">Move project down</button>'
-          + '<button class="secondary" type="button" data-global-context-manage-priority>Manage project priority…</button>'
+        // T-c1 L6 (P2-12): the order of the projects is one row of the menu, not four entries.
+        ? '<div class="explorer-context-order" role="group" aria-label="Project order"><span aria-hidden="true">Order</span>'
+          + '<button class="secondary" type="button" data-global-context-priority="top" aria-label="Move project to top" title="Move project to top">Top</button>'
+          + '<button class="secondary" type="button" data-global-context-priority="up" aria-label="Move project up" title="Move project up">↑</button>'
+          + '<button class="secondary" type="button" data-global-context-priority="down" aria-label="Move project down" title="Move project down">↓</button>'
+          + '<button class="secondary" type="button" data-global-context-manage-priority aria-label="Manage project priority…" title="Manage project priority…">All…</button></div>'
           + '<button class="secondary" type="button" data-global-context-hide>' + (projectListHidden().includes(project.projectKey) ? "Show in the Projects list" : "Hide from the Projects list") + '</button>'
           + ((state.contextHub?.projects || []).some(isInternalHubProject) ? '<button class="secondary" type="button" data-global-context-internal>' + (projectListPrefs().showInternal === true ? "Hide" : "Show") + ' the internal Hub folder</button>' : '')
           + (worktree?.trustOffered && !IS_HOSTED_HUB ? '<button class="secondary" type="button" data-global-context-trust>Trust the current versions…</button>' : '')
@@ -7070,7 +7076,7 @@ function renderGlobalExplorerContextMenu(x, y) {
     + '<div class="explorer-context-actions menu-actions" data-global-context-actions>'
       + openAction + (openAction && projectActions ? sep : "") + projectActions
       + '<button class="secondary" type="button" data-global-context-copy>Copy path</button>'
-      + (projectActions ? sep + '<button class="secondary danger-action" type="button" data-global-context-delete>Delete</button>' : "")
+      + (projectActions ? sep + '<button class="secondary danger-action" type="button" data-global-context-delete>' + (target.kind === "file" ? "Delete this file from disk…" : target.kind === "folder" ? "Delete this folder from disk…" : "Delete from disk…") + '</button>' : "")
     + '</div>'
     + (target.scope === "project" && project
       ? '<div class="explorer-context-form" data-global-context-new-file-form hidden>'
@@ -8673,7 +8679,7 @@ function renderGlobalProjectExplorer() {
     scope.hidden = false;
     updateGlobalExplorerMarkup(scope, '<span class="global-explorer-scope-copy"><strong>Computer</strong><code title="' + escapeHtml(snapshot?.root || state.settings?.explorer?.computerRoot || "") + '">' + escapeHtml(snapshot?.root || state.settings?.explorer?.computerRoot || "") + '</code></span>');
     listLabel.textContent = "Items";
-    count.textContent = snapshot ? (snapshot.entries || []).length + " at root" : "Loading…";
+    count.textContent = snapshot ? (snapshot.entries || []).length + " items" : "Loading…";
     updateGlobalExplorerMarkup(list, renderComputerExplorer());
     return;
   }
@@ -9025,7 +9031,7 @@ function renderContextHubProjectPicker() {
   const openPurpose = state.contextHubProjectPickerPurpose === "open";
   const gotoCount = choices.filter((item) => item?.gotoKind === "file" || item?.gotoKind === "text").length;
   status.textContent = state.contextHubProjectPickerQuery.trim()
-    ? projects.length + (projects.length === 1 ? " project matches" : " projects match") + (openPurpose && gotoCount ? " · " + gotoCount + (gotoCount === 1 ? " document" : " documents") : "") + (openPurpose && state.gotoSearch.loading ? " · Searching…" : openPurpose && state.gotoSearch.failed ? " · Search unavailable" : openPurpose && state.gotoSearch.exhausted ? " · Gave up, type again to retry" : openPurpose && state.gotoSearch.truncated ? " · Partial results" : "")
+    ? projects.length + (projects.length === 1 ? " project" : " projects") + (openPurpose && gotoCount ? ", " + gotoCount + (gotoCount === 1 ? " doc" : " docs") : "") + (openPurpose && state.gotoSearch.loading ? " · Searching…" : openPurpose && state.gotoSearch.failed ? " · Search unavailable" : openPurpose && state.gotoSearch.exhausted ? " · Gave up, type again to retry" : openPurpose && state.gotoSearch.truncated ? " · Partial results" : "")
     : totalProjects + " project" + (totalProjects === 1 ? "" : "s");
   list.setAttribute("aria-label", openPurpose ? "Results" : "Projects");
   const optionMarkup = choices.length
@@ -9038,7 +9044,7 @@ function renderContextHubProjectPicker() {
         if (!project) {
           return '<button id="contextHubProjectPickerOption-' + index + '" class="context-hub-project-picker-option" type="button" role="option" aria-selected="' + String(selected) + '" data-active="' + String(active) + '" data-context-hub-project-picker-choice="" data-context-hub-project-picker-index="' + index + '"' + (state.sharedContextBusy ? ' disabled' : '') + '>'
             + '<span class="context-hub-project-picker-option-main"><span class="context-hub-project-picker-option-title"><strong>All projects</strong></span><span class="context-hub-project-picker-option-location">Remove the project filter and show the complete Context Room.</span></span>'
-            + '<span class="context-hub-project-picker-option-meta">' + totalProjects + ' total' + (selected ? ' <span class="context-hub-project-picker-option-check" aria-hidden="true">✓</span>' : "") + '</span>'
+            + '<span class="context-hub-project-picker-option-meta">' + totalProjects + ' total' + (selected ? ' · <span class="context-hub-project-picker-option-check">current</span>' : "") + '</span>'
             + '</button>';
         }
         const toReview = projectToReviewCount(project);
@@ -9050,7 +9056,7 @@ function renderContextHubProjectPicker() {
         ].filter(Boolean).join(" · ") || "no pending review";
         return '<button id="contextHubProjectPickerOption-' + index + '" class="context-hub-project-picker-option" type="button" role="option" aria-selected="' + String(selected) + '" data-active="' + String(active) + '" data-context-hub-project-picker-choice="' + escapeHtml(project.projectKey) + '" data-context-hub-project-picker-index="' + index + '"' + (state.sharedContextBusy ? ' disabled' : '') + '>'
           + '<span class="context-hub-project-picker-option-main"><span class="context-hub-project-picker-option-title"><strong>' + escapeHtml(project.title || project.id) + '</strong>' + contextHubProjectSourceBadges(project) + '</span><span class="context-hub-project-picker-option-location" title="' + escapeHtml(contextHubProjectPickerLocation(project)) + '">' + escapeHtml(contextHubProjectPickerLocation(project)) + '</span></span>'
-          + '<span class="context-hub-project-picker-option-meta"' + (meta.length > 40 ? ' title="' + escapeHtml(meta) + '"' : "") + '>' + escapeHtml(meta) + (selected ? ' <span class="context-hub-project-picker-option-check" aria-hidden="true">✓</span>' : "") + '</span>'
+          + '<span class="context-hub-project-picker-option-meta"' + (meta.length > 40 ? ' title="' + escapeHtml(meta) + '"' : "") + '>' + escapeHtml(meta) + (selected && !project.current ? ' · <span class="context-hub-project-picker-option-check">current</span>' : "") + '</span>'
           + '</button>';
       })
     : null;
@@ -9198,6 +9204,12 @@ function contextRoomReviewIsSelectable(item) {
   )));
 }
 
+// T-c1 L6 (P2-17): on a project page, files outside the project (global skills, ~/…) come last, under « Global ».
+function isGlobalReviewItem(item) { return item.type === "local" && String(item.localFile || "").startsWith("~"); }
+function orderGlobalReviewsLast(items) {
+  return state.sharedProposalProject ? [...items].sort((a, b) => Number(isGlobalReviewItem(a)) - Number(isGlobalReviewItem(b))) : items;
+}
+
 function renderContextRoomReviewRow(item) {
   const project = contextHubProjectForItem(item);
   const projectLabel = project?.title || item.projectTitle || item.projectId || item.title || "Project";
@@ -9243,7 +9255,7 @@ function renderContextRoomReviewRow(item) {
       + '<span class="context-room-proposal-copy"><span class="context-room-proposal-topline"><span class="context-hub-source" data-source="shared">Proposal</span><span class="context-room-proposal-title">' + escapeHtml(proposalLabel) + '</span></span>'
       + '<span class="context-room-proposal-meta">' + escapeHtml(projectLabel + " · " + fileCount + " changed file" + (fileCount === 1 ? "" : "s") + " · @" + shortSharedHash(item.head)) + '</span>'
       + '<span class="context-room-proposal-description-row"><span id="' + escapeHtml(descriptionId) + '" class="context-room-proposal-description" data-context-room-proposal-description="' + escapeHtml(item.id) + '" data-expanded="' + String(expanded) + '">' + escapeHtml(description) + '</span>'
-      + '<button class="context-room-proposal-description-toggle" type="button" data-context-room-proposal-description-toggle="' + escapeHtml(item.id) + '" aria-expanded="' + String(expanded) + '" aria-controls="' + escapeHtml(descriptionId) + '" aria-label="' + (expanded ? "Collapse proposal description" : "Show full proposal description") + '" title="' + (expanded ? "Collapse description" : "Show full description") + '"' + (expanded ? "" : " hidden") + '>' + (expanded ? "−" : "+") + '</button></span>'
+      + '<button class="context-room-proposal-description-toggle" type="button" data-context-room-proposal-description-toggle="' + escapeHtml(item.id) + '" aria-expanded="' + String(expanded) + '" aria-controls="' + escapeHtml(descriptionId) + '" aria-label="' + (expanded ? "Collapse proposal description" : "Show full proposal description") + '" title="' + (expanded ? "Collapse description" : "Show full description") + '"' + (expanded ? "" : " hidden") + '>' + (expanded ? "⌃" : "⌄") + '</button></span>'
       + '<span class="context-room-proposal-preview-files">' + (previewFiles || '<span class="context-room-proposal-more">No changed files reported.</span>') + moreFiles + '</span></span>'
       + '<span class="context-room-proposal-state" data-state="' + escapeHtml(preparing ? "preparing" : reviewState.key) + '">' + staleBadge + snoozeBadge + '<span>' + escapeHtml(opening ? "Opening review…" : preparing ? "Preparing…" : reviewState.label) + '</span>' + (opening || preparing ? '<span class="context-room-proposal-opening-indicator" aria-hidden="true"></span>' : blocked ? '<span class="context-room-proposal-arrow" aria-hidden="true">!</span>' : '<span class="context-room-proposal-arrow" aria-hidden="true">→</span>') + '</span>'
       + '</div>'
@@ -9849,13 +9861,13 @@ function renderContextRoomGlobalReviewQueue() {
     && contextHubSourceMatches("local")
     && (!state.sharedProposalProject || state.sharedProposalProject === currentProject.projectKey)
   );
-  const renderedReviews = showDeletionBatch
+  const renderedReviews = orderGlobalReviewsLast(showDeletionBatch
     ? reviews.filter((item) => (
         item.projectId !== currentProject?.id
         || currentProjectPaths.has(item.localFile)
         || !isDeletedReviewQueueItem(item.localReview || item)
       ))
-    : reviews;
+    : reviews);
   // On a project page the docs come first: « To review » shows 5 rows until « Show all N ».
   if (state.reviewQueueShowAll !== state.sharedProposalProject) state.reviewQueueShowAll = "";
   const foldedQueue = IS_GLOBAL_CONTEXT_ROOM && Boolean(state.sharedProposalProject) && !state.reviewQueueShowAll && renderedReviews.length > PROJECT_PAGE_REVIEW_ROWS;
@@ -9901,6 +9913,9 @@ function renderContextRoomGlobalReviewQueue() {
     }
   }
   const localReviewCount = reviews.filter((item) => item.type === "local").length;
+  // T-c1 L6 (P2-16, F11): an unreachable project keeps the known total on screen and is named as « not checked ».
+  const localCoverage = contextHubLocalCoverage();
+  const unchecked = state.sharedProposalProject ? 1 : Math.max(1, localCoverage.total - localCoverage.inspected);
   const sharedReviewCount = reviews.filter((item) => item.type === "shared" || item.type === "local-proposal").length;
   const hiddenReviewCount = Math.max(0, renderedReviews.length - visibleReviews.length);
   sourceFilter.value = state.contextHubSource;
@@ -9914,12 +9929,13 @@ function renderContextRoomGlobalReviewQueue() {
   summary.innerHTML = cleanQueue
     ? '<div class="review-summary-item"><strong>All clear</strong><span>no review pending</span></div>'
     : hubReady
-      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && localReviewCoverageConfirmed ? localReviewCount : "…") + '</strong><span>file' + (localReviewCount === 1 ? "" : "s") + (localReviewCoverageConfirmed ? "" : " · " + contextHubLocalCoverage().inspected + " of " + contextHubLocalCoverage().total + " projects checked") + '</span></div>')
+      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && (localReviewCoverageConfirmed || (!state.sharedProposalProject && localCoverage.inspected > 0)) ? localReviewCount : "…") + '</strong><span>to review' + (localReviewCoverageConfirmed ? "" : " · " + unchecked + (unchecked === 1 ? " project" : " projects") + " not checked") + '</span></div>')
       + '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed ? sharedReviewCount : "…") + '</strong><span>proposal' + (sharedReviewCount === 1 ? "" : "s") + '</span></div>'
       : '<div class="review-summary-item"><strong>…</strong><span>loading reviews</span></div>';
   queueElement.classList.toggle("batch-open", showDeletionBatch && state.deletionBatchExpanded);
   const modeWarning = renderContextRoomModeWarning(selectedProject);
-  const queueMarkup = (showDeletionBatch ? renderDeletionReviewBatch(s) : "") + visibleReviews.map(renderContextRoomReviewRow).join("");
+  const queueMarkup = (showDeletionBatch ? renderDeletionReviewBatch(s) : "") + visibleReviews.map((item, index) => (state.sharedProposalProject && isGlobalReviewItem(item) && !isGlobalReviewItem(visibleReviews[index - 1] || {})
+    ? '<div class="context-room-review-group" title="Files outside this project folder, such as global skills">Global</div>' : "") + renderContextRoomReviewRow(item)).join("");
   const unconfirmedReviewCopy = !sharedReviewCoverageConfirmed
     ? "Some Shared repositories could not be checked. The proposals shown below may be incomplete. Restore connectivity and refresh."
     : !localReviewCoverageConfirmed
@@ -13693,7 +13709,7 @@ function clampContextMenuToViewport(menu) {
 
 function explorerContextMenuItems(menu = el("explorerContextMenu")) {
   if (!menu) return [];
-  return [...menu.querySelectorAll('[data-context-action-list]:not([hidden]) > button, [data-global-context-actions]:not([hidden]) > button')]
+  return [...menu.querySelectorAll('[data-context-action-list]:not([hidden]) > button, [data-global-context-actions]:not([hidden]) > button, [data-global-context-actions]:not([hidden]) > .explorer-context-order > button')]
     .filter((item) => !item.disabled && item.offsetParent !== null);
 }
 

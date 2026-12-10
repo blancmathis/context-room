@@ -951,8 +951,9 @@ test("@smoke unavailable projects show reasons and unknown review counts", async
   for (const reason of ["folder identity changed", "folder missing", "permission denied"]) {
     expect(result.rows.some((row) => row.includes(reason))).toBe(true);
   }
-  expect(result.summary).toContain("…files");
-  expect(result.summary).not.toContain("0files");
+  // No local project could be checked: no total is claimed (T-c1 L6 keeps a known total only when some project was checked).
+  expect(result.summary).toContain("…to review · 12 projects not checked");
+  expect(result.summary).not.toContain("0to review");
   expect(result.queue).toContain("Some local locations could not be inspected");
   expect(result.allClear).toBe(false);
   expect(result.details).toContain("Registering this folder again will not keep its Shared link");

@@ -112,8 +112,8 @@ test("Go to keeps the input at the same place while results change, and counts o
   await expect(page.locator("#contextHubProjectPickerStatus")).not.toContainText("Searching");
   expect(await top()).toBe(start);
   await search.fill("procedure");
-  await expect(page.locator("#contextHubProjectPickerStatus")).toContainText("1 document");
-  await expect(page.locator("#contextHubProjectPickerStatus")).not.toContainText("1 documents");
+  await expect(page.locator("#contextHubProjectPickerStatus")).toContainText("1 doc");
+  await expect(page.locator("#contextHubProjectPickerStatus")).not.toContainText("1 docs");
   expect(await top()).toBe(start);
   await search.fill("zzqqnothing");
   await expect(page.locator("#contextHubProjectPickerStatus")).not.toContainText("Searching");

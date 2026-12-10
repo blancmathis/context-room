@@ -51,7 +51,8 @@ test("n° 12: the Go to header says how many projects match, not « 1 of 27 proj
   const search = page.locator("#contextHubProjectPickerSearch");
   await search.fill("atlas");
   const status = page.locator("#contextHubProjectPickerStatus");
-  await expect(status).toContainText(/\d+ projects? match/);
+  // T-c1 L6 (P2-13): « 2 projects, 12 docs ».
+  await expect(status).toContainText(/^\d+ projects?(, \d+ docs?)?/);
   await expect(status).not.toContainText(/ of \d+ projects/);
   expect(errors).toEqual([]);
 });
