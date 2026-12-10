@@ -18392,11 +18392,11 @@ function openSettingsSearchItem(itemId) {
   const opensHelpDialog = Boolean(target?.matches("[data-settings-help-trigger]"));
   if (opensHelpDialog) target.click();
   requestAnimationFrame(() => {
-    // A render between the call and this frame replaces the target: focus the live one.
-    const live = target?.isConnected || !item.target ? target : el(item.target) || target;
     if (!opensHelpDialog) {
-      live?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
-      live?.focus({ preventScroll: true });
+      target?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+      target?.focus({ preventScroll: true });
+      // A render between the call and this frame replaces the target: focus the live one.
+      if (!target?.isConnected && item.target) el(item.target)?.focus();
     }
     const status = el("settingsSearchStatus");
     if (status) status.textContent = "Opened " + item.label;
