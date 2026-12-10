@@ -3823,7 +3823,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
           <section id="settingsCard" class="docqa-panel settings-card">
             <header class="settings-page-header">
               <div>
-                <h2>Settings</h2>
+                <h2 tabindex="-1">Settings</h2>
                 <div class="muted">Project setup and global preferences</div>
               </div>
               <div class="settings-search" data-settings-search>
@@ -4588,12 +4588,12 @@ function captureNotebookApi(targetProjectId = "") {
 window.contextRoomDeviceNavigationBusy = () => Boolean(state.dirty || document.querySelector(".assistant-panel:not([hidden])"));
 let contextRoomAssistantUi = null;
 async function loadContextRoomAssistantUi() {
-  return contextRoomAssistantUi ||= await import("/assets/ui/assistant.mjs");
+  return contextRoomAssistantUi ||= await importUi("/assets/ui/assistant.mjs");
 }
 
 async function openContextRoomNotebook(filePath, { directory = "", projectId = "", resourceId, beforePresent, title, initialImage, initialImageBackground, createOnly, newId, onClosed } = {}) {
   const captured = captureNotebookApi(projectId);
-  const notebook = await import("/assets/ui/notebook-editor.mjs");
+  const notebook = await importUi("/assets/ui/notebook-editor.mjs");
   // A project's chooser offers Move to Notebooks once the space exists.
   const sourceId = projectId || (IS_GLOBAL_CONTEXT_ROOM ? state.activeProjectLocationId || "" : "");
   const space = IS_GLOBAL_CONTEXT_ROOM && !IS_HOSTED_HUB ? contextHubNotebookSpace() : null;
@@ -7532,7 +7532,7 @@ async function ensureNotebookSpace() {
 
 async function createSpaceNotebook() {
   const space = await ensureNotebookSpace();
-  const { newSpaceNotebook } = await import("/assets/ui/notebook-space.mjs");
+  const { newSpaceNotebook } = await importUi("/assets/ui/notebook-space.mjs");
   const { id, path: notebookPath, title } = newSpaceNotebook();
   await openContextRoomNotebook(notebookPath, { projectId: space.id, title, createOnly: true, newId: id, onClosed: reloadNotebookSpace });
   reloadNotebookSpace();
@@ -7541,7 +7541,7 @@ async function createSpaceNotebook() {
 const contextHubNotebookMove = (body) => api("/api/context-hub/notebooks/move", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 async function moveNotebookBetweenPlaces(notebook, from, places) {
-  const { openNotebookMoveDialog } = await import("/assets/ui/notebook-space.mjs");
+  const { openNotebookMoveDialog } = await importUi("/assets/ui/notebook-space.mjs");
   return new Promise((resolve, reject) => {
     openNotebookMoveDialog({
       notebook, from, places, move: contextHubNotebookMove,
@@ -8199,7 +8199,7 @@ function setReviewFlowMarkup(node, markup) {
 // is drawn by a module loaded when a review opens. The decisions stay here.
 let reviewScreen = null, reviewScreenLoading = null;
 function loadReviewScreen() {
-  return reviewScreenLoading ||= import("/assets/ui/review-screen.mjs").then((module) => {
+  return reviewScreenLoading ||= importUi("/assets/ui/review-screen.mjs").then((module) => {
     reviewScreen = module.createReviewScreen({ escapeHtml, renderMarkdownLines, renderExternalReviewRows, renderExternalReviewFinalLines, externalReviewRenderedRows, externalReviewRowsForDecision, finalLineDecorations });
     if (document.querySelector(".external-review-doc[data-review-loading]")) {
       const viewState = captureEditorViewState();
@@ -8483,6 +8483,24 @@ function refreshReviewCachesAfterBulkReview(projectId, path = "") {
   }).catch(() => {});
 }
 
+// F16 (T-c1): a module loaded on demand that fails (network change) is asked for once more, at another address so
+// that the browser really asks again. After a second failure a notice offers to reload the page, once.
+function importUi(path) {
+  return import(path).catch(() => import(path + (path.includes("?") ? "&" : "?") + "again=" + Date.now())).catch((error) => {
+    if (!el("uiModuleReload")) {
+      const notice = document.createElement("div");
+      notice.id = "uiModuleReload";
+      notice.className = "docqa-panel";
+      notice.setAttribute("role", "alert");
+      notice.style.cssText = "position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;gap:10px;align-items:center;padding:8px 12px";
+      notice.innerHTML = 'A part of Context Room did not load. <button class="secondary" type="button" style="min-height:44px">Reload</button>';
+      notice.querySelector("button").addEventListener("click", () => window.location.reload());
+      document.body.append(notice);
+    }
+    throw error;
+  });
+}
+
 // Loads with the project page's own module.
 async function showTrustCurrentVersionsDialog(...args) {
   return (await projectMore()).showTrustCurrentVersionsDialog(...args);
@@ -8592,7 +8610,7 @@ const projectListHidden = () => state.contextHub?.attention?.hiddenProjects || [
 // Lot I: a hidden project stays out of every home banner and list, unless it is the project open now.
 const homeHides = (project) => Boolean(project && project.projectKey !== state.sharedProposalProject && projectListHidden().includes(project.projectKey));
 const isInternalHubProject = (project) => /\/\.context-room\/hub\/host\/?$/.test(String(project?.root || "").replaceAll("\\", "/")) || project?.title === "Context Room Hub";
-const projectMore = () => import("/assets/ui/project-more.mjs");
+const projectMore = () => importUi("/assets/ui/project-more.mjs");
 function saveProjectListPrefs(prefs) {
   try { window.localStorage.setItem(PROJECT_LIST_PREFS_KEY, JSON.stringify(prefs)); } catch { /* private mode: this visit only */ }
   renderGlobalProjectExplorer();
@@ -9780,7 +9798,7 @@ function renderContextRoomGlobalReviewQueue() {
   const hub = state.contextHub || { projects: [] };
   const hubReady = Boolean(state.contextHub);
   // Lot P: a file an agent took out of review gets a « Restore » notice above the queue (module on demand).
-  if (hub.projects.some((project) => (project.worktrees || [project]).some((entry) => entry.watchRemovals?.length)) || el("homeWatchRemovals")) import("/assets/ui/watch-removals.mjs").then((module) => module.renderWatchRemovals("homeWatchRemovals", (box) => queueElement.before(box), (state.sharedProposalProject || state.globalExplorerProjectKey) ? [] : hub.projects.flatMap((project) => project.worktrees || [project]), true), () => {});
+  if (hub.projects.some((project) => (project.worktrees || [project]).some((entry) => entry.watchRemovals?.length)) || el("homeWatchRemovals")) importUi("/assets/ui/watch-removals.mjs").then((module) => module.renderWatchRemovals("homeWatchRemovals", (box) => queueElement.before(box), (state.sharedProposalProject || state.globalExplorerProjectKey) ? [] : hub.projects.flatMap((project) => project.worktrees || [project]), true), () => {});
   // « To review » has no search field since R9: a hidden search text must never thin it out.
   const reviews = contextHubHomeReviewItems("", "active");
   const activeReviews = reviews;
@@ -15441,7 +15459,7 @@ async function selectFile(path, options = {}) {
   if (!path) return;
   await waitForReviewFinalizationBeforeNavigation();
   if (state.sharedContext?.mode === "review" && /[.](?:crnb|png|jpe?g|gif|webp|avif|svg|pdf|docx|xlsx|pptx)$/i.test(path) && state.sharedContext.review?.proposalFiles?.includes(path)) {
-    const { openLocalProposalReview } = await import("/assets/local-proposal-review.mjs");
+    const { openLocalProposalReview } = await importUi("/assets/local-proposal-review.mjs");
     await openLocalProposalReview({ item: { type: "shared-asset", title: path, files: [path] }, api, onChange: async (result) => {
       state.docqa = result.docqa;
       if (result.sharedContext) state.sharedContext = result.sharedContext;
@@ -15454,7 +15472,7 @@ async function selectFile(path, options = {}) {
   }
   if (/\.crnb$/i.test(path)) {
     if (options.reviewMode) {
-      const { openLocalProposalReview } = await import("/assets/local-proposal-review.mjs");
+      const { openLocalProposalReview } = await importUi("/assets/local-proposal-review.mjs");
       return openLocalProposalReview({ item: { type: "local-asset", title: path, files: [path] }, ...captureNotebookApi(), onChange: async result => { if (result.docqa) state.docqa = result.docqa; renderViewer(); } });
     }
     return openContextRoomNotebook(path);
@@ -17267,7 +17285,13 @@ function openGlobalProjectInspection(view, project) {
   state.projectAgentsOpen = true;
   renderContextHealth();
   loadGlobalProjectInspection(project).catch((error) => setStatus(error.message));
-  window.requestAnimationFrame(() => el("contextHealth")?.querySelector('[data-global-inspection-disclosure="' + view + '"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  window.requestAnimationFrame(() => {
+    el("contextHealth")?.querySelector('[data-global-inspection-disclosure="' + view + '"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    // F10 (T-c1): the keyboard enters the panel that opened.
+    const title = el("contextHealthPanel")?.querySelector("h2");
+    title?.setAttribute("tabindex", "-1");
+    title?.focus({ preventScroll: true });
+  });
   setStatus(view === "health" ? "Context health open" : "startup environment open");
 }
 
@@ -19580,7 +19604,7 @@ function renderSettingsPanel() {
   holder.querySelectorAll("[data-apply-review-scope-reduction]").forEach((button) => button.addEventListener("click", () => applyReviewScopeReductionToField()));
   previewSelectedFileTheme();
   wireSettingsDirtyTracking(holder);
-  holder.querySelector('[data-owner-device-settings]')?.addEventListener('click', () => import('/assets/connected-devices.mjs').then(module => module.openOwnerDeviceSettings(api)).catch(error => setStatus(error.message)));
+  holder.querySelector('[data-owner-device-settings]')?.addEventListener('click', () => importUi('/assets/connected-devices.mjs').then(module => module.openOwnerDeviceSettings(api)).catch(error => setStatus(error.message)));
   el("saveSettings")?.addEventListener("click", () => saveSettings().catch((error) => setStatus(error.message)));
   restoreSettingsTypingFocus(holder, typingFocus);
 }
@@ -20763,6 +20787,8 @@ function showSettingsPage() {
   updateActionBanner();
   setStatus("settings");
   scheduleSessionStatePush();
+  // F10 (T-c1): the keyboard enters the page that opened.
+  el("settingsCard").querySelector("h2")?.focus({ preventScroll: true });
 }
 
 async function handleBrandHomeAction() {
@@ -22072,7 +22098,7 @@ function renderViewer() {
   wireMermaidDocuments();
   wireHtmlPreviewNavigation();
   const htmlReview = document.querySelector("[data-html-review]");
-  if (htmlReview) Promise.all([import("/assets/ui/html-review.mjs"), loadVisualDocumentStyles()]).then(([module]) => module.mount(htmlReview, externalChange), (error) => setStatus(error.message));
+  if (htmlReview) Promise.all([importUi("/assets/ui/html-review.mjs"), loadVisualDocumentStyles()]).then(([module]) => module.mount(htmlReview, externalChange), (error) => setStatus(error.message));
   wireMarkdownDocLinks();
   wireMarkdownImages();
   wireMarkdownToc();
@@ -22161,7 +22187,7 @@ function docReviewBannerMarkup(path, diff) {
   return state.selectedStartupContext ? '<div class="doc-review-banner" data-doc-review-banner><em>Accept it in To review to edit</em></div>' : '<i data-doc-review-banner hidden></i>';
 }
 function decideDocReview() {
-  return import("/assets/ui/review-banner.mjs")
+  return importUi("/assets/ui/review-banner.mjs")
     .then((module) => module.decideDocReview({ state, api, setStatus, reviewFlowDecisionFor, reviewFlowDecisionRequests, selectFile, renderFiles, noteReviewsDecided }))
     .catch((error) => setStatus(error.message));
 }
@@ -22263,7 +22289,7 @@ function renderFileLoadError(error = {}) {
 // It loads as soon as a Markdown doc is shown, so the first tap or Edit finds it ready.
 let docEditorCore = null, docEditorLoading = null, docEditorWire = false;
 function loadDocEditor() {
-  return docEditorLoading ||= import("/assets/ui/doc-editor.mjs").then((module) => docEditorCore = module.createDocEditor({ el, state, isMacPlatform, isDocLinkModifierEventActive, scheduleCodexReferenceActionUpdate, syncMarkdownEditorScroll, wireMarkdownEditorDocLinks, updateMarkdownEditorHighlight, updateHeader, updatePreview, updateConflictCompareLive, scheduleConflictCheck, scheduleSessionStatePush, loadTextTools, setStatus, scheduleDocAutosave }), () => docEditorLoading = null);
+  return docEditorLoading ||= importUi("/assets/ui/doc-editor.mjs").then((module) => docEditorCore = module.createDocEditor({ el, state, isMacPlatform, isDocLinkModifierEventActive, scheduleCodexReferenceActionUpdate, syncMarkdownEditorScroll, wireMarkdownEditorDocLinks, updateMarkdownEditorHighlight, updateHeader, updatePreview, updateConflictCompareLive, scheduleConflictCheck, scheduleSessionStatePush, loadTextTools, setStatus, scheduleDocAutosave }), () => docEditorLoading = null);
 }
 function wireRenderedMarkdownEditor() {
   if (docEditorCore) return docEditorCore.wireRenderedMarkdownEditor();
@@ -22352,7 +22378,7 @@ const CONTENTS_PAGE_SIZE = 40;
 let textToolsPromise = null;
 
 function loadTextTools() {
-  if (!textToolsPromise) textToolsPromise = import("/assets/ui/text-tools.mjs").catch((error) => { textToolsPromise = null; throw error; });
+  if (!textToolsPromise) textToolsPromise = importUi("/assets/ui/text-tools.mjs").catch((error) => { textToolsPromise = null; throw error; });
   return textToolsPromise;
 }
 
@@ -22848,7 +22874,7 @@ function wireImageDocumentPreview() {
   const asset = state.selectedVisualAsset;
   const path = state.selected;
   if (!host || !asset?.dataUrl) return;
-  const mount = () => { documentViewer?.destroy(); documentViewer = null; return import("/assets/ui/document-viewer.mjs").then((viewer) => {
+  const mount = () => { documentViewer?.destroy(); documentViewer = null; return importUi("/assets/ui/document-viewer.mjs").then((viewer) => {
     if (!host.isConnected || state.selected !== path) return;
     documentViewer = viewer.mountDocumentViewer(host, {
       asset, path, projectId: state.projectId || "",
@@ -22953,7 +22979,7 @@ async function wireMermaidDocuments() {
 
 let visualDocumentStyles = null, visualDocumentStylesLoading = null, visualDocumentLinks = null;
 function loadVisualDocumentStyles() {
-  return visualDocumentStylesLoading ||= import("/assets/ui/visual-document-styles.mjs").then((module) => { visualDocumentLinks = module.inlineLinkedStyles; visualDocumentStyles = module.default; }, (error) => { visualDocumentStylesLoading = null; throw error; });
+  return visualDocumentStylesLoading ||= importUi("/assets/ui/visual-document-styles.mjs").then((module) => { visualDocumentLinks = module.inlineLinkedStyles; visualDocumentStyles = module.default; }, (error) => { visualDocumentStylesLoading = null; throw error; });
 }
 
 function contextRoomVisualDocumentStyles() {
@@ -23407,7 +23433,7 @@ function isKnownContextRoomFile(filePath) {
 // The project page (head, tiles, « What agents load ») is an on-demand module with its own size limit.
 let projectPage = null;
 function loadProjectPage() {
-  return projectPage ||= import("/assets/project-page.mjs").then((module) => module.createProjectPage(), () => projectPage = null);
+  return projectPage ||= importUi("/assets/project-page.mjs").then((module) => module.createProjectPage(), () => projectPage = null);
 }
 function syncProjectPage() {
   if (IS_LOCAL && IS_GLOBAL_CONTEXT_ROOM) loadProjectPage().then((page) => page?.sync());
@@ -23419,7 +23445,7 @@ function hubDocLinkMissing(rawTarget) {
   const target = cleanMarkdownDocLinkTarget(rawTarget);
   if (!target || target.startsWith("/")) return false;
   hubLinkTargets.add(rawTarget);
-  hubLinksLoading ||= import("/assets/hub-doc-links.mjs").then((module) => {
+  hubLinksLoading ||= importUi("/assets/hub-doc-links.mjs").then((module) => {
     hubLinks = module.createHubDocLinks({ state, globalProjectSelectedWorktree, globalProjectExplorerPageKey, globalProjectExplorerCacheKey, loadGlobalProjectExplorerPage, captureReadingPlace, restoreReadingPlace, renderViewer, scrollToMarkdownAnchor, settlingAnchor: () => settlingAnchor, cleanMarkdownDocLinkTarget, isMarkdownDocLinkTarget, currentDocumentDirectory, normalizeDocPath });
     hubLinks.prime([...hubLinkTargets]);
   }, () => { hubLinksLoading = null; }).finally(() => hubLinkTargets.clear());
@@ -26515,6 +26541,24 @@ document.addEventListener("keydown", (event) => {
       closeContextRoomSecondaryView();
       return;
     }
+    // F10 (T-c1): Escape closes Settings and « What agents load ». A dialog or a menu that is open takes the key
+    // first. In a field of Settings the first press leaves the field; a field of the project page keeps the key.
+    const free = !event.defaultPrevented && ![...document.querySelectorAll("dialog[open], [aria-modal='true'], .explorer-context-menu:not([hidden])")].some((node) => node.getClientRects().length);
+    const field = event.target.closest?.("input, textarea, select");
+    if (free && state.page === "settings") {
+      if (field) el("settingsCard").querySelector("h2")?.focus({ preventScroll: true });
+      else if (state.settingsDirtyGroups.size) setStatus("save or revert the settings before closing them");
+      else {
+        goHub();
+        if (state.page !== "settings") el("settingsButton")?.focus();
+      }
+      return;
+    }
+    if (free && !field && state.page === "hub" && state.projectAgentsOpen) {
+      el("contextHealthPanel")?.querySelector("[data-pp-close]")?.click();
+      document.querySelector("#projectPageHead [data-pp-agents]")?.focus();
+      return;
+    }
     hideContextRoomReviewContextMenu();
     hideExplorerContextMenu();
   }
@@ -27203,7 +27247,7 @@ el("reviewQueue")?.addEventListener("click", (event) => {
   const item = contextHubReviewItems().find((candidate) => candidate.id === button.dataset.contextRoomReview);
   if (!item) return;
   if (item.type === "local-proposal" || item.type === "local-asset") {
-    import("/assets/local-proposal-review.mjs").then(({ openLocalProposalReview }) => openLocalProposalReview({ item, ...captureNotebookApi(item.projectId || ""), onChange: refreshContextRoomReviewQueue })).catch((error) => setStatus(error.message));
+    importUi("/assets/local-proposal-review.mjs").then(({ openLocalProposalReview }) => openLocalProposalReview({ item, ...captureNotebookApi(item.projectId || ""), onChange: refreshContextRoomReviewQueue })).catch((error) => setStatus(error.message));
     return;
   }
   if (item.type === "shared") {
@@ -27252,7 +27296,7 @@ document.addEventListener("click", (event) => {
   const label = trigger.textContent;
   trigger.setAttribute("aria-busy", "true");
   trigger.textContent = "Opening review cleanup…";
-  reviewCleanupLoadInFlight = import("/assets/review-cleanup.mjs")
+  reviewCleanupLoadInFlight = importUi("/assets/review-cleanup.mjs")
     .then(({ openReviewCleanup }) => openReviewCleanup({ api, onChange: refreshContextRoomReviewQueue }))
     .catch((error) => setStatus(error.message))
     .finally(() => {
@@ -27266,7 +27310,7 @@ document.addEventListener("click", (event) => {
   if (!button) return;
   const item = (state.contextHub?.workingDrafts || []).find(draft => draft.id === button.dataset.localDraft && draft.projectId === button.dataset.draftProject);
   if (!item) return;
-  import("/assets/local-draft-editor.mjs").then(({ openLocalDraftEditor }) => openLocalDraftEditor({ item,
+  importUi("/assets/local-draft-editor.mjs").then(({ openLocalDraftEditor }) => openLocalDraftEditor({ item,
     ...captureNotebookApi(item.projectId), onChange: refreshContextRoomReviewQueue })).catch(error => setStatus(error.message));
 });
 el("proposalReviewFiles")?.addEventListener("click", (event) => {

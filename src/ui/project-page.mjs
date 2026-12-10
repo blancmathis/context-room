@@ -65,9 +65,6 @@ const CSS = `
 #projectPageHead .pp-count{border:0;padding:0;background:none;color:var(--muted);font:inherit}
 #projectPageHead button.pp-count{cursor:pointer;text-decoration:underline}
 #projectPageHead .pp-end{margin-left:auto}
-#projectGone{margin:6px var(--page-gutter) 10px}
-#projectGone code{overflow-wrap:anywhere}
-.pp-gone #reviewQueuePanel,.pp-gone #projectTiles,.pp-gone #projectDocs,.pp-gone #projectNotebooks,.pp-gone #projectTrust,.pp-gone #projectWatchRemovals,.pp-gone #projectAgentLevels{display:none}
 .pp-tiles{display:grid;gap:10px;padding:12px var(--page-gutter)}
 .pp-tiles-head{display:flex;align-items:center;gap:10px}
 .pp-tiles-head h2{margin:0;font-size:15px}
@@ -96,7 +93,7 @@ const CSS = `
 .pp-list li>span:last-child{margin-left:auto;color:var(--muted)}
 .pp-link{border:0;background:none;color:var(--accent);font:inherit;padding:4px 0;min-height:32px;cursor:pointer;text-align:left}
 @media (max-width:639px){.pp-grid>li.pp-half{grid-column:span 2}}
-@media (pointer:coarse){.pp-edit button,.pp-add button,#projectPageHead button,#projectGone button,.pp-tiles-head button,.pp-link,.pp-group button{min-height:44px;min-width:44px}}
+@media (pointer:coarse){.pp-edit button,.pp-add button,#projectPageHead button,.pp-tiles-head button,.pp-link,.pp-group button{min-height:44px;min-width:44px}}
 `;
 
 const ICONS = {
@@ -107,12 +104,12 @@ const ICONS = {
 };
 ICONS.all = ICONS.folder;
 
-/* global state, el, escapeHtml, api, setStatus, projectToReviewCount, renderGlobalProjectExplorer, renderContextHealth, openContextHubProject,
+/* global importUi, state, el, escapeHtml, api, setStatus, projectToReviewCount, renderGlobalProjectExplorer, renderContextHealth, openContextHubProject,
    openGlobalProjectInspection, openContextHubProjectPicker, returnToGlobalContextHubHome, globalProjectSelectedWorktree,
    globalProjectExplorerPageKey, globalProjectExpandedFolderKey, loadGlobalProjectExplorerPage, isExplorerCollapsed,
    isExplorerDesktopViewport, setExplorerCollapsedFromUser, applyExplorerCollapsed, agentContextProvider, AGENT_PROVIDER_LABELS,
    contextHubReviewItems, contextHubProjectForItem, openGlobalProjectExplorer,
-   contextHubPrioritizedProjects, contextHubFolderMissing, projectListHidden, refreshContextHubUi */
+   contextHubPrioritizedProjects, contextHubFolderMissing */
 
 // A copy on an unmounted disk keeps its root but is not available: no request goes to it.
 const mounted = (worktree) => Boolean(worktree?.root) && worktree.available !== false;
@@ -141,12 +138,9 @@ export function createProjectPage() {
   let docCount = null;
   let moreView = null;
   // Order: docs, « To review », shortcuts.
-  // P1-18 (T-c1): the folder of the project is gone: this notice replaces the queue, the docs and the shortcuts.
-  const goneBox = document.createElement('section');
-  goneBox.id = 'projectGone';
-  goneBox.className = 'docqa-panel';
-  goneBox.hidden = true;
-  queue?.before(head, goneBox, docsBox);
+  // P1-18: a folder that is gone gets a notice only (project-gone.mjs).
+  let goneView = null;
+  queue?.before(head, docsBox);
   queue?.after(tiles);
   // « What agents load »: the agent files of each level (global, root, subfolders) with their tokens, above the checks.
   const levelsBox = document.createElement('section');
@@ -333,7 +327,7 @@ export function createProjectPage() {
       levels.set(key, null);
       const asked = generation;
       const keep = (data) => { if (asked === generation) levels.set(key, data); };
-      Promise.all([api('/api/context-hub/project-agents?projectId=' + encodeURIComponent(worktree.id) + '&provider=' + encodeURIComponent(provider)), import('/assets/ui/project-levels.mjs')])
+      Promise.all([api('/api/context-hub/project-agents?projectId=' + encodeURIComponent(worktree.id) + '&provider=' + encodeURIComponent(provider)), importUi('/assets/ui/project-levels.mjs')])
         .then(([data, module]) => { levelMarkup = module.levelMarkup; keep(data); }, (error) => keep({ error: error.message }))
         .finally(sync);
     }
@@ -352,7 +346,7 @@ export function createProjectPage() {
     const id = mounted(worktree) ? worktree.id : '';
     if (!toolsView) {
       if (!id) return;
-      toolsView = import('/assets/ui/skills-mcp.mjs').then((module) => module.createSkillsMcp(tiles, (filePath) => {
+      toolsView = importUi('/assets/ui/skills-mcp.mjs').then((module) => module.createSkillsMcp(tiles, (filePath) => {
         const now = currentProject();
         if (now) openFile(now, filePath);
       }, () => {
@@ -424,29 +418,22 @@ export function createProjectPage() {
     }
     head.hidden = tiles.hidden = !project;
     const gone = Boolean(project) && contextHubFolderMissing(project);
-    document.body.classList.toggle('pp-gone', gone);
-    goneBox.hidden = !gone;
+    if (gone || goneView) (goneView ||= importUi('/assets/ui/project-gone.mjs').then((module) => module.createProjectGone(head, currentProject))).then((view) => view.show(), (error) => setStatus(error.message));
     if (gone) {
-      const root = globalProjectSelectedWorktree(project).root;
-      const markup = '<p><strong>Folder not found:</strong> <code>' + escapeHtml(root) + '</code></p><p class="pp-empty">Put the folder back at this place, then check again. '
-        + (projectListHidden().includes(project.projectKey) ? 'This project is hidden from the Projects list.</p>' : 'Or hide the project: nothing is deleted.</p><button class="secondary" type="button" data-pp-hide>Hide project</button>') + '<button class="secondary" type="button" data-pp-check>Check again</button>';
-      if (goneBox.dataset.shown !== markup) goneBox.innerHTML = goneBox.dataset.shown = markup;
       head.querySelector('[data-pp-more]')?.remove();
       setHead('<button class="secondary pp-back" type="button" data-pp-home>‹ To review</button><h2>' + escapeHtml(project.title || project.id) + '</h2>');
-      entered = project.projectKey;
-      editing = toolsOpen = false;
       return;
     }
     const toReview = reviewCount(project);
     band(project);
     syncLevels(project);
     syncTools(project);
-    if (project || docsView) (docsView ||= import('/assets/ui/project-docs.mjs').then((module) => module.createProjectDocs(docsBox, (filePath) => {
+    if (project || docsView) (docsView ||= importUi('/assets/ui/project-docs.mjs').then((module) => module.createProjectDocs(docsBox, (filePath) => {
       const now = currentProject();
       if (now) openFile(now, filePath);
     }, sync))).then((view) => { docCount = view.count; view.show(currentProject()); }, (error) => setStatus(error.message));
     // Trust, notebooks and ⋯ (R12) are their own module too.
-    if (project || moreView) (moreView ||= import('/assets/ui/project-more.mjs').then((module) => module.createProjectMore(head, docsBox))).then((view) => view.show(currentProject()), (error) => setStatus(error.message));
+    if (project || moreView) (moreView ||= importUi('/assets/ui/project-more.mjs').then((module) => module.createProjectMore(head, docsBox))).then((view) => view.show(currentProject()), (error) => setStatus(error.message));
     group();
     if (!project) {
       editing = false;
@@ -555,23 +542,6 @@ export function createProjectPage() {
       toolsOpen = !toolsOpen;
       sync();
     }
-  });
-
-  goneBox.addEventListener('click', (event) => {
-    const project = currentProject();
-    // The Hub reads the folders again; a project that is back opens as on its first visit.
-    if (project && event.target.closest('[data-pp-check]')) {
-      return void Promise.resolve(refreshContextHubUi()).then(() => {
-        const now = currentProject();
-        if (!now || contextHubFolderMissing(now)) return setStatus('Folder still not found');
-        return openContextHubProject(globalProjectSelectedWorktree(now)?.id || now.id);
-      }).catch((error) => setStatus(error.message));
-    }
-    if (!project || !event.target.closest('[data-pp-hide]')) return;
-    const name = project.title || project.id;
-    import('/assets/ui/project-more.mjs').then((module) => module.setProjectHidden([project.projectKey], true))
-      .then(() => returnToGlobalContextHubHome())
-      .then(() => setStatus(name + ' is hidden from the Projects list · search or ⌘K still finds it'), (error) => setStatus(error.message));
   });
 
   levelsBox.addEventListener('click', (event) => {

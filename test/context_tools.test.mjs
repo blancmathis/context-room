@@ -132,7 +132,7 @@ test('the panel filters by provider: its items, its own duplicates, its token to
 test('the panel is its own asset, loaded by the project page on the first press', () => {
   assert.equal(NOTEBOOK_WEB_ASSETS.get('/assets/ui/skills-mcp.mjs')?.file, 'ui/skills-mcp.mjs');
   const page = fs.readFileSync(new URL('../src/ui/project-page.mjs', import.meta.url), 'utf8');
-  assert.match(page, /import\('\/assets\/ui\/skills-mcp\.mjs'\)/);
+  assert.match(page, /importUi\('\/assets\/ui\/skills-mcp\.mjs'\)/);
   assert.match(page, /data-pp-tools/);
 });
 

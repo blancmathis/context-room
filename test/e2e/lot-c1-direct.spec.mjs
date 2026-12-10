@@ -149,3 +149,66 @@ test("P1-18: a project whose folder is gone gets one page that says so, with Hid
     await hub.close();
   }
 });
+
+test("F10: the keyboard enters Settings and « What agents load », and Escape closes them", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await page.goto(hub.page(hub.notes.id));
+    const head = page.locator("#projectPageHead");
+    await expect(head).toContainText("4 to review", { timeout: 30_000 });
+
+    await head.getByRole("button", { name: "What agents load" }).click();
+    const panel = page.locator("#contextHealthPanel");
+    await expect(panel).toBeVisible();
+    await expect(panel.locator("h2")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(head.getByRole("button", { name: "What agents load" })).toBeFocused();
+
+    await page.getByRole("button", { name: "Settings" }).click();
+    const settings = page.locator("#settingsPage");
+    await expect(settings).toBeVisible();
+    await expect(settings.locator("h2").first()).toBeFocused();
+    await expect(page).toHaveURL(/view=settings/);
+    // In a field the first press leaves the field; the second closes Settings.
+    await page.locator("#settingsSearch").fill("watch");
+    await page.keyboard.press("Escape");
+    await expect(settings).toBeVisible();
+    await expect(settings.locator("h2").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(settings).toBeHidden();
+    await expect(page).not.toHaveURL(/view=settings/);
+    await expect(head.locator("h2")).toHaveText("Field Notes");
+    await expect(page.locator("#settingsButton")).toBeFocused();
+  } finally {
+    await hub.close();
+  }
+});
+
+test("F16: a module that fails to load is asked for once more; after a second failure the page offers to reload", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    // The first request for the module of ⋯ fails, as after a network change.
+    let asked = 0;
+    await page.route("**/assets/ui/project-more.mjs*", (route) => { asked += 1; return asked === 1 ? route.abort("failed") : route.continue(); });
+    await page.goto(hub.page(hub.notes.id));
+    const head = page.locator("#projectPageHead");
+    await expect(head.getByRole("button", { name: "Project actions · Field Notes" })).toBeVisible({ timeout: 30_000 });
+    expect(asked).toBe(2);
+    await expect(page.locator("#uiModuleReload")).toHaveCount(0);
+
+    // The module of « Skills & MCP » never comes: one notice, with Reload.
+    let tools = 0;
+    await page.route("**/assets/ui/skills-mcp.mjs*", (route) => { tools += 1; return route.abort("failed"); });
+    await head.getByRole("button", { name: "Skills & MCP" }).click();
+    const notice = page.locator("#uiModuleReload");
+    await expect(notice).toContainText("A part of Context Room did not load.");
+    expect(tools).toBe(2);
+    await page.unroute("**/assets/ui/skills-mcp.mjs*");
+    await notice.getByRole("button", { name: "Reload" }).click();
+    await expect(head.getByRole("button", { name: "Skills & MCP" })).toBeVisible({ timeout: 30_000 });
+    await expect(notice).toHaveCount(0);
+  } finally {
+    await hub.close();
+  }
+});

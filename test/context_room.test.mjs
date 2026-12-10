@@ -7470,7 +7470,7 @@ test("rendered app supports selectable file themes and colored markdown reading"
   // T-c1 P1-6: the card at the bottom decides a doc opened alone; the banner is only a mark (line numbers).
   assert.match(html, /function docReviewBannerMarkup\(path, diff\)[\s\S]{0,400}'<i data-doc-review-banner hidden><\/i>'/);
   assert.doesNotMatch(html, /data-doc-review="(accept|reject)"/);
-  assert.match(html, /import\("\/assets\/ui\/review-banner\.mjs"\)/);
+  assert.match(html, /importUi\("\/assets\/ui\/review-banner\.mjs"\)/);
   assert.match(html, /showHiddenFiles:\s*el\("showHiddenFiles"\)\?\.checked !== false/);
   assert.match(html, /const sounds = \{[\s\S]*enabled:\s*el\("interfaceSoundsEnabled"\)\?\.checked !== false/);
   assert.match(html, /state\.files = filesData\.files \|\| state\.files;[\s\S]*renderFiles\(\);/);
@@ -8176,7 +8176,7 @@ test("image and PDF files open in the shared zoomable viewer", () => {
   assert.match(html, /\\\.\(png\|jpe\?g\|gif\|webp\|avif\|svg\|pdf\)\$/);
   assert.match(html, /function renderImageDocumentPreview\(asset\)/);
   assert.match(html, /data-document-viewer/);
-  assert.match(html, /import\("\/assets\/ui\/document-viewer\.mjs"\)/);
+  assert.match(html, /importUi\("\/assets\/ui\/document-viewer\.mjs"\)/);
   assert.match(html, /initialImageBackground: true/);
   assert.match(html, /isImageDocument\s*\? renderImageDocumentPreview\(state\.selectedVisualAsset\)/);
   assert.match(html, /isImageDocumentPath\(path\) \? Promise\.resolve\(null\)/);
@@ -8875,7 +8875,7 @@ test("disk changes stay pending for review instead of silently reloading the ope
   assert.match(reviewSource, /button\("accept", "Accept", "A"/);
   assert.match(reviewSource, /button\("reject", "Reject", "R"/);
   assert.match(html, /\{ a: "accept", r: "reject", l: "later", p: "previous" \}/);
-  assert.match(html, /import\("\/assets\/ui\/review-screen\.mjs"\)/);
+  assert.match(html, /importUi\("\/assets\/ui\/review-screen\.mjs"\)/);
   assert.doesNotMatch(html, /const bulkActions = summary\.pending &&/);
   assert.match(html, /buildExternalReviewBlocks/);
   assert.match(html, /chooseExternalReviewBlock/);

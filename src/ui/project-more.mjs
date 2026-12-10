@@ -2,7 +2,7 @@
 // project is accepted, the project's notebooks, and a ⋯ button (hide the project, the internal Hub folder, Trust…).
 // Loaded on demand with the first project page; it calls the page's own functions and `state`.
 
-/* global state, IS_HOSTED_HUB, escapeHtml, setStatus, globalProjectSelectedWorktree, api, showSettingsPage, openSettingsSearchItem,
+/* global importUi, state, IS_HOSTED_HUB, escapeHtml, setStatus, globalProjectSelectedWorktree, api, showSettingsPage, openSettingsSearchItem,
    captureNotebookApi, openContextRoomNotebook, openGlobalExplorerContextMenu, applyContextHubAttentionState, renderGlobalProjectExplorer,
    projectListPrefs, projectListHidden, saveProjectListPrefs, confirmReviewUndo */
 
@@ -67,7 +67,7 @@ export function createProjectMore(head, docsBox) {
     }
     // Lot P: a file an agent took out of review gets a « Restore » notice under the banner (module on demand).
     const removals = mounted(worktree) && worktree.watchRemovals?.length;
-    if (removals || document.getElementById('projectWatchRemovals')) import('/assets/ui/watch-removals.mjs').then((module) => module.renderWatchRemovals('projectWatchRemovals', (box) => trust.after(box), removals ? [worktree] : []), () => {});
+    if (removals || document.getElementById('projectWatchRemovals')) importUi('/assets/ui/watch-removals.mjs').then((module) => module.renderWatchRemovals('projectWatchRemovals', (box) => trust.after(box), removals ? [worktree] : []), () => {});
     const list = shown ? notebooks.get(project.projectKey) : null;
     notes.hidden = !list?.length;
     if (list?.length) {
@@ -127,7 +127,7 @@ export function createProjectMore(head, docsBox) {
 }
 
 // The Trust dialog is its own module (lot T); the banner, ⋯ and a new project open it here.
-export const showTrustCurrentVersionsDialog = (...args) => import('/assets/ui/project-trust.mjs').then((module) => module.showTrustCurrentVersionsDialog(...args));
+export const showTrustCurrentVersionsDialog = (...args) => importUi('/assets/ui/project-trust.mjs').then((module) => module.showTrustCurrentVersionsDialog(...args));
 
 // Hidden projects are Hub state (lot H, 2026-11-30): an agent hides one with `context-room project hide`.
 export async function setProjectHidden(projectKeys, hidden) {
