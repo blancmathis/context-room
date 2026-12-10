@@ -2,7 +2,7 @@
 // page: « Folder not found: <path> », Hide project, Check again. Loaded on demand, with the first such project.
 
 /* global importUi, escapeHtml, setStatus, globalProjectSelectedWorktree, contextHubFolderMissing, projectListHidden, refreshContextHubUi,
-   openContextHubProject, returnToGlobalContextHubHome */
+   openContextHubProject, returnToGlobalContextHubHome, isExplorerDesktopViewport, applyExplorerCollapsed */
 
 const CSS = `.pp-gone :is(#reviewQueuePanel,#projectTiles,#projectDocs,#projectNotebooks,#projectTrust,#projectWatchRemovals,#projectAgentLevels){display:none}
 #projectGone{margin:6px var(--page-gutter) 10px}
@@ -18,6 +18,7 @@ export function createProjectGone(head, current) {
   box.className = 'docqa-panel';
   head.after(box);
   let shown = '';
+  let entered = '';
 
   box.addEventListener('click', (event) => {
     const project = current();
@@ -43,7 +44,12 @@ export function createProjectGone(head, current) {
       box.hidden = !project || !contextHubFolderMissing(project);
       // The class hides the queue, the docs and the shortcuts of the page.
       document.body.classList.toggle('pp-gone', !box.hidden);
-      if (box.hidden) return;
+      if (box.hidden) return void (entered = '');
+      // Below 981 px the Explorer is a drawer: entering the project closes it, as on a project page.
+      if (entered !== project.projectKey) {
+        entered = project.projectKey;
+        if (!isExplorerDesktopViewport()) applyExplorerCollapsed(true);
+      }
       const markup = '<p><strong>Folder not found:</strong> <code>' + escapeHtml(globalProjectSelectedWorktree(project).root) + '</code></p><p class="pp-empty">Put the folder back at this place, then check again. '
         + (projectListHidden().includes(project.projectKey) ? 'This project is hidden from the Projects list.</p>' : 'Or hide the project: nothing is deleted.</p><button class="secondary" type="button" data-pp-hide>Hide project</button>')
         + '<button class="secondary" type="button" data-pp-check>Check again</button>';

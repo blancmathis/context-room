@@ -8490,14 +8490,14 @@ function importUi(path) {
     if (!el("uiModuleReload")) {
       const notice = document.createElement("div");
       notice.id = "uiModuleReload";
-      notice.className = "docqa-panel";
       notice.setAttribute("role", "alert");
-      notice.style.cssText = "position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;gap:10px;align-items:center;padding:8px 12px";
+      notice.style.cssText = "position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;gap:10px;align-items:center;max-width:calc(100vw - 24px);padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-floating);box-shadow:var(--shadow)";
       notice.innerHTML = 'A part of Context Room did not load. <button class="secondary" type="button" style="min-height:44px">Reload</button>';
       notice.querySelector("button").addEventListener("click", () => window.location.reload());
       document.body.append(notice);
     }
-    throw error;
+    // The callers put this message in the top bar: plain words, not the browser's.
+    throw new Error("A part of Context Room did not load", { cause: error });
   });
 }
 
