@@ -64,7 +64,9 @@ test("@daily L4: a Hub refresh during a press on a « To review » row keeps the
     const row = page.locator("#reviewQueue .review-item").first();
     await expect(row).toBeVisible({ timeout: 30_000 });
     const press = async () => {
-      const box = await row.boundingBox();
+      // The list may be drawn again between two steps (a Hub refresh): ask for the row's box until it has one.
+      let box = null;
+      await expect.poll(async () => Boolean(box = await row.boundingBox()), { timeout: 15_000 }).toBe(true);
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
       // What each Hub refresh does (one per agent write since F2): the rows are written again.
