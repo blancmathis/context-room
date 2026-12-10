@@ -6243,6 +6243,28 @@ test("revertMemoryFile removes untracked new files", () => {
   assert.equal(result.reverted, true);
   assert.equal(result.deleted, true);
   assert.equal(fs.existsSync(path.join(root, "docs/new.md")), false);
+  // T-c1 essai P0: the rejected new file is kept as a copy.
+  assert.match(result.backupPath, /\.context-room\/memory-webapp-backups/);
+  assert.equal(fs.readFileSync(path.join(root, result.backupPath), "utf8"), "# New\n");
+});
+
+test("revertMemoryFile keeps a copy of a rejected change to a tracked file", () => {
+  const root = makeRoot();
+  execFileSync("git", ["init"], { cwd: root, stdio: "ignore" });
+  execFileSync("git", ["config", "user.email", "context-room@example.test"], { cwd: root, stdio: "ignore" });
+  execFileSync("git", ["config", "user.name", "Context Room Test"], { cwd: root, stdio: "ignore" });
+  fs.mkdirSync(path.join(root, "docs"));
+  fs.writeFileSync(path.join(root, "docs/a.md"), "# A\n");
+  initializeContextRoomProject(root, { allowedPaths: ["docs/"], watchAllow: ["docs/"] });
+  execFileSync("git", ["add", "docs/a.md", CONFIG_FILE], { cwd: root, stdio: "ignore" });
+  execFileSync("git", ["commit", "-m", "initial"], { cwd: root, stdio: "ignore" });
+  fs.writeFileSync(path.join(root, "docs/a.md"), "# A changed by an agent\n");
+
+  const result = revertMemoryFile(root, "docs/a.md");
+
+  assert.equal(result.reverted, true);
+  assert.equal(fs.readFileSync(path.join(root, "docs/a.md"), "utf8"), "# A\n");
+  assert.equal(fs.readFileSync(path.join(root, result.backupPath), "utf8"), "# A changed by an agent\n");
 });
 
 test("file diff renders new untracked watched docs as a Git new-file patch", () => {

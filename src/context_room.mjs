@@ -7332,8 +7332,11 @@ function revertMemoryFileLocked(root, relPath, options = null) {
     const claim = claimRevertFile(root, normalized, abs, expectedRevision, { expectedRootIdentity });
     const oldPath = normalizeRelPath(claim.current.oldPath || "");
     if (statusEntry.status === "??" && !oldPath) {
+      // T-c1 essai P0: a new file the person rejects is copied to memory-webapp-backups before it leaves the disk.
+      let backupPath = null;
       try {
         assertManagedProjectRootIdentity(root, expectedRootIdentity);
+        if (claim.staged) backupPath = backupDeletionSnapshot(root, claim.staged.file, { expectedRootIdentity });
         if (claim.staged) unlinkStagedDeletionItems([claim.staged]);
       } catch (error) {
         if (claim.staged) rollbackRevertTransaction(root, {
@@ -7344,12 +7347,15 @@ function revertMemoryFileLocked(root, relPath, options = null) {
         });
         throw revertRevisionConflict(normalized, expectedRevision, claim.current);
       }
-      return { path: normalized, reverted: true, deleted: true };
+      return { path: normalized, reverted: true, deleted: true, backupPath };
     }
     let installed = null;
     let indexTransaction = null;
     let createdDirectories = [];
+    let backupPath = null;
     try {
+      // The version the person rejects is kept too, as in the other revert paths.
+      if (claim.staged) backupPath = backupDeletionSnapshot(root, claim.staged.file, { expectedRootIdentity });
       const restorePath = oldPath || normalized;
       if (oldPath && !isAllowedMemoryPath(oldPath, settings)) throw sharedRequestError(`Path not allowed in context room: ${oldPath}`, 403, "file_path_not_allowed", { path: oldPath });
       const restoreAbs = resolveMemoryPath(root, restorePath);
@@ -7398,7 +7404,7 @@ function revertMemoryFileLocked(root, relPath, options = null) {
         assertManagedProjectRootIdentity(root, expectedRootIdentity);
         unlinkStagedDeletionItems([claim.staged]);
       }
-      return { path: normalized, oldPath: oldPath || null, reverted: true, deleted: oldPath ? true : !baseContent };
+      return { path: normalized, oldPath: oldPath || null, reverted: true, deleted: oldPath ? true : !baseContent, backupPath };
     } catch (error) {
       rollbackRevertTransaction(root, {
         installed: installed || error?.installedSnapshot || null,
