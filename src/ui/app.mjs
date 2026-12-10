@@ -12689,6 +12689,8 @@ async function runRuntimeContextHubRefresh() {
   state.runtimeContextHubRefreshPromise = refresh;
   try {
     await refresh;
+    // T-c1 L7: a doc open on the page follows a write on disk too (a doc already in review changed again).
+    if (state.selected && !IS_HOSTED_CONTEXT_ROOM) refreshFromDisk({ live: true }).catch(() => {});
   } finally {
     if (state.runtimeContextHubRefreshPromise === refresh) state.runtimeContextHubRefreshPromise = null;
     if (runtimeContextHubAlreadyHasGeneration(state.runtimeContextHubRefreshGeneration)) {
@@ -26111,7 +26113,7 @@ async function saveCurrent(options = {}) {
   }
 }
 
-async function refreshFromDisk() {
+async function refreshFromDisk({ live = false } = {}) {
   const previousSelected = state.selected;
   // Lot V: a read answered after another file or project was opened (same path, other project) is dropped.
   const request = state.selectionRequest;
@@ -26122,6 +26124,21 @@ async function refreshFromDisk() {
     if (!previousSelected || stale()) return;
     if (state.openingFilePath === state.selected || state.savedHash == null) return;
     if (activeExternalChange()?.source === "review") {
+      // T-c1 L7: the file under review changed again on disk: its review starts over on the new text.
+      if (live) {
+        const data = await readSelectedDiskFile(previousSelected);
+        if (stale() || !data.exists || !data.contentHash || data.contentHash === activeExternalChange()?.diskHash) return;
+        const reviewDiff = await readSelectedDiff(previousSelected);
+        if (stale()) return;
+        state.selectedDiff = reviewDiff;
+        state.lastDiffRefreshAt = Date.now();
+        if (!await startChangedFileInlineReview(previousSelected, reviewDiff, request)) return;
+        renderViewer();
+        updateHeader();
+        updatePreview();
+        setStatus("changed again on disk · review the new version");
+        return;
+      }
       if (Date.now() - (state.lastDiffRefreshAt || 0) < 15_000) return;
       const reviewDiff = await readSelectedDiff(previousSelected);
       if (stale()) return;

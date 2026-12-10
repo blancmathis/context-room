@@ -17619,6 +17619,7 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
   let timer = null;
   const watchers = [];
   const watchedTargets = new Set();
+  let folderLeft = false;
   const scheduleInvalidation = (watchRoot, fileName) => {
     if (Date.now() - startedAt < 250) return;
     const eventPath = fileName == null ? "" : normalizeRelPath(String(fileName));
@@ -17626,8 +17627,13 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
     const relPath = watchedPath ? normalizeRelPath(path.relative(resolvedRoot, watchedPath)) : eventPath;
     if (BACKGROUND_WATCH_IGNORED_PATHS.has(relPath)) return;
     if (path.posix.basename(eventPath) === "index.lock" || relPath === ".git/index.lock" || watchedPath === path.join(resolvedRoot, ".git", "index.lock")) return;
-    // P1-18 (T-c1): this event names the watched folder itself. It counts only when the folder left (moved, deleted).
-    if (relPath === path.basename(resolvedRoot) && pathEntryExists(resolvedRoot)) return;
+    // P1-18 (T-c1): this event names the watched folder itself. It counts when the folder leaves (moved, deleted),
+    // and when it comes back after that (T-c1 L7: the page of the project shows its count again).
+    if (relPath === path.basename(resolvedRoot)) {
+      const present = pathEntryExists(resolvedRoot);
+      if (present === !folderLeft) return;
+      folderLeft = !present;
+    }
     if (watchedPath) {
       try {
         if (fs.statSync(watchedPath).isDirectory()) return;

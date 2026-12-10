@@ -112,3 +112,43 @@ test("the review screen says nothing is saving before a gesture, and not after t
     await expect(page.locator("#status")).not.toContainText("saving");
   } finally { try { if (!page.isClosed()) await page.goto("about:blank"); } finally { await f.close(); } }
 });
+
+test("@daily a project page whose folder comes back shows its count again without a click", async ({ page }) => {
+  test.setTimeout(120_000);
+  const hub = await lotHub();
+  try {
+    await page.goto(hub.page(hub.notes.id));
+    const head = page.locator("#projectPageHead");
+    await expect(head).toContainText("4 to review", { timeout: 30_000 });
+    await page.waitForTimeout(3000);
+    const moved = hub.notes.folder + " moved";
+    fs.renameSync(hub.notes.folder, moved);
+    await expect(page.locator("#projectGone")).toContainText("Folder not found", { timeout: 30_000 });
+    await page.waitForTimeout(2000);
+    fs.renameSync(moved, hub.notes.folder);
+    await expect(head).toContainText("4 to review", { timeout: 20_000 });
+    await expect(page.locator("#projectGone")).toBeHidden();
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily a doc already in review that an agent changes again shows the new text within 20 s", async ({ page }) => {
+  test.setTimeout(120_000);
+  const hub = await lotHub();
+  try {
+    await page.goto(hub.origin + "/?hub=1&project=" + encodeURIComponent(hub.notes.id) + "&view=file&file=" + encodeURIComponent("docs/guide.md"));
+    await expect(page.getByText("How the team works.").first()).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(3000);
+    fs.writeFileSync(path.join(hub.notes.folder, "docs", "guide.md"), "# Field guide\n\nHow the team works.\n\nSecond pass ZQX-77.\n");
+    await expect(page.getByText("Second pass ZQX-77.").first()).toBeVisible({ timeout: 20_000 });
+    await page.goto(hub.page(hub.notes.id));
+    await expect(page.locator("#projectPageHead")).toContainText("4 to review", { timeout: 30_000 });
+    await page.waitForTimeout(3000);
+    fs.writeFileSync(path.join(hub.notes.folder, "docs", "plan.md"), "# Plan for the spring\n\nThird pass ZQX-78.\n");
+    await page.locator(".review-item", { hasText: "plan.md" }).first().click();
+    await expect(page.getByText("Third pass ZQX-78.").first()).toBeVisible({ timeout: 20_000 });
+  } finally {
+    await hub.close();
+  }
+});
