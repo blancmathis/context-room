@@ -21,6 +21,7 @@ import { inspectOwnerProposalDecisions, inspectOwnerTrustedState, recordOwnerPro
 import { contextHubRepositoryIdentity } from "./context_hub.mjs";
 import { readFilesystemIdentity, compareFilesystemIdentity } from "./filesystem_identity.mjs";
 import { acceptsRootIdentity } from "./location_attestation.mjs";
+import { gitConfigSignature } from "./git_config_signature.mjs";
 
 export const SHARED_REPOSITORY_CONFIG = ".context-room/shared-repository.json";
 export const SHARED_REVIEW_CONFIG = ".context-room/shared-review.json";
@@ -1336,8 +1337,23 @@ function historicalRepositoryTransports(repository, registry = null) {
   return [...transports];
 }
 
+// Three Git runs per call, many calls per Hub request: reuse the answer while the Git config fingerprint holds (T-c1 L8).
+const sourceIdentityCache = new Map();
+
 function sourceIdentity(root) {
   const resolved = stableRoot(root);
+  const signature = gitConfigSignature(resolved);
+  const cached = signature ? sourceIdentityCache.get(resolved) : null;
+  if (cached && cached.signature === signature) return cached.value && { ...cached.value, transports: [...cached.value.transports], remotes: [...cached.value.remotes] };
+  const value = readSourceIdentity(resolved);
+  if (signature) {
+    if (sourceIdentityCache.size >= 500) sourceIdentityCache.clear();
+    sourceIdentityCache.set(resolved, { signature, value: value && { ...value, transports: [...value.transports], remotes: [...value.remotes] } });
+  }
+  return value;
+}
+
+function readSourceIdentity(resolved) {
   const topLevel = tryGit(resolved, ["rev-parse", "--show-toplevel"]);
   if (!topLevel) return null;
   const transports = tryGit(topLevel, ["remote"]).split("\n").filter(Boolean)
