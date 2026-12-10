@@ -24852,12 +24852,18 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     if (url.pathname.endsWith("/project-docs")) {
       // Every doc of this project for « All docs » (R9): path, date, and the first « # » heading of a Markdown doc or
       // the <title> of an HTML page, read from its first 2 KB and only for the first 2 000 (a huge project still answers fast).
+      // The docs on disk that the review scope leaves out come too, marked « watched: false »: a project whose scope
+      // only holds outside paths (goalong.ai) still shows its CONTEXT.md and docs/.
       let titled = 0;
       const { decodeHtmlEntities } = await import("./documentation.mjs");
-      const files = listMemoryFiles(project.root, { readOnly: true, metadataOnly: true, expectedRootIdentity: project.rootIdentity })
-        .filter((file) => file.exists && !file.path.startsWith("~") && !file.path.startsWith(".context-room/") && !resolveExternalPath(file.path))
+      const watched = listMemoryFiles(project.root, { readOnly: true, metadataOnly: true, expectedRootIdentity: project.rootIdentity })
+        .filter((file) => file.exists && !file.path.startsWith("~") && !file.path.startsWith(".context-room/") && !resolveExternalPath(file.path));
+      const known = new Set(watched.map((file) => file.path));
+      const showHiddenFiles = readGlobalContextRoomPreferences(globalPreferencesPath).appearance.showHiddenFiles !== false;
+      const unwatched = listUnwatchedProjectDocs(project.root, known, { showHiddenFiles });
+      const files = [...watched, ...unwatched]
         .map((file) => {
-          const doc = { path: file.path, updatedAt: file.updatedAt || "" };
+          const doc = { path: file.path, updatedAt: file.updatedAt || "", ...(file.watched === false ? { watched: false } : {}) };
           const page = /\.html?$/i.test(file.path);
           if ((page || /\.(md|mdx|markdown)$/i.test(file.path)) && titled++ < 2000) {
             try {
@@ -26965,6 +26971,42 @@ function walkProjectExplorerTextFiles(root, { showHiddenFiles = true, skipConfig
         try {
           const maxBytes = isProjectNotebookFile(rel) ? NOTEBOOK_LIMITS.bytes : isProjectVisualAssetFile(rel) ? MAX_VISUAL_ASSET_BYTES : MAX_FILE_BYTES;
           if (fs.statSync(abs).size <= maxBytes) results.push(rel);
+        } catch {}
+      }
+    }
+  };
+  walk(resolvedRoot);
+  return results;
+}
+
+/** The docs (Markdown, text, HTML) of a project that its review scope leaves out, for « All docs »: at most 2 000,
+ *  a doc-only walk that skips build and dependency folders, and never a blocked or sensitive path. */
+function listUnwatchedProjectDocs(root, known, { showHiddenFiles = true, limit = 2000 } = {}) {
+  const resolvedRoot = path.resolve(root);
+  const results = [];
+  let visited = 0;
+  const walk = (dir) => {
+    if (results.length >= limit || visited >= PROJECT_EXPLORER_MAX_FILES) return;
+    visited += 1;
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (results.length >= limit) return;
+      if (PROJECT_EXPLORER_SKIP_DIRS.has(entry.name) || entry.name === CONFIG_DIR) continue;
+      if (!showHiddenFiles && entry.name.startsWith(".")) continue;
+      const abs = path.join(dir, entry.name);
+      const rel = path.relative(resolvedRoot, abs).replaceAll(path.sep, "/");
+      if (!rel || rel.startsWith("../") || isBlockedPath(rel) || isSensitiveProjectFile(rel)) continue;
+      if (entry.isDirectory()) {
+        if (!shouldSkipProjectDiscoveryDirectory(entry.name)) walk(abs);
+      } else if (entry.isFile() && /\.(md|mdx|markdown|txt|html?)$/i.test(entry.name) && !known.has(rel)) {
+        try {
+          const stats = fs.statSync(abs);
+          if (stats.size <= MAX_FILE_BYTES) results.push({ path: rel, updatedAt: stats.mtime.toISOString(), watched: false });
         } catch {}
       }
     }
