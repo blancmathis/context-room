@@ -19189,7 +19189,9 @@ function fastContextHubStateFromNavigation(root, navigation) {
   const state = contextHubStateForRoot(snapshot.state, root);
   return contextHubStateWithAttention(contextHubStateWithFreshness(state, {
     generatedAt: snapshot.generatedAt,
-    refreshing: ageMs > CONTEXT_HUB_SNAPSHOT_TTL_MS || contextHubSnapshotRefreshes.has(path.resolve(root)),
+    // T-c1 L4: a quiet refresh (the Hub follows a write in a project) leaves a snapshot within its TTL « fresh »,
+    // as it was before that write: « refreshing » greys the Shared proposals out, at each agent write.
+    refreshing: ageMs > CONTEXT_HUB_SNAPSHOT_TTL_MS || contextHubSnapshotRefreshes.get(path.resolve(root))?.quiet === false,
   }));
 }
 
@@ -19255,6 +19257,7 @@ export function refreshContextHubSnapshot(root, options = {}) {
 function startContextHubSnapshotRefresh(root, {
   refreshShared = true,
   force = false,
+  quiet = false,
   taskRunner = runBackgroundTask,
 } = {}, snapshot) {
   const key = path.resolve(root);
@@ -19264,6 +19267,8 @@ function startContextHubSnapshotRefresh(root, {
   const active = contextHubSnapshotRefreshes.get(key);
   if (active) {
     const needsFollowup = force || (refreshShared && !active.refreshShared);
+    // A reader that waits for this refresh makes it a refresh like any other.
+    if (!quiet) active.quiet = false;
     if (!needsFollowup) return active.promise;
     active.followupRefreshShared = active.followupRefreshShared || refreshShared;
     if (!active.followup) {
@@ -19328,7 +19333,7 @@ function startContextHubSnapshotRefresh(root, {
     });
     return contextHubStateWithFreshness(contextHubStateForRoot(state, key), { generatedAt: state.generatedAt, refreshing: committed.openTimesStale });
   };
-  const entry = { promise: null, refreshShared: Boolean(refreshShared), followup: null, followupRefreshShared: false };
+  const entry = { promise: null, refreshShared: Boolean(refreshShared), quiet: Boolean(quiet), followup: null, followupRefreshShared: false };
   entry.promise = refresh().finally(() => {
     if (contextHubSnapshotRefreshes.get(key) === entry) contextHubSnapshotRefreshes.delete(key);
   });
@@ -21648,9 +21653,10 @@ export function createMemoryServer({
   // T-c1 F2: a file written in a Hub project left the Hub snapshot as it was for 30 s, and the open page, which
   // asks once on the event, got the old one. The snapshot is rebuilt now (local, no Shared fetch) and its
   // « context-hub-refresh » event tells the pages. A stream of writes rebuilds a third of the time at most.
-  const hubFollow = { timer: null, running: false, again: false, endedAt: 0, tookMs: 0, unavailableAt: 0 };
+  const hubFollow = { timer: null, running: false, again: false, closed: false, endedAt: 0, tookMs: 0, unavailableAt: 0 };
   const followProjectWriteInHub = () => {
-    if (remoteAccess) return;
+    // A closed server rebuilds nothing: a late rebuild would write the Hub home again after its owner removed it.
+    if (remoteAccess || hubFollow.closed) return;
     if (hubFollow.running) { hubFollow.again = true; return; }
     if (hubFollow.timer) return;
     hubFollow.timer = setTimeout(() => {
@@ -21659,7 +21665,7 @@ export function createMemoryServer({
       hubFollow.again = false;
       const startedAt = Date.now();
       void Promise.resolve()
-        .then(() => scheduleContextHubSnapshotRefresh(resolvedContextHubRoot, { refreshShared: false, force: true }))
+        .then(() => scheduleContextHubSnapshotRefresh(resolvedContextHubRoot, { refreshShared: false, force: true, quiet: true }))
         .catch(() => {})
         .then(() => {
           hubFollow.running = false;
@@ -22332,6 +22338,7 @@ export function createMemoryServer({
     contextHubProjectSyncs.clear();
     for (const stopWatch of backgroundWatchStops.values()) stopWatch();
     backgroundWatchStops.clear();
+    hubFollow.closed = true;
     clearTimeout(hubFollow.timer);
     hubFollow.timer = null;
     clearTimeout(hubWatchTimer);

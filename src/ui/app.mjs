@@ -7340,14 +7340,25 @@ function releaseGlobalExplorerMarkup() {
       if (pending !== undefined) updateGlobalExplorerMarkup(node, pending);
     }
     markCurrentTreeRow();
+    state.reviewQueueHeld = false;
+    if (state.reviewQueueRedrawWaiting) renderContextRoomGlobalReviewQueue();
   }, 0);
 }
+// T-c1 L4: « To review » too. Since F2 the Hub refreshes at each agent write, and each refresh writes the rows
+// again: between the press and the release of a pointer that lost the click. The redraw waits for the release.
+function reviewQueueRedrawHeld() {
+  if (state.reviewQueueHeld) state.reviewQueueRedrawWaiting = true;
+  return Boolean(state.reviewQueueHeld);
+}
+// The click itself redraws at once: its own handler reads the rows it has just written.
+document.addEventListener("click", () => { state.reviewQueueHeld = false; }, true);
 document.addEventListener("pointerdown", (event) => {
   // Only a primary-button press starts a click that a re-render could break.
   if (event.isPrimary === false || event.button !== 0) return;
-  const node = event.target?.closest?.("#globalProjectList, #contextHubHomeProjectList");
+  const node = event.target?.closest?.("#globalProjectList, #contextHubHomeProjectList, #reviewQueue");
   if (!node) return;
-  globalExplorerHeldNodes.add(node);
+  if (node.id === "reviewQueue") state.reviewQueueHeld = true;
+  else globalExplorerHeldNodes.add(node);
   // Safety net: never hold a refresh longer than a normal click lasts.
   window.clearTimeout(globalExplorerHoldTimer);
   globalExplorerHoldTimer = window.setTimeout(releaseGlobalExplorerMarkup, GLOBAL_EXPLORER_HOLD_MAX_MS);
@@ -9786,6 +9797,8 @@ function syncContextRoomProposalDescriptionToggles() {
 }
 
 function renderContextRoomGlobalReviewQueue() {
+  if (reviewQueueRedrawHeld()) return;
+  state.reviewQueueRedrawWaiting = false;
   renderSingleProjectWorktreeSwitch();
   const queueElement = el("reviewQueue");
   const summary = el("reviewSummary");

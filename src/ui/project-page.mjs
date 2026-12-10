@@ -487,7 +487,7 @@ export function createProjectPage() {
   }
 
   function group() {
-    if (!reviewList) return;
+    if (!reviewList || reviewQueueRedrawHeld()) return;
     watcher.disconnect();
     for (const node of reviewList.querySelectorAll(':scope > .pp-group')) node.remove();
     const project = currentProject();

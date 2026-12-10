@@ -17,7 +17,22 @@ test("@daily F2: a file an agent writes, then a folder it takes out of review, r
     await expect(head).toContainText("4 to review", { timeout: 30_000 });
     // A reload would lose this mark.
     await page.evaluate(() => { window.sameLoad = true; });
+    // The Hub is at rest (opening the project made it read again).
+    await expect.poll(() => page.evaluate(async () => (await api("/api/context-hub")).freshness.fresh), { timeout: 15_000 }).toBe(true);
     fs.writeFileSync(path.join(hub.notes.folder, "docs", "live-audit.md"), "# Live audit\n\nWritten by an agent.\n");
+    // While the Hub follows the write it still answers « fresh »: « refreshing » greys the Shared proposals out.
+    const answers = await page.evaluate(async () => {
+      const seen = [];
+      const first = (await api("/api/context-hub")).freshness.generatedAt;
+      for (let turn = 0; turn < 250; turn += 1) {
+        const { freshness } = await api("/api/context-hub");
+        seen.push(freshness.fresh === true && freshness.refreshing !== true || JSON.stringify(freshness));
+        if (freshness.generatedAt !== first) return seen;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return seen.concat("the Hub did not follow the write");
+    });
+    expect(answers.filter((answer) => answer !== true)).toEqual([]);
     await expect(head).toContainText("5 to review", { timeout: 10_000 });
     await expect(page.locator(".review-item", { hasText: "live-audit.md" }).first()).toBeVisible();
 
@@ -37,6 +52,36 @@ test("@daily F2: a file an agent writes, then a folder it takes out of review, r
     await expect(page.getByRole("button", { name: "Old Trial docs/ second.md To review" })).toBeVisible({ timeout: 10_000 });
     await expect(projects).toContainText(/Old Trial\s*Local\s*2 to review/);
     expect(await page.evaluate(() => window.sameLoad)).toBe(true);
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily L4: a Hub refresh during a press on a « To review » row keeps the click, and a long press never freezes the list", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await page.goto(hub.origin + "/?hub=1&view=hub&explorer=collapsed");
+    const row = page.locator("#reviewQueue .review-item").first();
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    const press = async () => {
+      const box = await row.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      // What each Hub refresh does (one per agent write since F2): the rows are written again.
+      await page.evaluate(() => { window.pressed = document.querySelector("#reviewQueue .review-item"); renderContextRoomGlobalReviewQueue(); });
+      expect(await page.evaluate(() => window.pressed.isConnected), "the pressed row is still in the page").toBe(true);
+    };
+    // A press that stays: the redraw waits 1 s at most.
+    await press();
+    await expect.poll(() => page.evaluate(() => window.pressed.isConnected), { timeout: 5_000 }).toBe(false);
+    await page.mouse.move(5, 5);
+    await page.mouse.up();
+    await expect(page).not.toHaveURL(/[?&]project=/);
+
+    // A click: the release reaches the row that was pressed, and the file opens.
+    await press();
+    await page.mouse.up();
+    await expect(page).toHaveURL(/[?&]project=/, { timeout: 30_000 });
   } finally {
     await hub.close();
   }
