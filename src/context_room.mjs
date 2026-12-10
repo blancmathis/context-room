@@ -16966,7 +16966,8 @@ function runContextHubProcessTask(root, payload = {}, task = "context-hub") {
       const payload = JSON.parse(rawPayload);
       let value;
       if (task === "context-hub") value = contextHubUiState(root, payload);
-      else if (task === "attention") value = contextHubAttentionItems(root, payload.projectId || "");      else if (task === "document-graph") value = await documentGraphApiResult(root, new URL(payload.url), { background: false });
+      else if (task === "attention") value = contextHubAttentionItems(root, payload.projectId || "");
+      else if (task === "document-graph") value = await documentGraphApiResult(root, new URL(payload.url), { background: false });
       else throw new Error("Unknown Context Hub read task");
       process.stdout.write(JSON.stringify({ ok: true, value }));
     } catch (error) {
