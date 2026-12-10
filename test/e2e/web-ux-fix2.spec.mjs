@@ -77,6 +77,13 @@ test("@layout touch targets reach 44px at 800px", async ({ page }) => {
     await page.evaluate(() => document.querySelectorAll("#settingsCard details").forEach((node) => { node.open = true; }));
     await page.waitForTimeout(500);
   }
+  // Since lot C1-L5 « Documents to review » is a checklist: its rows have no remove button any more, and the
+  // fixture has no template or Home card. Inject a real template editor to measure the real .selection-action CSS.
+  if (!(await visibleSizes(".selection-action")).length) {
+    await page.locator("#settingsCard [role=tab]", { hasText: /^Project$/ }).click();
+    await page.evaluate(() => document.querySelectorAll("#settingsCard details").forEach((node) => { node.open = true; }));
+    await page.evaluate(() => { const holder = document.createElement("div"); holder.id = "selectionActionProbe"; holder.innerHTML = renderMarkdownTemplateEditor({ id: "probe", title: "Probe", description: "", content: "" }, true); document.querySelector("#settingsCard").append(holder); });
+  }
   for (const selector of [".selection-action", ".project-priority-actions button", ".settings-concept-help-button"]) expect(await small(selector), selector).toEqual([]);
 });
 
