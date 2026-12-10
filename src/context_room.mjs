@@ -17621,7 +17621,8 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
     const relPath = watchedPath ? normalizeRelPath(path.relative(resolvedRoot, watchedPath)) : eventPath;
     if (BACKGROUND_WATCH_IGNORED_PATHS.has(relPath)) return;
     if (path.posix.basename(eventPath) === "index.lock" || relPath === ".git/index.lock" || watchedPath === path.join(resolvedRoot, ".git", "index.lock")) return;
-    if (relPath === path.basename(resolvedRoot)) return;
+    // P1-18 (T-c1): this event names the watched folder itself. It counts only when the folder left (moved, deleted).
+    if (relPath === path.basename(resolvedRoot) && pathEntryExists(resolvedRoot)) return;
     if (watchedPath) {
       try {
         if (fs.statSync(watchedPath).isDirectory()) return;
@@ -21647,7 +21648,7 @@ export function createMemoryServer({
   // T-c1 F2: a file written in a Hub project left the Hub snapshot as it was for 30 s, and the open page, which
   // asks once on the event, got the old one. The snapshot is rebuilt now (local, no Shared fetch) and its
   // « context-hub-refresh » event tells the pages. A stream of writes rebuilds a third of the time at most.
-  const hubFollow = { timer: null, running: false, again: false, endedAt: 0, tookMs: 0 };
+  const hubFollow = { timer: null, running: false, again: false, endedAt: 0, tookMs: 0, unavailableAt: 0 };
   const followProjectWriteInHub = () => {
     if (remoteAccess) return;
     if (hubFollow.running) { hubFollow.again = true; return; }
@@ -21668,6 +21669,13 @@ export function createMemoryServer({
         });
     }, Math.max(300, hubFollow.endedAt + 2 * hubFollow.tookMs - Date.now()));
     hubFollow.timer.unref?.();
+  };
+  // P1-18 (T-c1): a request just found a folder gone that the snapshot may still show as present: the snapshot
+  // follows, once per 30 s at most (a project that stays unavailable must not rebuild it at each request).
+  const followUnavailableProject = () => {
+    if (Date.now() - hubFollow.unavailableAt < 30_000) return;
+    hubFollow.unavailableAt = Date.now();
+    followProjectWriteInHub();
   };
   // The home counts every project: each folder of the Hub is watched, not only the ones a page opened. One folder
   // per turn of the loop, so that a first read of the Hub with many projects never holds a request.
@@ -22003,7 +22011,9 @@ export function createMemoryServer({
         });
         return;
       }
-      if (!targetProject.available) {
+      // P1-18 (T-c1): a folder that just left answers 409 like a project known as unavailable, not 500.
+      if (!targetProject.available || !pathEntryExists(targetProject.root)) {
+        followUnavailableProject();
         sendJson(res, 409, {
           error: `Local project is unavailable: ${targetProject.root}`,
           code: "context_hub_project_unavailable",
@@ -22250,6 +22260,7 @@ export function createMemoryServer({
         decorateContextHubReadiness: decorateSharedReviewReadiness,
       });
     } catch (error) {
+      if (error?.code === "context_hub_project_unavailable") followUnavailableProject();
       const response = remoteAccess ? safeHostedRequestErrorResponse(error) : safeRequestErrorResponse(error);
       sendJson(res, response.status, response.payload);
     } finally {
@@ -24049,6 +24060,9 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/context-hub/attention") {
+    const asked = url.searchParams.get("projectId") ? registeredContextHubWorktree(url.searchParams.get("projectId")) : null;
+    // P1-18 (T-c1): a project whose folder is gone answers like the other project routes, not with a 500.
+    if (asked && asked.mode !== "shared" && asked.root && !pathEntryExists(asked.root)) throw sharedRequestError(`Local project is unavailable: ${asked.root}`, 409, "context_hub_project_unavailable");
     const settings = readContextHubAttention();
     sendJson(res, 200, {
       ...settings,

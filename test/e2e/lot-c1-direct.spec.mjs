@@ -101,3 +101,51 @@ test("@daily F5: opening a project asks for its attention once", async ({ page }
     await hub.close();
   }
 });
+
+test("P1-18: a project whose folder is gone gets one page that says so, with Hide project and Check again, and no failing request", async ({ page }) => {
+  test.setTimeout(150_000);
+  const hub = await lotHub();
+  try {
+    await page.goto(hub.page(hub.notes.id));
+    const head = page.locator("#projectPageHead");
+    const gone = page.locator("#projectGone");
+    await expect(head).toContainText("4 to review", { timeout: 30_000 });
+    // The first reads of the page end before the folder leaves.
+    await page.waitForTimeout(3000);
+    const moved = hub.notes.folder + " moved";
+    fs.renameSync(hub.notes.folder, moved);
+    // macOS names the watched folder in its event: the open page follows by itself. Elsewhere the first refused
+    // request makes the Hub read its folders again.
+    if (process.platform !== "darwin") await page.reload();
+    await expect(gone).toContainText("Folder not found: " + hub.notes.folder, { timeout: 30_000 });
+
+    const failed = [];
+    page.on("response", (response) => { if (response.status() >= 400) failed.push(response.status() + " " + new URL(response.url()).pathname); });
+    await page.reload();
+    await expect(gone).toContainText("Folder not found: " + hub.notes.folder, { timeout: 30_000 });
+    await expect(head).toHaveText("‹ To reviewField Notes");
+    for (const id of ["projectTrust", "reviewQueuePanel", "projectTiles", "projectDocs"]) await expect(page.locator("#" + id)).toBeHidden();
+    await expect(page.locator("#globalProjectList")).toContainText("Folder not found");
+    // The timers of the page (15 s) pass: nothing is asked of the missing folder.
+    await page.waitForTimeout(17_000);
+    await expect(page.locator("#status")).not.toContainText("could not complete");
+    expect(failed).toEqual([]);
+
+    await gone.getByRole("button", { name: "Hide project" }).click();
+    await expect(page.locator("#status")).toContainText("Field Notes is hidden from the Projects list");
+    await expect(head).toBeHidden();
+
+    // The hidden project still opens by its address; the folder comes back: « Check again » shows the project.
+    await page.goto(hub.page(hub.notes.id));
+    await expect(gone).toContainText("This project is hidden from the Projects list.", { timeout: 30_000 });
+    await expect(gone.getByRole("button", { name: "Hide project" })).toHaveCount(0);
+    fs.renameSync(moved, hub.notes.folder);
+    await gone.getByRole("button", { name: "Check again" }).click();
+    await expect(head).toContainText("4 to review", { timeout: 30_000 });
+    await expect(gone).toBeHidden();
+    await expect(page.locator("#reviewQueuePanel")).toBeVisible();
+    expect(failed).toEqual([]);
+  } finally {
+    await hub.close();
+  }
+});

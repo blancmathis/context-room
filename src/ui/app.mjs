@@ -6243,6 +6243,11 @@ function contextHubProjectUnavailableReason(project) {
   return project?.unavailableReason || (project?.mode === "shared" ? "Shared without local folder" : "folder unavailable");
 }
 
+// P1-18 (T-c1): the folder of a registered project is gone. Its page says so once, and no request goes to the folder.
+function contextHubFolderMissing(project, worktree = project ? globalProjectSelectedWorktree(project) : null) {
+  return Boolean(project) && project.mode !== "shared" && Boolean(worktree?.root) && worktree.available === false && worktree.unavailableReason === "folder missing";
+}
+
 // T-c1 F12, P1-8: one number and one word for a project, everywhere: its files and its proposals together.
 function projectToReviewCount(project) {
   const key = project?.projectKey;
@@ -6715,6 +6720,7 @@ function renderGlobalProjectFolder(project) {
   if (documentPath && state.explorerDocumentView === "related") {
     return withDocumentTabs(renderExplorerRelated(project, documentPath));
   }
+  if (contextHubFolderMissing(project)) return withDocumentTabs('<div class="global-project-folder-state">Folder not found</div>');
   const needle = state.globalProjectSearch.trim().toLowerCase();
   const cacheKey = globalProjectExplorerPageKey(project, { query: needle });
   if (state.globalProjectExplorerLoading.has(cacheKey)) {
@@ -6823,7 +6829,7 @@ async function openGlobalProjectExplorer(project) {
 
 async function loadGlobalProjectExplorerPage(project, { directory = "", query = "", cursor = "", force = false } = {}) {
   const worktree = globalProjectSelectedWorktree(project);
-  if (!worktree?.root) return null;
+  if (!worktree?.root || contextHubFolderMissing(project, worktree)) return null;
   const normalizedQuery = String(query || "").trim().toLowerCase();
   const cacheKey = globalProjectExplorerPageKey(project, { directory, query: normalizedQuery });
   if (!force && state.globalProjectExplorerDetails.has(cacheKey)) return state.globalProjectExplorerDetails.get(cacheKey);
@@ -10660,6 +10666,8 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
   }
   const worktree = contextHubPreferredWorktree(project, projectId);
   const targetProjectId = worktree?.id || project.id;
+  const gone = contextHubFolderMissing(project, worktree);
+  if (gone) options = { pushHistory: options.pushHistory };
   if (!options.filePath && !options.reviewTarget) {
     const previousWorktreeId = state.globalProjectWorktreeIds.get(project.projectKey);
     const previousExplorerState = {
@@ -10685,7 +10693,7 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
     }
     try {
       let sharedStatus = project.sharedStatus || null;
-      if (project.mode !== "shared") {
+      if (project.mode !== "shared" && !gone) {
         setStatus(project.shared ? "refreshing shared snapshot…" : "opening project…");
         const opened = await api("/api/context-hub/project", {
           method: "POST",
@@ -10702,8 +10710,9 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
         : null;
       await explorerOpen;
       if (generation !== state.contextHubPendingOpenGeneration) return;
-      if (project.mode !== "shared") loadOpenedProjectReviewQueue(targetProjectId);
+      if (project.mode !== "shared" && !gone) loadOpenedProjectReviewQueue(targetProjectId);
       if (sharedRefresh) setStatus("project selected · refreshing Shared catalogue…");
+      else if (gone) setStatus("Folder not found · " + (project.title || project.id));
       else setContextHubProjectOpenedStatus(project, sharedStatus);
     } catch (error) {
       await explorerOpen.catch(() => {});
@@ -17191,7 +17200,7 @@ function loadContextAttention(project) {
 
 async function readContextAttention(project) {
   const worktree = globalProjectSelectedWorktree(project);
-  if (!worktree?.id) return null;
+  if (!worktree?.id || contextHubFolderMissing(project, worktree)) return null;
   state.contextAttentionLoading = true;
   state.contextAttentionError = "";
   state.contextAttentionProjectKey = project.projectKey;
@@ -22678,7 +22687,8 @@ function settleAnchorScroll(target, frames = 10) {
 // Incoming links come from the cached document graph, loaded only when the reader opens this list.
 // The documentation map of the open project: the accepted index orders documents by role; the rest is Unfiled.
 function docNavigationAvailable() {
-  return IS_LOCAL && (!IS_GLOBAL_CONTEXT_ROOM || Boolean(workspaceSelectedProject()));
+  const project = IS_GLOBAL_CONTEXT_ROOM ? workspaceSelectedProject() : null;
+  return IS_LOCAL && (!IS_GLOBAL_CONTEXT_ROOM || (Boolean(project) && !contextHubFolderMissing(project)));
 }
 
 function docNavigationProjectKey() {
@@ -26174,6 +26184,7 @@ function cancelBackgroundRefresh() {
 async function refreshBackgroundReports(options = {}) {
   if (state.workspaceRuntimeStopped || state.workspaceUnloadPending || IS_HOSTED_CONTEXT_ROOM || state.contextRoomReviewDocumentScope) return;
   if (document.hidden || state.reportsRefreshInFlight) return;
+  if (IS_GLOBAL_CONTEXT_ROOM && contextHubFolderMissing(workspaceSelectedProject())) return;
   const refreshLocationId = state.activeProjectLocationId;
   const refreshNavigationGeneration = state.workspaceNavigationGeneration;
   const now = Date.now();
