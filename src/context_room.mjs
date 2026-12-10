@@ -24895,7 +24895,8 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       skills: projectSettings.startupSkills?.enabled !== false,
       managedOnly,
     });
-    sendJson(res, 200, { provider: target.provider, levels: groupAgentLevels([{ folder: ".", effective }], { root: target.root, extra }) });
+    // « instructionsOff »: the panel offers to turn the agent instructions on (T-c1, P1-10).
+    sendJson(res, 200, { provider: target.provider, instructionsOff: projectSettings.startupContext?.enabled === false, levels: groupAgentLevels([{ folder: ".", effective }], { root: target.root, extra }) });
     return;
   }
   if (["GET", "POST"].includes(req.method) && url.pathname === "/api/context-hub/project-settings") {

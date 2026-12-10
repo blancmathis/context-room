@@ -359,7 +359,10 @@ async function assertMobileWorkbenchLayout(page, { fileUrl, settingsUrl }) {
   await page.goto(settingsUrl);
   await waitForBoot(page);
   await expect(page.locator("#settingsPage")).toBeVisible();
+  // T-c1 L5 (P2-14): the footer shows only with something to save; one changed group brings it back.
   const footer = page.locator(".settings-footer");
+  await expect(footer).toBeHidden();
+  await page.evaluate(() => { state.settingsDirtyGroups.add("layout-check"); updateSettingsSaveState(); });
   await expect(footer).toBeVisible();
   const footerBox = await footer.boundingBox();
   expect(footerBox?.y || 0).toBeGreaterThanOrEqual(0);

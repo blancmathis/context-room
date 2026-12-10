@@ -834,6 +834,8 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .settings-tab:last-child { border-right: 0; }
     .settings-tab:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 7%, transparent); }
     .settings-tab[aria-selected="true"] { color: var(--label-strong); border-bottom-color: var(--accent); background: color-mix(in srgb, var(--accent) 11%, transparent); }
+    .settings-footer[hidden] { display: none; }
+    .settings-back { display: block; margin: 0 0 6px; }
     .settings-tab strong { min-width: 0; font-size: var(--fs); line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .settings-tab small { border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; color: var(--muted); font-size: var(--fs); font-weight: 800; line-height: 1; text-transform: uppercase; }
     .settings-tab[aria-selected="true"] small { border-color: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--accent); }
@@ -2897,6 +2899,12 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .global-project-inspection-empty strong { color: var(--text); }
     .global-project-inspection-note { display: grid; gap: 4px; margin-bottom: 10px; padding: 9px 11px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; color: var(--muted); font-size: var(--fs); line-height: 1.5; }
     .global-project-inspection-note strong { color: var(--text); }
+    .agents-details > summary { padding: 12px 0; cursor: pointer; font-weight: 600; }
+    .global-context-room #contextHealthPanel > header > div:first-child { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 12px; }
+    @media (max-width: 639px) {
+      .global-context-room #contextHealthPanel { position: fixed; z-index: 75; inset: 0; margin: 0; overflow: auto; border: 0; border-radius: 0; background: var(--bg); }
+      .global-context-room #contextHealthPanel > header { flex-direction: row; }
+    }
     @media (min-width: 1280px) {
       .global-context-room .docqa-grid { grid-template-columns: minmax(0,1fr) 340px; align-items: start; }
       .global-context-room .context-hub-home-projects { max-height: min(540px, calc(100dvh - 240px)); }
@@ -4353,7 +4361,7 @@ const SETTINGS_SEARCH_ITEMS = [
   { id: "shared-repositories", label: "Shared repositories", description: "Add or remove the Shared Context Git repositories available on this device.", section: "project", group: "project-shared-repositories", scope: "Device", target: "sharedContextRepositoryInput", keywords: "shared context repository repositories github git add remove teams collaborators" },
   { id: "shared-project-connection", label: "Project shared context", description: "Connect or disconnect the selected local project from an accepted Shared Context repository.", section: "project", group: "project-shared-connection", scope: "Project", keywords: "shared context connect disconnect project repository team" },
   { id: "agent-cli-guide", label: "Agent CLI guide", description: "Learn what agents can do and copy a ready-to-send instruction.", section: "review", group: "review-agent-cli", scope: "All rooms", target: "copyAgentCliInstructions", keywords: "agent cli commands help guide prompt copy capabilities boundaries terminal" },
-  { id: "watched-paths", label: "Documents to review", description: "Choose which documents require human verification for every current content version.", section: "review", group: "review-documents", scope: "Project", target: "watchAllow", keywords: "watch watched docs folders files rules queue required verify verification hash" },
+  { id: "watched-paths", label: "Documents to review", description: "Choose which documents require human verification for every current content version.", section: "review", group: "review-documents", scope: "Project", target: "watchScopePicker", keywords: "watch watched docs folders files rules queue required verify verification hash" },
   { id: "snoozed-reviews", label: "Snoozed reviews", description: "Find pending reviews hidden from Home until their chosen return time.", section: "review", group: "review-snoozed", scope: "Device", keywords: "snooze snoozed hidden delayed later return queue pending pause postpone" },
   { id: "review-protection", label: "Protect Git actions", description: "Block selected Git checkpoints while review is pending.", section: "review", group: "review-protection", scope: "Project", keywords: "commit push pull request merge gate guard hook" },
   { id: "agent-instructions", label: "Agent instructions", description: "Discover AGENTS.md, CLAUDE.md, and global instruction files.", section: "startup", group: "startup-context", scope: "Project", target: "startupContextEnabled", keywords: "startup context agents claude instructions ancestor global" },
@@ -16781,11 +16789,12 @@ function renderGlobalProjectInspection(panel = el("contextHealthPanel"), holder 
   const data = state.globalInspectionData.get(cacheKey);
   const loading = state.globalInspectionLoading.has(cacheKey);
   const error = state.globalInspectionErrors.get(cacheKey) || "";
-  holder.innerHTML = '<div class="global-project-inspection-summary"><strong>' + escapeHtml(project.title || project.id) + '</strong><code title="' + escapeHtml(worktree.root) + '">' + escapeHtml(location) + '</code></div>'
+  holder.innerHTML = '<details class="agents-details" data-agents-details' + (state.agentsDetailsOpen ? ' open' : '') + '><summary>Details</summary>'
+    + '<div class="global-project-inspection-summary"><strong>' + escapeHtml(project.title || project.id) + '</strong><code title="' + escapeHtml(worktree.root) + '">' + escapeHtml(location) + '</code></div>'
     + '<div class="global-project-inspection-actions">'
       + renderGlobalInspectionDisclosure("health", "Context health", "Problems that can weaken or confuse trusted context.", project, data, loading, error)
       + renderGlobalInspectionDisclosure("startup", "Agent environment", "Accepted instructions, skills, hooks, and provider configuration.", project, data, loading, error)
-    + '</div>';
+    + '</div></details>';
   wireGlobalProjectInspection(project);
 }
 
@@ -16846,7 +16855,7 @@ function renderGlobalInspectionStartup(data) {
   if (data.effectiveContext) {
     const startupOff = data.enabled?.startupContext === false || selectedGlobalProjectSettingsContext().payload?.settings?.startupContext?.enabled === false;
     const offNotice = startupOff
-      ? '<div class="global-project-inspection-note" role="note" data-startup-context-off><strong>Agent instructions are off for this project.</strong><span>AGENTS.md and CLAUDE.md are not listed or counted here. Turn them on in Settings › Agent environment › Agent instructions.</span></div>'
+      ? '<div class="global-project-inspection-note" role="note" data-startup-context-off><strong>Agent instructions are off for this project.</strong><span>AGENTS.md and CLAUDE.md are not listed or counted here.</span></div>'
       : "";
     return offNotice + renderEffectiveContextBody(data.effectiveContext, { embedded: true });
   }
@@ -17191,6 +17200,12 @@ function renderGlobalInspectionGroup(title, count, rows, enabled, emptyCopy) {
 
 function wireGlobalProjectInspection(project) {
   const holder = el("contextHealth");
+  holder?.querySelector("[data-agents-details] > summary")?.addEventListener("click", (event) => {
+    event.preventDefault();
+    if (!state.agentsDetailsOpen) return openGlobalProjectInspection(state.globalInspectionView || "startup", project);
+    state.agentsDetailsOpen = false;
+    renderContextHealth();
+  });
   holder?.querySelectorAll("[data-global-inspection-disclosure] > summary").forEach((summary) => summary.addEventListener("click", (event) => {
     event.preventDefault();
     const view = summary.parentElement?.dataset.globalInspectionDisclosure;
@@ -17291,10 +17306,12 @@ function globalInspectionProject() {
   return (state.contextHub?.projects || []).find((project) => project.projectKey === target.projectKey) || selected;
 }
 
-function openGlobalProjectInspection(view, project) {
+function openGlobalProjectInspection(view, project, details = true) {
   if (!project || !["health", "startup"].includes(view)) return;
   state.globalInspectionTarget = { projectKey: project.projectKey, selectedKey: workspaceSelectedProject()?.projectKey || "" };
   state.globalInspectionView = view;
+  // « What agents load » of the project page opens with the checks folded under « Details » (T-c1, P1-10).
+  state.agentsDetailsOpen = details;
   state.projectAgentsOpen = true;
   renderContextHealth();
   loadGlobalProjectInspection(project).catch((error) => setStatus(error.message));
@@ -17980,7 +17997,7 @@ function settingsTabForPanel(panelId) {
 function renderSettingsTabs(items = []) {
   return '<nav class="settings-tabs" role="tablist" aria-label="Settings categories">' + items.map((item) =>
     '<button id="settings-tab-' + escapeHtml(item.id) + '" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="' + escapeHtml((SETTINGS_SECTION_GROUPS[item.id] || []).map((panelId) => "settings-section-" + panelId).join(" ")) + '" tabindex="-1" data-settings-section-target="' + escapeHtml(item.id) + '">' +
-      '<strong>' + escapeHtml(item.label) + '</strong><small>' + escapeHtml(item.scope) + '</small>' +
+      '<strong>' + escapeHtml(item.label) + '</strong>' +
     '</button>'
   ).join("") + '</nav>';
 }
@@ -18256,7 +18273,8 @@ function wireSettingsDisclosures(root) {
 }
 
 function settingsGroupSignature(group) {
-  return JSON.stringify([...group.querySelectorAll("input, select, textarea")].map((control, index) => ({
+  // The checklist of Documents to review only mirrors #watchAllow: the field alone counts.
+  return JSON.stringify([...group.querySelectorAll("input, select, textarea")].filter((control) => !control.closest("[data-scope-picker]")).map((control, index) => ({
     key: control.id || control.name || control.dataset.shortcut || index,
     type: control.type || control.tagName,
     value: control.type === "checkbox" || control.type === "radio" ? control.checked : control.dataset.shortcut ?? control.value,
@@ -18271,6 +18289,8 @@ function updateSettingsSaveState() {
   const scopeDecision = Boolean(el("watchAllow") && activeSettingsForPanel()?.reviewScopeNotice);
   if (holder) {
     holder.dataset.dirty = String(count > 0 || scopeDecision);
+    // P2-14: the footer shows only when there is something to save.
+    holder.closest(".settings-footer").hidden = !(count || scopeDecision);
     holder.innerHTML = count
       ? '<strong>Unsaved changes</strong><span>' + count + ' setting group' + (count === 1 ? '' : 's') + ' changed</span>'
       : scopeDecision
@@ -18368,10 +18388,12 @@ function openSettingsSearchItem(itemId) {
     disclosure.classList.remove("is-search-target");
     requestAnimationFrame(() => disclosure.classList.add("is-search-target"));
   }
-  const target = (item.target ? el(item.target) : null) || disclosure?.querySelector("summary");
+  let target = (item.target ? el(item.target) : null) || disclosure?.querySelector("summary");
   const opensHelpDialog = Boolean(target?.matches("[data-settings-help-trigger]"));
   if (opensHelpDialog) target.click();
   requestAnimationFrame(() => {
+    // A render between the call and this frame replaces the target: focus the live one.
+    if (!target?.isConnected && item.target) target = el(item.target) || target;
     if (!opensHelpDialog) {
       target?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
       target?.focus({ preventScroll: true });
@@ -19458,15 +19480,15 @@ function renderSettingsPanel() {
     scope: showGlobalProjectPicker ? "All projects" : "Project",
     pills: showGlobalProjectPicker ? [nounCount(globalReviewCounts.local, "local files"), nounCount(globalReviewCounts.shared, "proposals"), nounCount(globalReviewCounts.projects, "projects")] : [selectedProjectPill, watchCount + " watched", nounCount(reviewGateCount, "gates")].filter(Boolean),
     body: showGlobalProjectPicker ? globalReviewBody : '<div class="settings-concept"><strong>Every watched version needs human verification.</strong><p>A document remains in the queue until its current content hash is verified. Git adds a diff when available, but never decides whether the document is already reviewed.</p></div><div class="settings-disclosure-list">' +
-    reviewCleanupDisclosure + agentCliGuideDisclosure +
-    snoozedReviewDisclosure +
     renderSettingsDisclosure({ id: "review-documents", title: "Documents to review", copy: "Choose files and folders whose current versions require human verification.", status: settings.reviewScopeNotice ? "Needs your decision" : watchCount + " watched", scope: "Project", trackDirty: true, body:
       reviewScopeNoticeMarkup +
       '<div class="settings-grid">' +
-        '<div class="settings-field large"><label for="watchAllow">Watched documents and folders</label><span class="settings-field-note">One path per line. Every current content version stays in review until a person verifies it. Folder entries use the recursive current-and-future default.</span><textarea id="watchAllow" placeholder="docs/&#10;website/docs/">' + escapeHtml(watchAllow) + '</textarea></div>' +
+        '<div class="settings-field large"><span class="settings-field-title">Watched documents and folders</span><div id="watchScopePicker" class="sp" tabindex="-1" data-scope-picker></div><textarea id="watchAllow" hidden>' + escapeHtml(watchAllow) + '</textarea></div>' +
         '<div class="settings-field large"><label>Folder watch modes</label><span class="settings-field-note">Your agent can add or widen one explicit rule with <code>context-room watch set &lt;path&gt; --mode &lt;mode&gt;</code>. Only you can narrow or remove review coverage here in Settings. Human verification remains yours.</span>' + watchRulesMarkup + '</div>' +
       '</div>'
     }) +
+    reviewCleanupDisclosure + agentCliGuideDisclosure +
+    snoozedReviewDisclosure +
     renderSettingsDisclosure({ id: "review-protection", title: "Protect Git actions", copy: "Pause selected Git checkpoints while documentation review is pending.", status: reviewGateCount ? reviewGateCount + " active" : "Optional", scope: "Owner control", trackDirty: true, body:
     '<div class="review-gate-panel"><div class="review-gate-head"><div><h4>Block Git operations while review is pending</h4><p>This local owner policy stays outside project config and cannot be changed through the agent CLI.</p></div><span class="review-gate-owner">Advanced</span></div>' +
       '<div class="review-gate-options" role="group" aria-label="Git operations blocked by pending review">' +
@@ -19617,6 +19639,15 @@ function renderSettingsPanel() {
   holder.querySelectorAll("[data-apply-review-scope-reduction]").forEach((button) => button.addEventListener("click", () => applyReviewScopeReductionToField()));
   previewSelectedFileTheme();
   wireSettingsDirtyTracking(holder);
+  // P1-17: Documents to review is a checklist (module on demand) that writes #watchAllow; ‹ <project> goes back.
+  const picker = el("watchScopePicker");
+  if (picker) importUi("/assets/ui/scope-picker.mjs").then((module) => module.mountScopePicker(picker, el("watchAllow"), selectedContext.worktree?.id || "")).catch((error) => setStatus(error.message));
+  const back = el("settingsBack") || document.querySelector(".settings-page-header h2")?.insertAdjacentElement("beforebegin", Object.assign(document.createElement("button"), { id: "settingsBack", type: "button", className: "settings-back secondary" }));
+  if (back) {
+    back.hidden = !selectedProjectPill;
+    back.textContent = "‹ " + selectedProjectPill;
+    back.onclick = () => showHome();
+  }
   holder.querySelector('[data-owner-device-settings]')?.addEventListener('click', () => importUi('/assets/connected-devices.mjs').then(module => module.openOwnerDeviceSettings(api)).catch(error => setStatus(error.message)));
   el("saveSettings")?.addEventListener("click", () => saveSettings().catch((error) => setStatus(error.message)));
   restoreSettingsTypingFocus(holder, typingFocus);
@@ -19626,7 +19657,7 @@ function renderSettingsPanel() {
 // field the user is typing in lost its focus, and the next keys went nowhere.
 function settingsTypingFocus(holder) {
   const active = document.activeElement;
-  if (!active?.id || !holder.contains(active) || !active.matches?.("textarea, input:not([type]), input[type='text'], input[type='search'], input[type='url'], input[type='number']")) return null;
+  if (!active?.id || !holder.contains(active) || !active.matches?.("textarea, input:not([type]), input[type='text'], input[type='search'], input[type='url'], input[type='number'], #watchScopePicker")) return null;
   return { id: active.id, element: active, start: active.selectionStart, end: active.selectionEnd };
 }
 
@@ -23002,7 +23033,17 @@ function contextRoomVisualDocumentStyles() {
 function sanitizedHtmlPreviewDocument(source) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(String(source || ""), "text/html");
+  const scripts = [...doc.querySelectorAll("script")].map((script) => (script.getAttribute("src") || "").split(/[/?#]/).filter(Boolean).pop() || "an inline script");
   doc.querySelectorAll("script, iframe, frame, object, embed, base").forEach((element) => element.remove());
+  // P1-1 (T-c1 L5): a page that its own scripts build stays blank here, since they never run. Say so instead of a blank.
+  const shown = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, { acceptNode: (node) => node.data.trim() && !node.parentElement.closest("style, noscript, template") ? 1 : 3 }).nextNode();
+  if (scripts.length && !shown && !doc.body.querySelector("img, svg, picture, video, canvas")) {
+    const note = doc.createElement("p");
+    note.dataset.crBlank = "";
+    note.setAttribute("style", "margin:24px;padding:16px;border:1px solid #c9c2b4;border-radius:8px;font:16px/1.5 system-ui,sans-serif;color:#2b2a27;background:#fffdf8");
+    note.textContent = "This page is blank in Context Room. Its content comes from " + [...new Set(scripts)].join(", ") + ", and Context Room never runs a page's scripts. Open the file in a browser to see it.";
+    doc.body.prepend(note);
+  }
   doc.querySelectorAll("*").forEach((element) => {
     for (const attribute of [...element.attributes]) {
       const name = attribute.name.toLowerCase();

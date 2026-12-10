@@ -113,7 +113,7 @@ async function showSettings(page) {
   await page.locator("#settingsButton").click();
   await expect(page.locator("#settingsPage")).toBeVisible();
   await page.locator('[data-settings-section-target="review-trust"]').click();
-  await expect(page.locator("#watchAllow")).toBeVisible();
+  await expect(page.locator("#watchScopePicker")).toBeVisible();
 }
 
 const notice = (page) => page.locator("[data-review-scope-notice]");
@@ -234,7 +234,7 @@ test("@smoke @settings a scope confirmed on one project is not confirmed on anot
     if (await page.locator("#settingsPage").isHidden()) await page.locator("#settingsButton").click();
     await expect(page.locator("#settingsPage")).toBeVisible();
     await page.locator('[data-settings-section-target="review-trust"]').click();
-    await expect(page.locator("#watchAllow")).toBeVisible();
+    await expect(page.locator("#watchScopePicker")).toBeVisible();
 
     await expect(notice(page)).toContainText("Owner review authority is missing");
     await expect(notice(page).locator("[data-review-scope-accepted]")).toHaveCount(0);

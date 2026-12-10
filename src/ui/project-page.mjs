@@ -107,7 +107,7 @@ ICONS.all = ICONS.folder;
 /* global importUi, state, el, escapeHtml, api, setStatus, projectToReviewCount, renderGlobalProjectExplorer, renderContextHealth, openContextHubProject,
    openGlobalProjectInspection, openContextHubProjectPicker, returnToGlobalContextHubHome, globalProjectSelectedWorktree,
    globalProjectExplorerPageKey, globalProjectExpandedFolderKey, loadGlobalProjectExplorerPage, isExplorerCollapsed,
-   isExplorerDesktopViewport, setExplorerCollapsedFromUser, applyExplorerCollapsed, agentContextProvider, AGENT_PROVIDER_LABELS,
+   isExplorerDesktopViewport, setExplorerCollapsedFromUser, applyExplorerCollapsed, agentContextProvider,
    contextHubReviewItems, contextHubProjectForItem, openGlobalProjectExplorer,
    contextHubPrioritizedProjects, contextHubFolderMissing */
 
@@ -336,8 +336,7 @@ export function createProjectPage() {
     const shown = key + (data ? data.error ? ':error' : ':ready' : ':loading');
     if (shown === levelsShown) return;
     levelsShown = shown;
-    levelsBox.innerHTML = '<h3>Per level · ' + escapeHtml(AGENT_PROVIDER_LABELS[provider] || provider) + '</h3>'
-      + (!data ? '<p class="pp-empty">Reading agent files…</p>' : data.error ? '<p class="pp-empty">' + escapeHtml(data.error) + '</p>' : data.levels.map((level) => levelMarkup(level, provider, fileRow)).join(''));
+    levelsBox.innerHTML = !data ? '<p class="pp-empty">Reading agent files…</p>' : data.error ? '<p class="pp-empty">' + escapeHtml(data.error) + '</p>' : levelMarkup(data, provider, fileRow);
   }
 
   // « Skills & MCP » is its own module (skills-mcp.mjs), fetched on the first press and placed under the shortcuts.
@@ -377,7 +376,7 @@ export function createProjectPage() {
 
   function openAgents(project) {
     state.projectAgentsOpen = true;
-    openGlobalProjectInspection('startup', project);
+    openGlobalProjectInspection('startup', project, false);
     window.requestAnimationFrame(() => el('contextHealthPanel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   }
 
@@ -544,6 +543,8 @@ export function createProjectPage() {
     }
   });
 
+  // After « Turn on » (project-levels.mjs) the levels are read again.
+  levelsBox.addEventListener('pp-reload', () => { generation += 1; levels.clear(); sync(); });
   levelsBox.addEventListener('click', (event) => {
     const button = event.target.closest('[data-pp-open]');
     const create = event.target.closest('[data-pp-create]');
