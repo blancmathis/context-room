@@ -231,13 +231,23 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   expect(projectGone.status).toBe(200);
   expect(zlib.brotliCompressSync(projectGone.body).length).toBeLessThan(1_320);
   // Lot T (2026-11-30): the markup of one level of « What agents load » loads when the panel opens: 902, limit +10 %.
+  // T-c1 L5 (2026-12-10): the module now holds the whole panel body (the « Turn on » offer and its save, the three
+  // figures, its own styles), so that project-page.mjs stays under its limit: 2 174, limit +10 %.
   const projectLevels = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/project-levels.mjs", samples[0].jsUrls[0]), (response) => {
     const chunks = [];
     response.on("data", (chunk) => chunks.push(chunk));
     response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
   }).on("error", reject));
   expect(projectLevels.status).toBe(200);
-  expect(zlib.brotliCompressSync(projectLevels.body).length).toBeLessThan(1_000);
+  expect(zlib.brotliCompressSync(projectLevels.body).length).toBeLessThan(2_400);
+  // T-c1 L5 (2026-12-10): the checklist of Settings › « Documents to review » loads when Settings opens: 2 308, limit +10 %.
+  const scopePicker = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/scope-picker.mjs", samples[0].jsUrls[0]), (response) => {
+    const chunks = [];
+    response.on("data", (chunk) => chunks.push(chunk));
+    response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
+  }).on("error", reject));
+  expect(scopePicker.status).toBe(200);
+  expect(zlib.brotliCompressSync(scopePicker.body).length).toBeLessThan(2_550);
 
   // Lot I (2026-11-30): the cr-* styles of HTML previews left the main script (262 947 -> 254 458) and load with
   // the first HTML page: 7 735, limit +10 %.

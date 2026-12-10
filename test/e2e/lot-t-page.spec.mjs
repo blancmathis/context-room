@@ -50,9 +50,10 @@ test("@daily the Trust banner says what Trust does, leads to Documents to review
     // The direct link: Settings opens on « Documents to review » of this project.
     await offer.getByRole("button", { name: "Documents to review" }).click();
     await expect(page.locator("#settingsPage")).toBeVisible();
-    await expect(page.locator("#watchAllow")).toBeVisible({ timeout: 30_000 });
+    // T-c1 L5 (P1-17): a checklist writes the hidden #watchAllow field; the checklist has the focus.
+    await expect(page.locator("#watchScopePicker")).toBeVisible({ timeout: 30_000 });
     await expect(page.locator("#watchAllow")).toHaveValue(/docs\//);
-    await expect(page.locator("#watchAllow")).toBeFocused();
+    await expect(page.locator("#watchScopePicker")).toBeFocused();
   } finally {
     await hub.close();
   }
