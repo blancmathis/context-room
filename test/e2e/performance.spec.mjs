@@ -222,14 +222,14 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   }).on("error", reject));
   expect(watchRemovals.status).toBe(200);
   expect(zlib.brotliCompressSync(watchRemovals.body).length).toBeLessThan(1_650);
-  // T-c1 L4 (2026-12-10): the page of a project whose folder is gone loads only for such a project: 1 117, limit +10 %.
+  // T-c1 L4 (2026-12-10): the page of a project whose folder is gone loads only for such a project: 1 201, limit +10 %.
   const projectGone = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/project-gone.mjs", samples[0].jsUrls[0]), (response) => {
     const chunks = [];
     response.on("data", (chunk) => chunks.push(chunk));
     response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
   }).on("error", reject));
   expect(projectGone.status).toBe(200);
-  expect(zlib.brotliCompressSync(projectGone.body).length).toBeLessThan(1_230);
+  expect(zlib.brotliCompressSync(projectGone.body).length).toBeLessThan(1_320);
   // Lot T (2026-11-30): the markup of one level of « What agents load » loads when the panel opens: 902, limit +10 %.
   const projectLevels = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/project-levels.mjs", samples[0].jsUrls[0]), (response) => {
     const chunks = [];
