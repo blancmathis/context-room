@@ -15,6 +15,7 @@ import {
   listStartupSkillFolders,
   parseDocMetadata,
   readDocReviewState,
+  readGitStatusEntries,
   readGlobalReviewLedger,
   readMemoryFile,
   withMemorySettingsScope,
@@ -485,15 +486,18 @@ export function createContextInventoryReaders(overrides = {}) {
   // The doctor reader takes the report out: a readers object kept for several
   // inventories never serves a report from an earlier call, and keeps none.
   const queueReports = new Map();
+  // T-c1 L7 F5: one `git status` serves both (0.8 s each on a large project such as Sillage).
   const readQueueReport = (root) => {
-    const report = buildDocQaReport(root, { readOnly: true });
-    queueReports.set(root, report);
+    const gitEntries = readGitStatusEntries(root);
+    const report = buildDocQaReport(root, { readOnly: true, gitStatuses: gitEntries });
+    queueReports.set(root, { report, gitEntries });
     return report;
   };
   const takeQueueReport = (root) => {
-    const report = queueReports.get(root);
+    const taken = queueReports.get(root);
     queueReports.delete(root);
-    return report ? { docqa: report } : {};
+    if (!taken) return {};
+    return { docqa: taken.report, gitStatuses: new Map([...taken.gitEntries].map(([rel, entry]) => [rel, entry.status])) };
   };
   return Object.freeze({
     listProjects: (options) => listContextHubProjects({ ...options, readOnly: true }),

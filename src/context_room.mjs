@@ -13050,7 +13050,7 @@ export function buildContextRoomDoctorReport(root = process.cwd(), options = {})
   const invalidConfig = configurationIssues.some((issue) => ["invalid_config", "review_authority_unavailable"].includes(issue.type));
   const graph = options.graph || (invalidConfig
     ? buildDocumentationGraph(root, { settings, files: [], gitStatuses: new Map(), startupFiles: [], startupHooks: [] })
-    : buildDocumentationGraph(root, { settings, readOnly }));
+    : buildDocumentationGraph(root, { settings, readOnly, ...(options.gitStatuses ? { gitStatuses: options.gitStatuses } : {}) }));
   const docqa = options.docqa || (invalidConfig ? emptyDocQaReport() : buildDocQaReport(root, { settings, readOnly }));
   let acknowledgements = { issues: {} };
   try {
@@ -16756,7 +16756,7 @@ function readTargetGitStatusEntry(root, normalized) {
   return result.statuses.get(target) || null;
 }
 
-function readGitStatusEntries(root) {
+export function readGitStatusEntries(root) {
   return readGitStatusEntriesResult(root).statuses;
 }
 
@@ -16966,8 +16966,7 @@ function runContextHubProcessTask(root, payload = {}, task = "context-hub") {
       const payload = JSON.parse(rawPayload);
       let value;
       if (task === "context-hub") value = contextHubUiState(root, payload);
-      else if (task === "attention") value = contextHubAttentionItems(root, payload.projectId || "");
-      else if (task === "document-graph") value = await documentGraphApiResult(root, new URL(payload.url), { background: false });
+      else if (task === "attention") value = contextHubAttentionItems(root, payload.projectId || "");      else if (task === "document-graph") value = await documentGraphApiResult(root, new URL(payload.url), { background: false });
       else throw new Error("Unknown Context Hub read task");
       process.stdout.write(JSON.stringify({ ok: true, value }));
     } catch (error) {
@@ -17620,6 +17619,14 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
   let timer = null;
   const watchers = [];
   const watchedTargets = new Set();
+  // T-c1 L7: the project folder leaves or comes back; only a change of its presence counts.
+  let folderLeft = false;
+  const folderMoved = () => {
+    const present = pathEntryExists(resolvedRoot);
+    if (present === !folderLeft) return false;
+    folderLeft = !present;
+    return true;
+  };
   const scheduleInvalidation = (watchRoot, fileName) => {
     if (Date.now() - startedAt < 250) return;
     const eventPath = fileName == null ? "" : normalizeRelPath(String(fileName));
@@ -17627,8 +17634,9 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
     const relPath = watchedPath ? normalizeRelPath(path.relative(resolvedRoot, watchedPath)) : eventPath;
     if (BACKGROUND_WATCH_IGNORED_PATHS.has(relPath)) return;
     if (path.posix.basename(eventPath) === "index.lock" || relPath === ".git/index.lock" || watchedPath === path.join(resolvedRoot, ".git", "index.lock")) return;
-    // P1-18 (T-c1): this event names the watched folder itself. It counts only when the folder left (moved, deleted).
-    if (relPath === path.basename(resolvedRoot) && pathEntryExists(resolvedRoot)) return;
+    // P1-18 (T-c1): this event names the watched folder itself. It counts when the folder leaves (moved, deleted),
+    // and when it comes back after that (T-c1 L7: the page of the project shows its count again).
+    if (relPath === path.basename(resolvedRoot) && !folderMoved()) return;
     if (watchedPath) {
       try {
         if (fs.statSync(watchedPath).isDirectory()) return;
@@ -17662,6 +17670,19 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
     }
   };
   if (!addWatcher(resolvedRoot, { recursive: true })) addWatcher(resolvedRoot);
+  // A watcher inside the folder misses its return on Linux: the parent folder names it when it leaves or comes back.
+  const parent = path.dirname(resolvedRoot);
+  if (parent !== resolvedRoot) {
+    try {
+      const watcher = fs.watch(parent, { persistent: false }, (_event, fileName) => {
+        if (fileName != null && String(fileName) === path.basename(resolvedRoot) && folderMoved()) scheduleInvalidation(resolvedRoot, null);
+      });
+      watcher.on("error", () => {});
+      watchers.push(watcher);
+    } catch {
+      // A parent folder that cannot be watched only loses this notice.
+    }
+  }
   const startupContextFiles = listStartupContextFiles(resolvedRoot);
   for (const file of startupContextFiles) {
     const abs = path.resolve(file.startupContext?.absolutePath || "");
@@ -19028,6 +19049,25 @@ function contextHubStateWithFreshness(state, { generatedAt = "", refreshing = fa
 
 function contextHubProjectSelection(state, requestedId = "") {
   return resolveContextHubProjectSelection(state.projects || [], requestedId);
+}
+
+// « What agents load », per level: one effective context at the root, then one walk for the subfolders
+// and for PLAN.md / CONTEXT.md (no inventory per folder).
+async function contextHubProjectAgents(root, contextUrl) {
+  const target = contextApiTarget(root, contextUrl);
+  const { subfolderAgentRows, groupAgentLevels } = await import("./context_levels.mjs");
+  const effective = await contextApiResult(root, contextUrl, "effective");
+  const projectSettings = effectiveMemoryWebappSettings(target.root, { readOnly: true, expectedRootIdentity: target.expectedRootIdentity });
+  const { claudeInstructionRuntime } = await import("./context_inventory.mjs");
+  const managedOnly = ["claude-code", "all"].includes(target.provider) && claudeInstructionRuntime(target.root)?.mode === "managed-only";
+  const extra = subfolderAgentRows(target.root, target.provider, {
+    skip: (name) => shouldSkipProjectDiscoveryDirectory(name),
+    instructions: projectSettings.startupContext?.enabled !== false,
+    skills: projectSettings.startupSkills?.enabled !== false,
+    managedOnly,
+  });
+  // « instructionsOff »: the panel offers to turn the agent instructions on (T-c1, P1-10).
+  return { provider: target.provider, instructionsOff: projectSettings.startupContext?.enabled === false, levels: groupAgentLevels([{ folder: ".", effective }], { root: target.root, extra }) };
 }
 
 export function contextHubAttentionItems(root, requestedId = "") {
@@ -24852,12 +24892,18 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     if (url.pathname.endsWith("/project-docs")) {
       // Every doc of this project for « All docs » (R9): path, date, and the first « # » heading of a Markdown doc or
       // the <title> of an HTML page, read from its first 2 KB and only for the first 2 000 (a huge project still answers fast).
+      // The docs on disk that the review scope leaves out come too, marked « watched: false »: a project whose scope
+      // only holds outside paths (goalong.ai) still shows its CONTEXT.md and docs/.
       let titled = 0;
       const { decodeHtmlEntities } = await import("./documentation.mjs");
-      const files = listMemoryFiles(project.root, { readOnly: true, metadataOnly: true, expectedRootIdentity: project.rootIdentity })
-        .filter((file) => file.exists && !file.path.startsWith("~") && !file.path.startsWith(".context-room/") && !resolveExternalPath(file.path))
+      const watched = listMemoryFiles(project.root, { readOnly: true, metadataOnly: true, expectedRootIdentity: project.rootIdentity })
+        .filter((file) => file.exists && !file.path.startsWith("~") && !file.path.startsWith(".context-room/") && !resolveExternalPath(file.path));
+      const known = new Set(watched.map((file) => file.path));
+      const showHiddenFiles = readGlobalContextRoomPreferences(globalPreferencesPath).appearance.showHiddenFiles !== false;
+      const unwatched = listUnwatchedProjectDocs(project.root, known, { showHiddenFiles });
+      const files = [...watched, ...unwatched]
         .map((file) => {
-          const doc = { path: file.path, updatedAt: file.updatedAt || "" };
+          const doc = { path: file.path, updatedAt: file.updatedAt || "", ...(file.watched === false ? { watched: false } : {}) };
           const page = /\.html?$/i.test(file.path);
           if ((page || /\.(md|mdx|markdown)$/i.test(file.path)) && titled++ < 2000) {
             try {
@@ -24881,28 +24927,13 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       sendJson(res, 200, skillAndMcpLevels(project.root, { skip: (name) => shouldSkipProjectDiscoveryDirectory(name) }));
       return;
     }
-    // What agents load, per level: one effective context at the root, then one walk for the subfolders
-    // and for PLAN.md / CONTEXT.md (no inventory per folder).
     const contextUrl = new URL(url);
     contextUrl.searchParams.delete("locationId");
     contextUrl.searchParams.set("projectId", project.id);
     contextUrl.searchParams.set("folder", ".");
     contextUrl.searchParams.set("refresh", "0");
     contextUrl.searchParams.set("allowStale", "1");
-    const target = contextApiTarget(root, contextUrl);
-    const { subfolderAgentRows, groupAgentLevels } = await import("./context_levels.mjs");
-    const effective = await contextApiResult(root, contextUrl, "effective");
-    const projectSettings = effectiveMemoryWebappSettings(target.root, { readOnly: true, expectedRootIdentity: target.expectedRootIdentity });
-    const { claudeInstructionRuntime } = await import("./context_inventory.mjs");
-    const managedOnly = ["claude-code", "all"].includes(target.provider) && claudeInstructionRuntime(target.root)?.mode === "managed-only";
-    const extra = subfolderAgentRows(target.root, target.provider, {
-      skip: (name) => shouldSkipProjectDiscoveryDirectory(name),
-      instructions: projectSettings.startupContext?.enabled !== false,
-      skills: projectSettings.startupSkills?.enabled !== false,
-      managedOnly,
-    });
-    // « instructionsOff »: the panel offers to turn the agent instructions on (T-c1, P1-10).
-    sendJson(res, 200, { provider: target.provider, instructionsOff: projectSettings.startupContext?.enabled === false, levels: groupAgentLevels([{ folder: ".", effective }], { root: target.root, extra }) });
+    sendJson(res, 200, await contextHubProjectAgents(root, contextUrl));
     return;
   }
   if (["GET", "POST"].includes(req.method) && url.pathname === "/api/context-hub/project-settings") {
@@ -26965,6 +26996,42 @@ function walkProjectExplorerTextFiles(root, { showHiddenFiles = true, skipConfig
         try {
           const maxBytes = isProjectNotebookFile(rel) ? NOTEBOOK_LIMITS.bytes : isProjectVisualAssetFile(rel) ? MAX_VISUAL_ASSET_BYTES : MAX_FILE_BYTES;
           if (fs.statSync(abs).size <= maxBytes) results.push(rel);
+        } catch {}
+      }
+    }
+  };
+  walk(resolvedRoot);
+  return results;
+}
+
+/** The docs (Markdown, text, HTML) of a project that its review scope leaves out, for « All docs »: at most 2 000,
+ *  a doc-only walk that skips build and dependency folders, and never a blocked or sensitive path. */
+function listUnwatchedProjectDocs(root, known, { showHiddenFiles = true, limit = 2000 } = {}) {
+  const resolvedRoot = path.resolve(root);
+  const results = [];
+  let visited = 0;
+  const walk = (dir) => {
+    if (results.length >= limit || visited >= PROJECT_EXPLORER_MAX_FILES) return;
+    visited += 1;
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (results.length >= limit) return;
+      if (PROJECT_EXPLORER_SKIP_DIRS.has(entry.name) || entry.name === CONFIG_DIR) continue;
+      if (!showHiddenFiles && entry.name.startsWith(".")) continue;
+      const abs = path.join(dir, entry.name);
+      const rel = path.relative(resolvedRoot, abs).replaceAll(path.sep, "/");
+      if (!rel || rel.startsWith("../") || isBlockedPath(rel) || isSensitiveProjectFile(rel)) continue;
+      if (entry.isDirectory()) {
+        if (!shouldSkipProjectDiscoveryDirectory(entry.name)) walk(abs);
+      } else if (entry.isFile() && /\.(md|mdx|markdown|txt|html?)$/i.test(entry.name) && !known.has(rel)) {
+        try {
+          const stats = fs.statSync(abs);
+          if (stats.size <= MAX_FILE_BYTES) results.push({ path: rel, updatedAt: stats.mtime.toISOString(), watched: false });
         } catch {}
       }
     }

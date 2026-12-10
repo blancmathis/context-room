@@ -109,9 +109,10 @@ export function createProjectDocs(box, open, changed) {
   const row = (doc, review, detail) => {
     const name = nameOf(doc.path);
     const title = doc.title && fold(doc.title) !== fold(name.replace(DOC, '')) ? doc.title : '';
-    const text = detail ?? title;
+    const off = doc.watched === false;
+    const text = [detail ?? title, off && 'Not watched'].filter(Boolean).join(' · ');
     // Without a heading the name takes the room: no gap before the date.
-    return '<li' + (text ? '' : ' class="pd-solo"') + '><i aria-hidden="true">' + (review.has(doc.path) ? '●' : '') + '</i><button type="button" class="pp-link" data-pd-open="' + escapeHtml(doc.path) + '" title="' + escapeHtml(doc.path) + '"'
+    return '<li' + (text ? '' : ' class="pd-solo"') + '><i aria-hidden="true">' + (review.has(doc.path) ? '●' : off ? '·' : '') + '</i><button type="button" class="pp-link" data-pd-open="' + escapeHtml(doc.path) + '" title="' + escapeHtml(doc.path) + '"'
       + (review.has(doc.path) ? ' aria-label="' + escapeHtml(name) + ', to review"' : '') + '>' + escapeHtml(name) + '</button>' + (text ? '<small>' + escapeHtml(text) + '</small>' : '') + '<time>' + escapeHtml(when(doc.updatedAt)) + '</time></li>';
   };
   const folderBlock = ([folder, docs], review, root, touch) => {
@@ -141,7 +142,8 @@ export function createProjectDocs(box, open, changed) {
     if (!data) return void (list.innerHTML = '<p class="pd-empty">Reading the docs…</p>');
     if (data.error) return void (list.innerHTML = '<p class="pd-empty">' + escapeHtml(data.error) + '</p>');
     const { docs, others } = splitDocs(data.files);
-    heading.textContent = 'All docs · ' + docs.length;
+    const off = docs.filter((doc) => doc.watched === false).length;
+    heading.textContent = 'All docs · ' + docs.length + (off ? ' · ' + off + ' not watched' : '');
     const query = input.value.trim();
     const dated = sort.value !== 'folder';
     shown = query ? filterDocs(docs, query) : sort.value === 'order' ? byIndex(docs, order) : dated ? byDate(docs) : [];

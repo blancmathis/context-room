@@ -6257,7 +6257,13 @@ function contextHubProjectUnavailableReason(project) {
 
 // P1-18 (T-c1): the folder of a registered project is gone. Its page says so once, and no request goes to the folder.
 function contextHubFolderMissing(project, worktree = project ? globalProjectSelectedWorktree(project) : null) {
-  return Boolean(project) && project.mode !== "shared" && Boolean(worktree?.root) && worktree.available === false && worktree.unavailableReason === "folder missing";
+  return contextHubProjectUnreadable(project, worktree) && worktree.unavailableReason === "folder missing";
+}
+
+// T-c1 L7: a local project the Hub marks unavailable (folder gone, Git folder moved, identity to confirm) answers 409
+// to every read: the page sends none of them.
+function contextHubProjectUnreadable(project, worktree = project ? globalProjectSelectedWorktree(project) : null) {
+  return Boolean(project) && project.mode !== "shared" && Boolean(worktree?.root) && worktree.available === false;
 }
 
 // T-c1 F12, P1-8: one number and one word for a project, everywhere: its files and its proposals together.
@@ -6733,6 +6739,7 @@ function renderGlobalProjectFolder(project) {
     return withDocumentTabs(renderExplorerRelated(project, documentPath));
   }
   if (contextHubFolderMissing(project)) return withDocumentTabs('<div class="global-project-folder-state">Folder not found</div>');
+  if (contextHubProjectUnreadable(project)) return withDocumentTabs('<div class="global-project-folder-state">Project unavailable</div>');
   const needle = state.globalProjectSearch.trim().toLowerCase();
   const cacheKey = globalProjectExplorerPageKey(project, { query: needle });
   if (state.globalProjectExplorerLoading.has(cacheKey)) {
@@ -6841,7 +6848,7 @@ async function openGlobalProjectExplorer(project) {
 
 async function loadGlobalProjectExplorerPage(project, { directory = "", query = "", cursor = "", force = false } = {}) {
   const worktree = globalProjectSelectedWorktree(project);
-  if (!worktree?.root || contextHubFolderMissing(project, worktree)) return null;
+  if (!worktree?.root || contextHubProjectUnreadable(project, worktree)) return null;
   const normalizedQuery = String(query || "").trim().toLowerCase();
   const cacheKey = globalProjectExplorerPageKey(project, { directory, query: normalizedQuery });
   if (!force && state.globalProjectExplorerDetails.has(cacheKey)) return state.globalProjectExplorerDetails.get(cacheKey);
@@ -8552,6 +8559,9 @@ async function reloadContextHubReviewQueueOnly() {
 }
 
 async function refreshContextHubReviewQueueAfterUndo() {
+  // T-c1 L7 F6: the page shows the local result now; the full rescan can take seconds on a large Hub.
+  renderContextRoomGlobalReviewQueue();
+  syncProjectPage();
   try {
     const ticket = beginContextHubSnapshotRequest();
     const catalog = await api("/api/context-hub/refresh", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
@@ -9945,7 +9955,8 @@ function renderContextRoomGlobalReviewQueue() {
   const unconfirmedReviewMarkup = locationsToConfirmMarkup && sharedReviewCoverageConfirmed
     ? locationsToConfirmMarkup
     // Shown after the first reply only, and not while the Hub already reads again: it left by itself and the list jumped.
-    : reviewStateUnconfirmed && state.contextHubReviewQueueReady && (!sharedReviewCoverageConfirmed || !localReviewCoverageConfirmed || state.contextHub?.freshness?.refreshing !== true)
+    // Nor during the first read of a new Hub (no snapshot yet): nothing failed, the projects are being read (T-c1 L7).
+    : reviewStateUnconfirmed && state.contextHubReviewQueueReady && !(state.contextHub?.freshness?.refreshing === true && !state.contextHub.freshness.generatedAt) && (!sharedReviewCoverageConfirmed || !localReviewCoverageConfirmed || state.contextHub?.freshness?.refreshing !== true)
     ? locationsToConfirmMarkup + '<div class="issue review-status-unconfirmed" role="status">' + unconfirmedReviewCopy + ' <button class="quiet-button" type="button" data-review-refresh>Refresh</button></div>'
     : "";
   const emptyQueueCopy = noPendingReviews
@@ -10722,6 +10733,8 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
   const worktree = contextHubPreferredWorktree(project, projectId);
   const targetProjectId = worktree?.id || project.id;
   const gone = contextHubFolderMissing(project, worktree);
+  // An unavailable project opens without a request: the Hub already says why (T-c1 L7).
+  const unreadable = !gone && contextHubProjectUnreadable(project, worktree);
   if (gone) options = { pushHistory: options.pushHistory };
   if (!options.filePath && !options.reviewTarget) {
     const previousWorktreeId = state.globalProjectWorktreeIds.get(project.projectKey);
@@ -10748,7 +10761,7 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
     }
     try {
       let sharedStatus = project.sharedStatus || null;
-      if (project.mode !== "shared" && !gone) {
+      if (project.mode !== "shared" && !gone && !unreadable) {
         setStatus(project.shared ? "refreshing shared snapshot…" : "opening project…");
         const opened = await api("/api/context-hub/project", {
           method: "POST",
@@ -10765,9 +10778,10 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
         : null;
       await explorerOpen;
       if (generation !== state.contextHubPendingOpenGeneration) return;
-      if (project.mode !== "shared" && !gone) loadOpenedProjectReviewQueue(targetProjectId);
+      if (project.mode !== "shared" && !gone && !unreadable) loadOpenedProjectReviewQueue(targetProjectId);
       if (sharedRefresh) setStatus("project selected · refreshing Shared catalogue…");
       else if (gone) setStatus("Folder not found · " + (project.title || project.id));
+      else if (unreadable) setStatus("Project unavailable · " + (worktree.unavailableReason || project.title || project.id));
       else setContextHubProjectOpenedStatus(project, sharedStatus);
     } catch (error) {
       await explorerOpen.catch(() => {});
@@ -12691,6 +12705,8 @@ async function runRuntimeContextHubRefresh() {
   state.runtimeContextHubRefreshPromise = refresh;
   try {
     await refresh;
+    // T-c1 L7: a doc open on the page follows a write on disk too (a doc already in review changed again).
+    if (state.selected && !IS_HOSTED_CONTEXT_ROOM) refreshFromDisk({ live: true }).catch(() => {});
   } finally {
     if (state.runtimeContextHubRefreshPromise === refresh) state.runtimeContextHubRefreshPromise = null;
     if (runtimeContextHubAlreadyHasGeneration(state.runtimeContextHubRefreshGeneration)) {
@@ -17262,7 +17278,7 @@ function loadContextAttention(project) {
 
 async function readContextAttention(project) {
   const worktree = globalProjectSelectedWorktree(project);
-  if (!worktree?.id || contextHubFolderMissing(project, worktree)) return null;
+  if (!worktree?.id || contextHubProjectUnreadable(project, worktree)) return null;
   state.contextAttentionLoading = true;
   state.contextAttentionError = "";
   state.contextAttentionProjectKey = project.projectKey;
@@ -17330,7 +17346,8 @@ function openGlobalProjectInspection(view, project, details = true) {
   state.agentsDetailsOpen = details;
   state.projectAgentsOpen = true;
   renderContextHealth();
-  loadGlobalProjectInspection(project).catch((error) => setStatus(error.message));
+  // F5 (T-c1 L7): with the checks folded, they are read after the agent files, which the panel shows first.
+  Promise.resolve(details ? null : state.projectAgentsRead).catch(() => {}).then(() => loadGlobalProjectInspection(project)).catch((error) => setStatus(error.message));
   window.requestAnimationFrame(() => {
     el("contextHealth")?.querySelector('[data-global-inspection-disclosure="' + view + '"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     // F10 (T-c1): the keyboard enters the panel that opened.
@@ -17343,7 +17360,7 @@ function openGlobalProjectInspection(view, project, details = true) {
 
 async function loadGlobalProjectInspection(project, { force = false } = {}) {
   const worktree = globalProjectSelectedWorktree(project);
-  if (!worktree?.id || !worktree.root) return null;
+  if (!worktree?.id || !worktree.root || contextHubProjectUnreadable(project, worktree)) return null;
   const cacheKey = globalProjectExplorerCacheKey(project);
   const provider = agentContextProvider();
   if (!force && state.globalInspectionData.get(cacheKey)?.agentProvider === provider) return state.globalInspectionData.get(cacheKey);
@@ -22774,7 +22791,7 @@ function settleAnchorScroll(target, frames = 10) {
 // The documentation map of the open project: the accepted index orders documents by role; the rest is Unfiled.
 function docNavigationAvailable() {
   const project = IS_GLOBAL_CONTEXT_ROOM ? workspaceSelectedProject() : null;
-  return IS_LOCAL && (!IS_GLOBAL_CONTEXT_ROOM || (Boolean(project) && !contextHubFolderMissing(project)));
+  return IS_LOCAL && (!IS_GLOBAL_CONTEXT_ROOM || (Boolean(project) && !contextHubProjectUnreadable(project)));
 }
 
 function docNavigationProjectKey() {
@@ -26112,7 +26129,7 @@ async function saveCurrent(options = {}) {
   }
 }
 
-async function refreshFromDisk() {
+async function refreshFromDisk({ live = false } = {}) {
   const previousSelected = state.selected;
   // Lot V: a read answered after another file or project was opened (same path, other project) is dropped.
   const request = state.selectionRequest;
@@ -26123,6 +26140,21 @@ async function refreshFromDisk() {
     if (!previousSelected || stale()) return;
     if (state.openingFilePath === state.selected || state.savedHash == null) return;
     if (activeExternalChange()?.source === "review") {
+      // T-c1 L7: the file under review changed again on disk: its review starts over on the new text.
+      if (live) {
+        const data = await readSelectedDiskFile(previousSelected);
+        if (stale() || !data.exists || !data.contentHash || data.contentHash === activeExternalChange()?.diskHash) return;
+        const reviewDiff = await readSelectedDiff(previousSelected);
+        if (stale()) return;
+        state.selectedDiff = reviewDiff;
+        state.lastDiffRefreshAt = Date.now();
+        if (!await startChangedFileInlineReview(previousSelected, reviewDiff, request)) return;
+        renderViewer();
+        updateHeader();
+        updatePreview();
+        setStatus("changed again on disk · review the new version");
+        return;
+      }
       if (Date.now() - (state.lastDiffRefreshAt || 0) < 15_000) return;
       const reviewDiff = await readSelectedDiff(previousSelected);
       if (stale()) return;
@@ -26280,7 +26312,7 @@ function cancelBackgroundRefresh() {
 async function refreshBackgroundReports(options = {}) {
   if (state.workspaceRuntimeStopped || state.workspaceUnloadPending || IS_HOSTED_CONTEXT_ROOM || state.contextRoomReviewDocumentScope) return;
   if (document.hidden || state.reportsRefreshInFlight) return;
-  if (IS_GLOBAL_CONTEXT_ROOM && contextHubFolderMissing(workspaceSelectedProject())) return;
+  if (IS_GLOBAL_CONTEXT_ROOM && contextHubProjectUnreadable(workspaceSelectedProject())) return;
   const refreshLocationId = state.activeProjectLocationId;
   const refreshNavigationGeneration = state.workspaceNavigationGeneration;
   const now = Date.now();

@@ -149,6 +149,8 @@ export function createProjectPage() {
   levelsBox.hidden = true;
   el('contextHealth')?.before(levelsBox);
   const levels = new Map();
+  // F5 (T-c1 L7): fetched now, so that « What agents load » never waits for it behind the reads of a large project.
+  import('/assets/ui/project-levels.mjs').catch(() => {});
   // A reply after a close is dropped.
   let generation = 0;
   let levelsShown = '';
@@ -327,7 +329,7 @@ export function createProjectPage() {
       levels.set(key, null);
       const asked = generation;
       const keep = (data) => { if (asked === generation) levels.set(key, data); };
-      Promise.all([api('/api/context-hub/project-agents?projectId=' + encodeURIComponent(worktree.id) + '&provider=' + encodeURIComponent(provider)), importUi('/assets/ui/project-levels.mjs')])
+      state.projectAgentsRead = Promise.all([api('/api/context-hub/project-agents?projectId=' + encodeURIComponent(worktree.id) + '&provider=' + encodeURIComponent(provider)), importUi('/assets/ui/project-levels.mjs')])
         .then(([data, module]) => { levelMarkup = module.levelMarkup; keep(data); }, (error) => keep({ error: error.message }))
         .finally(sync);
     }
