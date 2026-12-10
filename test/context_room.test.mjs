@@ -437,7 +437,7 @@ test("app presents a compact review-first workspace", () => {
   assert.doesNotMatch(html, /@keyframes workbenchGridDrift/);
   assert.match(html, /QUIET NATIVE WORKBENCH/);
   assert.match(html, /--explorer-width:\s*272px/);
-  assert.match(html, /\.context-room-proposal-description-toggle \{[^}]*width: 28px;[^}]*min-width: 28px;[^}]*height: 28px;[^}]*border: 0;[^}]*background: transparent;[^}]*font: 650 11px\/1/);
+  assert.match(html, /\.context-room-proposal-description-toggle \{[^}]*width: 28px;[^}]*min-width: 28px;[^}]*height: 28px;[^}]*border: 0;[^}]*background: transparent;[^}]*font: 650 var\(--fs\)\/1/);
   assert.match(html, /@media \(max-width: 639px\) \{[\s\S]*\.context-room-proposal-description-toggle \{ width: 40px; min-width: 40px; height: 40px;/);
   assert.match(html, /\.context-room-proposal-description-toggle:hover \{[^}]*background: var\(--native-hover\);[^}]*opacity: 1;/);
   assert.match(html, /\.settings-snoozed-search \{[^}]*display: grid;[^}]*gap: 6px;/);

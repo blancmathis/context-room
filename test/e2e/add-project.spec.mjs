@@ -245,6 +245,8 @@ test("@smoke the project page lists its notebooks, and ⋯ hides the project and
     await menu.getByRole("menuitem", { name: "Show the internal Hub folder" }).click();
     await more.click();
     await menu.getByRole("menuitem", { name: "Show in the Projects list" }).click();
+    // The menu loads its module, then posts: a goto right after the click cuts the request (chromium-mobile, CI 48410390371).
+    await expect(page.locator("#status")).toContainText("Existing Docs is back in the Projects list");
     await page.goto(hub.origin + "/?hub=1&view=hub");
     await expect(projectRow(page, "Context Room Hub")).toBeVisible({ timeout: 30_000 });
     await expect(projectRow(page, "Existing Docs")).toBeVisible();
