@@ -27411,16 +27411,21 @@ function backupSafePath(relPath) {
   return normalized.replace(/^~\/\.hermes\//, "external/hermes/").replace(/^~\//, "external/home/");
 }
 
-function isBlockedPath(relPath) {
+// A style or font file named after design tokens (tokens.css) is not a secret:
+// only its own name may say "token"; a folder or any other word still blocks it.
+const TOKEN_NAMED_STYLE_OR_FONT = /(?:^|\/)[^/]*token[^/]*\.(?:css|woff2?|ttf|otf)$/;
+export function isBlockedPath(relPath) {
   const lowered = relPath.toLowerCase();
-  return lowered.includes(".env")
+  if (lowered.includes(".env")
     || lowered.includes("auth.json")
     || lowered.includes("credential")
     || lowered.includes("secret")
-    || lowered.includes("token")
     || lowered.includes("private_key")
     || lowered.includes("id_rsa")
-    || lowered.includes("id_ed25519");
+    || lowered.includes("id_ed25519")) return true;
+  if (!lowered.includes("token")) return false;
+  const name = lowered.slice(lowered.lastIndexOf("/") + 1);
+  return !TOKEN_NAMED_STYLE_OR_FONT.test(lowered) || lowered.slice(0, -name.length).includes("token");
 }
 
 function formatRequestBodyLimit(maxBytes) {
