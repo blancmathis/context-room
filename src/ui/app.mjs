@@ -8553,6 +8553,9 @@ async function reloadContextHubReviewQueueOnly() {
 }
 
 async function refreshContextHubReviewQueueAfterUndo() {
+  // T-c1 L7 F6: the page shows the local result now; the full rescan can take seconds on a large Hub.
+  renderContextRoomGlobalReviewQueue();
+  syncProjectPage();
   try {
     const ticket = beginContextHubSnapshotRequest();
     const catalog = await api("/api/context-hub/refresh", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
@@ -17325,7 +17328,8 @@ function openGlobalProjectInspection(view, project, details = true) {
   state.agentsDetailsOpen = details;
   state.projectAgentsOpen = true;
   renderContextHealth();
-  loadGlobalProjectInspection(project).catch((error) => setStatus(error.message));
+  // F5 (T-c1 L7): with the checks folded, they are read after the agent files, which the panel shows first.
+  Promise.resolve(details ? null : state.projectAgentsRead).catch(() => {}).then(() => loadGlobalProjectInspection(project)).catch((error) => setStatus(error.message));
   window.requestAnimationFrame(() => {
     el("contextHealth")?.querySelector('[data-global-inspection-disclosure="' + view + '"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     // F10 (T-c1): the keyboard enters the panel that opened.

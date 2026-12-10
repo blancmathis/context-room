@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { lotHub } from "./lot-t-hub.mjs";
+import { assistantFixture } from "../fixtures/assistant.mjs";
+import { writeDocReviewDecision } from "../../src/context_room.mjs";
 
 // T-c1, lot L7 (2026-12-10): fixes from the real trial. A temporary Hub; the real ~/.context-room is never read.
 
@@ -81,4 +83,32 @@ test("@daily the first read of a new Hub says nothing failed", async ({ page }) 
   } finally {
     await hub.close();
   }
+});
+
+test("the review screen says nothing is saving before a gesture, and not after the last block is saved", async ({ page }) => {
+  const f = await assistantFixture();
+  try {
+    writeDocReviewDecision(f.root, "docs/Other.md", { status: "verified" });
+    await page.goto(f.url);
+    await page.waitForFunction(() => Boolean(state.ownerMutationNonce && state.projectId));
+    fs.writeFileSync(path.join(f.root, "docs/Other.md"), "# Other document\n\nA new first line.\n\nIndependent human content.\n\n## New part\n\nRun make up first.\n");
+    await expect.poll(() => page.evaluate(async () => {
+      applyBackgroundReportPayload(await api("/api/reports"));
+      return Boolean(state.docqa?.queue?.some((item) => item.path === "docs/Other.md"));
+    }), { timeout: 10_000 }).toBe(true);
+    await page.evaluate(() => openContextHubLocalReview({ path: "docs/Other.md" }));
+    await expect(page.locator(".external-review-doc.review-rendered")).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(1500);
+    await expect(page.locator("#status")).not.toContainText("saving");
+    const controls = page.locator(".external-review-block.pending .external-review-block-controls");
+    await controls.first().locator("[data-external-block-decision='accept']").click();
+    await expect(page.locator(".external-review-block.pending")).toHaveCount(1, { timeout: 15_000 });
+    await page.waitForTimeout(2500);
+    await expect(page.locator("#status")).not.toContainText("saving");
+    await expect(page.getByText("saving...", { exact: true })).toHaveCount(0);
+    await page.locator(".external-review-block.pending [data-external-block-decision='accept']").click();
+    await expect.poll(() => page.evaluate(async () => (await api("/api/docqa")).queue.some((item) => item.path === "docs/Other.md")), { timeout: 30_000 }).toBe(false);
+    await page.waitForTimeout(1500);
+    await expect(page.locator("#status")).not.toContainText("saving");
+  } finally { try { if (!page.isClosed()) await page.goto("about:blank"); } finally { await f.close(); } }
 });

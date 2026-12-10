@@ -13050,7 +13050,7 @@ export function buildContextRoomDoctorReport(root = process.cwd(), options = {})
   const invalidConfig = configurationIssues.some((issue) => ["invalid_config", "review_authority_unavailable"].includes(issue.type));
   const graph = options.graph || (invalidConfig
     ? buildDocumentationGraph(root, { settings, files: [], gitStatuses: new Map(), startupFiles: [], startupHooks: [] })
-    : buildDocumentationGraph(root, { settings, readOnly }));
+    : buildDocumentationGraph(root, { settings, readOnly, ...(options.gitStatuses ? { gitStatuses: options.gitStatuses } : {}) }));
   const docqa = options.docqa || (invalidConfig ? emptyDocQaReport() : buildDocQaReport(root, { settings, readOnly }));
   let acknowledgements = { issues: {} };
   try {
@@ -16756,7 +16756,7 @@ function readTargetGitStatusEntry(root, normalized) {
   return result.statuses.get(target) || null;
 }
 
-function readGitStatusEntries(root) {
+export function readGitStatusEntries(root) {
   return readGitStatusEntriesResult(root).statuses;
 }
 
@@ -16966,8 +16966,7 @@ function runContextHubProcessTask(root, payload = {}, task = "context-hub") {
       const payload = JSON.parse(rawPayload);
       let value;
       if (task === "context-hub") value = contextHubUiState(root, payload);
-      else if (task === "attention") value = contextHubAttentionItems(root, payload.projectId || "");
-      else if (task === "document-graph") value = await documentGraphApiResult(root, new URL(payload.url), { background: false });
+      else if (task === "attention") value = contextHubAttentionItems(root, payload.projectId || "");      else if (task === "document-graph") value = await documentGraphApiResult(root, new URL(payload.url), { background: false });
       else throw new Error("Unknown Context Hub read task");
       process.stdout.write(JSON.stringify({ ok: true, value }));
     } catch (error) {
@@ -19028,6 +19027,25 @@ function contextHubStateWithFreshness(state, { generatedAt = "", refreshing = fa
 
 function contextHubProjectSelection(state, requestedId = "") {
   return resolveContextHubProjectSelection(state.projects || [], requestedId);
+}
+
+// « What agents load », per level: one effective context at the root, then one walk for the subfolders
+// and for PLAN.md / CONTEXT.md (no inventory per folder).
+async function contextHubProjectAgents(root, contextUrl) {
+  const target = contextApiTarget(root, contextUrl);
+  const { subfolderAgentRows, groupAgentLevels } = await import("./context_levels.mjs");
+  const effective = await contextApiResult(root, contextUrl, "effective");
+  const projectSettings = effectiveMemoryWebappSettings(target.root, { readOnly: true, expectedRootIdentity: target.expectedRootIdentity });
+  const { claudeInstructionRuntime } = await import("./context_inventory.mjs");
+  const managedOnly = ["claude-code", "all"].includes(target.provider) && claudeInstructionRuntime(target.root)?.mode === "managed-only";
+  const extra = subfolderAgentRows(target.root, target.provider, {
+    skip: (name) => shouldSkipProjectDiscoveryDirectory(name),
+    instructions: projectSettings.startupContext?.enabled !== false,
+    skills: projectSettings.startupSkills?.enabled !== false,
+    managedOnly,
+  });
+  // « instructionsOff »: the panel offers to turn the agent instructions on (T-c1, P1-10).
+  return { provider: target.provider, instructionsOff: projectSettings.startupContext?.enabled === false, levels: groupAgentLevels([{ folder: ".", effective }], { root: target.root, extra }) };
 }
 
 export function contextHubAttentionItems(root, requestedId = "") {
@@ -24887,28 +24905,13 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       sendJson(res, 200, skillAndMcpLevels(project.root, { skip: (name) => shouldSkipProjectDiscoveryDirectory(name) }));
       return;
     }
-    // What agents load, per level: one effective context at the root, then one walk for the subfolders
-    // and for PLAN.md / CONTEXT.md (no inventory per folder).
     const contextUrl = new URL(url);
     contextUrl.searchParams.delete("locationId");
     contextUrl.searchParams.set("projectId", project.id);
     contextUrl.searchParams.set("folder", ".");
     contextUrl.searchParams.set("refresh", "0");
     contextUrl.searchParams.set("allowStale", "1");
-    const target = contextApiTarget(root, contextUrl);
-    const { subfolderAgentRows, groupAgentLevels } = await import("./context_levels.mjs");
-    const effective = await contextApiResult(root, contextUrl, "effective");
-    const projectSettings = effectiveMemoryWebappSettings(target.root, { readOnly: true, expectedRootIdentity: target.expectedRootIdentity });
-    const { claudeInstructionRuntime } = await import("./context_inventory.mjs");
-    const managedOnly = ["claude-code", "all"].includes(target.provider) && claudeInstructionRuntime(target.root)?.mode === "managed-only";
-    const extra = subfolderAgentRows(target.root, target.provider, {
-      skip: (name) => shouldSkipProjectDiscoveryDirectory(name),
-      instructions: projectSettings.startupContext?.enabled !== false,
-      skills: projectSettings.startupSkills?.enabled !== false,
-      managedOnly,
-    });
-    // « instructionsOff »: the panel offers to turn the agent instructions on (T-c1, P1-10).
-    sendJson(res, 200, { provider: target.provider, instructionsOff: projectSettings.startupContext?.enabled === false, levels: groupAgentLevels([{ folder: ".", effective }], { root: target.root, extra }) });
+    sendJson(res, 200, await contextHubProjectAgents(root, contextUrl));
     return;
   }
   if (["GET", "POST"].includes(req.method) && url.pathname === "/api/context-hub/project-settings") {
