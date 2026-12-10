@@ -17619,7 +17619,14 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
   let timer = null;
   const watchers = [];
   const watchedTargets = new Set();
+  // T-c1 L7: the project folder leaves or comes back; only a change of its presence counts.
   let folderLeft = false;
+  const folderMoved = () => {
+    const present = pathEntryExists(resolvedRoot);
+    if (present === !folderLeft) return false;
+    folderLeft = !present;
+    return true;
+  };
   const scheduleInvalidation = (watchRoot, fileName) => {
     if (Date.now() - startedAt < 250) return;
     const eventPath = fileName == null ? "" : normalizeRelPath(String(fileName));
@@ -17629,11 +17636,7 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
     if (path.posix.basename(eventPath) === "index.lock" || relPath === ".git/index.lock" || watchedPath === path.join(resolvedRoot, ".git", "index.lock")) return;
     // P1-18 (T-c1): this event names the watched folder itself. It counts when the folder leaves (moved, deleted),
     // and when it comes back after that (T-c1 L7: the page of the project shows its count again).
-    if (relPath === path.basename(resolvedRoot)) {
-      const present = pathEntryExists(resolvedRoot);
-      if (present === !folderLeft) return;
-      folderLeft = !present;
-    }
+    if (relPath === path.basename(resolvedRoot) && !folderMoved()) return;
     if (watchedPath) {
       try {
         if (fs.statSync(watchedPath).isDirectory()) return;
@@ -17667,6 +17670,19 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
     }
   };
   if (!addWatcher(resolvedRoot, { recursive: true })) addWatcher(resolvedRoot);
+  // A watcher inside the folder misses its return on Linux: the parent folder names it when it leaves or comes back.
+  const parent = path.dirname(resolvedRoot);
+  if (parent !== resolvedRoot) {
+    try {
+      const watcher = fs.watch(parent, { persistent: false }, (_event, fileName) => {
+        if (fileName != null && String(fileName) === path.basename(resolvedRoot) && folderMoved()) scheduleInvalidation(resolvedRoot, null);
+      });
+      watcher.on("error", () => {});
+      watchers.push(watcher);
+    } catch {
+      // A parent folder that cannot be watched only loses this notice.
+    }
+  }
   const startupContextFiles = listStartupContextFiles(resolvedRoot);
   for (const file of startupContextFiles) {
     const abs = path.resolve(file.startupContext?.absolutePath || "");
