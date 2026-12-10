@@ -30,9 +30,13 @@ const has = (list, entry) => list.includes(entry.path) || list.includes(entry.pa
 const stateOf = (entry, list) => list.some((line) => line.endsWith('/') ? (entry.path + (entry.dir ? '/' : '')).startsWith(line) : line === entry.path) ? 'on'
   : entry.dir && list.some((line) => line.startsWith(entry.path + '/')) ? 'some' : '';
 
+// Open folders outlive a render of Settings: a background refresh must not close what the person opened.
+const opened = new Map();
+
 export function mountScopePicker(box, field, projectId) {
   const kids = new Map();
-  const open = new Set();
+  const open = opened.get(projectId) || new Set();
+  opened.set(projectId, open);
   const lines = () => [...new Set(field.value.split('\n').map(clean).filter(Boolean))];
   const write = (list) => {
     field.value = [...new Set(list)].join('\n');
@@ -111,7 +115,7 @@ export function mountScopePicker(box, field, projectId) {
   draw();
   // Folders with a checked entry inside open by themselves: what is in review shows at once.
   const opening = async (dir) => {
-    for (const entry of await load(dir)) if (entry.dir && stateOf(entry, lines()) === 'some') { open.add(entry.path); await opening(entry.path); }
+    for (const entry of await load(dir)) if (entry.dir && (open.has(entry.path) || stateOf(entry, lines()) === 'some')) { open.add(entry.path); await opening(entry.path); }
   };
   if (projectId) opening('').then(draw, draw);
 }

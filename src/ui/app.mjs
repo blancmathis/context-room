@@ -18388,15 +18388,15 @@ function openSettingsSearchItem(itemId) {
     disclosure.classList.remove("is-search-target");
     requestAnimationFrame(() => disclosure.classList.add("is-search-target"));
   }
-  let target = (item.target ? el(item.target) : null) || disclosure?.querySelector("summary");
+  const target = (item.target ? el(item.target) : null) || disclosure?.querySelector("summary");
   const opensHelpDialog = Boolean(target?.matches("[data-settings-help-trigger]"));
   if (opensHelpDialog) target.click();
   requestAnimationFrame(() => {
     // A render between the call and this frame replaces the target: focus the live one.
-    if (!target?.isConnected && item.target) target = el(item.target) || target;
+    const live = target?.isConnected || !item.target ? target : el(item.target) || target;
     if (!opensHelpDialog) {
-      target?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
-      target?.focus({ preventScroll: true });
+      live?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+      live?.focus({ preventScroll: true });
     }
     const status = el("settingsSearchStatus");
     if (status) status.textContent = "Opened " + item.label;
