@@ -133,6 +133,30 @@ test("@daily a project page whose folder comes back shows its count again withou
   }
 });
 
+test("@daily L10 a project archived on a disk that is not there says « Folder not found », never « Nothing to review »", async ({ page }) => {
+  test.setTimeout(120_000);
+  const hub = await lotHub();
+  try {
+    await page.goto(hub.page(hub.notes.id));
+    const head = page.locator("#projectPageHead");
+    await expect(head).toContainText("4 to review", { timeout: 30_000 });
+    await page.waitForTimeout(3000);
+    // The folder goes to an archive disk; a link to it stays, and the disk is unplugged.
+    const archived = hub.notes.folder + " archived";
+    fs.renameSync(hub.notes.folder, archived);
+    fs.symlinkSync(path.join(path.dirname(hub.notes.folder), "unplugged-disk", "notes"), hub.notes.folder);
+    try {
+      await expect(page.locator("#projectGone")).toContainText("Folder not found", { timeout: 30_000 });
+      await expect(head).not.toContainText("Nothing to review");
+    } finally {
+      fs.unlinkSync(hub.notes.folder);
+      fs.renameSync(archived, hub.notes.folder);
+    }
+  } finally {
+    await hub.close();
+  }
+});
+
 test("@daily a doc already in review that an agent changes again shows the new text within 20 s", async ({ page }) => {
   test.setTimeout(120_000);
   const hub = await lotHub();

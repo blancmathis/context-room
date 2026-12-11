@@ -6255,8 +6255,10 @@ function contextHubProjectUnavailableReason(project) {
 }
 
 // P1-18 (T-c1): the folder of a registered project is gone. Its page says so once, and no request goes to the folder.
+// T-c1 L10: a folder (or its Git folder) archived on a disk that is not there is gone too: its link leads nowhere.
 function contextHubFolderMissing(project, worktree = project ? globalProjectSelectedWorktree(project) : null) {
-  return contextHubProjectUnreadable(project, worktree) && worktree.unavailableReason === "folder missing";
+  const reason = String(worktree?.unavailableReason || "");
+  return contextHubProjectUnreadable(project, worktree) && (reason === "folder missing" || reason.includes("(not reachable)"));
 }
 
 // T-c1 L7: a local project the Hub marks unavailable (folder gone, Git folder moved, identity to confirm) answers 409

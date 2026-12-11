@@ -17792,9 +17792,11 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
   const watchers = [];
   const watchedTargets = new Set();
   // T-c1 L7: the project folder leaves or comes back; only a change of its presence counts.
+  // T-c1 L10: a link left in its place (the folder archived on a disk) is not the folder: the Hub never follows it.
   let folderLeft = false;
   const folderMoved = () => {
-    const present = pathEntryExists(resolvedRoot);
+    let present = false;
+    try { present = fs.lstatSync(resolvedRoot).isDirectory(); } catch {}
     if (present === !folderLeft) return false;
     folderLeft = !present;
     return true;
