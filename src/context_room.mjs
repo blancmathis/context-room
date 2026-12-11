@@ -16886,6 +16886,8 @@ function backgroundWorkerGroup(task, payload = {}) {
   if (task === "context-hub") return "hub";
   if (task === "docs-navigation") return "navigation";
   if (task === "project-agent-context") return "agents";
+  if (task === "local-attention") return "attention";
+  if (task === "project-docs") return "docs";
   if (task === "hosted-shared-repository") return hostedSharedBackgroundWorkerGroup(payload.repositoryId);
   if (DOCUMENT_CHECK_TASKS.has(task)) return "checks";
   return "files";
@@ -18406,7 +18408,56 @@ function contextHubLocalReviewCandidates(state = {}) {
   return candidates;
 }
 
-function contextHubStateWithAttention(state = {}) {
+// T-c1 L11: what one project adds to the review queue (pending document
+// assets, local proposals, symbolic links). Reading it walks the project
+// (agent instruction paths, assets): the Hub routes read it in a worker.
+function readLocalAttention(root) {
+  const local = { pendingAssets: [], symbolicLinks: { count: 0, broken: 0 }, proposals: [], error: "" };
+  try {
+    const assets = readProjectDocumentAssets(root);
+    local.symbolicLinks = { count: assets.symbolicLinks?.count || 0, broken: assets.symbolicLinks?.broken || 0 };
+    local.pendingAssets = assets.filter((asset) => asset.pending).map((asset) => ({ path: asset.path, revision: asset.revision }));
+    local.proposals = listLocalProposals(root);
+  } catch (error) { local.error = error.message; }
+  return local;
+}
+
+export function readLocalAttentionForRoots(roots = []) {
+  return Object.fromEntries(roots.map((root) => [root, readLocalAttention(root)]));
+}
+
+function localAttentionRoots(state = {}) {
+  const roots = new Set();
+  for (const project of state.projects || []) {
+    for (const location of project.worktrees?.length ? project.worktrees : [project]) {
+      if (location.available && location.root && location.mode !== "shared") roots.add(location.root);
+    }
+  }
+  return [...roots];
+}
+
+// One run per (Hub root, project roots, write generation): requests that wait
+// for the same read share it; a write request starts a new generation, so no
+// request reads a run that started before a write. No cache once a run ends.
+const localAttentionRuns = new Map();
+let localAttentionGeneration = 0;
+function bumpLocalAttentionGeneration() { localAttentionGeneration += 1; }
+
+async function contextHubStateWithAttentionAsync(root, state = {}) {
+  const roots = localAttentionRoots(state);
+  if (!roots.length) return contextHubStateWithAttention(state);
+  const key = [path.resolve(root), localAttentionGeneration, ...roots].join("\0");
+  let run = localAttentionRuns.get(key);
+  if (!run) {
+    run = runBackgroundTask("local-attention", root, { roots })
+      .then((value) => new Map(Object.entries(value || {})), () => null)
+      .finally(() => { if (localAttentionRuns.get(key) === run) localAttentionRuns.delete(key); });
+    localAttentionRuns.set(key, run);
+  }
+  return contextHubStateWithAttention(state, await run);
+}
+
+function contextHubStateWithAttention(state = {}, localAttention = null) {
   const attention = readContextHubAttention();
   const ranks = new Map(attention.projectOrder.map((id, index) => [id, index]));
   const proposalItems = [];
@@ -18418,15 +18469,16 @@ function contextHubStateWithAttention(state = {}) {
     for (const location of project.worktrees?.length ? project.worktrees : [project]) {
       if (!location.available || !location.root || visitedRoots.has(location.root) || location.mode === "shared") continue;
       visitedRoots.add(location.root);
-      try {
-        const assets = readProjectDocumentAssets(location.root);
-        symbolicLinks.count += assets.symbolicLinks?.count || 0; symbolicLinks.broken += assets.symbolicLinks?.broken || 0;
-        for (const asset of assets.filter((asset) => asset.pending)) {
+      const local = localAttention?.get(location.root) || readLocalAttention(location.root);
+      symbolicLinks.count += local.symbolicLinks.count; symbolicLinks.broken += local.symbolicLinks.broken;
+      if (local.error) localProposalError = local.error;
+      {
+        for (const asset of local.pendingAssets) {
           proposalItems.push({ id: `local-asset:${location.id}:${asset.path}`, type: "local-asset", projectId: location.id,
             projectKey: project.projectKey, projectTitle: project.title, title: asset.path, assetPath: asset.path,
             files: [asset.path], fileCount: 1, revisionToken: asset.revision, reviewStatus: "submitted" });
         }
-        for (const proposal of listLocalProposals(location.root)) {
+        for (const proposal of local.proposals) {
           if (proposal.status === 'editing') {
             workingDrafts.push({ id: proposal.id, projectId: location.id, projectKey: project.projectKey,
               projectTitle: project.title, title: proposal.title, updatedAt: proposal.updatedAt });
@@ -18443,7 +18495,7 @@ function contextHubStateWithAttention(state = {}) {
             ...(proposal.settledFiles ? { settledFiles: Object.entries(proposal.settledFiles).map(([rel, entry]) => ({ ...entry, path: rel })) } : {}),
             revisionToken: hashContent(JSON.stringify([proposal.submittedRevision, pending.map((entry) => entry.path)])) });
         }
-      } catch (error) { localProposalError = error.message; }
+      }
     }
     return { ...project, ...(symbolicLinks.count ? { symbolicLinks } : {}), ...(localProposalError ? { localReviewError: localProposalError } : {}) };
   });
@@ -18482,7 +18534,7 @@ function reviewCleanupCandidates(root) {
 
 async function reviewCleanupCandidatesAsync(root) {
   contextHubStateCache.clear();
-  return reviewCleanupCandidatesFromState(root, contextHubStateWithAttention(await contextHubUiStateOffThread(root)));
+  return reviewCleanupCandidatesFromState(root, await contextHubStateWithAttentionAsync(root, await contextHubUiStateOffThread(root)));
 }
 
 function reviewCleanupCandidatesFromState(root, hub) {
@@ -19360,26 +19412,31 @@ function readFastContextHubState(root) {
 // Request handlers on the Hub main thread: never block the event loop on the
 // registry lock held by another process.
 async function readFastContextHubStateAsync(root) {
-  return fastContextHubStateFromNavigation(root, await readContextHubNavigationSnapshotAsync());
+  return contextHubStateWithAttentionAsync(root, fastContextHubBaseState(root, await readContextHubNavigationSnapshotAsync()));
 }
 
 function fastContextHubStateFromNavigation(root, navigation) {
+  return contextHubStateWithAttention(fastContextHubBaseState(root, navigation));
+}
+
+function fastContextHubBaseState(root, navigation) {
   const snapshot = navigation.snapshot;
   if (!snapshot?.state) {
-    return contextHubStateWithAttention(contextHubStateWithFreshness(contextHubStateForRoot(minimalContextHubState(root, navigation), root), { refreshing: true }));
+    return contextHubStateWithFreshness(contextHubStateForRoot(minimalContextHubState(root, navigation), root), { refreshing: true });
   }
   const ageMs = Math.max(0, Date.now() - Date.parse(snapshot.generatedAt));
   const state = contextHubStateForRoot(snapshot.state, root);
-  return contextHubStateWithAttention(contextHubStateWithFreshness(state, {
+  return contextHubStateWithFreshness(state, {
     generatedAt: snapshot.generatedAt,
     // T-c1 L4: a quiet refresh (the Hub follows a write in a project) leaves a snapshot within its TTL « fresh »,
     // as it was before that write: « refreshing » greys the Shared proposals out, at each agent write.
     refreshing: ageMs > CONTEXT_HUB_SNAPSHOT_TTL_MS || contextHubSnapshotRefreshes.get(path.resolve(root))?.quiet === false,
-  }));
+  });
 }
 
 function markContextHubSnapshotStale({ openTimeOnly = false } = {}) {
   contextHubStateCache.clear();
+  bumpLocalAttentionGeneration();
   invalidateContextHubSnapshot({ preserveState: true, openTimeOnly });
 }
 
@@ -19387,6 +19444,7 @@ function markContextHubSnapshotStale({ openTimeOnly = false } = {}) {
 // invalidation waits for the registry lock without blocking the event loop.
 async function markContextHubSnapshotStaleAsync({ openTimeOnly = false } = {}) {
   contextHubStateCache.clear();
+  bumpLocalAttentionGeneration();
   await invalidateContextHubSnapshotAsync({ preserveState: true, openTimeOnly });
 }
 
@@ -21916,6 +21974,11 @@ export function createMemoryServer({
     req[HTTP_REQUEST_HOSTED] = Boolean(remoteAccess);
     res[HTTP_RESPONSE_REQUEST] = req;
     res.setHeader("x-context-room-version", CONTEXT_ROOM_VERSION);
+    if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+      // T-c1 L11: a write request never reads a shared review-queue run that started before it.
+      bumpLocalAttentionGeneration();
+      res.once("finish", bumpLocalAttentionGeneration);
+    }
     const buildRevision = contextRoomBuildRevision();
     if (buildRevision) res.setHeader("x-context-room-revision", buildRevision);
     let requestUrl;
@@ -23357,7 +23420,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     if (requested.length > 200) throw sharedRequestError("At most 200 review items can be rejected at once", 400, "context_hub_reject_limit");
 
     if (!hostedSharedProvider) contextHubStateCache.clear();
-    const hub = hostedSharedProvider ? await readContextHubForRequest() : contextHubStateWithAttention(await contextHubUiStateOffThread(root));
+    const hub = hostedSharedProvider ? await readContextHubForRequest() : await contextHubStateWithAttentionAsync(root, await contextHubUiStateOffThread(root));
     const candidates = new Map();
     for (const proposal of hub.proposals || []) {
       candidates.set(proposal.id, { kind: "shared", proposal });
@@ -24783,7 +24846,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const body = await readJsonBody(req);
     const until = String(body.until || "");
     if (!Number.isFinite(Date.parse(until)) || Date.parse(until) <= Date.now()) throw sharedRequestError("Snooze deadline must be in the future", 400, "invalid_snooze_deadline");
-    const current = contextHubStateWithAttention(await contextHubUiStateOffThread(root, { refreshShared: true, force: true }));
+    const current = await contextHubStateWithAttentionAsync(root, await contextHubUiStateOffThread(root, { refreshShared: true, force: true }));
     const index = new Map(contextHubAtomicReviewItems(current).map((item) => [item.id, item]));
     const requested = Array.isArray(body.items) ? body.items : [];
     if (!requested.length) throw sharedRequestError("At least one review is required", 400, "missing_review_items");
@@ -24928,7 +24991,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       contextHubStateCache.clear();
     }
     const refreshed = await refreshContextHubForRequest();
-    sendJson(res, 200, hostedSharedProvider ? refreshed : contextHubStateWithAttention(refreshed));
+    sendJson(res, 200, hostedSharedProvider ? refreshed : await contextHubStateWithAttentionAsync(root, refreshed));
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/context-hub/project-explorer") {
@@ -25034,30 +25097,9 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       // the <title> of an HTML page, read from its first 2 KB and only for the first 2 000 (a huge project still answers fast).
       // The docs on disk that the review scope leaves out come too, marked « watched: false »: a project whose scope
       // only holds outside paths (goalong.ai) still shows its CONTEXT.md and docs/.
-      let titled = 0;
-      const { decodeHtmlEntities } = await import("./documentation.mjs");
-      const watched = listMemoryFiles(project.root, { readOnly: true, metadataOnly: true, expectedRootIdentity: project.rootIdentity })
-        .filter((file) => file.exists && !file.path.startsWith("~") && !file.path.startsWith(".context-room/") && !resolveExternalPath(file.path));
-      const known = new Set(watched.map((file) => file.path));
+      // T-c1 L11: the walk and the 2 KB reads run in the project's docs worker, never on the Hub loop.
       const showHiddenFiles = readGlobalContextRoomPreferences(globalPreferencesPath).appearance.showHiddenFiles !== false;
-      const unwatched = listUnwatchedProjectDocs(project.root, known, { showHiddenFiles });
-      const files = [...watched, ...unwatched]
-        .map((file) => {
-          const doc = { path: file.path, updatedAt: file.updatedAt || "", ...(file.watched === false ? { watched: false } : {}) };
-          const page = /\.html?$/i.test(file.path);
-          if ((page || /\.(md|mdx|markdown)$/i.test(file.path)) && titled++ < 2000) {
-            try {
-              const handle = fs.openSync(path.join(project.root, file.path), "r");
-              const head = Buffer.alloc(2048);
-              const read = fs.readSync(handle, head, 0, head.length, 0);
-              fs.closeSync(handle);
-              const text = head.subarray(0, read).toString("utf8");
-              const title = page ? decodeHtmlEntities(text.match(/<title[^>]*>([^<]+)</i)?.[1] || "").replace(/\s+/g, " ").trim() : text.match(/^#[ \t]+(.+)$/m)?.[1]?.replace(/[#*_`]+/g, "").trim();
-              if (title) doc.title = title.slice(0, 120);
-            } catch {}
-          }
-          return doc;
-        });
+      const files = await runBackgroundTask("project-docs", project.root, { root: project.root, rootIdentity: project.rootIdentity, showHiddenFiles });
       sendJson(res, 200, { files });
       return;
     }
@@ -27146,6 +27188,34 @@ function walkProjectExplorerTextFiles(root, { showHiddenFiles = true, skipConfig
 
 /** The docs (Markdown, text, HTML) of a project that its review scope leaves out, for « All docs »: at most 2 000,
  *  a doc-only walk that skips build and dependency folders, and never a blocked or sensitive path. */
+// Every doc of one project for « All docs » (see the /project-docs route).
+export async function buildProjectDocsList({ root, rootIdentity = null, showHiddenFiles = true } = {}) {
+  let titled = 0;
+  const { decodeHtmlEntities } = await import("./documentation.mjs");
+  const watched = listMemoryFiles(root, { readOnly: true, metadataOnly: true, expectedRootIdentity: rootIdentity })
+    .filter((file) => file.exists && !file.path.startsWith("~") && !file.path.startsWith(".context-room/") && !resolveExternalPath(file.path));
+  const known = new Set(watched.map((file) => file.path));
+  const unwatched = listUnwatchedProjectDocs(root, known, { showHiddenFiles });
+  const files = [...watched, ...unwatched]
+    .map((file) => {
+      const doc = { path: file.path, updatedAt: file.updatedAt || "", ...(file.watched === false ? { watched: false } : {}) };
+      const page = /\.html?$/i.test(file.path);
+      if ((page || /\.(md|mdx|markdown)$/i.test(file.path)) && titled++ < 2000) {
+        try {
+          const handle = fs.openSync(path.join(root, file.path), "r");
+          const head = Buffer.alloc(2048);
+          const read = fs.readSync(handle, head, 0, head.length, 0);
+          fs.closeSync(handle);
+          const text = head.subarray(0, read).toString("utf8");
+          const title = page ? decodeHtmlEntities(text.match(/<title[^>]*>([^<]+)</i)?.[1] || "").replace(/\s+/g, " ").trim() : text.match(/^#[ \t]+(.+)$/m)?.[1]?.replace(/[#*_`]+/g, "").trim();
+          if (title) doc.title = title.slice(0, 120);
+        } catch {}
+      }
+      return doc;
+    });
+  return files;
+}
+
 function listUnwatchedProjectDocs(root, known, { showHiddenFiles = true, limit = 2000 } = {}) {
   const resolvedRoot = path.resolve(root);
   const results = [];

@@ -3,6 +3,8 @@ import { parentPort, workerData } from "node:worker_threads";
 import {
   buildContextRoomReports,
   buildProjectAgentContext,
+  readLocalAttentionForRoots,
+  buildProjectDocsList,
   contextHubUiState,
   localProposalFileDocumentChecks,
   readFileDiff,
@@ -28,6 +30,8 @@ function runTask(task, root, payload = {}) {
   if (task === "docs-navigation") return buildDocumentationNavigation(root, { readOnly: true });
   // « What agents load » and the project checks (T-c1 L11): the payload names the project and brings its git status.
   if (task === "project-agent-context") return buildProjectAgentContext(payload);
+  if (task === "local-attention") return readLocalAttentionForRoots(payload.roots || []);
+  if (task === "project-docs") return buildProjectDocsList(payload);
   if (task === "file-diff") return readFileDiff(root, payload.path || "", { readOnly: true });
   if (task === "review-base") return readReviewBaseFile(root, payload.path || "", { readOnly: true });
   // Advisory documentation checks: only the "checks" worker builds and keeps the document index.
