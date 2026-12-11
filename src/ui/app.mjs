@@ -9939,7 +9939,7 @@ function renderContextRoomGlobalReviewQueue() {
   summary.innerHTML = cleanQueue
     ? '<div class="review-summary-item"><strong>All clear</strong><span>no review pending</span></div>'
     : hubReady
-      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && (localReviewCoverageConfirmed || (!state.sharedProposalProject && localCoverage.inspected > 0)) ? localReviewCount : "…") + '</strong><span>to review' + (localReviewCoverageConfirmed ? "" : " · " + unchecked + (unchecked === 1 ? " project" : " projects") + " not checked") + '</span></div>')
+      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && (localReviewCoverageConfirmed || (!state.sharedProposalProject && localCoverage.inspected > 0)) ? localReviewCount : "…") + '</strong><span>to review' + (localReviewCoverageConfirmed ? "" : " · " + unchecked + (unchecked === 1 ? " project" : " projects") + (state.contextHub?.freshness?.refreshing === true ? " being checked" : " not checked")) + '</span></div>')
       + '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed ? sharedReviewCount : "…") + '</strong><span>proposal' + (sharedReviewCount === 1 ? "" : "s") + '</span></div>'
       : '<div class="review-summary-item"><strong>…</strong><span>loading reviews</span></div>';
   queueElement.classList.toggle("batch-open", showDeletionBatch && state.deletionBatchExpanded);

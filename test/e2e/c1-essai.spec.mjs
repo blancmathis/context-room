@@ -76,7 +76,7 @@ test("@daily the first read of a new Hub says nothing failed", async ({ page }) 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(hub.origin + "/?hub=1&view=hub");
     await expect(page.locator("#reviewQueueHeading")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText(/projects checked/).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/projects? being checked/).first()).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(3000);
     await expect(page.locator(".review-status-unconfirmed")).toHaveCount(0);
     await expect(page.getByText("could not be inspected")).toHaveCount(0);
