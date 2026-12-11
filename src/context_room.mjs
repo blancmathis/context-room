@@ -19229,9 +19229,17 @@ function projectAgentContextOffLoop(root, contextUrl) {
     let gitStatus = null;
     try { gitStatus = await readGitStatusEntriesResultAsync(target.root); } catch {}
     const { root: targetRoot, projectId, locationId, folder, provider, expectedRootIdentity } = target;
-    return runBackgroundTask("project-agent-context", targetRoot, {
-      target: { root: targetRoot, projectId, locationId, folder, provider, expectedRootIdentity }, gitStatus, refreshShared, allowStale,
-    });
+    const payload = { target: { root: targetRoot, projectId, locationId, folder, provider, expectedRootIdentity }, gitStatus, refreshShared, allowStale };
+    // A project linked to Shared reads the Shared clone under its lock, which a worker does not hold: that read runs here.
+    const unsupervised = (error) => error?.code === "filesystem_lock_worker_unsupervised";
+    let result;
+    try {
+      result = await runBackgroundTask("project-agent-context", targetRoot, payload);
+    } catch (error) {
+      if (!unsupervised(error)) throw error;
+      return buildProjectAgentContext(payload);
+    }
+    return unsupervised(result?.effectiveError) ? buildProjectAgentContext(payload) : result;
   })().finally(() => {
     if (projectAgentContextRuns.get(key) === run) projectAgentContextRuns.delete(key);
   });
