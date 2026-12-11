@@ -5172,6 +5172,73 @@ exec '${realGit}' "$@"
   }
 });
 
+test("the Sillage page reads do not hold the Hub: « What agents load » and the project checks share one inventory run off the loop; « All docs » reads in a worker (T-c1 L11)", async (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-hub-l11-"));
+  withHubHome(t, path.join(base, "hub"));
+  withSharedHome(t, path.join(base, "shared"));
+  const hostRoot = makeProject(base, "Host project");
+  const targetRoot = makeProject(base, "Target project");
+  fs.writeFileSync(path.join(targetRoot, "AGENTS.md"), "# Root rules\n");
+  fs.mkdirSync(path.join(targetRoot, "docs"), { recursive: true });
+  fs.writeFileSync(path.join(targetRoot, "docs", "guide.md"), "Intro\n# Field guide\n");
+  execFileSync("git", ["init", "-q"], { cwd: targetRoot });
+  const target = registerContextHubProject(targetRoot);
+  registerContextHubProject(hostRoot);
+  const room = createMemoryServer({ root: hostRoot });
+  await new Promise((resolve) => room.server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    if (room.server.listening) await new Promise((resolve) => room.server.close(resolve));
+    await room.waitForShutdown();
+  });
+  const origin = `http://127.0.0.1:${room.server.address().port}`;
+  const query = `projectId=${encodeURIComponent(target.id)}&provider=codex`;
+
+  // « All docs » answers from the docs worker, with the same list as a direct read.
+  const docs = await fetch(`${origin}/api/context-hub/project-docs?projectId=${encodeURIComponent(target.id)}`);
+  assert.equal(docs.status, 200);
+  const docsBody = await docs.json();
+  assert.equal(docsBody.files.find((file) => file.path === "docs/guide.md")?.title, "Field guide");
+  const { buildProjectDocsList } = await import("../src/context_room.mjs");
+  assert.deepEqual(docsBody.files.map((file) => file.path).sort(), (await buildProjectDocsList({ root: targetRoot })).map((file) => file.path).sort());
+
+  // A fake git first in PATH: `git status` in the target takes 3 s and is logged; every other Git command runs at once.
+  const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const binDir = path.join(base, "slow-bin");
+  const statusLog = path.join(base, "status.log");
+  const realTarget = fs.realpathSync(targetRoot);
+  fs.mkdirSync(binDir);
+  fs.writeFileSync(path.join(binDir, "git"), `#!/bin/sh
+for arg in "$@"; do
+  if [ "$arg" = status ] && [ "$(pwd -P)" = '${realTarget}' ]; then echo "$*" >> '${statusLog}'; sleep 3; break; fi
+done
+exec '${realGit}' "$@"
+`, { mode: 0o755 });
+  const previousPath = process.env.PATH;
+  process.env.PATH = `${binDir}${path.delimiter}${previousPath}`;
+  t.after(() => { process.env.PATH = previousPath; });
+
+  const started = Date.now();
+  const agents = fetch(`${origin}/api/context-hub/project-agents?${query}`);
+  const inspection = fetch(`${origin}/api/context-hub/project-inspection?${query}`);
+  while (!fs.existsSync(statusLog) && Date.now() - started < 10_000) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(fs.existsSync(statusLog), "the agents run reads git status");
+  const healthStarted = Date.now();
+  const health = await fetch(`${origin}/api/health`);
+  const healthMs = Date.now() - healthStarted;
+  assert.equal(health.status, 200);
+  const [agentsAnswer, inspectionAnswer] = await Promise.all([agents, inspection]);
+  assert.ok(healthMs < 1_500, `/api/health answered in ${healthMs} ms while the agents run waited for Git`);
+  assert.equal(agentsAnswer.status, 200);
+  assert.equal(inspectionAnswer.status, 200);
+  const agentsBody = await agentsAnswer.json();
+  const inspectionBody = await inspectionAnswer.json();
+  assert.ok(agentsBody.levels?.length, "« What agents load » has its levels");
+  assert.ok(inspectionBody.effectiveContext, inspectionBody.effectiveContextError || "the project checks have the effective context");
+  // Both routes waited for one shared run: one whole-project status of the target.
+  const wholeRuns = fs.readFileSync(statusLog, "utf8").split("\n").filter((line) => line && !line.includes(" -- "));
+  assert.equal(wholeRuns.length, 1, wholeRuns.join("\n"));
+});
+
 test("project page GET routes: levels with subfolders and PLAN/CONTEXT, and 400 / 404 / 409 guards", async (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-hub-project-page-"));
   withHubHome(t, path.join(base, "hub"));

@@ -16793,7 +16793,10 @@ async function withGitStatusOffLoop(root, read) {
   try { result = await readGitStatusEntriesResultAsync(root); } catch {}
   const previous = gitStatusesReadOffLoop;
   gitStatusesReadOffLoop = new Map(previous || []);
-  if (result) gitStatusesReadOffLoop.set(path.resolve(root), result);
+  if (result) {
+    gitStatusesReadOffLoop.set(path.resolve(root), result);
+    try { gitStatusesReadOffLoop.set(fs.realpathSync(root), result); } catch {}
+  }
   try {
     return read();
   } finally {
@@ -16801,8 +16804,26 @@ async function withGitStatusOffLoop(root, read) {
   }
 }
 
+function gitStatusReadOffLoop(root) {
+  if (!gitStatusesReadOffLoop) return null;
+  const found = gitStatusesReadOffLoop.get(path.resolve(root));
+  if (found) return found;
+  // The same folder may come as /var/… and /private/var/… (macOS): match it by its real path too.
+  try { return gitStatusesReadOffLoop.get(fs.realpathSync(root)) || null; } catch { return null; }
+}
+
+// A worker task that got the project's git status from the Hub (read off its loop) reads it here instead of Git.
+export function withGitStatusRead(root, gitStatus, read) {
+  if (!(gitStatus?.statuses instanceof Map)) return read();
+  const previous = gitStatusesReadOffLoop;
+  gitStatusesReadOffLoop = new Map(previous || []);
+  gitStatusesReadOffLoop.set(path.resolve(root), gitStatus);
+  try { gitStatusesReadOffLoop.set(fs.realpathSync(root), gitStatus); } catch {}
+  try { return read(); } finally { gitStatusesReadOffLoop = previous; }
+}
+
 function readGitStatusEntriesResult(root, { paths = [] } = {}) {
-  const readOffLoop = paths.length ? null : gitStatusesReadOffLoop?.get(path.resolve(root));
+  const readOffLoop = paths.length ? null : gitStatusReadOffLoop(root);
   if (readOffLoop) return copyGitStatusResult(readOffLoop);
   const repositoryRoot = gitTopLevelRoot(root);
   if (!repositoryRoot) return { statuses: new Map(), available: false };
@@ -17818,7 +17839,12 @@ async function readBackgroundReports(root, { force = false, expectedRootIdentity
     });
   }
   const generation = backgroundReportGenerations.get(key) || 0;
-  const promise = Promise.resolve().then(() => runBackgroundTask("reports", key, { sharedProfiles: cachedAcceptedSharedProfiles(key, { force }) }));
+  // T-c1 L11: the reports worker gets the project's git status read off the loop, shared with the agents run.
+  const promise = Promise.resolve().then(() => {
+    const sharedProfiles = cachedAcceptedSharedProfiles(key, { force });
+    return readGitStatusEntriesResultAsync(key).catch(() => null)
+      .then((gitStatus) => runBackgroundTask("reports", key, { sharedProfiles, gitStatus }));
+  });
   backgroundReportCache.set(key, { promise, value: cached?.value || null, expiresAt: cached?.expiresAt || 0 });
   try {
     const value = await promise;
@@ -19222,7 +19248,10 @@ export async function buildProjectAgentContext({ target, gitStatus = null, refre
   ]);
   const previous = gitStatusesReadOffLoop;
   gitStatusesReadOffLoop = new Map(previous || []);
-  if (gitStatus?.statuses instanceof Map) gitStatusesReadOffLoop.set(path.resolve(target.root), gitStatus);
+  if (gitStatus?.statuses instanceof Map) {
+    gitStatusesReadOffLoop.set(path.resolve(target.root), gitStatus);
+    try { gitStatusesReadOffLoop.set(fs.realpathSync(target.root), gitStatus); } catch {}
+  }
   try {
     const settings = effectiveMemoryWebappSettings(target.root, { readOnly: true, expectedRootIdentity: target.expectedRootIdentity });
     const enabled = {

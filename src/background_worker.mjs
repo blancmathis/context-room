@@ -4,6 +4,7 @@ import {
   buildContextRoomReports,
   buildProjectAgentContext,
   readLocalAttentionForRoots,
+  withGitStatusRead,
   buildProjectDocsList,
   contextHubUiState,
   localProposalFileDocumentChecks,
@@ -18,7 +19,7 @@ import { readLocalProposalFile } from "./local_proposals.mjs";
 const REVIEW_INDEX_REFRESH_MS = 30_000;
 
 function runTask(task, root, payload = {}) {
-  if (task === "reports") return buildContextRoomReports(root, { readOnly: true, sharedProfiles: payload.sharedProfiles });
+  if (task === "reports") return withGitStatusRead(root, payload.gitStatus, () => buildContextRoomReports(root, { readOnly: true, sharedProfiles: payload.sharedProfiles }));
   if (task === "context-hub") return contextHubUiState(root, {
     refreshShared: payload.refreshShared !== false,
     refreshGit: payload.refreshGit === true,
