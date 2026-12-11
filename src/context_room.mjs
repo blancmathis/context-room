@@ -38,6 +38,7 @@ import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:z
 import { appendContextRoomEvent, appendContextRoomEvents } from "./event_journal.mjs";
 import { documentsLinkingTo, planDocumentMove, suggestNotebookDestination } from "./doc_move.mjs";
 import { documentationDrift } from "./doc_drift.mjs";
+import { gitConfigSignature } from "./git_config_signature.mjs";
 import { claudeCodeUsage } from "./agent_usage.mjs";
 import { beginLocalProposal, listLocalProposals, submitLocalProposal, decideLocalProposalFile, rebaseLocalProposalFile, readLocalProposalFile, readLocalProposalResource, readLocalProposalDraft, writeLocalProposalDraft, readLocalProposalBlockMap, inspectLocalProposal } from "./local_proposals.mjs";
 import {
@@ -2476,7 +2477,29 @@ export function writeStartupHookFile(root = process.cwd(), order = 0, content = 
   });
 }
 
+// Two Git runs per call: reuse the folders Git named while the Git config fingerprint holds (T-c1 L8).
+// Whether each folder exists is still checked on every call.
+const gitHookDirectoriesCache = new Map();
+
 function gitHookDirectories(root) {
+  const resolvedRoot = path.resolve(root);
+  const signature = gitConfigSignature(resolvedRoot);
+  const cached = signature ? gitHookDirectoriesCache.get(resolvedRoot) : null;
+  const named = cached && cached.signature === signature ? cached.dirs : readGitHookDirectories(root);
+  if (signature && named !== cached?.dirs) {
+    if (gitHookDirectoriesCache.size >= 500) gitHookDirectoriesCache.clear();
+    gitHookDirectoriesCache.set(resolvedRoot, { signature, dirs: named });
+  }
+  const seen = new Set();
+  return named.map((item) => ({ ...item })).filter((item) => {
+    const resolved = path.resolve(item.abs);
+    if (seen.has(resolved) || !fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) return false;
+    seen.add(resolved);
+    return true;
+  });
+}
+
+function readGitHookDirectories(root) {
   const dirs = [];
   try {
     const hookPath = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-path", "hooks"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -2486,13 +2509,7 @@ function gitHookDirectories(root) {
     const configured = execFileSync("git", ["config", "--get", "core.hooksPath"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     if (configured) dirs.push({ abs: path.isAbsolute(configured) ? configured : path.resolve(root, configured), source: "core-hooks-path", sourceLabel: "Git core.hooksPath" });
   } catch {}
-  const seen = new Set();
-  return dirs.filter((item) => {
-    const resolved = path.resolve(item.abs);
-    if (seen.has(resolved) || !fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) return false;
-    seen.add(resolved);
-    return true;
-  });
+  return dirs;
 }
 
 function hookManagerCandidates(root, config) {
@@ -16730,13 +16747,67 @@ function parseGitPorcelainV1Z(bytes, rootPrefix = "") {
   return statuses;
 }
 
+// `git status` of a large project takes most of a second. A Hub read route runs it off the request loop
+// (readGitStatusEntriesResultAsync: one run per project at a time, a request that comes meanwhile waits for
+// that same run, no reuse after it ends) and hands the result to the synchronous readers it calls
+// (withGitStatusOffLoop). Everything else (CLI, writes, a read for given paths) still runs Git here (T-c1 L8).
+const gitStatusRuns = new Map();
+let gitStatusesReadOffLoop = null;
+
+function gitStatusArguments(paths = []) {
+  const args = ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"];
+  const normalizedPaths = paths.map(normalizeRelPath).filter(Boolean);
+  if (normalizedPaths.length) args.push("--", ...normalizedPaths.map(gitLiteralPathspec));
+  return args;
+}
+
+function copyGitStatusResult(result) {
+  return { statuses: new Map([...result.statuses].map(([rel, entry]) => [rel, { ...entry }])), available: result.available };
+}
+
+function readGitStatusEntriesResultAsync(root) {
+  const key = path.resolve(root);
+  const running = gitStatusRuns.get(key);
+  if (running) return running;
+  const run = (async () => {
+    if (!gitTopLevelRoot(root)) return { statuses: new Map(), available: false };
+    const output = await new Promise((resolve, reject) => {
+      execFile("git", gitStatusArguments(), {
+        cwd: root,
+        encoding: "buffer",
+        maxBuffer: MAX_GIT_COMMAND_OUTPUT_BYTES,
+      }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
+    });
+    return { statuses: parseGitPorcelainV1Z(output, gitRepoPrefixForRoot(root)), available: true };
+  })().finally(() => {
+    if (gitStatusRuns.get(key) === run) gitStatusRuns.delete(key);
+  });
+  gitStatusRuns.set(key, run);
+  return run;
+}
+
+// Runs the synchronous `read` with the `git status` of `root` already read off the loop. If that read failed,
+// `read` runs Git itself and reports the failure as before.
+async function withGitStatusOffLoop(root, read) {
+  let result = null;
+  try { result = await readGitStatusEntriesResultAsync(root); } catch {}
+  const previous = gitStatusesReadOffLoop;
+  gitStatusesReadOffLoop = new Map(previous || []);
+  if (result) gitStatusesReadOffLoop.set(path.resolve(root), result);
+  try {
+    return read();
+  } finally {
+    gitStatusesReadOffLoop = previous;
+  }
+}
+
 function readGitStatusEntriesResult(root, { paths = [] } = {}) {
+  const readOffLoop = paths.length ? null : gitStatusesReadOffLoop?.get(path.resolve(root));
+  if (readOffLoop) return copyGitStatusResult(readOffLoop);
   const repositoryRoot = gitTopLevelRoot(root);
   if (!repositoryRoot) return { statuses: new Map(), available: false };
   try {
-    const args = ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"];
-    const normalizedPaths = paths.map(normalizeRelPath).filter(Boolean);
-    if (normalizedPaths.length) args.push("--", ...normalizedPaths.map(gitLiteralPathspec));
+    const args = gitStatusArguments(paths);
     const output = execFileSync("git", args, {
       cwd: root,
       encoding: null,
@@ -22463,7 +22534,8 @@ async function contextApiGraph(root, url, { readers = null } = {}) {
     import("./context_inventory.mjs"),
     import("./context_engine.mjs"),
   ]);
-  const inventory = buildContextInventory({
+  // Read-only routes: the inventory's `git status` runs off the Hub loop (T-c1 L8).
+  const inventory = await withGitStatusOffLoop(target.root, () => buildContextInventory({
     root: target.root,
     projectId: target.projectId,
     locationId: target.locationId,
@@ -22475,7 +22547,7 @@ async function contextApiGraph(root, url, { readers = null } = {}) {
     refreshShared: url.searchParams.get("refresh") !== "0",
     allowStale: url.searchParams.get("allowStale") === "1",
     ...(readers ? { readers } : {}),
-  });
+  }));
   return buildContextGraph({ coordinate: inventory.coordinate, ...inventory });
 }
 

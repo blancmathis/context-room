@@ -5113,6 +5113,65 @@ test("the --no-local Hub host root redirects the bare and saved-workspace URLs t
   assert.equal(explicit.status, 200);
 });
 
+test("a slow git status does not hold the Hub: /api/health answers while project-agents waits for Git, one status run per project (T-c1 L8)", async (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-hub-slow-git-"));
+  withHubHome(t, path.join(base, "hub"));
+  withSharedHome(t, path.join(base, "shared"));
+  const hostRoot = makeProject(base, "Host project");
+  const targetRoot = makeProject(base, "Target project");
+  fs.writeFileSync(path.join(targetRoot, "AGENTS.md"), "# Root rules\n");
+  execFileSync("git", ["init", "-q"], { cwd: targetRoot });
+  const target = registerContextHubProject(targetRoot);
+  registerContextHubProject(hostRoot);
+  const room = createMemoryServer({ root: hostRoot });
+  await new Promise((resolve) => room.server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    if (room.server.listening) await new Promise((resolve) => room.server.close(resolve));
+    await room.waitForShutdown();
+  });
+  const origin = `http://127.0.0.1:${room.server.address().port}`;
+  const agentsUrl = `${origin}/api/context-hub/project-agents?projectId=${encodeURIComponent(target.id)}&provider=codex`;
+  const quick = await fetch(agentsUrl);
+  assert.equal(quick.status, 200);
+  const quickBody = await quick.json();
+
+  // A fake git first in PATH: `git status` takes 3 s and is logged; every other Git command runs at once.
+  const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const binDir = path.join(base, "slow-bin");
+  const statusLog = path.join(base, "status.log");
+  fs.mkdirSync(binDir);
+  fs.writeFileSync(path.join(binDir, "git"), `#!/bin/sh
+for arg in "$@"; do
+  if [ "$arg" = status ]; then echo "$*" >> '${statusLog}'; sleep 3; break; fi
+done
+exec '${realGit}' "$@"
+`, { mode: 0o755 });
+  const previousPath = process.env.PATH;
+  process.env.PATH = `${binDir}${path.delimiter}${previousPath}`;
+  t.after(() => { process.env.PATH = previousPath; });
+
+  const started = Date.now();
+  const slow = [fetch(agentsUrl), fetch(agentsUrl)];
+  // Wait until Git is really reading, then ask the Hub how it is.
+  while (!fs.existsSync(statusLog) && Date.now() - started < 10_000) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(fs.existsSync(statusLog), "project-agents runs git status");
+  const healthStarted = Date.now();
+  const health = await fetch(`${origin}/api/health`);
+  const healthMs = Date.now() - healthStarted;
+  assert.equal(health.status, 200);
+  const answers = await Promise.all(slow);
+  assert.ok(Date.now() - started >= 2_500, "the slow git status really ran");
+  assert.ok(healthMs < 1_500, `/api/health answered in ${healthMs} ms while git status was running`);
+  // Two requests at the same time share one status run of the whole project.
+  const wholeRuns = fs.readFileSync(statusLog, "utf8").split("\n").filter((line) => line && !line.includes(" -- "));
+  assert.equal(wholeRuns.length, 1, wholeRuns.join("\n"));
+  // Same answer as with a quick Git.
+  for (const answer of answers) {
+    assert.equal(answer.status, 200);
+    assert.deepEqual((await answer.json()).levels, quickBody.levels);
+  }
+});
+
 test("project page GET routes: levels with subfolders and PLAN/CONTEXT, and 400 / 404 / 409 guards", async (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-hub-project-page-"));
   withHubHome(t, path.join(base, "hub"));
