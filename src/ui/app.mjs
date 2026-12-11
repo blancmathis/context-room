@@ -6274,6 +6274,11 @@ function projectToReviewCount(project) {
     + (state.contextHub?.items || []).filter((item) => (item.type === "local-proposal" || item.type === "local-asset") && contextHubProjectForItem(item)?.projectKey === key).length;
 }
 
+// T-c1 L10: the home total and the « To review » back link are one sum: the projects the home shows, by the number above.
+function contextHubToReviewTotal() {
+  return (state.contextHub?.projects || []).reduce((sum, project) => sum + (homeHides(project) ? 0 : projectToReviewCount(project)), 0);
+}
+
 function contextHubProjectAttentionLabel(project) {
   if (contextHubProjectSharedRecovery(project)) return "Recovery required";
   const reviewCount = Number(project?.localReviewCount || 0);
@@ -8742,8 +8747,7 @@ function renderGlobalProjectExplorer() {
     const attention = contextHubProjectAttentionLabel(project);
     const selected = project.projectKey === state.sharedProposalProject;
     const worktree = globalProjectSelectedWorktree(project);
-    const waiting = Number(project.localReviewCount || 0) + Number(project.sharedProposalCount || 0);
-    const mark = waiting || (contextHubProjectSharedRecovery(project) || (project.mode !== "shared" && project.available === false) ? "!" : "");
+    const mark = projectToReviewCount(project) || (contextHubProjectSharedRecovery(project) || (project.mode !== "shared" && project.available === false) ? "!" : "");
     return '<div class="global-project-row-wrap"><a class="global-project-row" href="' + escapeHtml(workspaceProjectHref(worktree?.id || project.id)) + '" aria-current="' + String(selected) + '" data-global-project-key="' + escapeHtml(project.projectKey) + '" title="' + escapeHtml(contextHubProjectPickerLocation(project) + " · " + attention) + '">'
       + '<span class="global-project-row-main"><span class="global-project-row-title"><strong>' + escapeHtml(project.title || project.id) + '</strong></span></span>'
       + '<span class="global-project-row-side"><span class="sr-only">' + escapeHtml(attention) + '</span>' + (mark ? '<b aria-hidden="true">' + mark + '</b>' : '') + '</span>'
@@ -9923,7 +9927,6 @@ function renderContextRoomGlobalReviewQueue() {
       draftsPanel.renderedDraftsHtml = draftsHtml;
     }
   }
-  const localReviewCount = reviews.filter((item) => item.type === "local").length;
   // T-c1 L6 (P2-16, F11): an unreachable project keeps the known total on screen and is named as « not checked ».
   const localCoverage = contextHubLocalCoverage();
   const unchecked = state.sharedProposalProject ? 1 : Math.max(1, localCoverage.total - localCoverage.inspected);
@@ -9940,7 +9943,7 @@ function renderContextRoomGlobalReviewQueue() {
   summary.innerHTML = cleanQueue
     ? '<div class="review-summary-item"><strong>All clear</strong><span>no review pending</span></div>'
     : hubReady
-      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && (localReviewCoverageConfirmed || (!state.sharedProposalProject && localCoverage.inspected > 0)) ? localReviewCount : "…") + '</strong><span>to review' + (localReviewCoverageConfirmed ? "" : " · " + unchecked + (unchecked === 1 ? " project" : " projects") + (state.contextHub?.freshness?.refreshing === true ? " being checked" : " not checked")) + '</span></div>')
+      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && (localReviewCoverageConfirmed || (!state.sharedProposalProject && localCoverage.inspected > 0)) ? (selectedProject ? projectToReviewCount(selectedProject) : contextHubToReviewTotal()) : "…") + '</strong><span>to review' + (localReviewCoverageConfirmed ? "" : " · " + unchecked + (unchecked === 1 ? " project" : " projects") + (state.contextHub?.freshness?.refreshing === true ? " being checked" : " not checked")) + '</span></div>')
       + '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed ? sharedReviewCount : "…") + '</strong><span>proposal' + (sharedReviewCount === 1 ? "" : "s") + '</span></div>'
       : '<div class="review-summary-item"><strong>…</strong><span>loading reviews</span></div>';
   queueElement.classList.toggle("batch-open", showDeletionBatch && state.deletionBatchExpanded);

@@ -104,7 +104,7 @@ const ICONS = {
 };
 ICONS.all = ICONS.folder;
 
-/* global importUi, state, el, escapeHtml, api, setStatus, projectToReviewCount, renderGlobalProjectExplorer, renderContextHealth, openContextHubProject,
+/* global importUi, state, el, escapeHtml, api, setStatus, projectToReviewCount, contextHubToReviewTotal, renderGlobalProjectExplorer, renderContextHealth, openContextHubProject,
    openGlobalProjectInspection, openContextHubProjectPicker, returnToGlobalContextHubHome, globalProjectSelectedWorktree,
    globalProjectExplorerPageKey, globalProjectExpandedFolderKey, loadGlobalProjectExplorerPage, isExplorerCollapsed,
    isExplorerDesktopViewport, setExplorerCollapsedFromUser, applyExplorerCollapsed, agentContextProvider,
@@ -449,7 +449,7 @@ export function createProjectPage() {
       if (failed(project)) pages.delete(entered);
     }
     if (!pages.has(project.projectKey)) void load(project);
-    const all = (state.contextHub?.projects || []).reduce((sum, item) => sum + reviewCount(item), 0);
+    const all = contextHubToReviewTotal();
     setHead('<button class="secondary pp-back" type="button" data-pp-home>‹ To review' + (all ? ' · ' + all : '') + '</button><h2>' + escapeHtml(project.title || project.id) + '</h2>'
       + (toReview ? '<button class="pp-count" type="button" data-pp-queue>' + toReview + ' to review</button>' : '<span class="pp-count">' + (project.localReviewCount == null && project.available !== false ? 'Checking…' : 'Nothing to review') + '</span>')
       + '<button class="secondary pp-end" type="button" data-pp-tools aria-expanded="' + toolsOpen + '">Skills &amp; MCP</button>'

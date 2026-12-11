@@ -18555,7 +18555,10 @@ function contextHubStateWithAttention(state = {}) {
     attention,
     projects: projects.map((project) => {
       const priorityId = contextHubProjectPriorityId(project);
-      return { ...project, priorityId, priorityRank: ranks.has(priorityId) ? ranks.get(priorityId) : null };
+      // T-c1 L10: one number to review per project, the one its page shows: files, Shared proposals, local proposals and new images.
+      const toReviewCount = Number(project.localReviewCount || 0) + Number(project.sharedProposalCount || 0)
+        + proposalItems.filter((item) => item.projectKey === project.projectKey).length;
+      return { ...project, toReviewCount, priorityId, priorityRank: ranks.has(priorityId) ? ranks.get(priorityId) : null };
     }),
   };
 }

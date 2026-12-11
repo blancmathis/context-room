@@ -6,6 +6,7 @@ import { lotHub } from "./lot-t-hub.mjs";
 import { assistantFixture } from "../fixtures/assistant.mjs";
 import { initializeContextRoomProject, writeDocReviewDecision } from "../../src/context_room.mjs";
 import { registerContextHubProject } from "../../src/context_hub.mjs";
+import { setCliProjectsHidden } from "../../src/agent_cli.mjs";
 
 // T-c1, lot L7 (2026-12-10): fixes from the real trial. A temporary Hub; the real ~/.context-room is never read.
 
@@ -197,6 +198,36 @@ test("@daily a doc already in review that an agent changes again shows the new t
     fs.writeFileSync(path.join(hub.notes.folder, "docs", "plan.md"), "# Plan for the spring\n\nThird pass ZQX-78.\n");
     await page.locator(".review-item", { hasText: "plan.md" }).first().click();
     await expect(page.getByText("Third pass ZQX-78.").first()).toBeVisible({ timeout: 20_000 });
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily L10 one number to review: the page, the API, the sidebar, the back link and the home agree", async ({ page }) => {
+  test.setTimeout(120_000);
+  const hub = await lotHub();
+  try {
+    // A new image waits beside the docs (a « local-asset », as on the BOOX project); « Old Trial » is hidden, as BOOX is.
+    fs.writeFileSync(path.join(hub.notes.folder, "docs", "drawing.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
+    const read = async () => (await (await page.request.get(hub.origin + "/api/context-hub")).json());
+    await expect.poll(async () => (await read()).projects.filter((project) => project.toReviewCount > 0).length, { timeout: 30_000 }).toBe(2);
+    setCliProjectsHidden([hub.trial.folder], { hidden: true });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(hub.page(hub.notes.id));
+    await expect(page.locator(".pp-count")).toContainText("to review", { timeout: 30_000 });
+    const hubState = await read();
+    const notes = hubState.projects.find((project) => project.title === "Field Notes");
+    const trial = hubState.projects.find((project) => project.title === "Old Trial");
+    // The image counts: files + 1.
+    expect(notes.toReviewCount).toBe(Number(notes.localReviewCount) + 1);
+    expect(trial.toReviewCount).toBeGreaterThan(0);
+    await expect(page.locator(".pp-count")).toHaveText(notes.toReviewCount + " to review");
+    // The hidden project is not in the total, on the back link or on the home.
+    const total = hubState.projects.filter((project) => project.projectKey !== trial.projectKey).reduce((sum, project) => sum + project.toReviewCount, 0);
+    await expect(page.locator("[data-pp-home]")).toHaveText("‹ To review · " + total);
+    await page.locator("[data-pp-home]").click();
+    await expect(page.locator("#reviewSummary .review-summary-item").first()).toHaveText(total + "to review", { timeout: 30_000 });
+    await expect(page.locator('.global-project-row[data-global-project-key="' + notes.projectKey + '"] .sr-only')).toContainText(notes.toReviewCount + " to review");
   } finally {
     await hub.close();
   }
