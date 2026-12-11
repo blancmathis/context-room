@@ -1214,7 +1214,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .markdown-table > .md-row:first-child { background: color-mix(in srgb, var(--line) 45%, transparent); }
     .md-pipe { color: var(--file-marker); }
     :is(#docReader, #docHighlighter) .markdown-line:not(.md-cursor, .table) :is(.md-sign, :not(.list) > .markdown-marker) { display: none; }
-    .file-panel:has([data-doc-review-banner]) #docReader .markdown-line :is(.md-sign, .markdown-marker) { display: inline; }
     .md-sign { color: var(--file-marker); }
     :is(#docReader, .markdown-view) strong { font-size: inherit; font-weight: 700; letter-spacing: normal; text-transform: none; }
     :is(#docReader, #docHighlighter) em { font-style: italic; font-synthesis: style; }
@@ -6256,8 +6255,10 @@ function contextHubProjectUnavailableReason(project) {
 }
 
 // P1-18 (T-c1): the folder of a registered project is gone. Its page says so once, and no request goes to the folder.
+// T-c1 L10: a folder (or its Git folder) archived on a disk that is not there is gone too: its link leads nowhere.
 function contextHubFolderMissing(project, worktree = project ? globalProjectSelectedWorktree(project) : null) {
-  return contextHubProjectUnreadable(project, worktree) && worktree.unavailableReason === "folder missing";
+  const reason = String(worktree?.unavailableReason || "");
+  return contextHubProjectUnreadable(project, worktree) && (reason === "folder missing" || reason.includes("(not reachable)"));
 }
 
 // T-c1 L7: a local project the Hub marks unavailable (folder gone, Git folder moved, identity to confirm) answers 409
@@ -6271,6 +6272,11 @@ function projectToReviewCount(project) {
   const key = project?.projectKey;
   return Number(project?.localReviewCount || 0) + Number(project?.sharedProposalCount || 0)
     + (state.contextHub?.items || []).filter((item) => (item.type === "local-proposal" || item.type === "local-asset") && contextHubProjectForItem(item)?.projectKey === key).length;
+}
+
+// T-c1 L10: the home total and the « To review » back link are one sum: the projects the home shows, by the number above.
+function contextHubToReviewTotal() {
+  return (state.contextHub?.projects || []).reduce((sum, project) => sum + (homeHides(project) ? 0 : projectToReviewCount(project)), 0);
 }
 
 function contextHubProjectAttentionLabel(project) {
@@ -8741,8 +8747,7 @@ function renderGlobalProjectExplorer() {
     const attention = contextHubProjectAttentionLabel(project);
     const selected = project.projectKey === state.sharedProposalProject;
     const worktree = globalProjectSelectedWorktree(project);
-    const waiting = Number(project.localReviewCount || 0) + Number(project.sharedProposalCount || 0);
-    const mark = waiting || (contextHubProjectSharedRecovery(project) || (project.mode !== "shared" && project.available === false) ? "!" : "");
+    const mark = projectToReviewCount(project) || (contextHubProjectSharedRecovery(project) || (project.mode !== "shared" && project.available === false) ? "!" : "");
     return '<div class="global-project-row-wrap"><a class="global-project-row" href="' + escapeHtml(workspaceProjectHref(worktree?.id || project.id)) + '" aria-current="' + String(selected) + '" data-global-project-key="' + escapeHtml(project.projectKey) + '" title="' + escapeHtml(contextHubProjectPickerLocation(project) + " · " + attention) + '">'
       + '<span class="global-project-row-main"><span class="global-project-row-title"><strong>' + escapeHtml(project.title || project.id) + '</strong></span></span>'
       + '<span class="global-project-row-side"><span class="sr-only">' + escapeHtml(attention) + '</span>' + (mark ? '<b aria-hidden="true">' + mark + '</b>' : '') + '</span>'
@@ -9922,7 +9927,6 @@ function renderContextRoomGlobalReviewQueue() {
       draftsPanel.renderedDraftsHtml = draftsHtml;
     }
   }
-  const localReviewCount = reviews.filter((item) => item.type === "local").length;
   // T-c1 L6 (P2-16, F11): an unreachable project keeps the known total on screen and is named as « not checked ».
   const localCoverage = contextHubLocalCoverage();
   const unchecked = state.sharedProposalProject ? 1 : Math.max(1, localCoverage.total - localCoverage.inspected);
@@ -9939,7 +9943,7 @@ function renderContextRoomGlobalReviewQueue() {
   summary.innerHTML = cleanQueue
     ? '<div class="review-summary-item"><strong>All clear</strong><span>no review pending</span></div>'
     : hubReady
-      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && (localReviewCoverageConfirmed || (!state.sharedProposalProject && localCoverage.inspected > 0)) ? localReviewCount : "…") + '</strong><span>to review' + (localReviewCoverageConfirmed ? "" : " · " + unchecked + (unchecked === 1 ? " project" : " projects") + (state.contextHub?.freshness?.refreshing === true ? " being checked" : " not checked")) + '</span></div>')
+      ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && (localReviewCoverageConfirmed || (!state.sharedProposalProject && localCoverage.inspected > 0)) ? (selectedProject ? projectToReviewCount(selectedProject) : contextHubToReviewTotal()) : "…") + '</strong><span>to review' + (localReviewCoverageConfirmed ? "" : " · " + unchecked + (unchecked === 1 ? " project" : " projects") + (state.contextHub?.freshness?.refreshing === true ? " being checked" : " not checked")) + '</span></div>')
       + '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed ? sharedReviewCount : "…") + '</strong><span>proposal' + (sharedReviewCount === 1 ? "" : "s") + '</span></div>'
       : '<div class="review-summary-item"><strong>…</strong><span>loading reviews</span></div>';
   queueElement.classList.toggle("batch-open", showDeletionBatch && state.deletionBatchExpanded);
@@ -25924,6 +25928,13 @@ async function checkSelectedFileConflict() {
     readSelectedDiff(path),
   ]);
   if (state.selected !== path || !syncEditorDirtyState()) return false;
+  // T-c1 L10: the disk holds a text this page sent (a save whose answer was lost or not back yet): our own write, no conflict.
+  if (data.contentHash !== state.savedHash && state.sentTexts?.includes(data.content)) {
+    state.saved = data.content;
+    state.savedHash = data.contentHash;
+    syncEditorDirtyState();
+    if (state.dirty) scheduleDocAutosave();
+  }
   if (data.contentHash === state.savedHash) {
     if (activeFileConflict() || activeExternalChange()) {
       resetConflictState();
@@ -26074,7 +26085,15 @@ async function saveConflictMerge(merged) {
   await saveCurrent({ forceConflict: true });
 }
 
+// T-c1 L10: one save at a time. Each save starts from the revision the one before it wrote, so two saves never
+// carry the same expected version (the cause of the silent 409 while typing).
+let saveQueue = Promise.resolve();
 async function saveCurrent(options = {}) {
+  const run = saveQueue.then(() => saveCurrentOnce(options));
+  saveQueue = run.catch(() => {});
+  return run;
+}
+async function saveCurrentOnce(options = {}) {
   if (!state.selected) return;
   if (state.selectedReadOnly || state.selectedStartupContext?.readOnly) {
     setStatus("read-only file · add it to watched/allowed paths before editing");
@@ -26099,6 +26118,7 @@ async function saveCurrent(options = {}) {
   try {
     const viewState = captureEditorViewState();
     const content = activeEditor().value;
+    state.sentTexts = [content, ...(state.sentTexts || []).filter((text) => text !== content)].slice(0, 3);
     const result = await writeSelectedDiskFile(content, state.selected, { keepalive: options.keepalive && new Blob([JSON.stringify(content)]).size < 60000 });
     state.saved = content;
     state.savedHash = result.contentHash;
@@ -26120,9 +26140,19 @@ async function saveCurrent(options = {}) {
     } else scheduleDocFilesRefresh();
     updateHeader();
   } catch (error) {
-    if (error.code === "file_revision_conflict") {
+    // T-c1 L10: the text on disk is the one this page started from or one it sent (a save whose answer was lost):
+    // nobody else wrote, so the save goes again on that revision. Another text on disk is never overwritten.
+    if (error.code === "review_revision_conflict" && !options.retried && state.selected) {
+      const disk = await readSelectedDiskFile(state.selected).catch(() => null);
+      if (disk?.exists && disk.contentHash && [state.saved, ...(state.sentTexts || [])].includes(disk.content)) {
+        state.saved = disk.content;
+        state.savedHash = disk.contentHash;
+        return saveCurrentOnce({ ...options, retried: true });
+      }
+    }
+    if (error.code === "file_revision_conflict" || error.code === "review_revision_conflict") {
       await checkSelectedFileConflict().catch(() => {});
-      setStatus("Save blocked · updated in another workspace");
+      setStatus("Save blocked · the file changed on disk");
       return;
     }
     throw error;
@@ -26500,8 +26530,12 @@ function captureEditorViewState(options = {}) {
 function restoreEditorViewState(snapshot, options = {}) {
   if (!snapshot || snapshot.path !== state.selected) return;
   const deferred = options.deferred !== false;
+  let typed = null;
   const apply = () => {
     const editor = snapshot.textAnchor ? (el("docEditor") || activeEditor()) : (snapshot.editorId ? el(snapshot.editorId) : activeEditor());
+    // T-c1 L10: a late pass never moves a caret the person has typed past since the first pass (a letter went to the end).
+    if (typed !== null && editor && editor.value !== typed) return;
+    if (editor && typed === null) typed = editor.value;
     const viewer = el("viewer");
     const documentScrollTarget = (snapshot.documentScrollTarget === "external-review-doc"
       ? document.querySelector(".external-review-doc")
@@ -27376,12 +27410,13 @@ el("reviewFlowPanel")?.addEventListener("click", (event) => {
   }
 });
 // A (accept), R (reject) and L (later) decide the open file of a review flow; P goes back to the one before. A held key makes one decision only.
+// T-c1 L10: a letter typed while the focus is in the text of the doc (or any field) never decides: the keys act outside the text only.
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
   const action = { a: "accept", r: "reject", l: "later", p: "previous" }[String(event.key || "").toLowerCase()];
   const bar = el("reviewFlowBar");
   if (!action || !bar || bar.hidden) return;
-  if (event.target.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true'], .cm-editor")) return;
+  if (event.target.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true'], .cm-editor, .doc-editor, .mermaid-source")) return;
   // Nothing is decided behind a dialog.
   if ([...document.querySelectorAll("dialog[open], [aria-modal='true']")].some((node) => node.getClientRects().length)) return;
   event.preventDefault();

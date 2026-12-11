@@ -209,3 +209,101 @@ test("@daily F6: after Trust, the count and the banner follow at once", async ({
     await hub.close();
   }
 });
+
+test("@daily L10 P1 and F18: a letter typed in the text of a doc not accepted yet decides nothing; its Markdown signs are hidden", async ({ page }) => {
+  const hub = await freshProjectHub();
+  try {
+    const readme = path.join(hub.folder, "README.md"), before = fs.readFileSync(readme, "utf8");
+    await page.goto(hub.file("README.md"));
+    const card = page.locator("#reviewFlowBar");
+    await expect(card).toContainText("Not accepted yet", { timeout: 30_000 });
+    const reader = page.locator("#docReader");
+    // F18: the same rendering as the reader: no « # » before the title.
+    await expect(reader.locator(".markdown-line").first()).toContainText("Fresh notes");
+    await expect(reader.locator(".md-sign").first()).toBeHidden();
+    // P1: a click in the text, then « a » and « r » (a word typed by mistake) change nothing, on disk or in the queue.
+    await reader.getByText("What this project is.").click();
+    await page.keyboard.type("ara");
+    await page.waitForTimeout(1500);
+    expect(hub.queued("README.md")).toBe(true);
+    expect(fs.readFileSync(readme, "utf8")).toBe(before);
+    await expect(card).toContainText("Not accepted yet");
+    // Outside the text the key still decides.
+    await card.click({ position: { x: 4, y: 4 } });
+    await page.keyboard.press("a");
+    await expect.poll(() => hub.queued("README.md"), { timeout: 15_000 }).toBe(false);
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily L10 a save whose answer is lost: the next save goes on the new revision, and every letter reaches the disk", async ({ page }) => {
+  const hub = await freshProjectHub();
+  try {
+    const readme = path.join(hub.folder, "README.md");
+    const statuses = [];
+    let lost = 0;
+    // The first save reaches the server and writes; its answer never comes back to the page.
+    await page.route("**/api/file/save-reviewed", async (route) => {
+      if (lost++ === 0) {
+        statuses.push((await route.fetch()).status());
+        await route.abort("failed");
+      } else await route.continue();
+    });
+    page.on("response", (response) => { if (response.url().includes("/api/file/save-reviewed")) statuses.push(response.status()); });
+    await page.goto(hub.file("README.md"));
+    await expect(page.locator("#reviewFlowBar")).toContainText("Not accepted yet", { timeout: 30_000 });
+    await page.locator("#reviewFlowBar").getByRole("button", { name: /Accept/ }).click();
+    await expect(page.locator("#docReader[data-tap-edit]")).toBeVisible({ timeout: 15_000 });
+    await page.locator("#docReader .markdown-line", { hasText: "What this project is." }).click();
+    const editor = page.locator("#docEditor");
+    await expect(editor).toBeFocused();
+    await editor.evaluate((node) => { const end = node.value.indexOf("is.") + 3; node.setSelectionRange(end, end); });
+    await editor.pressSequentially(" one", { delay: 60 });
+    await expect.poll(() => fs.readFileSync(readme, "utf8"), { timeout: 10_000 }).toContain("is. one");
+    await editor.pressSequentially(" two", { delay: 60 });
+    await expect.poll(() => fs.readFileSync(readme, "utf8"), { timeout: 15_000 }).toContain("What this project is. one two");
+    expect(statuses[0]).toBe(200);
+    await expect(page.locator(".doc-save-failed")).toHaveCount(0);
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily L10 saves while typing: no save is refused, the file never leaves the disk, and every letter is kept", async ({ page }) => {
+  const hub = await freshProjectHub();
+  try {
+    const readme = path.join(hub.folder, "README.md");
+    const statuses = [];
+    // Each save answers late, so a second save would start while the first one runs if saves were not in series.
+    await page.route("**/api/file/save-reviewed", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await route.continue();
+    });
+    page.on("response", (response) => { if (response.url().includes("/api/file/save-reviewed")) statuses.push(response.status()); });
+    await page.goto(hub.file("README.md"));
+    await expect(page.locator("#reviewFlowBar")).toContainText("Not accepted yet", { timeout: 30_000 });
+    // « Accept, then edit »: the essai 2 path.
+    await page.locator("#reviewFlowBar").getByRole("button", { name: /Accept/ }).click();
+    await expect.poll(() => hub.queued("README.md"), { timeout: 15_000 }).toBe(false);
+    await expect(page.locator("#docReader[data-tap-edit]")).toBeVisible({ timeout: 15_000 });
+    await page.locator("#docReader .markdown-line", { hasText: "What this project is." }).click();
+    const editor = page.locator("#docEditor");
+    await expect(editor).toBeFocused();
+    await editor.evaluate((node) => { const end = node.value.indexOf("is.") + 3; node.setSelectionRange(end, end); });
+    let missing = 0;
+    for (const word of [" one", " two", " three", " four", " five"]) {
+      await editor.pressSequentially(word, { delay: 60 });
+      if (!fs.existsSync(readme)) missing += 1;
+      // Longer than the autosave delay: a save starts, and the next word is typed while it runs.
+      await page.waitForTimeout(2300);
+      if (!fs.existsSync(readme)) missing += 1;
+    }
+    await expect.poll(() => fs.readFileSync(readme, "utf8"), { timeout: 20_000 }).toContain("What this project is. one two three four five");
+    expect(missing).toBe(0);
+    expect(statuses.length).toBeGreaterThan(1);
+    expect(statuses.filter((status) => status !== 200)).toEqual([]);
+  } finally {
+    await hub.close();
+  }
+});
