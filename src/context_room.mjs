@@ -19217,6 +19217,9 @@ async function contextHubProjectAgents(root, contextUrl) {
 // already read, so the Hub loop never waits on it. Both routes asking at once share one run; nothing is kept after
 // it ends: the next request reads the disk again (T-c1 L11).
 const projectAgentContextRuns = new Map();
+// Roots whose read took the Shared clone lock once: they run on the loop at once, without a worker try first.
+// This keeps no result, only where the read can run.
+const projectAgentContextInlineRoots = new Set();
 
 function projectAgentContextOffLoop(root, contextUrl) {
   const target = contextApiTarget(root, contextUrl);
@@ -19232,14 +19235,17 @@ function projectAgentContextOffLoop(root, contextUrl) {
     const payload = { target: { root: targetRoot, projectId, locationId, folder, provider, expectedRootIdentity }, gitStatus, refreshShared, allowStale };
     // A project linked to Shared reads the Shared clone under its lock, which a worker does not hold: that read runs here.
     const unsupervised = (error) => error?.code === "filesystem_lock_worker_unsupervised";
+    if (projectAgentContextInlineRoots.has(targetRoot)) return buildProjectAgentContext(payload);
     let result;
     try {
       result = await runBackgroundTask("project-agent-context", targetRoot, payload);
     } catch (error) {
       if (!unsupervised(error)) throw error;
-      return buildProjectAgentContext(payload);
+      result = { effectiveError: error };
     }
-    return unsupervised(result?.effectiveError) ? buildProjectAgentContext(payload) : result;
+    if (!unsupervised(result?.effectiveError)) return result;
+    projectAgentContextInlineRoots.add(targetRoot);
+    return buildProjectAgentContext(payload);
   })().finally(() => {
     if (projectAgentContextRuns.get(key) === run) projectAgentContextRuns.delete(key);
   });
@@ -25254,6 +25260,8 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       const options = { expectedRootIdentity: project.rootIdentity, actor: "human-ui" };
       const result = action === "restore" ? restoreWatchRemoval(project.root, String(body.id || ""), options) : dismissWatchRemoval(project.root, String(body.id || ""), options);
       contextHubProjectSummaryCache.delete(path.resolve(project.root));
+      // A snapshot refresh already running read the notice before this change: it must not commit as fresh.
+      await markContextHubSnapshotStaleAsync({ openTimeOnly: true });
       sendJson(res, 200, result);
     } catch (error) {
       if (error.code === "watch-removal-not-found") throw sharedRequestError(error.message, 409, "watch_removal_not_found");
