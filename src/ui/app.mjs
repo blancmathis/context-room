@@ -26530,8 +26530,12 @@ function captureEditorViewState(options = {}) {
 function restoreEditorViewState(snapshot, options = {}) {
   if (!snapshot || snapshot.path !== state.selected) return;
   const deferred = options.deferred !== false;
+  let typed = null;
   const apply = () => {
     const editor = snapshot.textAnchor ? (el("docEditor") || activeEditor()) : (snapshot.editorId ? el(snapshot.editorId) : activeEditor());
+    // T-c1 L10: a late pass never moves a caret the person has typed past since the first pass (a letter went to the end).
+    if (typed !== null && editor && editor.value !== typed) return;
+    if (editor && typed === null) typed = editor.value;
     const viewer = el("viewer");
     const documentScrollTarget = (snapshot.documentScrollTarget === "external-review-doc"
       ? document.querySelector(".external-review-doc")
