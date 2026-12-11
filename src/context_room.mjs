@@ -18467,11 +18467,13 @@ function localAttentionRoots(state = {}) {
 // request reads a run that started before a write. No cache once a run ends.
 const localAttentionRuns = new Map();
 let localAttentionGeneration = 0;
+// Only the Hub server sends the review-queue read to a worker; a short-lived child process reads it inline.
+let localAttentionOffLoop = false;
 function bumpLocalAttentionGeneration() { localAttentionGeneration += 1; }
 
 async function contextHubStateWithAttentionAsync(root, state = {}) {
   const roots = localAttentionRoots(state);
-  if (!roots.length) return contextHubStateWithAttention(state);
+  if (!localAttentionOffLoop || !roots.length) return contextHubStateWithAttention(state);
   const key = [path.resolve(root), localAttentionGeneration, ...roots].join("\0");
   let run = localAttentionRuns.get(key);
   if (!run) {
@@ -21576,6 +21578,7 @@ export function createMemoryServer({
   assistantOptions = {},
 } = {}) {
   if (remoteAccess) throw new Error("Hosted Context Room has been retired. Its stored repositories and review data are preserved; use a local room with Shared Git.");
+  localAttentionOffLoop = true;
   root = fs.realpathSync(path.resolve(root));
   const serverRootIdentity = managedProjectRootIdentity(root);
   try { recoverInterruptedFileMutationTransactions(root, { expectedRootIdentity: serverRootIdentity }); } catch {}

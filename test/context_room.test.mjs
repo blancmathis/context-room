@@ -513,7 +513,8 @@ test("the global home lists projects in a stable order with three destinations a
   assert.match(script, /\(event\.metaKey \|\| event\.ctrlKey\)[\s\S]{0,80}event\.key\.toLowerCase\(\) === "k"[\s\S]{0,120}openContextHubProjectPicker\(null, \{ purpose: "open" \}\)/);
   assert.match(script, /function selectContextHubProjectPickerChoice[\s\S]*purpose === "open"[\s\S]*openContextHubProjectDestination\(projectKey, "open"\)/);
   // T-c1 L6 (P2-16, F11): an unchecked project keeps the known total and is named « not checked ».
-  assert.match(script, /\(localReviewCoverageConfirmed \? "" : " · " \+ unchecked \+ \(unchecked === 1 \? " project" : " projects"\) \+ " not checked"\)/);
+  // While the Hub is still reading, the same count is named « being checked » (0029b62).
+  assert.match(script, /\(localReviewCoverageConfirmed \? "" : " · " \+ unchecked \+ \(unchecked === 1 \? " project" : " projects"\) \+ \(state\.contextHub\?\.freshness\?\.refreshing === true \? " being checked" : " not checked"\)\)/);
   assert.match(script, /Nothing to check yet/);
   assert.doesNotMatch(script, /Context is healthy/);
 });
@@ -1146,7 +1147,7 @@ test("Document Graph API returns a versioned accepted project graph and a bounde
 
   const projectResponse = await fetch(base + "/api/context-hub/document-graph?scope=project&layout=0&allowStale=1");
   const projectGraph = await projectResponse.json();
-  assert.equal(projectResponse.status, 200);
+  assert.equal(projectResponse.status, 200, JSON.stringify(projectGraph));
   assert.equal(projectGraph.schemaVersion, "context-room.document-relations-graph/2");
   assert.deepEqual(projectGraph.layers, ["accepted"]);
   assert.ok(projectGraph.nodes.some((node) => node.path === "AGENTS.md"));
