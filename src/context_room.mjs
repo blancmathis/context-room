@@ -25076,9 +25076,15 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       const known = new Set(watched.map((file) => file.path));
       const showHiddenFiles = readGlobalContextRoomPreferences(globalPreferencesPath).appearance.showHiddenFiles !== false;
       const unwatched = listUnwatchedProjectDocs(project.root, known, { showHiddenFiles });
+      // T-c1 L10: a doc of the scope whose watch is off (an agent ran « watch set <path> --mode off ») is « Not watched »
+      // here too, by the rule the tree uses.
+      let watchSettings = null;
+      // A change still waiting holds the doc in To review; the watch itself is off (as in the tree).
+      try { watchSettings = { ...effectiveMemoryWebappSettings(project.root, { readOnly: true, expectedRootIdentity: project.rootIdentity }), reviewHolds: [] }; } catch {}
       const files = [...watched, ...unwatched]
         .map((file) => {
-          const doc = { path: file.path, updatedAt: file.updatedAt || "", ...(file.watched === false ? { watched: false } : {}) };
+          const off = file.watched === false || (watchSettings && !isWatchedPath(file.path, watchSettings));
+          const doc = { path: file.path, updatedAt: file.updatedAt || "", ...(off ? { watched: false } : {}) };
           const page = /\.html?$/i.test(file.path);
           if ((page || /\.(md|mdx|markdown)$/i.test(file.path)) && titled++ < 2000) {
             try {

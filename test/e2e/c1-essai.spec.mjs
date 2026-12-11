@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
 import { lotHub } from "./lot-t-hub.mjs";
 import { assistantFixture } from "../fixtures/assistant.mjs";
-import { writeDocReviewDecision } from "../../src/context_room.mjs";
+import { initializeContextRoomProject, writeDocReviewDecision } from "../../src/context_room.mjs";
+import { registerContextHubProject } from "../../src/context_hub.mjs";
 
 // T-c1, lot L7 (2026-12-10): fixes from the real trial. A temporary Hub; the real ~/.context-room is never read.
 
@@ -111,6 +113,29 @@ test("the review screen says nothing is saving before a gesture, and not after t
     await page.waitForTimeout(1500);
     await expect(page.locator("#status")).not.toContainText("saving");
   } finally { try { if (!page.isClosed()) await page.goto("about:blank"); } finally { await f.close(); } }
+});
+
+test("@daily L10 a doc an agent takes out of review is « Not watched » in All docs too", async ({ page }) => {
+  test.setTimeout(120_000);
+  const hub = await lotHub();
+  try {
+    const cli = path.resolve(import.meta.dirname, "../../bin/context-room.mjs");
+    // As in the trial (verbe): the first init put README.md in the scope and watched it on its own; then the agent takes it out.
+    const folder = path.join(path.dirname(hub.notes.folder), "Verbe");
+    fs.mkdirSync(path.join(folder, "docs"), { recursive: true });
+    fs.writeFileSync(path.join(folder, "README.md"), "# Verbe\n");
+    fs.writeFileSync(path.join(folder, "docs", "guide.md"), "# Guide\n");
+    initializeContextRoomProject(folder, { title: "Verbe", allowedPaths: ["docs/", "README.md"], watchAllow: ["docs/", "README.md"] });
+    const id = registerContextHubProject(folder, { title: "Verbe" }).id;
+    execFileSync(process.execPath, [cli, "watch", "set", "README.md", "--mode", "off", "--root", folder], { env: process.env, stdio: "pipe" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(hub.page(id));
+    await expect(page.locator("#projectDocs [data-pd-open='README.md']").locator("xpath=..")).toContainText("Not watched", { timeout: 30_000 });
+    await expect(page.locator("#projectDocs [data-pd-open='docs/guide.md']").locator("xpath=..")).not.toContainText("Not watched");
+    await expect(page.locator("#projectDocs h2")).toContainText("1 not watched");
+  } finally {
+    await hub.close();
+  }
 });
 
 test("@daily a project page whose folder comes back shows its count again without a click", async ({ page }) => {
