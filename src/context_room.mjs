@@ -3438,7 +3438,7 @@ function writeMemoryFileWithExpectedHash(root, relPath, content, expectedContent
       assertExpectedContentHash(latest, expectedContentHash, normalized);
       fileTransaction = writeFileMutationTransactionJournal(root, snapshot, replacementBytes, snapshot.mode ?? 0o644, { expectedRootIdentity });
       try {
-        staged = stageDeletionFile(root, snapshot, { stagingAbs: fileTransaction.stagingAbs, expectedRootIdentity });
+        staged = stageDeletionFile(root, snapshot, { stagingAbs: fileTransaction.stagingAbs, expectedRootIdentity, link: true });
       } catch (error) {
         if (!anchoredRevisionFailure(error) && error?.code !== "file_revision_conflict") throw error;
         throw sharedRequestError(`The file changed before it could be saved: ${normalized}`, 409, "file_revision_conflict", { path: normalized });
@@ -3455,6 +3455,7 @@ function writeMemoryFileWithExpectedHash(root, relPath, content, expectedContent
       containmentRoot,
       staged,
       atomicPublish: true,
+      replace: Boolean(staged),
     });
     const stats = fs.statSync(abs);
     return {
@@ -4288,6 +4289,7 @@ function atomicInstall(op) {
   const name = safeName(op.name);
   const temporary = safeName(op.temporaryName);
   assertVisibleParent();
+  if (op.replace) return atomicReplace(op);
   if (!missing(name) || !missing(temporary)) fail("EEXIST", "Anchored atomic install target already exists");
   const bytes = Buffer.from(String(op.bytes || ""), "base64");
   const noFollow = Number(fs.constants.O_NOFOLLOW || 0);
@@ -4341,6 +4343,68 @@ function atomicInstall(op) {
       publishedExpected,
       locallyRecovered,
     };
+    throw error;
+  } finally {
+    if (fd != null) fs.closeSync(fd);
+  }
+}
+
+// T-c1 L10: the visible name still holds the claimed inode (a second name of it); the new bytes go to a temporary
+// file of the same folder, which then replaces the visible name by rename. The temporary name stays as the witness
+// that atomicFinalize checks, as in atomicInstall.
+function atomicReplace(op) {
+  const name = safeName(op.name);
+  const temporary = safeName(op.temporaryName);
+  const swap = safeName(op.swapName);
+  if (!op.stagedName || !missing(temporary) || !missing(swap)) fail("EEXIST", "Anchored atomic replace target already exists");
+  const bytes = Buffer.from(String(op.bytes || ""), "base64");
+  const noFollow = Number(fs.constants.O_NOFOLLOW || 0);
+  let fd = null;
+  let created = null;
+  let publishedExpected = null;
+  try {
+    fd = fs.openSync(temporary, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | noFollow, Number(op.mode || 0o600));
+    let offset = 0;
+    while (offset < bytes.length) {
+      const count = fs.writeSync(fd, bytes, offset, bytes.length - offset, offset);
+      if (count === 0) fail("EIO", "Unable to complete anchored atomic write");
+      offset += count;
+    }
+    fs.fchmodSync(fd, Number(op.mode || 0o600));
+    fs.fsyncSync(fd);
+    created = statsOf(fs.fstatSync(fd, { bigint: true }));
+    fs.closeSync(fd);
+    fd = null;
+    const contentHash = crypto.createHash("sha256").update(bytes).digest("hex");
+    inspect(temporary, { ...created, type: "file", contentHash });
+    const stagedStats = inspect(op.stagedName, op.stagedExpected);
+    const visible = statsOf(fs.lstatSync(name, { bigint: true }));
+    if (visible.type !== "file" || visible.dev !== stagedStats.dev || visible.ino !== stagedStats.ino) fail("ESTALE", "Anchored atomic replace target changed");
+    assertVisibleParent();
+    fs.linkSync(temporary, swap);
+    fs.renameSync(swap, name);
+    publishedExpected = { ...created, type: "file", contentHash };
+    delete publishedExpected.ctimeMs;
+    assertVisibleParent();
+    inspect(name, publishedExpected);
+    syncActiveDirectory();
+    return inspect(name, publishedExpected);
+  } catch (error) {
+    if (fd != null) {
+      try { fs.closeSync(fd); } catch {}
+      fd = null;
+    }
+    let locallyRecovered = false;
+    if (!publishedExpected) {
+      try {
+        if (created) {
+          removeIfSame(swap, created);
+          removeIfSame(temporary, created);
+        }
+        locallyRecovered = true;
+      } catch {}
+    }
+    error.atomicState = { temporaryExpected: created ? { ...created, type: "file" } : null, publishedExpected, locallyRecovered };
     throw error;
   } finally {
     if (fd != null) fs.closeSync(fd);
@@ -4413,6 +4477,19 @@ function atomicRecover(op) {
   delete newExpected.ctimeMs;
   const recovery = safeName(op.recoveryName);
   if (!missing(cleanup)) return { recovered: false, unresolved: true };
+  // T-c1 L10: a replace that died between the two names of its new text: the visible name still holds the baseline.
+  // The swap name goes only when it is a second name of our own temporary file.
+  const swap = op.swapName ? safeName(op.swapName) : null;
+  if (swap && !missing(swap)) {
+    try {
+      const swapStats = inspect(swap, {}, { content: false });
+      const ownTemporary = missing(temporary) ? null : inspect(temporary, {}, { content: false });
+      if (!ownTemporary || ownTemporary.dev !== swapStats.dev || ownTemporary.ino !== swapStats.ino) return { recovered: false, unresolved: true };
+      if (!claimAndRemoveIfExpected(swap, recovery, { type: "file", dev: swapStats.dev, ino: swapStats.ino })) return { recovered: false, unresolved: true };
+    } catch {
+      return { recovered: false, unresolved: true };
+    }
+  }
   let temporaryStats = null;
   let temporaryMatchesExpected = false;
   let visibleStats = null;
@@ -4558,6 +4635,8 @@ function atomicRecover(op) {
     if (!op.stagedExpected?.dev || !op.stagedExpected?.ino) return { recovered: false, unresolved: true };
     try {
       inspect(name, baselineExpected);
+      // T-c1 L10: a replace keeps the baseline visible; its partial temporary file goes.
+      if (temporaryStats && !removeTemporaryWitness()) return { recovered: false, unresolved: true };
       syncActiveDirectory();
       return { recovered: true, external: false };
     } catch {
@@ -4595,6 +4674,21 @@ function apply(op) {
     const target = safeName(op.target);
     inspect(source, op.expected);
     if (!missing(target)) fail("EEXIST", "Anchored claim target already exists");
+    // T-c1 L10: a save keeps the file visible: the claim is a second name of the same inode, and the new text
+    // replaces the visible name by one rename (no moment where a reader finds no file).
+    if (op.link) {
+      fs.linkSync(source, target);
+      try {
+        const linkedExpected = { ...op.expected };
+        delete linkedExpected.ctimeMs;
+        inspect(source, linkedExpected);
+        assertVisibleParent();
+        return inspect(target, linkedExpected);
+      } catch (error) {
+        try { fs.unlinkSync(target); } catch {}
+        throw error;
+      }
+    }
     let renamed = false;
     try {
       fs.renameSync(source, target);
@@ -5564,7 +5658,7 @@ function groupAnchoredOperations(items, operationForItem) {
   return [...groups.values()];
 }
 
-function stageDeletionFiles(root, files, { stagingByAbsolutePath = null, expectedRootIdentity = null } = {}) {
+function stageDeletionFiles(root, files, { stagingByAbsolutePath = null, expectedRootIdentity = null, link = false } = {}) {
   assertManagedProjectRootIdentity(root, expectedRootIdentity);
   for (const file of files) assertDeletionFileUnchanged(file);
   const staged = files.map((file) => ({
@@ -5579,6 +5673,7 @@ function stageDeletionFiles(root, files, { stagingByAbsolutePath = null, expecte
       target: path.basename(item.stagingAbs),
       expected: anchoredEntryExpectation(item.file),
       operationId: indexByItem.get(item),
+      ...(link ? { link: true } : {}),
     })));
     for (const result of results) {
       const item = staged[Number(result.operationId)];
@@ -5622,13 +5717,13 @@ function stageDeletionFiles(root, files, { stagingByAbsolutePath = null, expecte
   }
 }
 
-function stageDeletionFile(root, file, { stagingAbs = "", expectedRootIdentity = null } = {}) {
+function stageDeletionFile(root, file, { stagingAbs = "", expectedRootIdentity = null, link = false } = {}) {
   if (stagingAbs && (path.dirname(path.resolve(stagingAbs)) !== path.dirname(path.resolve(file.abs))
     || !path.basename(stagingAbs).startsWith(".context-room-delete-"))) {
     throw new Error("Deletion staging path must be a private sibling of its source");
   }
   const stagingByAbsolutePath = stagingAbs ? new Map([[path.resolve(file.abs), path.resolve(stagingAbs)]]) : null;
-  return stageDeletionFiles(root, [file], { stagingByAbsolutePath, expectedRootIdentity })[0];
+  return stageDeletionFiles(root, [file], { stagingByAbsolutePath, expectedRootIdentity, link })[0];
 }
 
 function writeDeletionSnapshotExclusive(target, file, {
@@ -6421,6 +6516,7 @@ function installRevertFile(abs, relPath, bytes, mode, {
   containmentRoot = "",
   staged = null,
   atomicPublish = false,
+  replace = false,
 } = {}) {
   const parent = path.dirname(abs);
   if (!fs.existsSync(parent) || !fs.lstatSync(parent).isDirectory()) throw revertRevisionConflict(relPath, "");
@@ -6447,14 +6543,17 @@ function installRevertFile(abs, relPath, bytes, mode, {
     name: path.basename(abs),
     bytes: raw.toString("base64"),
     mode,
+    ...(atomicPublish && replace && staged ? { replace: true } : {}),
     ...(atomicPublish ? {
       temporaryName: `${atomicArtifactPrefix}.tmp`,
       cleanupName: `${atomicArtifactPrefix}.cleanup`,
       recoveryName: `${atomicArtifactPrefix}.recovery`,
+      swapName: `${atomicArtifactPrefix}.swap`,
     } : {}),
     ...(staged ? {
       stagedName: path.basename(staged.stagingAbs),
-      stagedExpected: anchoredEntryExpectation(staged.file),
+      // A replace (T-c1 L10) drops a name of the claimed inode: its ctime moves, the rest must not.
+      stagedExpected: replace ? { ...anchoredEntryExpectation(staged.file), ctimeMs: undefined } : anchoredEntryExpectation(staged.file),
       stagedRecoveryBytes: Buffer.from(staged.file.bytes || "").toString("base64"),
       stagedRecoveryMode: staged.file.mode,
     } : {}),
@@ -6477,6 +6576,7 @@ function installRevertFile(abs, relPath, bytes, mode, {
             temporaryName: operation.temporaryName,
             cleanupName: operation.cleanupName,
             recoveryName: operation.recoveryName,
+            swapName: operation.swapName,
             newExpected,
             publishedExpected,
             temporaryExpected,
@@ -17692,9 +17792,11 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
   const watchers = [];
   const watchedTargets = new Set();
   // T-c1 L7: the project folder leaves or comes back; only a change of its presence counts.
+  // T-c1 L10: a link left in its place (the folder archived on a disk) is not the folder: the Hub never follows it.
   let folderLeft = false;
   const folderMoved = () => {
-    const present = pathEntryExists(resolvedRoot);
+    let present = false;
+    try { present = fs.lstatSync(resolvedRoot).isDirectory(); } catch {}
     if (present === !folderLeft) return false;
     folderLeft = !present;
     return true;
@@ -18453,7 +18555,10 @@ function contextHubStateWithAttention(state = {}) {
     attention,
     projects: projects.map((project) => {
       const priorityId = contextHubProjectPriorityId(project);
-      return { ...project, priorityId, priorityRank: ranks.has(priorityId) ? ranks.get(priorityId) : null };
+      // T-c1 L10: one number to review per project, the one its page shows: files, Shared proposals, local proposals and new images.
+      const toReviewCount = Number(project.localReviewCount || 0) + Number(project.sharedProposalCount || 0)
+        + proposalItems.filter((item) => item.projectKey === project.projectKey).length;
+      return { ...project, toReviewCount, priorityId, priorityRank: ranks.has(priorityId) ? ranks.get(priorityId) : null };
     }),
   };
 }
@@ -24974,9 +25079,15 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       const known = new Set(watched.map((file) => file.path));
       const showHiddenFiles = readGlobalContextRoomPreferences(globalPreferencesPath).appearance.showHiddenFiles !== false;
       const unwatched = listUnwatchedProjectDocs(project.root, known, { showHiddenFiles });
+      // T-c1 L10: a doc of the scope whose watch is off (an agent ran « watch set <path> --mode off ») is « Not watched »
+      // here too, by the rule the tree uses.
+      let watchSettings = null;
+      // A change still waiting holds the doc in To review; the watch itself is off (as in the tree).
+      try { watchSettings = { ...effectiveMemoryWebappSettings(project.root, { readOnly: true, expectedRootIdentity: project.rootIdentity }), reviewHolds: [] }; } catch {}
       const files = [...watched, ...unwatched]
         .map((file) => {
-          const doc = { path: file.path, updatedAt: file.updatedAt || "", ...(file.watched === false ? { watched: false } : {}) };
+          const off = file.watched === false || (watchSettings && !isWatchedPath(file.path, watchSettings));
+          const doc = { path: file.path, updatedAt: file.updatedAt || "", ...(off ? { watched: false } : {}) };
           const page = /\.html?$/i.test(file.path);
           if ((page || /\.(md|mdx|markdown)$/i.test(file.path)) && titled++ < 2000) {
             try {

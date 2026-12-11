@@ -1081,7 +1081,8 @@ childProcess.execFileSync = function(file, args, options) {
     }),
     (error) => error?.status === 97,
   );
-  assert.equal(fs.existsSync(abs), false);
+  // T-c1 L10: the claim is a second name of the file: the baseline stays visible during the save.
+  assert.deepEqual(fs.readFileSync(abs), baseline);
   assert.equal(fs.readdirSync(path.dirname(abs)).some((name) => name.startsWith(".context-room-delete-")), true);
   const journals = path.join(root, ".context-room", "file-transactions");
   assert.equal(fs.readdirSync(journals).some((name) => name.endsWith(".json")), true);
@@ -1103,7 +1104,8 @@ test("startup recovers an interrupted save when its PID now belongs to another p
   const abs = path.join(root, relPath);
   const baseline = fs.readFileSync(abs);
   interruptOrdinarySaveAfterClaim(root, relPath);
-  assert.equal(fs.existsSync(abs), false);
+  // T-c1 L10: the claim is a second name of the file: the baseline stays visible during the save.
+  assert.deepEqual(fs.readFileSync(abs), baseline);
 
   const journalPath = pendingFileMutationJournal(root);
   const journal = JSON.parse(fs.readFileSync(journalPath, "utf8"));
@@ -1126,7 +1128,8 @@ test("startup gives legacy PID-only journals a bounded grace instead of trusting
   const abs = path.join(root, relPath);
   const baseline = fs.readFileSync(abs);
   interruptOrdinarySaveAfterClaim(root, relPath);
-  assert.equal(fs.existsSync(abs), false);
+  // T-c1 L10: the claim is a second name of the file: the baseline stays visible during the save.
+  assert.deepEqual(fs.readFileSync(abs), baseline);
 
   const journalPath = pendingFileMutationJournal(root);
   const journal = JSON.parse(fs.readFileSync(journalPath, "utf8"));

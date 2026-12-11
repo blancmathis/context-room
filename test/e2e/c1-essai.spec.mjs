@@ -1,9 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
 import { lotHub } from "./lot-t-hub.mjs";
 import { assistantFixture } from "../fixtures/assistant.mjs";
-import { writeDocReviewDecision } from "../../src/context_room.mjs";
+import { initializeContextRoomProject, writeDocReviewDecision } from "../../src/context_room.mjs";
+import { registerContextHubProject } from "../../src/context_hub.mjs";
+import { setCliProjectsHidden } from "../../src/agent_cli.mjs";
 
 // T-c1, lot L7 (2026-12-10): fixes from the real trial. A temporary Hub; the real ~/.context-room is never read.
 
@@ -113,6 +116,29 @@ test("the review screen says nothing is saving before a gesture, and not after t
   } finally { try { if (!page.isClosed()) await page.goto("about:blank"); } finally { await f.close(); } }
 });
 
+test("@daily L10 a doc an agent takes out of review is « Not watched » in All docs too", async ({ page }) => {
+  test.setTimeout(120_000);
+  const hub = await lotHub();
+  try {
+    const cli = path.resolve(import.meta.dirname, "../../bin/context-room.mjs");
+    // As in the trial (verbe): the first init put README.md in the scope and watched it on its own; then the agent takes it out.
+    const folder = path.join(path.dirname(hub.notes.folder), "Verbe");
+    fs.mkdirSync(path.join(folder, "docs"), { recursive: true });
+    fs.writeFileSync(path.join(folder, "README.md"), "# Verbe\n");
+    fs.writeFileSync(path.join(folder, "docs", "guide.md"), "# Guide\n");
+    initializeContextRoomProject(folder, { title: "Verbe", allowedPaths: ["docs/", "README.md"], watchAllow: ["docs/", "README.md"] });
+    const id = registerContextHubProject(folder, { title: "Verbe" }).id;
+    execFileSync(process.execPath, [cli, "watch", "set", "README.md", "--mode", "off", "--root", folder], { env: process.env, stdio: "pipe" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(hub.page(id));
+    await expect(page.locator("#projectDocs [data-pd-open='README.md']").locator("xpath=..")).toContainText("Not watched", { timeout: 30_000 });
+    await expect(page.locator("#projectDocs [data-pd-open='docs/guide.md']").locator("xpath=..")).not.toContainText("Not watched");
+    await expect(page.locator("#projectDocs h2")).toContainText("1 not watched");
+  } finally {
+    await hub.close();
+  }
+});
+
 test("@daily a project page whose folder comes back shows its count again without a click", async ({ page }) => {
   test.setTimeout(120_000);
   const hub = await lotHub();
@@ -133,6 +159,30 @@ test("@daily a project page whose folder comes back shows its count again withou
   }
 });
 
+test("@daily L10 a project archived on a disk that is not there says « Folder not found », never « Nothing to review »", async ({ page }) => {
+  test.setTimeout(120_000);
+  const hub = await lotHub();
+  try {
+    await page.goto(hub.page(hub.notes.id));
+    const head = page.locator("#projectPageHead");
+    await expect(head).toContainText("4 to review", { timeout: 30_000 });
+    await page.waitForTimeout(3000);
+    // The folder goes to an archive disk; a link to it stays, and the disk is unplugged.
+    const archived = hub.notes.folder + " archived";
+    fs.renameSync(hub.notes.folder, archived);
+    fs.symlinkSync(path.join(path.dirname(hub.notes.folder), "unplugged-disk", "notes"), hub.notes.folder);
+    try {
+      await expect(page.locator("#projectGone")).toContainText("Folder not found", { timeout: 30_000 });
+      await expect(head).not.toContainText("Nothing to review");
+    } finally {
+      fs.unlinkSync(hub.notes.folder);
+      fs.renameSync(archived, hub.notes.folder);
+    }
+  } finally {
+    await hub.close();
+  }
+});
+
 test("@daily a doc already in review that an agent changes again shows the new text within 20 s", async ({ page }) => {
   test.setTimeout(120_000);
   const hub = await lotHub();
@@ -148,6 +198,36 @@ test("@daily a doc already in review that an agent changes again shows the new t
     fs.writeFileSync(path.join(hub.notes.folder, "docs", "plan.md"), "# Plan for the spring\n\nThird pass ZQX-78.\n");
     await page.locator(".review-item", { hasText: "plan.md" }).first().click();
     await expect(page.getByText("Third pass ZQX-78.").first()).toBeVisible({ timeout: 20_000 });
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily L10 one number to review: the page, the API, the sidebar, the back link and the home agree", async ({ page }) => {
+  test.setTimeout(120_000);
+  const hub = await lotHub();
+  try {
+    // A new image waits beside the docs (a « local-asset », as on the BOOX project); « Old Trial » is hidden, as BOOX is.
+    fs.writeFileSync(path.join(hub.notes.folder, "docs", "drawing.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
+    const read = async () => (await (await page.request.get(hub.origin + "/api/context-hub")).json());
+    await expect.poll(async () => (await read()).projects.filter((project) => project.toReviewCount > 0).length, { timeout: 30_000 }).toBe(2);
+    setCliProjectsHidden([hub.trial.folder], { hidden: true });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(hub.page(hub.notes.id));
+    await expect(page.locator(".pp-count")).toContainText("to review", { timeout: 30_000 });
+    const hubState = await read();
+    const notes = hubState.projects.find((project) => project.title === "Field Notes");
+    const trial = hubState.projects.find((project) => project.title === "Old Trial");
+    // The image counts: files + 1.
+    expect(notes.toReviewCount).toBe(Number(notes.localReviewCount) + 1);
+    expect(trial.toReviewCount).toBeGreaterThan(0);
+    await expect(page.locator(".pp-count")).toHaveText(notes.toReviewCount + " to review");
+    // The hidden project is not in the total, on the back link or on the home.
+    const total = hubState.projects.filter((project) => project.projectKey !== trial.projectKey).reduce((sum, project) => sum + project.toReviewCount, 0);
+    await expect(page.locator("[data-pp-home]")).toHaveText("‹ To review · " + total);
+    await page.locator("[data-pp-home]").click();
+    await expect(page.locator("#reviewSummary .review-summary-item").first()).toHaveText(total + "to review", { timeout: 30_000 });
+    await expect(page.locator('.global-project-row[data-global-project-key="' + notes.projectKey + '"] .sr-only')).toContainText(notes.toReviewCount + " to review");
   } finally {
     await hub.close();
   }

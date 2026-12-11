@@ -513,7 +513,8 @@ test("the global home lists projects in a stable order with three destinations a
   assert.match(script, /\(event\.metaKey \|\| event\.ctrlKey\)[\s\S]{0,80}event\.key\.toLowerCase\(\) === "k"[\s\S]{0,120}openContextHubProjectPicker\(null, \{ purpose: "open" \}\)/);
   assert.match(script, /function selectContextHubProjectPickerChoice[\s\S]*purpose === "open"[\s\S]*openContextHubProjectDestination\(projectKey, "open"\)/);
   // T-c1 L6 (P2-16, F11): an unchecked project keeps the known total and is named « not checked ».
-  assert.match(script, /\(localReviewCoverageConfirmed \? "" : " · " \+ unchecked \+ \(unchecked === 1 \? " project" : " projects"\) \+ " not checked"\)/);
+  // 0029b62: while the Hub still reads, the same place says « being checked ».
+  assert.match(script, /\(localReviewCoverageConfirmed \? "" : " · " \+ unchecked \+ \(unchecked === 1 \? " project" : " projects"\) \+ \(state\.contextHub\?\.freshness\?\.refreshing === true \? " being checked" : " not checked"\)\)/);
   assert.match(script, /Nothing to check yet/);
   assert.doesNotMatch(script, /Context is healthy/);
 });

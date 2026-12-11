@@ -88,6 +88,31 @@ test("a human save accepts only its exact correction, keeping other and subseque
   assert.equal(fs.readFileSync(path.join(root, "docs/a.md"), "utf8"), "Later agent content");
 });
 
+test("a human save never leaves the file missing: a reader in another process always finds it (T-c1 L10)", async (t) => {
+  const root = fixture(t), abs = path.join(root, "docs/a.md");
+  const { spawn } = await import("node:child_process");
+  const reader = spawn(process.execPath, ["-e", `const fs = require("fs"); let missing = 0, reads = 0; const end = Date.now() + 4000;
+    while (Date.now() < end && !fs.existsSync(process.argv[2] + ".stop")) { try { fs.readFileSync(process.argv[1]); reads++; } catch (e) { if (e.code === "ENOENT") missing++; } }
+    process.stdout.write(JSON.stringify({ missing, reads }));`, abs, abs], { stdio: ["ignore", "pipe", "inherit"] });
+  let out = "";
+  reader.stdout.on("data", (chunk) => { out += chunk; });
+  const done = new Promise((resolve) => reader.on("close", resolve));
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  for (let index = 0; index < 5; index += 1) {
+    const current = readMemoryFile(root, "docs/a.md");
+    saveHumanReviewedFile(root, "docs/a.md", "# a\n\nSave " + index + "\n", { expectedContentHash: current.contentHash });
+  }
+  fs.writeFileSync(abs + ".stop", "");
+  await done;
+  fs.rmSync(abs + ".stop");
+  const result = JSON.parse(out);
+  assert.ok(result.reads > 0);
+  assert.equal(result.missing, 0);
+  assert.equal(fs.readFileSync(abs, "utf8"), "# a\n\nSave 4\n");
+  assert.deepEqual(fs.readdirSync(path.join(root, "docs")).filter((name) => name.startsWith(".context-room")), []);
+  assert.deepEqual(buildDocQaReport(root).queue.map((entry) => entry.path), []);
+});
+
 test("no-Git direct rejection restores modified, deleted, and renamed files and preserves rejected bytes", (t) => {
   const root = fixture(t), a = path.join(root, "docs/a.md"), original = fs.readFileSync(a, "utf8");
   fs.writeFileSync(a, "Agent edit");
