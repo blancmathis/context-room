@@ -25923,6 +25923,13 @@ async function checkSelectedFileConflict() {
     readSelectedDiff(path),
   ]);
   if (state.selected !== path || !syncEditorDirtyState()) return false;
+  // T-c1 L10: the disk holds a text this page sent (a save whose answer was lost or not back yet): our own write, no conflict.
+  if (data.contentHash !== state.savedHash && state.sentTexts?.includes(data.content)) {
+    state.saved = data.content;
+    state.savedHash = data.contentHash;
+    syncEditorDirtyState();
+    if (state.dirty) scheduleDocAutosave();
+  }
   if (data.contentHash === state.savedHash) {
     if (activeFileConflict() || activeExternalChange()) {
       resetConflictState();
@@ -26128,11 +26135,11 @@ async function saveCurrentOnce(options = {}) {
     } else scheduleDocFilesRefresh();
     updateHeader();
   } catch (error) {
-    // T-c1 L10: the version on disk is one this page wrote (a save whose answer came late): save again on it.
-    // Another text on disk is never overwritten: the conflict panel shows it.
+    // T-c1 L10: the text on disk is the one this page started from or one it sent (a save whose answer was lost):
+    // nobody else wrote, so the save goes again on that revision. Another text on disk is never overwritten.
     if (error.code === "review_revision_conflict" && !options.retried && state.selected) {
       const disk = await readSelectedDiskFile(state.selected).catch(() => null);
-      if (disk?.exists && disk.contentHash && state.sentTexts?.includes(disk.content)) {
+      if (disk?.exists && disk.contentHash && [state.saved, ...(state.sentTexts || [])].includes(disk.content)) {
         state.saved = disk.content;
         state.savedHash = disk.contentHash;
         return saveCurrentOnce({ ...options, retried: true });
