@@ -2,6 +2,7 @@ import { parentPort, workerData } from "node:worker_threads";
 
 import {
   buildContextRoomReports,
+  buildProjectAgentContext,
   contextHubUiState,
   localProposalFileDocumentChecks,
   readFileDiff,
@@ -25,6 +26,8 @@ function runTask(task, root, payload = {}) {
     throw new Error("Hosted Shared repository refresh requires the supervised process transport");
   }
   if (task === "docs-navigation") return buildDocumentationNavigation(root, { readOnly: true });
+  // « What agents load » and the project checks (T-c1 L11): the payload names the project and brings its git status.
+  if (task === "project-agent-context") return buildProjectAgentContext(payload);
   if (task === "file-diff") return readFileDiff(root, payload.path || "", { readOnly: true });
   if (task === "review-base") return readReviewBaseFile(root, payload.path || "", { readOnly: true });
   // Advisory documentation checks: only the "checks" worker builds and keeps the document index.
@@ -42,34 +45,45 @@ function runTask(task, root, payload = {}) {
 
 function taskResult(task, root, payload = {}) {
   try {
-    return { ok: true, value: runTask(task, root, payload) };
+    const value = runTask(task, root, payload);
+    // An async task answers when it settles; the others answer at once, as before.
+    if (typeof value?.then === "function") return value.then((settled) => ({ ok: true, value: settled }), (error) => taskError(error));
+    return { ok: true, value };
   } catch (error) {
-    let details;
-    try {
-      const serialized = error?.details === undefined ? "" : JSON.stringify(error.details);
-      if (serialized && Buffer.byteLength(serialized, "utf8") <= 8 * 1024) details = JSON.parse(serialized);
-    } catch {}
-    const statusCode = Number(error?.statusCode);
-    const code = String(error?.code || "");
-    return {
-      ok: false,
-      error: {
-        message: String(error?.message || "Background task failed").slice(0, 2_048),
-        ...(Number.isInteger(statusCode) && statusCode >= 400 && statusCode <= 599 ? { statusCode } : {}),
-        ...(/^[a-z0-9_-]{1,128}$/.test(code) ? { code } : {}),
-        ...(error?.expose === true ? { expose: true } : {}),
-        ...(error?.retryable === true ? { retryable: true } : {}),
-        ...(details !== undefined ? { details } : {}),
-      },
-    };
+    return taskError(error);
   }
+}
+
+function taskError(error) {
+  let details;
+  try {
+    const serialized = error?.details === undefined ? "" : JSON.stringify(error.details);
+    if (serialized && Buffer.byteLength(serialized, "utf8") <= 8 * 1024) details = JSON.parse(serialized);
+  } catch {}
+  const statusCode = Number(error?.statusCode);
+  const code = String(error?.code || "");
+  return {
+    ok: false,
+    error: {
+      message: String(error?.message || "Background task failed").slice(0, 2_048),
+      ...(Number.isInteger(statusCode) && statusCode >= 400 && statusCode <= 599 ? { statusCode } : {}),
+      ...(/^[a-z0-9_-]{1,128}$/.test(code) ? { code } : {}),
+      ...(error?.expose === true ? { expose: true } : {}),
+      ...(error?.retryable === true ? { retryable: true } : {}),
+      ...(details !== undefined ? { details } : {}),
+    },
+  };
 }
 
 if (workerData?.persistent) {
   if (workerData.group === "checks") setInterval(() => { try { refreshReviewDocumentIndexes(); } catch {} }, REVIEW_INDEX_REFRESH_MS).unref();
   parentPort.on("message", (message = {}) => {
-    parentPort.postMessage({ id: message.id, ...taskResult(message.task, workerData.root, message.payload) });
+    const post = (result) => parentPort.postMessage({ id: message.id, ...result });
+    const result = taskResult(message.task, workerData.root, message.payload);
+    if (typeof result?.then === "function") result.then(post);
+    else post(result);
   });
 } else {
-  parentPort.postMessage(taskResult(workerData?.task, workerData?.root, workerData?.payload));
+  const result = taskResult(workerData?.task, workerData?.root, workerData?.payload);
+  Promise.resolve(result).then((settled) => parentPort.postMessage(settled));
 }

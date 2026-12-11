@@ -16885,6 +16885,7 @@ function backgroundWorkerGroup(task, payload = {}) {
   if (task === "reports") return "reports";
   if (task === "context-hub") return "hub";
   if (task === "docs-navigation") return "navigation";
+  if (task === "project-agent-context") return "agents";
   if (task === "hosted-shared-repository") return hostedSharedBackgroundWorkerGroup(payload.repositoryId);
   if (DOCUMENT_CHECK_TASKS.has(task)) return "checks";
   return "files";
@@ -19126,20 +19127,84 @@ function contextHubProjectSelection(state, requestedId = "") {
 // « What agents load », per level: one effective context at the root, then one walk for the subfolders
 // and for PLAN.md / CONTEXT.md (no inventory per folder).
 async function contextHubProjectAgents(root, contextUrl) {
+  const context = await projectAgentContextOffLoop(root, contextUrl);
+  if (context.effectiveError) throw sharedRequestError(context.effectiveError.message, context.effectiveError.statusCode || 500, context.effectiveError.code || "context_effective_failed");
+  return { provider: context.provider, instructionsOff: context.instructionsOff, levels: context.levels };
+}
+
+// « What agents load » and the project checks read the same inventory: the whole tree walked, the doctor, the
+// token cost (≈ 1–3 s on a big project). It runs in the project's "agents" worker, with the `git status` the Hub
+// already read, so the Hub loop never waits on it. Both routes asking at once share one run; nothing is kept after
+// it ends: the next request reads the disk again (T-c1 L11).
+const projectAgentContextRuns = new Map();
+
+function projectAgentContextOffLoop(root, contextUrl) {
   const target = contextApiTarget(root, contextUrl);
-  const { subfolderAgentRows, groupAgentLevels } = await import("./context_levels.mjs");
-  const effective = await contextApiResult(root, contextUrl, "effective");
-  const projectSettings = effectiveMemoryWebappSettings(target.root, { readOnly: true, expectedRootIdentity: target.expectedRootIdentity });
-  const { claudeInstructionRuntime } = await import("./context_inventory.mjs");
-  const managedOnly = ["claude-code", "all"].includes(target.provider) && claudeInstructionRuntime(target.root)?.mode === "managed-only";
-  const extra = subfolderAgentRows(target.root, target.provider, {
-    skip: (name) => shouldSkipProjectDiscoveryDirectory(name),
-    instructions: projectSettings.startupContext?.enabled !== false,
-    skills: projectSettings.startupSkills?.enabled !== false,
-    managedOnly,
+  const refreshShared = contextUrl.searchParams.get("refresh") !== "0";
+  const allowStale = contextUrl.searchParams.get("allowStale") === "1";
+  const key = [target.root, target.projectId, target.locationId, target.folder, target.provider, refreshShared, allowStale].join("\0");
+  const running = projectAgentContextRuns.get(key);
+  if (running) return running;
+  const run = (async () => {
+    let gitStatus = null;
+    try { gitStatus = await readGitStatusEntriesResultAsync(target.root); } catch {}
+    const { root: targetRoot, projectId, locationId, folder, provider, expectedRootIdentity } = target;
+    return runBackgroundTask("project-agent-context", targetRoot, {
+      target: { root: targetRoot, projectId, locationId, folder, provider, expectedRootIdentity }, gitStatus, refreshShared, allowStale,
+    });
+  })().finally(() => {
+    if (projectAgentContextRuns.get(key) === run) projectAgentContextRuns.delete(key);
   });
-  // « instructionsOff »: the panel offers to turn the agent instructions on (T-c1, P1-10).
-  return { provider: target.provider, instructionsOff: projectSettings.startupContext?.enabled === false, levels: groupAgentLevels([{ folder: ".", effective }], { root: target.root, extra }) };
+  projectAgentContextRuns.set(key, run);
+  return run;
+}
+
+// Worker side of projectAgentContextOffLoop. An error of the effective context is returned, not thrown: the checks
+// still show the rest; « What agents load » turns it back into the error it was.
+export async function buildProjectAgentContext({ target, gitStatus = null, refreshShared = false, allowStale = true } = {}) {
+  const [{ buildContextInventory, claudeInstructionRuntime }, engine, { contextCost }, { subfolderAgentRows, groupAgentLevels }] = await Promise.all([
+    import("./context_inventory.mjs"),
+    import("./context_engine.mjs"),
+    import("./context_cost.mjs"),
+    import("./context_levels.mjs"),
+  ]);
+  const previous = gitStatusesReadOffLoop;
+  gitStatusesReadOffLoop = new Map(previous || []);
+  if (gitStatus?.statuses instanceof Map) gitStatusesReadOffLoop.set(path.resolve(target.root), gitStatus);
+  try {
+    const settings = effectiveMemoryWebappSettings(target.root, { readOnly: true, expectedRootIdentity: target.expectedRootIdentity });
+    const enabled = {
+      startupContext: settings.startupContext?.enabled !== false,
+      startupSkills: settings.startupSkills?.enabled !== false,
+      startupHooks: settings.startupHooks?.enabled !== false,
+    };
+    let effective = null;
+    try {
+      const inventory = buildContextInventory({
+        root: target.root, projectId: target.projectId, locationId: target.locationId, folder: target.folder, provider: target.provider,
+      }, { provider: target.provider, folder: target.folder, refreshShared, allowStale });
+      const resolved = engine.resolveEffectiveContext(engine.buildContextGraph({ coordinate: inventory.coordinate, ...inventory }));
+      effective = { ...resolved, cost: contextCost(resolved, { root: target.root }) };
+    } catch (error) {
+      const statusCode = Number(error?.statusCode);
+      return { provider: target.provider, enabled, effectiveError: {
+        message: String(error?.message || "Could not resolve the effective context."),
+        ...(Number.isInteger(statusCode) ? { statusCode } : {}),
+        ...(error?.code ? { code: String(error.code) } : {}),
+      } };
+    }
+    const managedOnly = ["claude-code", "all"].includes(target.provider) && claudeInstructionRuntime(target.root)?.mode === "managed-only";
+    const extra = subfolderAgentRows(target.root, target.provider, {
+      skip: (name) => shouldSkipProjectDiscoveryDirectory(name),
+      instructions: enabled.startupContext,
+      skills: enabled.startupSkills,
+      managedOnly,
+    });
+    // « instructionsOff »: the panel offers to turn the agent instructions on (T-c1, P1-10).
+    return { provider: target.provider, enabled, effective, instructionsOff: !enabled.startupContext, levels: groupAgentLevels([{ folder: ".", effective }], { root: target.root, extra }) };
+  } finally {
+    gitStatusesReadOffLoop = previous;
+  }
 }
 
 export function contextHubAttentionItems(root, requestedId = "") {
@@ -24900,7 +24965,13 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       throw sharedRequestError(`Unknown local project: ${requestedProjectId}`, 404, "context_hub_project_not_found");
     }
     if (!project.available) throw sharedRequestError(`Local project is unavailable: ${project.root}`, 409, "context_hub_project_unavailable");
-    const settings = effectiveMemoryWebappSettings(project.root, { readOnly: true, expectedRootIdentity: project.rootIdentity });
+    // The Hub syncs Shared on its own; unless the person asks for fresh checks, the inspection
+    // reads the cached revision and reports its freshness. Staleness never hides what the agent sees.
+    const contextUrl = new URL(url);
+    if (url.searchParams.get("fresh") !== "1") contextUrl.searchParams.set("refresh", "0");
+    contextUrl.searchParams.set("allowStale", "1");
+    // The effective context runs off the loop while the reports are read (T-c1 L11).
+    const agentContext = projectAgentContextOffLoop(root, contextUrl).then((value) => ({ value }), (error) => ({ error }));
     let reports;
     try {
       reports = await readBackgroundReports(project.root, {
@@ -24914,18 +24985,18 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       return;
     }
     const enriched = withSharedSkillDiagnostics(project.root, reports, { refresh: false });
-    let effectiveContext = null;
-    let effectiveContextError = "";
-    try {
-      // The Hub syncs Shared on its own; unless the person asks for fresh checks, the inspection
-      // reads the cached revision and reports its freshness. Staleness never hides what the agent sees.
-      const contextUrl = new URL(url);
-      if (url.searchParams.get("fresh") !== "1") contextUrl.searchParams.set("refresh", "0");
-      contextUrl.searchParams.set("allowStale", "1");
-      effectiveContext = await contextApiResult(root, contextUrl, "effective");
-    } catch (error) {
-      effectiveContextError = error.message || "Could not resolve the effective context.";
-    }
+    const context = await agentContext;
+    // Without the worker's answer, the switches are read here, as before (an identity error stays an error).
+    const enabled = context.value?.enabled || (() => {
+      const settings = effectiveMemoryWebappSettings(project.root, { readOnly: true, expectedRootIdentity: project.rootIdentity });
+      return {
+        startupContext: settings.startupContext?.enabled !== false,
+        startupSkills: settings.startupSkills?.enabled !== false,
+        startupHooks: settings.startupHooks?.enabled !== false,
+      };
+    })();
+    const effectiveContext = context.value?.effective || null;
+    const effectiveContextError = effectiveContext ? "" : context.value?.effectiveError?.message || context.error?.message || "Could not resolve the effective context.";
     sendJson(res, 200, {
       project: { id: project.id, projectKey: project.projectKey, title: project.title, root: project.root, branch: project.worktree?.branch || "" },
       generatedAt: reports.generatedAt,
@@ -24936,11 +25007,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       sharedSkills: enriched.sharedSkills,
       effectiveContext,
       effectiveContextError,
-      enabled: {
-        startupContext: settings.startupContext?.enabled !== false,
-        startupSkills: settings.startupSkills?.enabled !== false,
-        startupHooks: settings.startupHooks?.enabled !== false,
-      },
+      enabled,
     });
     return;
   }
