@@ -209,3 +209,30 @@ test("@daily F6: after Trust, the count and the banner follow at once", async ({
     await hub.close();
   }
 });
+
+test("@daily L10 P1 and F18: a letter typed in the text of a doc not accepted yet decides nothing; its Markdown signs are hidden", async ({ page }) => {
+  const hub = await freshProjectHub();
+  try {
+    const readme = path.join(hub.folder, "README.md"), before = fs.readFileSync(readme, "utf8");
+    await page.goto(hub.file("README.md"));
+    const card = page.locator("#reviewFlowBar");
+    await expect(card).toContainText("Not accepted yet", { timeout: 30_000 });
+    const reader = page.locator("#docReader");
+    // F18: the same rendering as the reader: no « # » before the title.
+    await expect(reader.locator(".markdown-line").first()).toContainText("Fresh notes");
+    await expect(reader.locator(".md-sign").first()).toBeHidden();
+    // P1: a click in the text, then « a » and « r » (a word typed by mistake) change nothing, on disk or in the queue.
+    await reader.getByText("What this project is.").click();
+    await page.keyboard.type("ara");
+    await page.waitForTimeout(1500);
+    expect(hub.queued("README.md")).toBe(true);
+    expect(fs.readFileSync(readme, "utf8")).toBe(before);
+    await expect(card).toContainText("Not accepted yet");
+    // Outside the text the key still decides.
+    await card.click({ position: { x: 4, y: 4 } });
+    await page.keyboard.press("a");
+    await expect.poll(() => hub.queued("README.md"), { timeout: 15_000 }).toBe(false);
+  } finally {
+    await hub.close();
+  }
+});

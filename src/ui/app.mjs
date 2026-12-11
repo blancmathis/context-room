@@ -1214,7 +1214,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .markdown-table > .md-row:first-child { background: color-mix(in srgb, var(--line) 45%, transparent); }
     .md-pipe { color: var(--file-marker); }
     :is(#docReader, #docHighlighter) .markdown-line:not(.md-cursor, .table) :is(.md-sign, :not(.list) > .markdown-marker) { display: none; }
-    .file-panel:has([data-doc-review-banner]) #docReader .markdown-line :is(.md-sign, .markdown-marker) { display: inline; }
     .md-sign { color: var(--file-marker); }
     :is(#docReader, .markdown-view) strong { font-size: inherit; font-weight: 700; letter-spacing: normal; text-transform: none; }
     :is(#docReader, #docHighlighter) em { font-style: italic; font-synthesis: style; }
@@ -26074,7 +26073,15 @@ async function saveConflictMerge(merged) {
   await saveCurrent({ forceConflict: true });
 }
 
+// T-c1 L10: one save at a time. Each save starts from the revision the one before it wrote, so two saves never
+// carry the same expected version (the cause of the silent 409 while typing).
+let saveQueue = Promise.resolve();
 async function saveCurrent(options = {}) {
+  const run = saveQueue.then(() => saveCurrentOnce(options));
+  saveQueue = run.catch(() => {});
+  return run;
+}
+async function saveCurrentOnce(options = {}) {
   if (!state.selected) return;
   if (state.selectedReadOnly || state.selectedStartupContext?.readOnly) {
     setStatus("read-only file · add it to watched/allowed paths before editing");
@@ -26099,6 +26106,7 @@ async function saveCurrent(options = {}) {
   try {
     const viewState = captureEditorViewState();
     const content = activeEditor().value;
+    state.sentTexts = [content, ...(state.sentTexts || []).filter((text) => text !== content)].slice(0, 3);
     const result = await writeSelectedDiskFile(content, state.selected, { keepalive: options.keepalive && new Blob([JSON.stringify(content)]).size < 60000 });
     state.saved = content;
     state.savedHash = result.contentHash;
@@ -26120,9 +26128,19 @@ async function saveCurrent(options = {}) {
     } else scheduleDocFilesRefresh();
     updateHeader();
   } catch (error) {
-    if (error.code === "file_revision_conflict") {
+    // T-c1 L10: the version on disk is one this page wrote (a save whose answer came late): save again on it.
+    // Another text on disk is never overwritten: the conflict panel shows it.
+    if (error.code === "review_revision_conflict" && !options.retried && state.selected) {
+      const disk = await readSelectedDiskFile(state.selected).catch(() => null);
+      if (disk?.exists && disk.contentHash && state.sentTexts?.includes(disk.content)) {
+        state.saved = disk.content;
+        state.savedHash = disk.contentHash;
+        return saveCurrentOnce({ ...options, retried: true });
+      }
+    }
+    if (error.code === "file_revision_conflict" || error.code === "review_revision_conflict") {
       await checkSelectedFileConflict().catch(() => {});
-      setStatus("Save blocked · updated in another workspace");
+      setStatus("Save blocked · the file changed on disk");
       return;
     }
     throw error;
@@ -27376,12 +27394,13 @@ el("reviewFlowPanel")?.addEventListener("click", (event) => {
   }
 });
 // A (accept), R (reject) and L (later) decide the open file of a review flow; P goes back to the one before. A held key makes one decision only.
+// T-c1 L10: a letter typed while the focus is in the text of the doc (or any field) never decides: the keys act outside the text only.
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
   const action = { a: "accept", r: "reject", l: "later", p: "previous" }[String(event.key || "").toLowerCase()];
   const bar = el("reviewFlowBar");
   if (!action || !bar || bar.hidden) return;
-  if (event.target.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true'], .cm-editor")) return;
+  if (event.target.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true'], .cm-editor, .doc-editor, .mermaid-source")) return;
   // Nothing is decided behind a dialog.
   if ([...document.querySelectorAll("dialog[open], [aria-modal='true']")].some((node) => node.getClientRects().length)) return;
   event.preventDefault();
