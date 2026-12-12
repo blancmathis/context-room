@@ -7610,7 +7610,7 @@ test("rendered app supports selectable file themes and colored markdown reading"
   assert.match(html, /document\.addEventListener\("keyup", \(event\) => setDocLinkModifierActive\(isDocLinkModifierEventActive\(event\)\)\)/);
   assert.match(html, /if \(!isDocLinkModifierEventActive\(event\)\) return;/);
   assert.match(html, /openMarkdownDocLink\(target\)/);
-  assert.match(html, /selectFile\(resolved, \{ revealInExplorer: true \}\)/);
+  assert.match(html, /selectFile\(resolved, \{ revealInExplorer: true, docAnchor: anchor \}\)/);
   assert.match(html, /const className = 'markdown-inline-code' \+ \(isMarkdownPathToken\(token\) \? ' markdown-path' : ''\);/);
   assert.match(html, /if \(options\.interactiveLinks && docLinkAttrs\) return '<a href="#" class="' \+ className/);
   assert.match(html, /function updateMarkdownEditorHighlight\(text, options = \{\}\)/);
@@ -8184,6 +8184,8 @@ test("HTML files open as sandboxed visual previews without source editing", () =
   assert.match(html, /function applyFileTheme\(themeId = currentFileThemeId\(\), colorMode = currentColorModePreference\(\)\)[\s\S]*document\.querySelector\("iframe\.html-preview-frame"\)[\s\S]*renderViewer\(\);/);
   assert.match(html, /function renderHtmlDocumentPreview\(text, filePath = state\.selected\)/);
   assert.match(html, /class="html-preview-frame" sandbox="allow-same-origin allow-scripts" referrerpolicy="no-referrer"/);
+  assert.match(html, /importUi\("\/assets\/ui\/html-interactions\.mjs"\)/);
+  assert.match(html, /htmlInteractions\.mount\(frameDocument,/);
   assert.match(html, /isHtmlDocument\s*\? renderHtmlDocumentPreview\(text, file\.path\)/);
   // T-html-diff: a changed HTML page is reviewed as a page by html-review.mjs (both versions sanitized there).
   assert.match(html, /externalChange[\s\S]*isHtmlDocument[\s\S]*"<div data-html-review><\/div>"/);

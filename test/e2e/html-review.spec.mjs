@@ -19,10 +19,9 @@ async function openReview(browserPage, testInfo, { before, after, kind = 'modifi
   // The new file opens as a real « new page » review first; wait for it, then stage the review under test.
   await browserPage.waitForFunction((file) => state.externalChange?.path === file && !state.openingFilePath, file, { timeout: 30_000 });
   await browserPage.evaluate(({ file, before, after, kind }) => {
-    state.externalChange = { path: file, source: 'review', baseContent: before, diskContent: after, diskHash: '', diskUpdatedAt: '', changeKind: kind, documentChecks: [], reviewDecisions: {} };
+    // Keep the real hash. A disk read already in flight must still recognize this exact file.
+    state.externalChange = { ...state.externalChange, baseContent: before, diskContent: after, changeKind: kind, documentChecks: [], reviewDecisions: {} };
     state.diffCollapsed = true;
-    // The disk check would see the file unchanged and close this staged review: no saved hash, no check.
-    state.savedHash = null;
     renderViewer();
   }, { file, before, after, kind });
   await expect(browserPage.locator('.crh-bar')).toBeVisible();
@@ -51,6 +50,23 @@ test('a small change is framed in the page, a tap shows the earlier text, N step
   await expect(frame.locator('.cr-box.cur')).toHaveCount(1);
   // Targets of 44 px at least.
   for (const box of await browserPage.locator('.crh-bar button:visible').evaluateAll((buttons) => buttons.map((b) => b.getBoundingClientRect().height))) expect(box).toBeGreaterThanOrEqual(44);
+});
+
+test('Next change reveals a filtered block in an inactive tab without changing the diff', async ({ page: browserPage }, testInfo) => {
+  const content = (word) => page(`<div data-cr-tabs><button aria-controls="a">A</button><button aria-controls="b">B</button></div>
+    <section id="a">Intro</section><section id="b"><input data-cr-search type="search">
+    <p data-cr-item="edge">${word}</p><p data-cr-item="voice">Unchanged</p></section>`);
+  const frame = await openReview(browserPage, testInfo, { before: content('Previous'), after: content('Revised') });
+  await expect(browserPage.locator('[data-crh-note]')).toHaveText('1 change');
+  await frame.getByRole('tab', { name: 'B' }).click();
+  await frame.getByRole('searchbox').fill('unchanged');
+  await expect(frame.getByText('Revised')).toBeHidden();
+  await frame.getByRole('tab', { name: 'A' }).click();
+  await browserPage.locator('[data-crh-step="1"]').click();
+  await expect(frame.getByText('Revised')).toBeVisible();
+  await expect(frame.locator('.cr-box.cur')).toHaveCount(1);
+  await frame.getByText('Revised').click();
+  await expect(frame.locator('.cr-was')).toHaveText('Previous');
 });
 
 test('a rewritten section is one frame and a removed block leaves one line', async ({ page: browserPage }, testInfo) => {

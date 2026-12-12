@@ -11785,6 +11785,7 @@ function syncWorkspaceUrl({ push = false } = {}) {
   url.searchParams.delete("explorerDir");
   if (state.selected && view !== "hub") url.searchParams.set("file", state.selected);
   else url.searchParams.delete("file");
+  url.searchParams.delete("docAnchor");
   if (state.pathFilters?.[0]) url.searchParams.set("folder", state.pathFilters[0]);
   else url.searchParams.delete("folder");
   const search = String(el("search")?.value || "").trim();
@@ -15059,7 +15060,9 @@ async function loadFiles(options = {}) {
   } else if (unboundGlobalFileTarget()) {
     // No catalogue or unknown project: stay on the home rather than read under the Hub root.
   } else if (requestedReviewFile && (IS_GLOBAL_CONTEXT_ROOM || state.files.some((file) => file.path === requestedReviewFile))) {
-    await selectFile(requestedReviewFile, { pushHistory: false, reviewMode: true, forceReload: true });
+    const docAnchor = initialQuery.get("docAnchor");
+    await selectFile(requestedReviewFile, { pushHistory: false, reviewMode: true, forceReload: true, docAnchor });
+    if (docAnchor && !isHtmlDocumentPath(requestedReviewFile)) scrollToDocumentAnchor(requestedReviewFile, docAnchor);
     restoredContextHubTarget = true;
   } else if (options.initial && state.sharedContext?.mode === "review") {
     showProposalReview();
@@ -15540,6 +15543,7 @@ async function selectFile(path, options = {}) {
 
   const requestId = ++state.selectionRequest;
   const fileOpenStartedAt = performance.now();
+  state.htmlAnchor = isHtmlDocumentPath(path) ? options.docAnchor : "";
   const profilingBoot = document.body.classList.contains("app-booting");
   if (profilingBoot) state.bootMilestones.fileOpenStarted = Date.now() - state.bootStartedAt;
   const previousSelected = state.selected;
@@ -22736,7 +22740,9 @@ function openHtmlContents() {
       track: false,
       onPick: (slug) => {
         dialog.close();
-        headings[Number(slug)]?.node.scrollIntoView({ behavior: "instant", block: "start" });
+        const node = headings[Number(slug)]?.node;
+        htmlInteractions.reveal(node);
+        node?.scrollIntoView({ behavior: "instant", block: "start" });
       },
     });
   }
@@ -23002,10 +23008,10 @@ function mermaidCrLinks(source) {
   return links;
 }
 
-async function openContextRoomDocumentUri(target) {
+async function openContextRoomDocumentUri(target, fresh = false) {
   const response = await api("/api/context-hub/document-resolve?" + new URLSearchParams({ selector: target }));
   if (!response?.path) throw new Error("Document ID could not be resolved.");
-  await selectFile(response.path, { revealInExplorer: false });
+  await openLinkedDocument(response.path, response.anchor || target.split("#")[1], fresh);
 }
 
 async function wireMermaidDocuments() {
@@ -23058,9 +23064,15 @@ async function wireMermaidDocuments() {
   }
 }
 
-let visualDocumentStyles = null, visualDocumentStylesLoading = null, visualDocumentLinks = null;
+let visualDocumentStyles = null, visualDocumentStylesLoading = null, visualDocumentLinks = null, htmlInteractions = null;
 function loadVisualDocumentStyles() {
-  return visualDocumentStylesLoading ||= importUi("/assets/ui/visual-document-styles.mjs").then((module) => { visualDocumentLinks = module.inlineLinkedStyles; visualDocumentStyles = module.default; }, (error) => { visualDocumentStylesLoading = null; throw error; });
+  return visualDocumentStylesLoading ||= Promise.all([
+    importUi("/assets/ui/visual-document-styles.mjs"), importUi("/assets/ui/html-interactions.mjs"),
+  ]).then(([styles, interactions]) => {
+    visualDocumentLinks = styles.inlineLinkedStyles;
+    visualDocumentStyles = styles.default;
+    htmlInteractions = interactions;
+  }, (error) => { visualDocumentStylesLoading = null; throw error; });
 }
 
 function contextRoomVisualDocumentStyles() {
@@ -23087,7 +23099,7 @@ function sanitizedHtmlPreviewDocument(source) {
       const value = attribute.value.trim();
       if (name.startsWith("on") || name === "xlink:href" || name === "action" || name === "formaction") {
         element.removeAttribute(attribute.name);
-      } else if (name === "href" && !/^(?:#|cr:\/\/|\.{0,2}\/|[A-Za-z0-9_.-]+)[A-Za-z0-9_./@#~-]*$/i.test(value)) {
+      } else if (name === "href" && !/^(?:(?:cr:\/\/|\.{0,2}\/|[A-Za-z0-9_.-])[A-Za-z0-9_./@~-]*)?(?:#[^\s]*)?$/i.test(value)) {
         element.removeAttribute(attribute.name);
       } else if (name === "data-cr-document" && !/^[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?)+$/i.test(value)) {
         element.removeAttribute(attribute.name);
@@ -23136,32 +23148,71 @@ function normalizedDocumentLinkPath(currentPath, href) {
   return parts.join("/");
 }
 
-function wireHtmlPreviewNavigation() {
+async function openLinkedDocument(path, anchor, fresh) {
+  if (!path) return;
+  if (fresh) {
+    const url = new URL(workspaceProjectHref(state.activeProjectLocationId || state.projectId, path, { fresh: true }));
+    // The workspace reserves the URL hash for device pairing.
+    if (anchor) url.searchParams.set("docAnchor", anchor);
+    window.open(url.href, "_blank", "noopener");
+    return;
+  }
+  if (path !== state.selected) {
+    await selectFile(path, { revealInExplorer: false, docAnchor: anchor });
+    if (isHtmlDocumentPath(path)) return;
+  }
+  scrollToDocumentAnchor(path, anchor);
+}
+
+function scrollToDocumentAnchor(path, anchor) {
+  if (!anchor || state.selected !== path) return false;
+  if (!isHtmlDocumentPath(path)) return scrollToMarkdownAnchor(anchor);
+  const frame = document.querySelector("iframe.html-preview-frame");
+  const doc = frame?.contentDocument;
+  state.htmlAnchor = anchor;
+  if (!doc || frame.__contextRoomNavigationDocument !== doc) return true;
+  let id = String(anchor).replace(/^#/, "");
+  try { id = decodeURIComponent(id); } catch {}
+  const node = id ? doc.getElementById(id) || [...doc.getElementsByName(id)].find((el) => el.localName === "a") : doc.body;
+  if (!node) {
+    setStatus("Section not found: #" + id);
+    return false;
+  }
+  htmlInteractions.reveal(node);
+  node.scrollIntoView({ block: "start" });
+  if (!node.hasAttribute("tabindex") && node.tabIndex < 0) node.tabIndex = -1;
+  node.focus?.({ preventScroll: true });
+  return true;
+}
+
+function wireHtmlPreviewNavigation(redraw) {
   const frame = document.querySelector("iframe.html-preview-frame");
   if (!frame) return;
   const attachNavigation = () => {
     const frameDocument = frame.contentDocument;
-    if (!frameDocument || frame.__contextRoomNavigationDocument === frameDocument) return;
+    if (!frame.isConnected || frameDocument?.URL !== "about:srcdoc" || frameDocument.readyState === "loading" || frame.__contextRoomNavigationDocument === frameDocument) return;
     frame.__contextRoomNavigationDocument = frameDocument;
     applyHtmlPreviewZoom();
+    htmlInteractions.mount(frameDocument, [state.activeProjectLocationId || state.projectId, state.selected], redraw);
+    // The first page, annotations, linked CSS and the Git diff can each replace the frame.
+    // Follow the requested section until the reader takes over.
+    if (state.htmlAnchor) scrollToDocumentAnchor(state.selected, state.htmlAnchor);
+    for (const type of ["pointerdown", "keydown", "wheel"]) {
+      frameDocument.addEventListener(type, () => { state.htmlAnchor = ""; }, { passive: true });
+    }
     frameDocument.addEventListener("click", (event) => {
       const anchor = event.target?.closest?.("a[href], [data-cr-document]");
       if (!anchor) return;
       event.preventDefault();
       const explicitId = anchor.getAttribute("data-cr-document");
-      const href = anchor.getAttribute("href") || "";
-      const target = explicitId ? "cr://" + explicitId : href;
-      const open = async () => {
-        if (/^cr:\/\//i.test(target)) return openContextRoomDocumentUri(target);
-        const nextPath = normalizedDocumentLinkPath(state.selected, target);
-        if (!nextPath) return;
-        if (event.metaKey || event.ctrlKey) {
-          window.open(workspaceProjectHref(state.projectId, nextPath, { fresh: true }), "_blank", "noopener");
-          return;
-        }
-        await selectFile(nextPath, { revealInExplorer: false });
-      };
-      open().catch((error) => setStatus(error.message));
+      const href = (anchor.getAttribute("href") || "").trim();
+      const fragment = href.includes("#") ? href.slice(href.indexOf("#")) : "";
+      const target = explicitId ? "cr://" + explicitId + fragment : href;
+      const fresh = event.metaKey || event.ctrlKey;
+      const navigation = /^cr:\/\//i.test(target)
+        ? openContextRoomDocumentUri(target, fresh)
+        : openLinkedDocument(href.startsWith("#") ? state.selected : normalizedDocumentLinkPath(state.selected, href), fragment, fresh);
+      navigation.catch((error) => setStatus(error.message));
     });
   };
   frame.addEventListener("load", attachNavigation);
@@ -23647,11 +23698,12 @@ async function openMarkdownDocLink(rawTarget, { anchor = "" } = {}) {
     return;
   }
   if (state.selected === resolved) {
-    if (!anchor || !scrollToMarkdownAnchor(anchor)) setStatus("already open");
+    if (!anchor) setStatus("already open");
+    else scrollToDocumentAnchor(resolved, anchor);
     return;
   }
-  await selectFile(resolved, { revealInExplorer: true });
-  if (anchor && state.selected === resolved) scrollToMarkdownAnchor(anchor);
+  await selectFile(resolved, { revealInExplorer: true, docAnchor: anchor });
+  if (anchor && !isHtmlDocumentPath(resolved)) scrollToDocumentAnchor(resolved, anchor);
 }
 
 function markdownDocLinkAtOffset(text, offset) {

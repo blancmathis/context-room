@@ -15,6 +15,10 @@ export const VISUAL_GUIDE_CHOOSE = Object.freeze([
 export const VISUAL_GUIDE_RULES = Object.freeze([
   "Write semantic HTML with cr-* classes. Context Room injects their styles in the reader and in the review.",
   "No <script>, no external resource, no copied theme CSS. Previews block scripts.",
+  'Link to <h2 id="mews"> with href="#mews" or href="reservations.html#mews". Keep every panel and list item in the HTML.',
+  'Inside <section data-cr-list>, add <input type="search" data-cr-search aria-label="Search">, <button data-cr-filter="voice">Voice</button> and <article data-cr-item="voice edge">…</article>. Search ignores accents and case. All selected tags must match. Optional <p data-cr-empty hidden>No results</p>.',
+  'Use <button data-cr-copy="cmd">Copy</button> with a visible <code id="cmd"> or <pre id="cmd">. Only displayed text is copied.',
+  'Use <div data-cr-tabs aria-label="Views"><button aria-controls="plan">Plan</button><button aria-controls="log">Log</button></div> followed by <section id="plan">…</section> and <section id="log">…</section>. Arrow keys, Home and End switch panels. The choice lasts for this browser tab.',
   "Keep the meaning in text: headings, short labels, one sentence before and after each visual. Agents read the extracted text, not the markup.",
   "Use <details> for secondary detail. Never require hover or animation.",
   "Wrap a diagram in <div class=\"cr-diagram-scroll\" tabindex=\"0\">. Place nodes with --col, --row, --span and --rows; link them with .cr-diagram-edge[data-dir=\"h\"|\"v\"] and name each relationship that is not obvious.",

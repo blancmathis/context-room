@@ -167,14 +167,14 @@ export function mount(root, change) {
     + '</div><div class="html-preview-shell"><div class="crh-frames"></div></div>';
   const box = root.querySelector(".crh-frames");
   const label = (what) => "HTML preview: " + path + (what ? " (" + what + ")" : "");
-  // The app's class and wiring (links, zoom) apply before the place is restored.
   const main = frameTag("html-preview-frame", label(deleted ? "deleted page" : ""), deleted ? oldSrc : newSrc);
   box.append(main);
-  wireHtmlPreviewNavigation();
   const old = single ? null : frameTag("crh-old", label("before"), oldSrc);
   if (old) box.append(old);
   const view = { root, main, old, units, ops: diff.ops, pref, total };
   active = view;
+  // Apply zoom and panel visibility before restoring the reading position. Neither changes the block list.
+  wireHtmlPreviewNavigation(() => drawFrames(view));
   const ready = (frame, setup) => {
     const run = () => { const doc = frame.contentDocument; if (doc?.body && doc.URL === "about:srcdoc" && doc.readyState !== "loading" && frame.__crh !== doc) { frame.__crh = doc; setup(doc); } };
     frame.addEventListener("load", run);
@@ -193,7 +193,7 @@ export function mount(root, change) {
     zoom();
     markAfter(view, doc);
     pref.open.forEach((u) => toggleOld(view, u));
-    goTo(main, pref.place);
+    if (!state.htmlAnchor) goTo(main, pref.place);
     track(main, doc);
   });
   if (old) ready(old, (doc) => {
@@ -247,7 +247,7 @@ function markAfter(view, doc) {
   view.doc = doc;
   view.layer = layer;
   doc.addEventListener("click", (event) => {
-    if (event.target.closest?.("a[href], [data-cr-document]")) return;
+    if (event.target.closest?.("a[href], [data-cr-document], button, input, label, select, textarea, summary")) return;
     const hit = event.target.closest?.("[data-cr-u]");
     if (hit) toggleOld(view, Number(hit.dataset.crU));
   });
@@ -317,9 +317,10 @@ function step(view, delta) {
   const cur = view.pref.cur;
   view.pref.cur = cur < 0 ? (delta > 0 ? 0 : view.total - 1) : (cur + delta + view.total) % view.total;
   showCount(view);
-  drawFrames(view);
   const unit = view.units[view.pref.cur], win = view.main.contentWindow;
   const el = (unit?.shown || unit?.els || [])[0];
+  htmlInteractions.reveal(el);
+  drawFrames(view);
   if (el && win) win.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + win.scrollY - 64) });
 }
 
