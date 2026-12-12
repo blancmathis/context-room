@@ -9,6 +9,7 @@ import {
   contextHubUiState,
   localProposalFileDocumentChecks,
   readFileDiff,
+  readInteractiveHtmlFile,
   readReviewBaseFile,
   refreshReviewDocumentIndexes,
   withReviewDocumentChecks,
@@ -34,6 +35,7 @@ function runTask(task, root, payload = {}) {
   if (task === "local-attention") return readLocalAttentionForRoots(payload.roots || []);
   if (task === "project-docs") return buildProjectDocsList(payload);
   if (task === "file-diff") return readFileDiff(root, payload.path || "", { readOnly: true });
+  if (task === "interactive-html") return readInteractiveHtmlFile(root, payload.path);
   if (task === "review-base") return readReviewBaseFile(root, payload.path || "", { readOnly: true });
   // Advisory documentation checks: only the "checks" worker builds and keeps the document index.
   if (task === "review-checks") {

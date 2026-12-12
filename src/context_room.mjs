@@ -101,6 +101,7 @@ import {
   readSharedMainRevision,
   readSharedProjectConnection,
   readSharedNotebookTarget,
+  matchesAcceptedSharedDocument,
   readAcceptedSharedMetadataProfiles,
   readSharedRevisionDocuments,
   readSharedReview,
@@ -1469,6 +1470,25 @@ export function readMemoryFile(root, relPath, { readOnly = false, expectedRootId
     contentHash: createHash("sha256").update(bytes).digest("hex"),
     readOnly: !allowed || configuredReadOnly,
   };
+}
+
+// Read the actual bytes again for every launch. A Git base, queue absence or a
+// previous acceptance of this path is not evidence for the current document.
+export function readInteractiveHtmlFile(root, relPath) {
+  const rel = normalizeRelPath(relPath);
+  if (!/\.html?$/i.test(rel) || fs.existsSync(path.join(root, SHARED_REVIEW_CONFIG))) return { accepted: false };
+  const file = readMemoryFile(root, rel, { readOnly: true });
+  if (!file.exists || file.contentHash !== hashContent(file.content)) return { accepted: false };
+  const external = resolveExternalPath(rel);
+  if (external) {
+    if (!file.readOnly || !matchesAcceptedSharedDocument(root, external, file.content)) return { accepted: false };
+    return { accepted: true, path: file.path, contentHash: file.contentHash, content: file.content };
+  }
+  if (file.readOnly || !isWatchedPath(rel, effectiveMemoryWebappSettings(root, { readOnly: true }))) return { accepted: false };
+  const { reviews } = readDocReviewState(root, { readOnly: true });
+  const review = currentReviewFor(root, reviews, rel, file.content, "present", null, readGlobalReviewLedger(root, { readOnly: true }), { persist: false });
+  if (!review?.current || review.status !== "verified" || review.contentHash !== file.contentHash) return { accepted: false };
+  return { accepted: true, path: file.path, contentHash: file.contentHash, content: file.content };
 }
 
 function startupFilesystemEntryError(label, reason) {
@@ -15523,7 +15543,7 @@ Do not diagram a simple idea. Use three to five nodes for a small subject. Split
 - Give every control a literal label and visible keyboard focus.
 - Do not require hover or animation to understand the document.
 
-Scripts, iframes, and external resources are removed from Context Room previews. Do not copy theme CSS into the file; Context Room injects the active theme and component styles.
+The reader and review previews remove scripts, iframes and external resources. Keep explanations readable there. For simulations, include an inline script and embedded data. After acceptance, Run JavaScript opens an isolated copy in the local Hub. See \`context-room docs visual-guide\` for an example. Context Room injects the active theme and component styles.
 
 ## Theme Contract
 
@@ -17549,7 +17569,7 @@ function runBackgroundTask(task, root, payload = {}, secrets = {}) {
       },
     };
     entry.pending.set(id, request);
-    if (["file-diff", "review-base"].includes(task)) {
+    if (["file-diff", "review-base", "interactive-html"].includes(task)) {
       timer = setTimeout(() => {
         if (entry.pending.get(id) !== request) return;
         const error = sharedRequestError(
@@ -27000,6 +27020,14 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   }
   if (req.method === "GET" && url.pathname === "/api/file") {
     const relPath = url.searchParams.get("path") || "";
+    if (url.searchParams.get("interactive") === "1") {
+      // Bypass the diff cache, including on restart or after a review is undone.
+      assertManagedProjectRootIdentity(root, expectedRootIdentity);
+      const file = await runStableBackgroundFileTask("interactive-html", path.resolve(root), { path: relPath });
+      assertManagedProjectRootIdentity(root, expectedRootIdentity);
+      sendJson(res, 200, file);
+      return;
+    }
     sendJson(res, 200, readMemoryFile(root, relPath, { readOnly: true, expectedRootIdentity }));
     return;
   }

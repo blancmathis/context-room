@@ -159,7 +159,8 @@ export function mount(root, change) {
   }
   const units = diff.units, total = units.length;
   if (pref.cur >= total) pref.cur = -1;
-  const note = deleted ? "Page deleted" : added ? "New page" : total ? total + (total === 1 ? " change" : " changes") : styleOnly ? "Style changed" : "No visible change";
+  const note = deleted ? "Page deleted" : added ? "New page" : total ? total + (total === 1 ? " change" : " changes")
+    : !styleOnly ? "No visible change" : /<script\b/i.test(beforeText + afterText) ? "Source changed" : "Style changed";
   root.className = "crh";
   root.innerHTML = '<div class="crh-bar" role="toolbar" aria-label="Page changes"><span class="crh-note" data-crh-note>' + note + "</span>"
     + (single ? "" : '<span class="crh-seg"><button type="button" data-crh-mode="before" title="Show the accepted page (B)">Before</button><button type="button" data-crh-mode="after" title="Show the new page (B)">After</button></span><button type="button" class="crh-both" data-crh-mode="both" title="Before and after side by side">Side by side</button>')

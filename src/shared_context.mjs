@@ -8277,6 +8277,25 @@ function sharedNotebookTarget(synced, sourcePath) {
   };
 }
 
+// Read the connected project's accepted Git tree locally. A path under
+// "current" alone cannot establish that the displayed snapshot is intact.
+export function matchesAcceptedSharedDocument(root, absolutePath, content) {
+  const connection = readSharedProjectConnection(root);
+  if (!connection) return false;
+  const { repository, projectId } = connection;
+  const current = path.join(repositoryCacheRoot(repository), "current");
+  const rel = path.relative(current, absolutePath).split(path.sep).join("/");
+  if (rel.startsWith("../") || !/\.html?$/i.test(rel)) return false;
+  const checkout = assertRepositoryCheckoutNoFollow(repository);
+  assertRepositoryCheckoutIdentity(repository, checkout);
+  const { config, catalog, revision } = readRemoteSharedDescriptor(checkout, readJson(sharedStatePath(repository), {}).defaultBranch);
+  if (!catalog.projects.some(project => project.id === projectId) || !rel.startsWith(config.projectsPath + "/" + projectId + "/docs/")) return false;
+  const entry = gitTreeEntries(checkout, revision, [rel]).find(item => item.path === rel);
+  if (entry?.type !== "blob" || !["100644", "100755"].includes(entry.mode)) return false;
+  const hash = createHash(entry.object.length === 64 ? "sha256" : "sha1");
+  return hash.update("blob " + Buffer.byteLength(content) + "\0").update(content).digest("hex") === entry.object;
+}
+
 /** Display the exact destination before the owner submits a frozen notebook. */
 export function readSharedNotebookTarget(root, sourcePath) {
   const connection = readSharedProjectConnection(root);

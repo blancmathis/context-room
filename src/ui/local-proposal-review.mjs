@@ -124,6 +124,11 @@ export async function openLocalProposalReview({ item, api, scopeKey, onChange })
       const frame = element("iframe");
       frame.title = `${label}: ${file.path}`;
       frame.setAttribute("sandbox", "");
+      if (/<script\b/i.test(textOf(bytes))) {
+        const source = element("details");
+        source.append(element("summary", "View HTML and JavaScript · scripts off"), element("pre", textOf(bytes)));
+        section.append(source);
+      }
       frame.srcdoc = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob:; style-src \'unsafe-inline\'; font-src data:">' + textOf(bytes);
       section.append(frame);
       if (item.proposalId) {

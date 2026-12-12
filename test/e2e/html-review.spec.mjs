@@ -112,6 +112,19 @@ test('a deleted section is one « blocks removed » line, not a Rewritten frame 
   await expect(frame.locator('.cr-box.rewritten')).toHaveCount(0);
 });
 
+test('a script-only change exposes both sources without running either one', async ({ page: browserPage }, testInfo) => {
+  const html = value => page('<h2>Timing</h2><script>document.body.textContent = "' + value + '"</script>');
+  const frame = await openReview(browserPage, testInfo, { before: html('old'), after: html('new') });
+  await expect(browserPage.locator('[data-crh-note]')).toHaveText('Source changed');
+  for (const [label, value] of [['Before', 'old'], ['After', 'new']]) {
+    const summary = browserPage.getByText(label + ' · HTML and JavaScript', { exact: true });
+    await summary.click();
+    await expect(summary.locator('..').locator('pre')).toHaveText(html(value));
+  }
+  await expect(browserPage.getByRole('button', { name: 'Run JavaScript' })).toHaveCount(0);
+  await expect(frame.getByRole('heading')).toHaveText('Timing');
+});
+
 test('a style-only change says so and Before | After keeps the place', async ({ page: browserPage }, testInfo) => {
   const body = Array.from({ length: 30 }, (_, i) => section('Look ' + i, 'Same words.', 'More words.')).join('');
   const frame = await openReview(browserPage, testInfo, { before: page(body, 'h2{color:#111}'), after: page(body, 'h2{color:#999}') });

@@ -113,6 +113,7 @@ import {
   readGlobalReviewLedger,
   readGlobalContextRoomPreferences,
   readMemoryFile,
+  readInteractiveHtmlFile,
   readMemoryWebappSettings,
   readReviewGateSettings,
   readResolvedContextRoomSettings,
@@ -8158,6 +8159,24 @@ test("interface sounds add restrained button feedback and richer cues only for m
   assert.match(script, /async function completeSharedProposalAcceptance\([\s\S]*playContextRoomSound\("proposal-accepted"\)/);
   assert.match(conflictSource, /const existingConflict = activeFileConflict\(\);[\s\S]*if \(existingConflict && existingConflict\.diskHash === data\.contentHash[\s\S]*return true;[\s\S]*playContextRoomSound\("attention"\)/);
   assert.doesNotMatch(saveSource, /playContextRoomSound/);
+});
+
+test("interactive HTML requires the exact accepted bytes outside proposal review", (t) => {
+  const root = makeFolderWatchRoot({ watchAllow: ["docs/"] });
+  t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+  const rel = "docs/demo.html", file = path.join(root, rel);
+  const content = "<h1>Timing</h1>\r\n<script>document.title = 'First'</script>";
+  fs.writeFileSync(file, content);
+  execFileSync("git", ["add", rel], { cwd: root });
+  execFileSync("git", ["commit", "-m", "Unreviewed example"], { cwd: root, stdio: "ignore" });
+  assert.deepEqual(readInteractiveHtmlFile(root, rel), { accepted: false });
+  writeDocReviewDecision(root, rel, { status: "verified" });
+  assert.equal(readInteractiveHtmlFile(root, rel).content, content);
+  fs.writeFileSync(file, content.replace("First", "Second"));
+  assert.deepEqual(readInteractiveHtmlFile(root, rel), { accepted: false });
+  fs.writeFileSync(file, content);
+  fs.writeFileSync(path.join(root, ".context-room/shared-review.json"), "{}");
+  assert.deepEqual(readInteractiveHtmlFile(root, rel), { accepted: false });
 });
 
 test("HTML files open as sandboxed visual previews without source editing", () => {

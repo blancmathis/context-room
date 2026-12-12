@@ -126,11 +126,11 @@ test("@daily Settings › « Documents to review » is a checklist: a file insid
 test("@daily An HTML page that its own scripts build says so instead of a blank", async ({ page }) => {
   const hub = await lotHub();
   try {
-    // P1-1: the content of this page comes from app.js, and Context Room never runs a page's scripts.
+    // P1-1: the content comes from app.js, which cannot run in the preview.
     fs.writeFileSync(path.join(hub.notes.folder, "docs", "site", "shell.html"), '<!doctype html><html><head><link rel="stylesheet" href="tokens.css"></head><body><script src="app.js"></script><script>App.boot()</script></body></html>\n');
     await page.goto(hub.origin + "/?hub=1&project=" + encodeURIComponent(hub.notes.id) + "&view=file&file=" + encodeURIComponent("docs/site/shell.html"));
     const frame = page.frameLocator("iframe.html-preview-frame");
-    await expect(frame.locator("[data-cr-blank]")).toHaveText(/blank in Context Room\. Its content comes from app\.js, an inline script, and Context Room never runs/, { timeout: 30_000 });
+    await expect(frame.locator("[data-cr-blank]")).toHaveText(/preview is blank\. Its content comes from app\.js, an inline script\. Previews keep scripts off/, { timeout: 30_000 });
     // A page with its own text shows no such note.
     await page.goto(hub.origin + "/?hub=1&project=" + encodeURIComponent(hub.notes.id) + "&view=file&file=" + encodeURIComponent("docs/site/index.html"));
     await expect(frame.locator("h1")).toHaveText("Launch", { timeout: 30_000 });

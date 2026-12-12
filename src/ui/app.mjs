@@ -22182,6 +22182,14 @@ function renderViewer() {
   wireImageDocumentPreview();
   wireMermaidDocuments();
   wireHtmlPreviewNavigation();
+  if (isHtmlDocument && !loadingFile && !loadError && !conflict) {
+    const before = externalChange ? externalReviewBaseContent(externalChange) : "";
+    const source = externalChange ? externalChange.diskContent || "" : state.saved;
+    if (/<script\b/i.test(source) || /<script\b/i.test(before)) {
+      const panel = el("viewer").querySelector(".file-panel");
+      importUi("/assets/ui/html-scripts.mjs").then(module => module.mount(panel, source, before, Boolean(externalChange)), error => setStatus(error.message));
+    }
+  }
   const htmlReview = document.querySelector("[data-html-review]");
   if (htmlReview) Promise.all([importUi("/assets/ui/html-review.mjs"), loadVisualDocumentStyles()]).then(([module]) => module.mount(htmlReview, externalChange), (error) => setStatus(error.message));
   wireMarkdownDocLinks();
@@ -23084,13 +23092,13 @@ function sanitizedHtmlPreviewDocument(source) {
   const doc = parser.parseFromString(String(source || ""), "text/html");
   const scripts = [...doc.querySelectorAll("script")].map((script) => (script.getAttribute("src") || "").split(/[/?#]/).filter(Boolean).pop() || "an inline script");
   doc.querySelectorAll("script, iframe, frame, object, embed, base").forEach((element) => element.remove());
-  // P1-1 (T-c1 L5): a page that its own scripts build stays blank here, since they never run. Say so instead of a blank.
+  // The reader and the visual diff are always static, even for an accepted page.
   const shown = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, { acceptNode: (node) => node.data.trim() && !node.parentElement.closest("style, noscript, template") ? 1 : 3 }).nextNode();
   if (scripts.length && !shown && !doc.body.querySelector("img, svg, picture, video, canvas")) {
     const note = doc.createElement("p");
     note.dataset.crBlank = "";
     note.setAttribute("style", "margin:24px;padding:16px;border:1px solid #c9c2b4;border-radius:8px;font:16px/1.5 system-ui,sans-serif;color:#2b2a27;background:#fffdf8");
-    note.textContent = "This page is blank in Context Room. Its content comes from " + [...new Set(scripts)].join(", ") + ", and Context Room never runs a page's scripts. Open the file in a browser to see it.";
+    note.textContent = "This preview is blank. Its content comes from " + [...new Set(scripts)].join(", ") + ". Previews keep scripts off. Only inline JavaScript can run in the interactive view of an accepted page.";
     doc.body.prepend(note);
   }
   doc.querySelectorAll("*").forEach((element) => {

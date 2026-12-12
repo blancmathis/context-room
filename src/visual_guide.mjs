@@ -14,7 +14,9 @@ export const VISUAL_GUIDE_CHOOSE = Object.freeze([
 
 export const VISUAL_GUIDE_RULES = Object.freeze([
   "Write semantic HTML with cr-* classes. Context Room injects their styles in the reader and in the review.",
-  "No <script>, no external resource, no copied theme CSS. Previews block scripts.",
+  "Keep the explanation readable without JavaScript. No external resources or copied theme CSS. The reader and the visual diff keep scripts off.",
+  "For a custom simulation, put CSS in <style> and JavaScript in an inline <script> at the end of the body. After local or Shared acceptance, choose Run JavaScript in the local Hub. This opens a fresh, isolated copy with the active theme. Use its own DOM and embedded data. No external scripts, imports, fetch, parent access or saved state. The reader's data-cr-* controls stay in the reader.",
+  'Example: <p>Each turn adds 200 ms. Three turns take 600 ms.</p><label>Turns <input id="turns" type="range" min="1" max="6" value="3"></label> <output id="time" for="turns">600 ms</output><script>const turns = document.getElementById("turns"); turns.addEventListener("input", () => { document.getElementById("time").value = turns.valueAsNumber * 200 + " ms"; });</script>',
   'Link to <h2 id="mews"> with href="#mews" or href="reservations.html#mews". Keep every panel and list item in the HTML.',
   'Inside <section data-cr-list>, add <input type="search" data-cr-search aria-label="Search">, <button data-cr-filter="voice">Voice</button> and <article data-cr-item="voice edge">…</article>. Search ignores accents and case. All selected tags must match. Optional <p data-cr-empty hidden>No results</p>.',
   'Use <button data-cr-copy="cmd">Copy</button> with a visible <code id="cmd"> or <pre id="cmd">. Only displayed text is copied.',

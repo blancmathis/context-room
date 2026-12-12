@@ -82,6 +82,7 @@ import {
   deleteMemoryPaths,
   listExplorerFiles,
   readFileDiff,
+  readInteractiveHtmlFile,
   readMemoryFile,
   readMemoryWebappSettings,
   readReviewBaseFile,
@@ -6455,6 +6456,25 @@ test("sync removes only obsolete managed skill links", (t) => {
   syncSharedContext(fixture.project, { allowOffline: false });
   assert.equal(fs.existsSync(managedLink), false);
   assert.throws(() => fs.lstatSync(managedLink), /ENOENT/);
+});
+
+test("interactive Shared HTML must match the connected project's accepted Git blob", (t) => {
+  const fixture = makeFixture();
+  withSharedHome(t, fixture);
+  const rel = "projects/demo/docs/turn.html";
+  const html = "<h1>A turn</h1><script>document.title = 'Voice'</script>";
+  writeFile(fixture.seed, rel, html);
+  git(fixture.seed, ["add", rel]);
+  git(fixture.seed, ["commit", "-m", "Interactive documentation"]);
+  git(fixture.seed, ["push", "origin", "main"]);
+  const { cacheRoot } = connectSharedContext(fixture.project, { repository: fixture.remote, projectId: "demo" });
+  const doc = listExplorerFiles(fixture.project).find(file => file.path.endsWith("/" + rel));
+  assert.ok(readMemoryFile(fixture.project, doc.path).readOnly);
+  assert.equal(readInteractiveHtmlFile(fixture.project, doc.path).content, html);
+  const file = path.join(cacheRoot, "current", rel);
+  fs.chmodSync(file, 0o600);
+  fs.writeFileSync(file, html.replace("Voice", "Unaccepted"));
+  assert.deepEqual(readInteractiveHtmlFile(fixture.project, doc.path), { accepted: false });
 });
 
 test("shared read-only paths cannot be reverted or deleted through alternate mutations", (t) => {

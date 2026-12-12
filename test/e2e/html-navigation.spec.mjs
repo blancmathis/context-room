@@ -1,6 +1,51 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
+import { assistantFixture } from '../fixtures/assistant.mjs';
+import { writeDocReviewDecision } from '../../src/context_room.mjs';
+
+test('accepted HTML runs on demand in an isolated view and rechecks the version on restart', async ({ page }) => {
+  const f = await assistantFixture();
+  try {
+    const file = 'docs/latency.html';
+    const source = '<!doctype html><h1>Latency</h1><button>Add a turn</button><output>100</output><p id="checks"></p>' +
+      '<script src="/outside.js"></script><script type="module">' +
+      'const out = document.querySelector("output");document.querySelector("button").onclick = () => out.value = +out.value + 100;' +
+      'const checks = document.querySelector("#checks");try { top.document.title = "unexpected"; } catch { checks.textContent = "isolated"; }' +
+      'fetch("/api/health").catch(() => checks.textContent += " offline");</script>';
+    fs.writeFileSync(path.join(f.root, file), source);
+    writeDocReviewDecision(f.root, file, { status: 'verified' });
+    await page.goto(f.url);
+    await page.waitForFunction(() => Boolean(state.ownerMutationNonce && state.projectId));
+    await page.evaluate(path => selectFile(path), file);
+    const preview = page.frameLocator('iframe.html-preview-frame');
+    await expect(preview.locator('script')).toHaveCount(0);
+    const run = page.getByRole('button', { name: 'Run JavaScript' });
+    await run.click();
+    const dialog = page.getByRole('dialog', { name: 'Interactive document' });
+    const shell = dialog.locator('iframe');
+    await expect(shell).toHaveAttribute('sandbox', 'allow-scripts');
+    expect(await shell.evaluate(node => node.contentDocument === null)).toBe(true);
+    const demo = dialog.frameLocator('iframe').frameLocator('iframe');
+    await expect(demo.locator('script[src]')).toHaveCount(0);
+    await expect(demo.locator('#checks')).toHaveText('isolated offline');
+    await demo.getByRole('button').click();
+    await expect(demo.locator('output')).toHaveText('200');
+    await expect(preview.locator('output')).toHaveText('100');
+    await dialog.getByRole('button', { name: 'Restart' }).click();
+    await expect(demo.locator('output')).toHaveText('100');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toHaveCount(0);
+    await run.click();
+    await expect(demo.locator('#checks')).toHaveText('isolated offline');
+    fs.writeFileSync(path.join(f.root, file), source.replace('+ 100', '+ 999'));
+    await dialog.getByRole('button', { name: 'Restart' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(run).toHaveCount(0);
+  } finally {
+    try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); }
+  }
+});
 
 test('HTML relative file links navigate through Context Room while executable links stay inert', async ({ page }) => {
   const data = JSON.parse(fs.readFileSync(process.env.CONTEXT_ROOM_E2E_FIXTURE, 'utf8'));
