@@ -421,7 +421,7 @@ test("app presents a compact review-first workspace", () => {
   assert.match(html, /\.context-room-brand \{[\s\S]*background: transparent;[\s\S]*cursor: pointer;/);
   assert.match(html, /\.context-room-brand:focus-visible \{[\s\S]*outline:/);
   assert.match(html, /id="workspaceTitle" class="workspace-title">Context Room<\/div>/);
-  assert.match(html, /id="settingsButton" class="dock-button workspace-switch"[^>]*>Settings<\/button>/);
+  assert.match(html, /id="settingsButton" class="dock-button workspace-switch"[^>]*aria-label="Settings"[^>]*>.*Settings<\/button>/);
   assert.match(html, /\.workspace-switch \{[\s\S]*min-width: 76px;[\s\S]*border-left: 1px solid var\(--line\);[\s\S]*background: transparent;/);
   assert.match(html, /\.workspace-switch:hover \{[\s\S]*color: var\(--label-strong\);/);
   assert.match(html, /el\("settingsButton"\)\.hidden = state\.page !== "hub"/);
@@ -518,6 +518,27 @@ test("the global home lists projects in a stable order with three destinations a
   assert.match(script, /\(localReviewCoverageConfirmed \? "" : " · " \+ unchecked \+ \(unchecked === 1 \? " project" : " projects"\) \+ \(state\.contextHub\?\.freshness\?\.refreshing === true \? " being checked" : " not checked"\)\)/);
   assert.match(script, /Nothing to check yet/);
   assert.doesNotMatch(script, /Context is healthy/);
+});
+
+test("the Hub reads one complete queue when the compact response ends on a cursor", async () => {
+  const script = extractInlineAppScript(renderAppHtml());
+  const source = script.match(/async function readHubReviewQueue\(read\) \{[\s\S]*?\n\}/);
+  assert.ok(source);
+  const readQueue = new Function("return " + source[0])();
+  const compact = { items: [{ id: "p1" }], nextCursor: null };
+  const requests = [];
+  const read = async (path) => {
+    requests.push(path);
+    return path === "/api/context-hub" ? { items: [{ id: "fresh" }] } : compact;
+  };
+  assert.deepEqual(await readQueue(read), compact);
+  assert.deepEqual(requests, ["/api/context-hub/review-queue?limit=80"]);
+  compact.nextCursor = 80;
+  const complete = await readQueue(read);
+  assert.deepEqual(complete.items, [{ id: "fresh" }]);
+  assert.equal(complete.nextCursor, null);
+  assert.equal(complete.total, 1);
+  assert.deepEqual(requests.slice(1), ["/api/context-hub/review-queue?limit=80", "/api/context-hub"]);
 });
 
 test("the global Context Room keeps project targeting inside one workspace", () => {
@@ -4163,6 +4184,26 @@ test("startup skills scanner lists configured skill folders from ancestors to ro
   assert.equal(fs.existsSync(path.join(parent, ".agents", "skills", "review-docs")), false);
 });
 
+test("a startup skill above a Git project and outside HOME stays pending without breaking the Hub", () => {
+  const base = makeRoot();
+  const root = path.join(base, "project");
+  const skill = path.join(base, ".codex", "skills", "parent", "SKILL.md");
+  fs.mkdirSync(path.dirname(skill), { recursive: true });
+  fs.writeFileSync(skill, "# Parent\n");
+  fs.mkdirSync(root);
+  execFileSync("git", ["init"], { cwd: root, stdio: "ignore" });
+  initializeContextRoomProject(root, { allowedPaths: ["docs/"], watchAllow: [], gitHooks: false });
+  const settings = JSON.parse(fs.readFileSync(path.join(root, CONFIG_FILE), "utf8"));
+  settings.startupSkills = { enabled: true, folderNames: [".codex/skills"] };
+  fs.writeFileSync(path.join(root, CONFIG_FILE), JSON.stringify(settings));
+  for (const readOnly of [false, true]) {
+    const report = buildDocQaReport(root, { readOnly });
+    const row = report.queue.find((item) => item.path === skill);
+    assert.equal(row?.reviewRequired, true);
+    assert.notEqual(row.review?.status, "verified");
+  }
+});
+
 test("doc QA requires review for every discovered startup skill and tracks later content changes", () => {
   const originalHome = process.env.HOME;
   const base = makeRoot();
@@ -5068,7 +5109,7 @@ test("collaboration state, commands, annotations, and queue are agent-safe", () 
   assert.ok(Array.isArray(queue.queue));
 });
 
-test("CLI agent commands expose workspace targeting and annotations while reviews use the canonical review family", () => {
+test("CLI agent commands expose workspace targeting and annotations while reviews use the canonical review family", (t) => {
   const root = makeRoot();
   fs.mkdirSync(path.join(root, "docs"));
   fs.writeFileSync(path.join(root, "docs/guide.md"), "# Guide\n");
@@ -5078,8 +5119,19 @@ test("CLI agent commands expose workspace targeting and annotations while review
   const annotation = JSON.parse(execFileSync(process.execPath, [cli, "agent", "annotate", "--root", root, "--path", "docs/guide.md", "--note", "Review this with the user."], { encoding: "utf8" }));
   assert.equal(annotation.annotation.path, "docs/guide.md");
 
-  const reviews = JSON.parse(execFileSync(process.execPath, [cli, "review", "list", "--root", root, "--format=json"], { encoding: "utf8" }));
+  // A single, unrelated Hub location cannot override this project's own config.
+  const other = makeRoot();
+  const hubHome = makeRoot();
+  const env = { ...process.env, CONTEXT_ROOM_HUB_HOME: hubHome };
+  t.after(() => {
+    fs.rmSync(other, { recursive: true, force: true });
+    fs.rmSync(hubHome, { recursive: true, force: true });
+  });
+  initializeContextRoomProject(other, { title: "Other", allowedPaths: [], watchAllow: [] });
+  execFileSync(process.execPath, [cli, "project", "register", "--root", other, "--format=json"], { env });
+  const reviews = JSON.parse(execFileSync(process.execPath, [cli, "review", "list", "--root", root, "--format=json"], { env, encoding: "utf8" }));
   assert.equal(reviews.command, "review.list");
+  assert.equal(reviews.target.location.root, fs.realpathSync(root));
   assert.ok(Array.isArray(reviews.data.queue));
 
   const rootHelp = execFileSync(process.execPath, [cli, "--help"], { encoding: "utf8" });
@@ -7334,9 +7386,10 @@ test("rendered app supports selectable file themes and colored markdown reading"
   assert.match(html, /function renderSettingsTabs\(items = \[\]\)/);
   assert.match(html, /role="tablist" aria-label="Settings categories"/);
   assert.match(html, /data-settings-section-target="' \+ escapeHtml\(item\.id\)/);
-  assert.match(html, /function renderSettingsSection\(\{ id, kicker, title, copy, scope/);
+  assert.match(html, /function renderSettingsSection\(\{ id, title, copy, scope/);
+  assert.doesNotMatch(html, /class="settings-kicker"/);
   assert.match(html, /'<section id="settings-section-' \+ sectionId/);
-  assert.match(html, /id:\s*"review"[\s\S]*kicker:\s*"Review"[\s\S]*title:\s*showGlobalProjectPicker \? "Global review overview" : "Review rules"/);
+  assert.match(html, /id:\s*"review"[\s\S]*title:\s*showGlobalProjectPicker \? "Global review overview" : "Review rules"/);
   assert.match(html, /title:\s*"Documents to review"/);
   assert.doesNotMatch(html, /title:\s*"Always require review"/);
   assert.match(html, /title:\s*"Agent CLI guide"/);
@@ -7387,20 +7440,20 @@ test("rendered app supports selectable file themes and colored markdown reading"
   assert.match(html, /api\("\/api\/review-gate"/);
   assert.match(html, /document\.querySelectorAll\("\[data-review-gate-operation\]:checked"\)/);
   assert.match(html, /\.review-gate-options\s*\{[^}]*grid-template-columns:\s*repeat\(4/);
-  assert.match(html, /id:\s*"startup"[\s\S]*kicker:\s*"Startup"[\s\S]*title:\s*"Agent startup environment"/);
+  assert.match(html, /id:\s*"startup"[\s\S]*title:\s*"Agent startup environment"/);
   assert.match(html, /title:\s*"Agent instructions"/);
   assert.match(html, /title:\s*"Local skill discovery"/);
   assert.match(html, /Shared skills are different: they keep reviewed canonical skills/);
-  assert.match(html, /id:\s*"appearance"[\s\S]*kicker:\s*"Appearance"[\s\S]*title:\s*"Interface preferences"/);
+  assert.match(html, /id:\s*"appearance"[\s\S]*title:\s*"Interface preferences"/);
   assert.match(html, /copy:\s*"Personal preferences shared by every Context Room on this computer\."/);
   assert.match(html, /scope:\s*"All rooms"/);
-  assert.match(html, /id:\s*"templates"[\s\S]*kicker:\s*"Templates"[\s\S]*title:\s*showGlobalProjectPicker \? "Project document templates" : "Markdown document templates"/);
-  assert.match(html, /id:\s*"hub"[\s\S]*kicker:\s*"Hub"[\s\S]*title:\s*"Hub organization"[\s\S]*Priority is device-wide; sections remain project-owned/);
+  assert.match(html, /id:\s*"templates"[\s\S]*title:\s*showGlobalProjectPicker \? "Project document templates" : "Markdown document templates"/);
+  assert.match(html, /id:\s*"hub"[\s\S]*title:\s*"Hub organization"[\s\S]*Priority is device-wide; sections remain project-owned/);
   assert.match(html, /No Home sections yet\. Add one to create a labeled separator or a group of project links\./);
   assert.match(html, /data-remove-section title="Remove this section">Delete section</);
   assert.match(html, /\.hub-section-editor-summary"\)\.forEach\(\(summary\) => summary\.addEventListener\("contextmenu"/);
   assert.match(html, /function openHubSectionSettingsContextMenu\(event, section\)[\s\S]*data-settings-delete-section>Delete section/);
-  assert.match(html, /id:\s*"codex-prompts"[\s\S]*kicker:\s*"Codex prompts"[\s\S]*title:\s*"Codex Prompt Center"/);
+  assert.match(html, /id:\s*"codex-prompts"[\s\S]*title:\s*"Codex Prompt Center"/);
   assert.match(html, /\{ id: "project", label: "Project", scope: "Project \+ Device" \}/);
   assert.match(html, /\{ id: "review-trust", label: "Review and trust", scope: "Human" \}/);
   assert.match(html, /\{ id: "agent-environment", label: "Agent environment", scope: "Project \+ Shared" \}/);
@@ -8626,7 +8679,7 @@ test("quiet workbench spacing uses semantic gutters instead of competing surface
   assert.match(html, /#contextHealthPanel > header \{[^}]*padding-inline:\s*var\(--inspector-gutter\)/);
   assert.match(html, /\.global-project-inspection \{[^}]*padding:\s*12px var\(--inspector-gutter\)/);
   assert.match(html, /\.graph-filterbar \{[^}]*flex-wrap:\s*wrap;[^}]*padding:\s*6px var\(--workbench-gutter\)/);
-  assert.match(html, /\.graph-filterbar \{[^}]*padding-inline:\s*var\(--workbench-gutter-compact\);[^}]*overflow-x:\s*auto;[^}]*flex-wrap:\s*nowrap/);
+  assert.match(html, /\.graph-filterbar \{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);[^}]*padding-inline:\s*var\(--workbench-gutter-compact\);[^}]*overflow:\s*auto/);
   assert.match(html, /\.sidebar-head \{[^}]*padding:\s*0 0 8px/);
   assert.match(html, /\.app\.sidebar-collapsed \.sidebar-head \{[^}]*padding:\s*0 0 8px/);
   assert.doesNotMatch(html, /(?:^|\n)\s*aside \{/);

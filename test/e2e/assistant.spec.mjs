@@ -438,7 +438,7 @@ test('@assistant on a touch tablet, Discuss keeps the keyboard closed and the ke
       const hit = document.elementFromPoint(x, y), panel = element.closest('.assistant-panel').getBoundingClientRect();
       return box.top >= Math.max(0, panel.top) && box.bottom <= Math.min(innerHeight, panel.bottom) && Boolean(hit) && (hit === element || element.contains(hit));
     });
-    for (const control of [pane.getByRole('button', { name: 'New conversation' }), pane.getByRole('button', { name: 'Refresh history' }), pane.getByLabel('Saved conversations for this original source'), textbox])
+    for (const control of [pane.getByRole('button', { name: 'New conversation' }), pane.getByRole('button', { name: 'Refresh history' }), pane.getByLabel('Saved conversations for this original source'), textbox, pane.getByRole('button', { name: 'Send', exact: true })])
       await expect.poll(() => reachable(control), { message: await control.evaluate(element => element.getAttribute('aria-label') || element.textContent) }).toBe(true);
   } finally { await context.close(); await f.close(); }
 });

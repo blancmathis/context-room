@@ -194,7 +194,11 @@ async function replaceHubProposals(page, proposals) {
       files: proposal.files || ["README.md"],
       fileCount: (proposal.files || ["README.md"]).length,
     }));
-    state.contextHub = {
+    // A snapshot requested at boot must not replace the synthetic proposal
+    // between pointer down and click. Publish it like a local Hub mutation.
+    window.clearTimeout(state.contextHubSnapshotPollTimer);
+    state.contextHubSnapshotPollTimer = null;
+    applyContextHubMutationCatalog({
       ...state.contextHub,
       items,
       proposals: items,
@@ -205,8 +209,7 @@ async function replaceHubProposals(page, proposals) {
         fresh: true,
         refreshing: false,
       },
-    };
-    state.contextHubReviewQueueReady = true;
+    });
     state.contextHubSelection = "";
     state.contextRoomOpeningProposalId = "";
     state.sharedContextBusy = false;
@@ -1104,8 +1107,11 @@ test("@smoke a failed worktree switch restores the committed project selection",
 
 test("@smoke a proposal already opening keeps its visual selection while busy", async ({ page }) => {
   const { origin } = fixture();
+  trackRequests(page);
   await page.goto(origin + "/?hub=1&workspace=workspace-busy-selection&view=hub");
   await waitForBoot(page);
+  // Finish the initial Hub snapshot before adding a second, in-memory proposal.
+  await waitForQuiet(page);
   await expect.poll(() => page.evaluate(() => contextHubReviewItems().some((item) => item.type === "shared"))).toBe(true);
   const ids = await page.evaluate(() => {
     const first = contextHubReviewItems().find((item) => item.type === "shared");

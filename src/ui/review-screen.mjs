@@ -1,5 +1,4 @@
-// Review screen, loaded by app.mjs when a review opens. The bottom card decides a whole file;
-// each changed block keeps « OK / x ». Markdown uses the reader's engine (renderMarkdownLine in app.mjs).
+// Review actions and Markdown diff, loaded on demand.
 
 const CSS = `
 .external-choice { border-radius: 999px; font: 700 13px/1 Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: 0; }
@@ -11,12 +10,12 @@ html[data-reading-size] .external-review-doc.review-rendered { font-size: var(--
 .review-rendered .markdown-line:not(.table) :is(.md-sign, :not(.list) > .markdown-marker) { display: none; }
 .review-rendered .external-review-token .md-sign { display: inline; }
 .review-rendered .external-review-block { max-width: calc(62ch + 124px); }
-.review-rendered .external-review-block.change { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 8px; margin: 4px 0; padding: 2px 6px 2px 0; }
+.review-rendered .external-review-block.change { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 8px; margin: 4px 0 4px -6px; padding: 2px 6px; }
 .review-rendered .external-review-line.del:not(.intraline-merged) { text-decoration: line-through; text-decoration-thickness: 1px; text-decoration-color: var(--danger-fg); }
 .review-rendered .external-review-line::before { font-weight: 700; }
 .external-review-block-controls { position: sticky; top: 8px; display: flex; gap: 6px; align-items: center; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-floating-soft); }
 .external-review-block-controls .external-choice { display: inline-flex; align-items: center; justify-content: center; min-width: 38px; min-height: 32px; padding: 0 10px; }
-.review-flow-bar { position: fixed; left: 50%; bottom: 16px; z-index: 40; transform: translateX(-50%); display: grid; gap: 6px; width: min(720px, calc(100vw - 24px)); padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel, var(--bg)); box-shadow: 0 6px 24px rgba(0, 0, 0, .12); }
+.review-flow-bar { position: fixed; left: 50%; bottom: 16px; z-index: 40; transform: translateX(-50%); display: grid; gap: 8px; width: min(720px, calc(100vw - 24px)); max-height: 46dvh; overflow: auto; overflow-wrap: anywhere; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel, var(--bg)); box-shadow: 0 6px 24px rgba(0, 0, 0, .12); }
 .review-flow-bar[hidden] { display: none; }
 .review-flow-where { font-size: 13px; }
 .review-flow-why, .review-flow-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
@@ -29,19 +28,27 @@ html[data-reading-size] .external-review-doc.review-rendered { font-size: var(--
 .review-flow-actions kbd { margin-left: 6px; font-size: var(--fs); color: var(--muted); }
 .review-flow-actions .primary kbd { color: inherit; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; }
 .review-flow-gap { flex: 1 1 auto; }
-.review-flow-bar .review-flow-actions button { min-height: 48px; }
+.review-flow-bar .review-flow-actions button { min-height: 48px; border-radius: 7px; }
+.review-flow-actions button:not(.primary,.quiet-button) { border: 1px solid var(--control-line); background: var(--panel); color: var(--text); font-weight: 600; }
+.review-flow-actions button[data-review-flow=reject] { color: var(--danger-fg); }
+.review-flow-actions button:not(.primary):hover { background: var(--native-hover); }
 .review-flow-busy { color: var(--muted); font-size: 12px; }
 body:has(.review-flow-bar:not([hidden])) .review-workspace { box-sizing: border-box; padding-bottom: var(--review-card-space, 160px); }
 body:has(.review-flow-bar:not([hidden])) :is(.external-review-doc, #docReader) { padding-bottom: 24px; }
 @media (pointer: coarse) { :is(.external-review-block-controls .external-choice, .review-flow-help summary) { min-width: 44px; min-height: 44px; } }
 @media (max-width: 639px) {
-  .external-review-doc.review-rendered { font-size: 16px; }
+  .external-review-doc.review-rendered { font-size: 16px; padding-left: 28px; }
   .review-rendered .external-review-block.change { grid-template-columns: minmax(0, 1fr); }
   .external-review-block-controls { position: static; justify-self: end; margin: 4px 0; }
   .external-review-block-controls .external-choice { min-width: 44px; min-height: 44px; }
-  .review-rendered .external-review-line::before { left: -1.05em; }
-  .review-flow-bar { bottom: 8px; padding: 10px 12px; }
-  .review-flow-actions kbd { display: none; }
+  .review-rendered .external-review-line::before { left: -1.25em; }
+  .review-flow-bar { bottom: max(8px, env(safe-area-inset-bottom)); padding: 10px 12px; }
+  .review-flow-where:has(details) { position: relative; min-height: 44px; padding-right: 50px; align-content: center; }
+  .review-flow-help { display: block; margin: 0; }
+  .review-flow-help summary { position: absolute; top: 0; right: 0; min-height: 44px; min-width: 44px; }
+  .review-flow-actions { gap: 4px; }
+  .review-flow-actions kbd, .review-flow-gap { display: none; }
+  .review-flow-bar .review-flow-actions button { min-width: 44px; flex: 1 auto; padding-inline: 4px; }
 }
 `;
 
@@ -151,9 +158,7 @@ export function createReviewScreen(app) {
       + failures.map((failure) => '<li>' + line(failure) + '</li>').join("") + '</ul></details>';
   }
 
-  // The card at the bottom. In a flow: where we are, why, the last decision, then the choices.
-  // Outside a flow (a file opened alone with changes): Accept and Reject only.
-  // Order: the decision first and always at the same place, the navigation after it.
+  // Keep the decisions in a stable place before the navigation.
   function flowBar({ flow = null, item = null, lever = null, why = "", changed = false, state = "", asking = false, accept = false, reject = "" }) {
     const busy = Boolean(flow?.busy);
     const disabled = busy ? " disabled" : "";
@@ -189,11 +194,17 @@ export function createReviewScreen(app) {
       + status + '</div>';
   }
 
-  // Lot I: the reading area ends above the card.
+  // Keep the card inside the reader when the Explorer changes width.
   function reserve(bar) {
-    const set = () => document.body.style.setProperty("--review-card-space", (bar.hidden ? 0 : Math.ceil(innerHeight - bar.getBoundingClientRect().top + 8)) + "px");
-    new ResizeObserver(set).observe(bar);
-    addEventListener("resize", set);
+    const main = document.getElementById("cr-main");
+    const observer = new ResizeObserver(() => {
+      const { left, width } = main.getBoundingClientRect();
+      bar.style.left = left + width / 2 + "px";
+      bar.style.maxWidth = Math.max(0, width - 24) + "px";
+      document.body.style.setProperty("--review-card-space", (bar.hidden ? 0 : Math.ceil(innerHeight - bar.getBoundingClientRect().top + 8)) + "px");
+    });
+    observer.observe(main);
+    observer.observe(bar);
   }
 
   return { reserve, removeAsk: removeNewFileAsk, actions, document: documentMarkup, blocks: blocksMarkup, block: blockMarkup, flowBar };

@@ -1,7 +1,4 @@
-// The page of one project in the Hub (R3a): its name, its part of « To review », then tiles that lead into its docs.
-// Loaded on demand by the Hub page (it calls the page's own functions and `state`). The first part is pure data:
-// the Hub server imports it to keep the tiles of each project.
-
+// Project page and shortcut preferences, also used by the server.
 export const PROJECT_TILE_TYPES = ['agents', 'all', 'recent', 'folder', 'file'];
 const MAX_TILES = 60;
 
@@ -60,10 +57,10 @@ const TILE_INFO = {
 const tileName = (tile) => TILE_INFO[tile.type]?.[0] || tile.path.split('/').pop() + (tile.type === 'folder' ? '/' : '');
 
 const CSS = `
-#projectPageHead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;padding:4px var(--page-gutter) 2px}
-#projectPageHead h2{margin:0;font-size:20px}
+#projectPageHead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:14px var(--page-gutter) 10px}
+#projectPageHead h2{margin:0;font-size:22px;letter-spacing:-.02em;overflow-wrap:anywhere}
 #projectPageHead .pp-count{border:0;padding:0;background:none;color:var(--muted);font:inherit}
-#projectPageHead button.pp-count{cursor:pointer;text-decoration:underline}
+#projectPageHead button.pp-count{cursor:pointer;color:var(--accent-fg);text-decoration:underline;text-underline-offset:3px}
 #projectPageHead .pp-end{margin-left:auto}
 .pp-tiles{display:grid;gap:10px;padding:12px var(--page-gutter)}
 .pp-tiles-head{display:flex;align-items:center;gap:10px}
@@ -82,8 +79,8 @@ const CSS = `
 .pp-add{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--muted)}
 .pp-empty{color:var(--muted);margin:0}
 #reviewQueuePanel.pp-none{display:none!important}
-.pp-group{display:flex;align-items:center;gap:10px;padding:14px var(--page-gutter) 4px;cursor:pointer}
-.pp-group button{margin-left:auto}
+.pp-group{display:flex;align-items:center;gap:10px;padding:7px var(--page-gutter);cursor:pointer;background:var(--surface-sidebar);border-bottom:1px solid var(--line);font-size:15px;overflow-wrap:anywhere}
+.pp-group button{margin-left:auto;flex:none;display:flex;align-items:center;gap:6px;color:var(--accent-fg)}
 .pp-levels{display:grid;gap:6px;margin-bottom:12px}
 .pp-levels h3,.pp-recent h3{margin:0;font-size:14px}
 .pp-levels summary{display:flex;flex-wrap:wrap;gap:4px 10px;padding:8px 0;cursor:pointer}
@@ -109,7 +106,7 @@ ICONS.all = ICONS.folder;
    globalProjectExplorerPageKey, globalProjectExpandedFolderKey, loadGlobalProjectExplorerPage, isExplorerCollapsed,
    isExplorerDesktopViewport, setExplorerCollapsedFromUser, applyExplorerCollapsed, agentContextProvider,
    contextHubReviewItems, contextHubProjectForItem, openGlobalProjectExplorer,
-   contextHubPrioritizedProjects, contextHubFolderMissing */
+   reviewQueueRedrawHeld, contextHubFolderMissing */
 
 // A copy on an unmounted disk keeps its root but is not available: no request goes to it.
 const mounted = (worktree) => Boolean(worktree?.root) && worktree.available !== false;
@@ -231,7 +228,7 @@ export function createProjectPage() {
     return run;
   }
 
-  // The tree loader returns null while the same listing is in flight (just after a reload): wait for it.
+  // Wait for an in-flight listing.
   async function listing(project, directory) {
     for (let tries = 0; tries < 50; tries += 1) {
       const details = await loadGlobalProjectExplorerPage(project, { directory });
@@ -286,9 +283,14 @@ export function createProjectPage() {
     renderGlobalProjectExplorer();
   }
 
+  let opening = 0;
   function openFile(project, filePath) {
+    const request = ++opening;
     const worktree = globalProjectSelectedWorktree(project);
     listedInProject(project, filePath, 'file').then((found) => {
+      const now = currentProject();
+      if (request !== opening || head.closest('[hidden]') || now?.projectKey !== project.projectKey
+        || globalProjectSelectedWorktree(now)?.id !== worktree?.id) return;
       if (!found) return setStatus(filePath + (/(^|\/)\./.test(filePath) ? ' is not in the tree: hidden files may be off in Settings' : ' is not in this project any more'));
       if (!isExplorerDesktopViewport()) setExplorerCollapsedFromUser(true);
       return openContextHubProject(worktree?.id || project.id, { filePath });
@@ -403,7 +405,6 @@ export function createProjectPage() {
 
   function sync() {
     const project = currentProject();
-    // Tabs: Projects · <this project> · Computer. Inside a project, Projects leads back to the list (decision 8).
     const tabProject = state.globalExplorerProjectKey && (state.contextHub?.projects || []).find((item) => item.projectKey === state.globalExplorerProjectKey);
     const tab = document.querySelector('[data-global-explorer-mode="project"]');
     if (tab) {
@@ -458,11 +459,12 @@ export function createProjectPage() {
     const keys = new Set(list.map(projectTileKey));
     const addable = [{ type: 'agents' }, { type: 'all' }, { type: 'recent' }, ...(rootFolders(project) || []).map((path) => ({ type: 'folder', path }))]
       .filter((tile) => !keys.has(projectTileKey(tile)));
-    tiles.innerHTML = '<div class="pp-tiles-head"><h2 id="projectTilesHeading">Shortcuts</h2>' + (failed(project) ? '<span class="pp-empty">The shortcuts of this project could not be read.</span><button class="secondary" type="button" data-tiles-retry>Retry'
+    const markup = '<div class="pp-tiles-head"><h2 id="projectTilesHeading">Shortcuts</h2>' + (failed(project) ? '<span class="pp-empty">The shortcuts of this project could not be read.</span><button class="secondary" type="button" data-tiles-retry>Retry'
       : '<button class="secondary" type="button" data-tiles-edit' + (pages.get(project.projectKey)?.loading ? ' disabled' : '') + ' aria-pressed="' + editing + '">' + (editing ? 'Done' : 'Edit')) + '</button></div>'
       + (list.length ? '<ul class="pp-grid">' + list.map((tile, index) => tileMarkup(tile, index, list.length)).join('') + '</ul>' : '<p class="pp-empty">No shortcut. Edit adds one; ⋯ › Pin to project page in the tree pins a file or a folder.</p>')
       + (editing && addable.length ? '<div class="pp-add">Add: ' + addable.map((tile) => '<button class="secondary" type="button" data-tile-add="' + escapeHtml(JSON.stringify(tile)) + '">' + escapeHtml(tileName(tile)) + '</button>').join('') + '</div>' : '')
       + recentMarkup(project);
+    if (tiles.renderedMarkup !== markup) tiles.innerHTML = tiles.renderedMarkup = markup;
   }
 
   // Redrawn only on a change; ⋯ (project-more.mjs) and the focus stay.
@@ -477,10 +479,8 @@ export function createProjectPage() {
     if (focused) head.querySelector('[' + focused + ']')?.focus({ preventScroll: true });
   }
 
-  // On « To review » (all projects), one heading per project run: « Name · N », then Open project ›.
   const reviewList = el('reviewQueue');
   const watcher = new MutationObserver(group);
-  // The band hides only when nothing of this project would show in it (not while the queue is unknown).
   function band(project) {
     const busy = (key) => reviewCount(project) || contextHubReviewItems().some((item) => contextHubProjectForItem(item)?.projectKey === key)
       || (state.contextHub?.workingDrafts || []).some((draft) => draft.projectKey === key) || !el('reviewFlowPanel')?.hidden;
@@ -490,36 +490,35 @@ export function createProjectPage() {
   function group() {
     if (!reviewList || reviewQueueRedrawHeld()) return;
     watcher.disconnect();
-    for (const node of reviewList.querySelectorAll(':scope > .pp-group')) node.remove();
+    const old = new Set(reviewList.querySelectorAll(':scope > .pp-group'));
     const project = currentProject();
     band(project);
     if (!project) {
-      const all = contextHubReviewItems();
-      const items = new Map(all.map((item) => [item.id, item]));
-      const order = new Map(contextHubPrioritizedProjects(state.contextHub?.projects || []).map((item, index) => [item.projectKey, index]));
-      const rank = (owner) => owner ? order.get(owner.projectKey) ?? order.size : order.size + 1;
-      // One group per project, in project order (N2); rows keep their order inside a group.
-      const rows = [...reviewList.querySelectorAll(':scope > [data-context-room-review-entry]')]
-        .map((row, index) => ({ row, index, owner: contextHubProjectForItem(items.get(row.dataset.contextRoomReviewEntry)) }))
-        .sort((left, right) => rank(left.owner) - rank(right.owner) || left.index - right.index);
-      const anchor = rows[0] && document.createComment('');
-      rows[0]?.row.before(anchor);
-      for (const { row } of rows) anchor.before(row);
-      anchor?.remove();
-      // The count is the project's whole review, not the rows shown (the list stops at 80).
-      rows.forEach(({ row, owner }, index) => {
-        if (!owner || owner.projectKey === rows[index - 1]?.owner?.projectKey) return;
-        const header = document.createElement('div');
-        header.className = 'pp-group';
-        header.dataset.ppGroup = owner.projectKey;
-        header.innerHTML = '<strong>' + escapeHtml(owner.title || owner.id) + ' · ' + reviewCount(owner) + '</strong><button class="secondary" type="button">Open project ›</button>';
-        header.addEventListener('click', (event) => {
-          event.stopPropagation();
-          void openGlobalProjectExplorer(owner).catch((error) => setStatus(error.message));
-        });
-        row.before(header);
-      });
+      // Rows arrive in flow order. Reuse headings without detaching focused rows.
+      const items = new Map((state.visibleReviewRows || []).map((item) => [item.id, item]));
+      let previous;
+      for (const row of reviewList.querySelectorAll(':scope > [data-context-room-review-entry]')) {
+        const owner = contextHubProjectForItem(items.get(row.dataset.contextRoomReviewEntry));
+        if (!owner || owner.projectKey === previous) continue;
+        previous = owner.projectKey;
+        let header = row.previousElementSibling;
+        if (header?.dataset.ppGroup !== owner.projectKey) {
+          header = document.createElement('div');
+          header.className = 'pp-group';
+          header.dataset.ppGroup = owner.projectKey;
+          header.innerHTML = '<strong></strong><button class="secondary" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-folder"></use></svg>Open project ›</button>';
+          header.addEventListener('click', (event) => {
+            event.stopPropagation();
+            const target = state.contextHub.projects.find((p) => p.projectKey === header.dataset.ppGroup);
+            if (target) void openGlobalProjectExplorer(target).catch((error) => setStatus(error.message));
+          });
+          row.before(header);
+        }
+        old.delete(header);
+        header.firstChild.textContent = (owner.title || owner.id) + ' · ' + reviewCount(owner);
+      }
     }
+    for (const node of old) node.remove();
     // Lot I: a checkout name once per group.
     let last;
     for (const row of reviewList.querySelectorAll(':scope > *')) {
@@ -534,7 +533,10 @@ export function createProjectPage() {
     const project = currentProject();
     if (!project) return;
     if (event.target.closest('[data-pp-home]')) void returnToGlobalContextHubHome().catch((error) => setStatus(error.message));
-    else if (event.target.closest('[data-pp-queue]')) queue?.scrollIntoView({ block: 'start' });
+    else if (event.target.closest('[data-pp-queue]')) {
+      queue?.scrollIntoView({ block: 'start' });
+      el('reviewQueueHeading')?.focus({ preventScroll: true });
+    }
     else if (event.target.closest('[data-pp-agents]')) {
       if (state.projectAgentsOpen) closeAgents();
       else openAgents(project);

@@ -821,7 +821,24 @@ test("@layout compact controls keep 40px targets and the graph list reflows at 3
   await page.locator("#compactTargetProbe").evaluate((node) => node.remove());
   await page.evaluate(() => showGraphPage({ scope: "global", pushHistory: false }));
   await expect(page.locator("#graphPage")).toBeVisible();
+  const filters = page.locator("#graphFiltersToggle");
+  await expect(page.locator("#graphLayerAccepted")).toBeHidden();
+  await filters.click();
+  const sizes = await page.locator(".graph-filterbar label").evaluateAll((labels) => labels.map((label) => {
+    const { width, height } = label.getBoundingClientRect();
+    return height >= 44 && label.scrollWidth <= width + 1;
+  }));
+  expect(sizes.length).toBeGreaterThan(5);
+  expect(sizes.every(Boolean)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(filters).toBeFocused();
+  await expect(page.locator("#graphLayerAccepted")).toBeHidden();
   await page.locator("#graphListToggle").click();
+  const firstNode = page.locator("#graphAccessibleList [data-graph-list-node]").first();
+  await firstNode.click();
+  await expect(page.locator("#graphClose")).toBeFocused();
+  await page.locator("#graphClose").click();
+  await expect(firstNode).toBeFocused();
   const graphGeometry = await page.evaluate(() => {
     const list = document.querySelector("#graphAccessibleList");
     if (!list) throw new Error("The graph accessible list is unavailable");

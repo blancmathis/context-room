@@ -66,6 +66,49 @@ test("@daily the project page lists the docs first, folds To review to five rows
   }
 });
 
+test("@daily a large project pages every review, and Select visible follows the page and the fold", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    for (let i = 0; i < 80; i++) fs.writeFileSync(path.join(hub.notes.folder, "docs", "entry-" + i + ".md"), "# Entry " + i + "\n");
+    await openNotes(page, hub);
+    const rows = page.locator("#reviewQueue > [data-context-room-review-entry]");
+    const visible = () => rows.evaluateAll((entries) => entries.map((entry) => entry.dataset.contextRoomReviewEntry));
+    const selectable = () => page.evaluate(() => contextRoomVisibleSelectableReviews().map((item) => item.id));
+    const pager = page.locator("#contextRoomReviewLimit");
+    await expect(pager).toContainText("Show first 80 of 84", { timeout: 30_000 });
+    expect(await selectable()).toEqual(await visible());
+    await page.evaluate(() => toggleContextRoomReviewSelection(contextRoomVisibleSelectableReviews()[0]));
+    const actions = page.locator("#contextRoomReviewSelection");
+    const select = actions.locator("[data-context-room-select-visible]");
+    await select.focus();
+    await page.evaluate(() => renderContextRoomGlobalReviewQueue());
+    await expect(select).toBeFocused();
+    await select.click();
+    await expect(actions).toContainText("5 selected");
+    await pager.getByRole("button").click();
+    await expect(rows).toHaveCount(80);
+    await expect(rows.nth(5).locator("button")).toBeFocused();
+    const first = await visible();
+    expect(await selectable()).toEqual(first);
+    await pager.getByRole("button", { name: "Next" }).click();
+    await expect(pager).toContainText("81–84 of 84");
+    await expect(actions).toContainText("5 outside this view");
+    await expect(rows).toHaveCount(4);
+    await expect(rows.first().locator("button")).toBeFocused();
+    expect(new Set([...first, ...await visible()]).size).toBe(84);
+    expect(await selectable()).toEqual(await visible());
+    await pager.getByRole("button", { name: "Previous" }).click();
+    await expect(rows).toHaveCount(80);
+    expect(await visible()).toEqual(first);
+    await actions.locator("[data-context-room-clear-selection]").click();
+    await expect(actions).toBeHidden();
+    await page.locator("[data-pp-home]").click();
+    await expect(pager).toContainText("1–80 of 85");
+    await pager.getByRole("button", { name: "Next" }).click();
+    await expect(page.locator("#reviewQueue .pp-group strong")).toHaveText(["Field Notes · 84", "Old Trial · 1"]);
+  } finally { await hub.close(); }
+});
+
 for (const [width, gutter] of [[1440, 20], [390, 12]]) {
   test("@layout at " + width + " px every block of the project page and of the home page starts on one gutter of " + gutter + " px", async ({ page }) => {
     const hub = await lotHub();

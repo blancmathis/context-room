@@ -31,6 +31,10 @@ test('accepted HTML runs on demand in an isolated view and rechecks the version 
     await expect(demo.locator('#checks')).toHaveText('isolated offline');
     await demo.getByRole('button').click();
     await expect(demo.locator('output')).toHaveText('200');
+    // A report arriving after the reader must preserve the sandbox and its state.
+    await page.evaluate(() => renderAfterBackgroundReportPayload());
+    await expect(dialog).toBeVisible();
+    await expect(demo.locator('output')).toHaveText('200');
     await expect(preview.locator('output')).toHaveText('100');
     await dialog.getByRole('button', { name: 'Restart' }).click();
     await expect(demo.locator('output')).toHaveText('100');

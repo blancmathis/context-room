@@ -44,6 +44,7 @@ export async function openLocalDraftEditor({ item, api, onChange }) {
     if (busy) return;
     history.push(editor.value);
     editor.value = value; lastValue = value; lastEdit = 0;
+    findBar?.changed();
     if (selection) editor.setSelectionRange(selection.start, selection.end);
     buttons();
   };
@@ -51,12 +52,12 @@ export async function openLocalDraftEditor({ item, api, onChange }) {
     if (!editor || busy) return;
     const value = direction === 'redo' ? history.redo(editor.value) : history.undo(editor.value);
     if (value === null) return;
-    editor.value = value; lastValue = value; lastEdit = 0; buttons(); editor.focus();
+    editor.value = value; lastValue = value; lastEdit = 0; buttons(); editor.focus(); findBar?.changed();
   };
   const recordInput = () => {
     const now = Date.now();
     if (now - lastEdit > 1000) history.push(lastValue);
-    lastEdit = now; lastValue = editor.value; buttons();
+    lastEdit = now; lastValue = editor.value; buttons(); findBar?.changed();
   };
   const openFind = () => { if (editor && findBar) findBar.open({ caret: editor.selectionStart, selectedText: editor.value.slice(editor.selectionStart, editor.selectionEnd) }); };
   undoButton.addEventListener('click', () => step('undo'));
@@ -95,6 +96,7 @@ export async function openLocalDraftEditor({ item, api, onChange }) {
         editor = element('textarea'); editor.value = original; savedText = editor.value; editor.spellcheck = false;
         editor.setAttribute('aria-label', `Working content: ${selected}`); lastValue = savedText; lastEdit = 0; editor.addEventListener('input', recordInput);
         editor.addEventListener('keydown', event => {
+          if (event.isComposing) return;
           const mod = event.metaKey || event.ctrlKey; const key = event.key.toLowerCase();
           if (!mod || event.altKey) return;
           if (key === 'f' && !event.shiftKey) { event.preventDefault(); openFind(); }

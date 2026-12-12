@@ -183,7 +183,10 @@ export function createFindBar({ getText, select, apply, onClose = () => {} }) {
   let foldedCache = { text: null, folded: "" };
   let caretAt = 0;
 
+  let timer = 0;
+  const cancel = () => { clearTimeout(timer); timer = 0; };
   const run = () => {
+    cancel();
     const text = getText();
     cacheText = text;
     const exact = exactInput.checked;
@@ -211,8 +214,13 @@ export function createFindBar({ getText, select, apply, onClose = () => {} }) {
     current = keep && result.starts.length ? Math.min(current, result.starts.length - 1) : -1;
     show();
   };
+  // Enter or a click can beat the debounce. Never use offsets for a previous query.
+  const sync = () => {
+    if (timer) refresh();
+    else if (cacheText !== getText()) refresh({ keep: true });
+  };
   const next = (step) => {
-    if (cacheText !== getText()) refresh({ keep: true });
+    sync();
     if (current < 0) {
       const caret = caretAt;
       const found = step > 0 ? result.starts.findIndex((start) => start >= caret) : result.starts.findLastIndex((start) => start < caret);
@@ -220,7 +228,7 @@ export function createFindBar({ getText, select, apply, onClose = () => {} }) {
     } else goto(current + step);
   };
   const replaceOne = () => {
-    if (cacheText !== getText()) refresh({ keep: true });
+    sync();
     if (current < 0) next(1);
     if (current < 0) return;
     const text = getText();
@@ -234,6 +242,7 @@ export function createFindBar({ getText, select, apply, onClose = () => {} }) {
     if (result.starts.length) goto(found < 0 ? 0 : found); else show();
   };
   const replaceEverything = () => {
+    sync();
     if (!queryInput.value) return;
     const text = getText();
     const done = replaceAllText(text, queryInput.value, replacementInput.value, { exact: exactInput.checked });
@@ -245,17 +254,20 @@ export function createFindBar({ getText, select, apply, onClose = () => {} }) {
     count.textContent = "Replaced " + formatCount(done.count) + (done.count === 1 ? " match" : " matches");
   };
 
-  let timer = 0;
-  queryInput.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => refresh(), 120); });
+  const changed = () => {
+    if (bar.hidden) return;
+    cancel();
+    timer = setTimeout(refresh, 120);
+  };
+  queryInput.addEventListener("input", changed);
   exactInput.addEventListener("change", () => refresh());
   queryInput.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter") return;
+    if (event.key !== "Enter" || event.isComposing) return;
     event.preventDefault();
-    clearTimeout(timer);
     next(event.shiftKey ? -1 : 1);
   });
-  replacementInput.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); replaceOne(); } });
-  bar.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); api.close(); } });
+  replacementInput.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); replaceOne(); } });
+  bar.addEventListener("keydown", (event) => { if (event.key === "Escape" && !event.isComposing) { event.preventDefault(); event.stopPropagation(); api.close(); } });
   bar.querySelector("[data-find-previous]").addEventListener("click", () => next(-1));
   bar.querySelector("[data-find-next]").addEventListener("click", () => next(1));
   bar.querySelector("[data-find-replace]").addEventListener("click", replaceOne);
@@ -273,7 +285,8 @@ export function createFindBar({ getText, select, apply, onClose = () => {} }) {
       queryInput.focus();
       queryInput.select();
     },
-    close() { bar.hidden = true; onClose(); },
+    changed,
+    close() { cancel(); bar.hidden = true; onClose(); },
     get isOpen() { return !bar.hidden; },
     get values() { return { query: queryInput.value, replacement: replacementInput.value, exact: exactInput.checked }; },
     set values(next) { queryInput.value = next.query ?? ""; replacementInput.value = next.replacement ?? ""; exactInput.checked = Boolean(next.exact); },

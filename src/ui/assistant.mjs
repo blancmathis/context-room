@@ -122,6 +122,14 @@ async function buildConversation({ api, scopeKey, source, parent = document.body
   const retainedHistory = createRetainedHistory({ api }), linkedRecordings = createLinkedRecordings({ api }), macTasks = createMacTasks({ api });
   historyRow.append(macTasks.toggle); heading.insertBefore(macTasks.showCurrent, minimize);
   panel.append(heading, original, audioStatus, boundary, ...(conversation.source.kind === 'notebook' ? [] : [sheet.section]), historyRow, macTasks.section, retainedHistory.section, linkedRecordings.section, messages, modelRow, form, status, infoBox, errorBox); parent.append(panel);
+  // The keyboard can resize an already focused conversation, after the browser
+  // has scrolled for the tap. The field’s scroll margins reserve the controls.
+  const composerSize = new ResizeObserver(() => {
+    if (document.activeElement === input && matchMedia('(pointer: coarse)').matches) {
+      input.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    }
+  });
+  composerSize.observe(panel);
   const clientId = crypto.randomUUID();
   let closed = false, current = conversation, pollBusy = false, lease = null, renewTimer = null, recording = null, speaker = null,
     audioContext = null, audioGeneration = 0, modelPending = false, catalogLoaded = false, fastDropped = false, rendered = '', sendRequest = null, sending = false, retainedRecording = null, recordingRequest = null, audioBusy = false, audioReading = false, changingConversation = false, draftWrites = Promise.resolve(), nativeRecordings = [], voice = null, voiceClosing = false, initializing = true, historyCursor = null, historyLoading = false;
@@ -191,7 +199,7 @@ async function buildConversation({ api, scopeKey, source, parent = document.body
     run(self.onState({ conversationId: current.id, scopeKey, source: current.source, progress: current.progress, closed,
       busy: activeStatuses.has(current.operation?.status), audioActive: Boolean(recording) || audioBusy || audioReading || Boolean(voice), hasDraft: Boolean(input.value.trim() || retainedRecording), ...extra }));
   }, async dispose() {
-    if (closed) return; await preview.dispose().catch(fail); await endVoice(); await saveDraft(); await releaseAudio(); closed = true; linkedRecordings.dispose(); self.notifyState(); clearInterval(timer); panel.remove(); if (active === self) active = null;
+    if (closed) return; await preview.dispose().catch(fail); await endVoice(); await saveDraft(); await releaseAudio(); closed = true; composerSize.disconnect(); linkedRecordings.dispose(); self.notifyState(); clearInterval(timer); panel.remove(); if (active === self) active = null;
   } }; active = self;
   const preview = new LiveSourcePreview({ api, identity: () => ({ conversationId: current.id, clientId }),
     capture: async () => {

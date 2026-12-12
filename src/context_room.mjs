@@ -6977,7 +6977,7 @@ function withGitIndexStateScope(root, fn) {
 // Plain cases only: no conflict and the index equal to HEAD. The staged blob
 // equals HEAD there, so the match never reads the file content.
 function plainGitIndexStatesForReviewPaths(root, relPaths) {
-  const paths = [...new Set(relPaths.map((relPath) => normalizeRelPath(relPath)).filter(Boolean))];
+  const paths = [...new Set(relPaths.map(normalizeRelPath).filter((file) => file && !path.isAbsolute(file)))];
   const states = new Map();
   for (let start = 0; start < paths.length; start += GIT_INDEX_BATCH_CHUNK) {
     const batch = gitIndexStatesForReviewPaths(root, paths.slice(start, start + GIT_INDEX_BATCH_CHUNK), null, { readContent: false });
@@ -11763,6 +11763,9 @@ function flushCurrentReviewPersist(root, entries) {
 }
 
 function currentReviewFor(root, reviews, relPath, content, resourceState = "present", resourceVersion = null, globalReviewLedger = null, { persist = true } = {}) {
+  // An ancestor outside both the project and HOME has no project-relative or
+  // ~/ review key. Keep it pending. Its absolute name cannot go to this Git index.
+  if (path.isAbsolute(relPath)) return null;
   const review = reviews[relPath] || null;
   const contentHash = hashContent(content);
   const reviewHash = reviewContentHash(content);

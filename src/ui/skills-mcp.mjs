@@ -15,6 +15,8 @@ const CSS = `
 .sm-note,.sm-empty{margin:0;color:var(--muted);font-size:13px}
 .sm-level{border-top:1px solid var(--line)}
 .sm-level summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:10px 0;cursor:pointer}
+.sm-level summary::before{content:'▸'}
+.sm-level[open] summary::before{content:'▾'}
 .sm-level summary span{color:var(--muted);font-size:13px}
 .sm-level .sm-empty{padding-bottom:10px}
 .sm-list{display:grid;margin:0 0 8px;padding:0;list-style:none}
@@ -141,7 +143,8 @@ export function createSkillsMcp(anchor, openFile, onClose) {
         return;
       }
       if (opening) window.requestAnimationFrame(() => {
-        section.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        if (section.hidden || id !== key) return;
+        section.scrollIntoView({ block: 'start', behavior: 'instant' });
         section.focus({ preventScroll: true });
       });
       if (id === key) return;
@@ -150,7 +153,11 @@ export function createSkillsMcp(anchor, openFile, onClose) {
       render();
       api('/api/context-hub/project-tools?projectId=' + encodeURIComponent(id))
         .then((value) => { if (key === id) data = value; }, (error) => { if (key === id) data = { error: error.message }; })
-        .finally(() => { if (key === id) render(); });
+        .finally(() => {
+          if (key !== id) return;
+          render();
+          if (opening && document.activeElement === section) section.scrollIntoView({ block: 'start', behavior: 'instant' });
+        });
     },
   };
 }

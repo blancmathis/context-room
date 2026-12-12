@@ -52,12 +52,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       --danger-fg: var(--danger);
       --on-accent: #091315;
       --shadow: 0 16px 42px rgba(0, 0, 0, 0.28);
-      --body-glow-1: rgba(103, 198, 211, 0.12);
-      --body-glow-2: rgba(226, 184, 102, 0.08);
-      --body-glow-3: rgba(103, 198, 211, 0.08);
-      --body-glow-4: rgba(114, 211, 154, 0.06);
-      --star-dot: rgba(237, 242, 240, 0.28);
-      --star-opacity: 0.08;
       --surface-wash: rgba(13, 18, 20, 0.44);
       --surface-sidebar: rgba(14, 19, 21, 0.96);
       --surface-floating: rgba(22, 28, 30, 0.98);
@@ -113,10 +107,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       --danger: #f48771;
       --good-fg: #72a65e;
       --shadow: 0 24px 80px rgba(0,0,0,0.46);
-      --body-glow-1: rgba(86,156,214,0.16);
-      --body-glow-2: rgba(78,201,176,0.12);
-      --body-glow-3: rgba(86,156,214,0.10);
-      --body-glow-4: rgba(197,134,192,0.10);
       --surface-wash: rgba(30,30,30,0.48);
       --surface-sidebar: rgba(30,30,30,0.82);
       --surface-floating: rgba(37,37,38,0.98);
@@ -155,10 +145,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       --good: #7ee787;
       --danger: #ff7b72;
       --shadow: 0 24px 80px rgba(0,0,0,0.48);
-      --body-glow-1: rgba(121,192,255,0.15);
-      --body-glow-2: rgba(210,168,255,0.12);
-      --body-glow-3: rgba(121,192,255,0.10);
-      --body-glow-4: rgba(126,231,135,0.08);
       --surface-wash: rgba(13,17,23,0.52);
       --surface-sidebar: rgba(13,17,23,0.84);
       --surface-floating: rgba(22,27,34,0.98);
@@ -198,10 +184,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       --danger: #ff5555;
       --danger-fg: #ff8a80;
       --shadow: 0 24px 80px rgba(0,0,0,0.42);
-      --body-glow-1: rgba(255,121,198,0.16);
-      --body-glow-2: rgba(189,147,249,0.16);
-      --body-glow-3: rgba(139,233,253,0.10);
-      --body-glow-4: rgba(80,250,123,0.08);
       --surface-wash: rgba(40,42,54,0.52);
       --surface-sidebar: rgba(40,42,54,0.84);
       --surface-floating: rgba(52,55,70,0.98);
@@ -243,10 +225,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       --good-fg: #a4b50b;
       --danger-fg: #f57b72;
       --shadow: 0 24px 80px rgba(0,0,0,0.42);
-      --body-glow-1: rgba(38,139,210,0.14);
-      --body-glow-2: rgba(42,161,152,0.12);
-      --body-glow-3: rgba(181,137,0,0.08);
-      --body-glow-4: rgba(133,153,0,0.08);
       --surface-wash: rgba(0,43,54,0.50);
       --surface-sidebar: rgba(0,43,54,0.86);
       --surface-floating: rgba(7,54,66,0.98);
@@ -286,12 +264,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       --danger: #cf222e;
       --on-accent: #ffffff;
       --shadow: 0 24px 70px rgba(31,35,40,0.16);
-      --body-glow-1: rgba(5,80,174,0.13);
-      --body-glow-2: rgba(130,80,223,0.11);
-      --body-glow-3: rgba(5,80,174,0.08);
-      --body-glow-4: rgba(17,99,41,0.07);
-      --star-dot: rgba(36,41,47,0.26);
-      --star-opacity: 0.10;
       --surface-wash: rgba(255,255,255,0.58);
       --surface-sidebar: rgba(255,255,255,0.86);
       --surface-floating: rgba(255,255,255,0.98);
@@ -385,11 +357,11 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .global-project-row-menu { position: absolute; top: 0; right: 0; bottom: 0; width: 44px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; }
     .global-project-row-menu:hover, .global-project-row-menu:focus-visible, .global-project-notes-row:hover { background: var(--surface-card-hover); color: var(--text); }
     .global-project-notes-row { min-height: 44px; padding: 0 10px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--text-soft); cursor: pointer; font-size: var(--fs); font-weight: 650; text-align: left; }
-    .hub-home-action kbd { margin-left: 4px; font-size: var(--fs); color: var(--muted); }
+    .hub-home-action kbd { margin-left: 4px; font-size: var(--fs); color: var(--label-strong); }
     /* Hub home shortcuts sit in the top bar, on the home only, except "Go to" (every view); "New note" shows on a touch screen only (Go to › New note on a keyboard). */
     #cr-main:not(:has(#home:not([hidden]))) .hub-home-action:not([data-context-hub-project-goto]) { display: none; }
     @media not all and (any-pointer: coarse) { [data-notebook-space-new] { display: none !important; } }
-    @media (max-width: 639px) { .hub-home-action kbd, .workspace-dock [data-notebook-space-new] { display: none; } }
+    @media (max-width: 639px) { .hub-home-action kbd { display: none; } }
     @media (max-width: 980px) { #cr-main:not(:has(#home:not([hidden]))) .hub-home-action kbd { display: none; } }
     @media (pointer: coarse) { .hub-home-action kbd { display: none; } }
     /* One project list on screen: the Explorer carries it while it is open. */
@@ -449,7 +421,12 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .docs-map-link code { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs); text-overflow: ellipsis; white-space: nowrap; }
     .docs-map-summary, .docs-map-note { margin: 0; padding: 0 10px; color: var(--muted); font-size: var(--fs); line-height: 1.45; }
     .docs-map-note { padding: 4px 10px 8px; }
-    @media (max-width: 639px) { .context-hub-home-project > .context-hub-home-project-main { flex-basis: 100%; } .context-hub-home-project > .context-hub-home-project-destinations { margin-left: 0; } }
+    @media (max-width: 639px) {
+      .context-hub-home-project { padding: 10px 6px; gap: 8px; }
+      .context-hub-home-project > .context-hub-home-project-main { flex-basis: 55%; }
+      .context-hub-home-project > .context-hub-home-project-destinations { width: 100%; }
+      .context-hub-home-project-destination { flex: 1 auto; }
+    }
     .global-project-folder-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .explorer-document-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; margin: 0 0 8px; padding: 2px; border-radius: 7px; background: var(--surface-card); }
     .explorer-document-tab { min-height: 28px; padding: 4px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; font-size: var(--fs); font-weight: 650; }
@@ -652,9 +629,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .docqa-panel h2 { margin: 0; font-size: 18px; letter-spacing: -0.03em; }
     .docqa-panel .muted { color: var(--muted); font-size: var(--fs); }
     .review-summary { display: flex; gap: var(--space-3); align-items: stretch; flex-wrap: wrap; }
-    .review-summary-item { min-width: 118px; border: 1px solid color-mix(in srgb, var(--line) 88%, transparent); border-radius: 16px; background: var(--surface-card); padding: 10px 12px; }
-    .review-summary-item strong { display: block; font-size: 24px; line-height: 1; }
-    .review-summary-item span { display: block; color: var(--muted); font-size: var(--fs); text-transform: uppercase; letter-spacing: 0.1em; margin-top: 6px; }
+    .review-summary-item strong { line-height: 1; }
     .review-list { display: grid; gap: 8px; padding: 12px; max-height: clamp(220px, 34vh, 360px); overflow: auto; overscroll-behavior-y: auto; scrollbar-gutter: stable; }
     .review-list.batch-open { max-height: min(58vh, 560px); }
     .review-item { border: 1px solid color-mix(in srgb, var(--line) 88%, transparent); border-radius: 16px; background: var(--surface-card); color: var(--text); text-align: left; cursor: pointer; }
@@ -833,11 +808,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .settings-search-result-meta { color: var(--accent); font-size: var(--fs); font-weight: 850; text-transform: uppercase; }
     .settings-search-empty { padding: 16px; color: var(--muted); font-size: var(--fs); text-align: center; }
     .settings-shell { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-    .settings-tabs { z-index: 10; border-bottom: 1px solid var(--line); background: var(--surface-floating); }
-    .settings-tab { border: 0; border-right: 1px solid var(--line); border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); text-align: left; cursor: pointer; }
-    .settings-tab:last-child { border-right: 0; }
-    .settings-tab:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 7%, transparent); }
-    .settings-tab[aria-selected="true"] { color: var(--label-strong); border-bottom-color: var(--accent); background: color-mix(in srgb, var(--accent) 11%, transparent); }
+    .settings-tab { cursor: pointer; text-align: left; }
     .settings-footer[hidden] { display: none; }
     .settings-back { display: block; margin: 0 0 6px; }
     .settings-tab strong { min-width: 0; font-size: var(--fs); line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -853,7 +824,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .settings-section-head { border-bottom: 1px solid color-mix(in srgb, var(--line) 84%, transparent); background: color-mix(in srgb, var(--surface-floating-soft) 58%, transparent); }
     .settings-section-title { display: grid; gap: var(--space-2); min-width: 0; }
     .settings-section-title h3 { margin: 0; color: var(--label-strong); font-size: 16px; line-height: 1.2; letter-spacing: 0; }
-    .settings-kicker, .settings-title { color: var(--accent); font-size: var(--fs); font-weight: 900; text-transform: uppercase; letter-spacing: 0.12em; }
     .settings-section-copy { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
     .settings-section-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
     .settings-pill { border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); border-radius: 999px; padding: var(--space-2) var(--space-3); color: var(--label-strong); background: color-mix(in srgb, var(--accent) 9%, transparent); font-size: var(--fs); font-weight: 850; line-height: 1; white-space: nowrap; }
@@ -1215,6 +1185,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .md-pipe { color: var(--file-marker); }
     :is(#docReader, #docHighlighter) .markdown-line:not(.md-cursor, .table) :is(.md-sign, :not(.list) > .markdown-marker) { display: none; }
     .md-sign { color: var(--file-marker); }
+    .file-panel:has([data-doc-review-banner]) #docReader .markdown-line .markdown-source-link .md-sign { display: inline; color: inherit; }
     :is(#docReader, .markdown-view) strong { font-size: inherit; font-weight: 700; letter-spacing: normal; text-transform: none; }
     :is(#docReader, #docHighlighter) em { font-style: italic; font-synthesis: style; }
     .markdown-image { display: block; max-width: 100%; }
@@ -1737,13 +1708,14 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .context-hub-project-picker-status kbd { padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--muted); font: var(--fs)/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; }
     .context-hub-project-picker-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); padding: 6px; background: var(--surface-sidebar); }
     .context-hub-project-picker-option { width: 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 14px; padding: 11px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--text); cursor: pointer; text-align: left; }
-    .context-hub-project-picker-option:hover,
-    .context-hub-project-picker-option[data-active="true"] { background: var(--surface-card-hover); }
+    .context-hub-project-picker-option:hover { background: var(--native-hover); }
+    .context-hub-project-picker-option[data-active="true"] { background: var(--native-selection); outline: 2px solid var(--native-focus); outline-offset: -2px; }
+    .context-hub-project-picker-option-location[title] { direction: rtl; text-align: left; }
     .context-hub-project-picker-option[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 10%, var(--surface-card-hover)); }
     .context-hub-project-picker-option:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 62%, transparent); outline-offset: -2px; }
     .context-hub-project-picker-option-main { min-width: 0; }
     .context-hub-project-picker-option-title { min-width: 0; display: flex; align-items: center; gap: 7px; }
-    .context-hub-project-picker-option-title strong { min-width: 0; overflow: hidden; font-size: var(--fs); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+    .context-hub-project-picker-option-title strong { min-width: 0; overflow: hidden; font-size: 14px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
     .context-hub-project-picker-group { display: grid; gap: 2px; }
     .context-hub-project-picker-group + .context-hub-project-picker-group, .context-hub-project-picker-group + .context-hub-project-picker-option { margin-top: 8px; }
     .context-hub-project-picker-group-label { padding: 6px 12px 2px; color: var(--muted); font-size: var(--fs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
@@ -1853,6 +1825,8 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .review-item.context-hub-review-row .review-file > .review-title + .review-path { margin-left: 8px; }
     .review-item.context-hub-review-row .review-path { min-width: 0; margin: 0; }
     .review-item.context-hub-review-row .context-room-review-row-state { flex: none; margin-left: auto; }
+    .context-room-review-row-state .ui-icon { color: var(--muted); }
+    .review-item:hover .context-room-review-row-state .ui-icon { color: var(--accent-fg); }
     #reviewQueue .context-hub-review-project[data-source=local] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .context-hub-review-project { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs); font-weight: 720; text-overflow: ellipsis; white-space: nowrap; }
     .review-item.context-hub-review-row .review-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1949,7 +1923,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .proposal-review-copy { min-width: 0; }
     .proposal-review-copy h2 { margin: 0; color: var(--text); font-size: clamp(24px, 3vw, 36px); line-height: 1.08; letter-spacing: -0.03em !important; }
     .proposal-review-copy p { max-width: 72ch; margin: 9px 0 0; color: var(--text-soft); font-size: 13px; line-height: 1.55; }
-    .proposal-review-progress { position: relative; width: min(248px, 34vw); min-height: 64px; flex: 0 0 min(248px, 34vw); display: grid; align-content: start; justify-items: end; gap: 3px; box-sizing: border-box; padding: 3px 20px 0 0; color: var(--muted); font-size: var(--fs); }
+    .proposal-review-progress { position: relative; width: min(248px, 34vw); min-height: 64px; flex: 0 0 min(248px, 34vw); display: grid; align-content: start; justify-items: end; gap: 3px; box-sizing: border-box; padding: 3px 20px 0 0; color: var(--muted); font-size: var(--fs); line-height: 1.35; }
     .proposal-review-progress strong { color: var(--text); font-size: 22px; line-height: 1; letter-spacing: -0.025em; }
     .proposal-review-progress > .context-room-proposal-opening-indicator { position: absolute; top: 8px; right: 0; }
     .proposal-review-meta { color: var(--muted); font-size: var(--fs); line-height: 1.35; }
@@ -2008,7 +1982,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .proposal-review-file[data-reviewed="true"] .proposal-review-file-state { color: var(--good-fg); }
     .proposal-review-empty { padding: 28px 18px; color: var(--muted); font-size: var(--fs); line-height: 1.5; text-align: center; }
     @media (max-width: 639px) {
-      .proposal-review-progress { width: 100%; max-width: none; min-height: 44px; flex-basis: auto; justify-items: start; }
+      .proposal-review-progress { width: 100%; max-width: none; flex-basis: auto; justify-items: start; }
     }
     .context-room-mode-warning { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 18px; padding: 11px 14px; border-bottom: 1px solid color-mix(in srgb, var(--accent-2) 28%, var(--line)); background: color-mix(in srgb, var(--accent-2) 7%, var(--panel)); }
     .context-room-mode-warning-copy { min-width: 0; }
@@ -2177,6 +2151,10 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       .context-room-proposal-content { grid-template-columns: auto minmax(0, 1fr); padding-right: 12px; }
       .context-room-proposal-state { grid-column: 2; padding-top: 0; }
       .context-hub-project-picker-modal { padding: 8px; place-items: end center; }
+      #contextHubProjectPicker { align-items: start; padding-top: max(12px, env(safe-area-inset-top)); }
+      #contextHubProjectPicker .context-hub-project-picker-head { padding-block: 4px; align-items: center; }
+      #contextHubProjectPicker .context-hub-project-picker-title p { display: none; }
+      #contextHubProjectPickerSearch { min-height: 44px; font-size: 16px; }
       .context-hub-project-picker-dialog { width: 100%; max-height: min(86dvh, 760px); border-radius: 14px 14px 10px 10px; }
       .context-hub-project-picker-head { padding: 15px 14px 11px; }
       .context-hub-project-picker-search-wrap { padding: 0 14px 11px; }
@@ -2208,11 +2186,9 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .docqa-panel header { align-items: center; }
     .docqa-panel h2 { font-size: 15px; }
     #reviewQueueHeading { white-space: nowrap; }
-    .review-summary { gap: 14px; flex-wrap: nowrap; }
-    .review-summary-item { flex: none; min-width: 0; border: 0; border-radius: 0; background: transparent; padding: 0; display: flex; align-items: baseline; gap: 5px; }
-    .review-summary-item strong { font-size: 18px; color: var(--accent); }
+    .review-summary { flex-wrap: nowrap; }
+    .review-summary-item { flex: none; min-width: 0; }
     .review-summary-item:first-child strong { color: var(--accent-fg); }
-    .review-summary-item span { margin: 0; font-size: var(--fs); text-transform: none; color: var(--muted); }
     .review-list { gap: 0; padding: 0; max-height: min(34vh, 300px); }
     .review-item { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
     .review-deletion-batch { border-top: 0; border-right: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: color-mix(in srgb, var(--danger) 4%, transparent); }
@@ -2288,7 +2264,15 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     @media (max-width: 1279px) {
       .file-header-copy { flex: 0 0 auto; }
       .file-actions, .external-review-actions { justify-content: flex-start; width: 100%; }
-      .external-change-stats { margin-right: auto; }
+      .file-panel .file-actions { position: relative; }
+      .file-panel .file-menu { position: static; }
+      .file-panel .file-menu .file-menu-list { right: 0; left: auto; max-height: 45dvh; overflow: auto; }
+      .file-panel .external-review-actions { gap: 2px; }
+      .external-review-actions .file-action { padding-inline: 4px; }
+      .external-review-actions:has([data-next-review]) .external-change-stats { flex: 1 0 calc(100% - 110px); }
+      .external-review-actions:not(:has([data-next-review])) [data-external-review-jump] { width: 56px; padding: 2px; white-space: normal; line-height: 1.15; }
+      .external-change-stats { margin-right: auto; gap: 3px; }
+      .external-change-stats span { padding-inline: 4px; }
     }
     @media (max-width: 980px) {
       .shared-proposal-workspace,
@@ -2344,7 +2328,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       --native-radius-group: 8px;
       --native-radius-dialog: 10px;
       --native-titlebar-height: 46px;
-      --fs: 12px;
+      --fs: 13px;
       --native-row-height: 40px;
       --workbench-gutter: var(--space-5);
       --workbench-gutter-compact: var(--space-3);
@@ -2698,6 +2682,13 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       transition: background 130ms ease, color 130ms ease, opacity 130ms ease;
     }
     .workspace-dock > .dock-button { flex: 0 0 auto; }
+    #settingsButton svg, .workspace-dock [data-notebook-space-new] svg { display: none; }
+    .workspace-dock [data-context-hub-project-goto] { display: inline-flex; align-items: center; gap: 7px; background: var(--native-hover); }
+    .workspace-dock [data-context-hub-project-goto]:hover { background: var(--native-selection); color: var(--accent-fg); }
+    @media (min-width: 981px) {
+      main:has(#home:not([hidden])) [data-context-hub-project-goto] { min-width: 21ch; margin-left: 6px; border: 1px solid var(--line); }
+      .hub-home-action kbd { margin-left: auto; }
+    }
     #proposalDockAccept:not([hidden]) {
       position: static;
     }
@@ -2771,7 +2762,8 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       border-bottom: 1px solid var(--line);
       background: var(--panel-strong);
     }
-    .docqa-panel h2, .proposal-review-head h2, .settings-page-header h2 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+    .docqa-panel h2, .proposal-review-head h2, .settings-page-header h2 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+    #home:not(:has(#projectPageHead:not([hidden]))) #reviewQueueHeading, .settings-page-header h2 { font-size: 21px; letter-spacing: -.025em; }
     .muted { color: var(--muted); font-size: var(--fs); }
     .review-summary { gap: 12px; }
     .review-summary-item { display: flex; align-items: baseline; gap: 4px; padding: 0; border: 0; background: transparent; }
@@ -2797,6 +2789,9 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .context-room-review-toolbar .context-hub-review-filter > span { line-height: 1; }
     .context-hub-project-trigger, .context-hub-review-filter select { min-height: 32px; border: 1px solid var(--control-line); border-radius: var(--native-radius-control); background: var(--panel); color: var(--text); }
     .review-list { max-height: min(52vh, 520px); padding: 0; gap: 0; overflow: auto; }
+    @media (min-width: 981px) {
+      #home:not(:has(#projectPageHead:not([hidden]))) #reviewQueue { max-height: max(240px, calc(100dvh - 232px)); }
+    }
     .review-all-clear, .context-health-clear {
       min-height: 88px;
       display: grid;
@@ -2837,7 +2832,10 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .context-attention-row strong { font-size: var(--fs); font-weight: 600; }
     .context-attention-row small { color: var(--muted); font-size: var(--fs); }
     .context-attention-kind { color: var(--accent); font-size: var(--fs); font-weight: 650; text-transform: uppercase; letter-spacing: .04em; }
-    .review-title { font-size: 13px; font-weight: 600; }
+    .review-title { font-size: 14px; font-weight: 600; }
+    #contextRoomReviewLimit:not([hidden]) { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; font-variant-numeric: tabular-nums; }
+    #contextRoomReviewLimit button { color: var(--accent-fg); border: 1px solid var(--line); }
+    .review-queue-tools > summary:hover { background: var(--native-hover); color: var(--text); }
     .review-path { margin-top: 2px; color: var(--muted); font-size: var(--fs); }
     .chip, .review-item .chip, .context-room-source-badge, .settings-scope, .settings-pill {
       border: 0;
@@ -2924,7 +2922,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .settings-page .settings-card { max-width: none; height: 100%; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
     .settings-page .settings-card > .settings-page-header { display: flex; align-items: center; justify-content: space-between; gap: var(--workbench-gutter); padding: 16px var(--workbench-gutter); }
     .settings-search { position: relative; width: min(420px, 42vw); margin-left: auto; }
-    .settings-search input { width: 100%; min-height: 40px; padding: 8px 40px 8px var(--workbench-gutter-compact); }
+    .settings-search input { width: 100%; min-height: 44px; padding: 8px 40px 8px var(--workbench-gutter-compact); }
     .settings-search-icon { position: absolute; top: 50%; right: var(--workbench-gutter-compact); width: 16px; height: 16px; }
     .settings-panel { min-height: 0; display: grid; padding: 0; overflow: hidden; }
     .settings-shell { min-width: 0; height: 100%; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; border: 0; border-radius: 0; background: transparent; overflow: hidden; }
@@ -2959,7 +2957,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       color: var(--text-soft);
     }
     .settings-tab:hover { background: var(--native-hover); color: var(--text); }
-    .settings-tab[aria-selected="true"] { border-bottom-color: var(--accent); background: transparent; color: var(--text); }
+    .settings-tab[aria-selected="true"] { border-bottom-color: var(--accent); background: var(--native-selection); color: var(--label-strong); }
     .settings-tab strong { font-size: var(--fs); font-weight: 600; }
     .settings-tab small { padding: 2px 4px; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text-soft); font-size: var(--fs); }
     .settings-tab[aria-selected="true"] small { color: var(--text); }
@@ -3132,9 +3130,10 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .graph-toolbar-controls input, .graph-toolbar-controls select { height: 32px; min-width: 104px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); }
     .graph-toolbar-controls input { width: min(28vw, 280px); padding: 0 10px; }
     .graph-filterbar { min-height: 38px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; padding: 6px var(--workbench-gutter); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; }
-    .graph-filterbar label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    #graphFiltersToggle { display: none; }
+    .graph-filterbar label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
     .graph-filterbar input { accent-color: var(--accent); }
-    .graph-compact-filter select { height: 28px; max-width: 112px; padding: 0 24px 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); font-size: var(--fs); }
+    .graph-compact-filter select { height: 28px; max-width: 128px; padding: 0 24px 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); font-size: var(--fs); }
     .graph-filter-separator { width: 1px; height: 18px; background: var(--line); }
     .graph-workbench { position: relative; min-height: 0; height: auto; display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
     .graph-canvas-wrap { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: color-mix(in srgb, var(--bg) 96%, var(--surface)); }
@@ -3161,9 +3160,13 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .graph-list-row:hover, .graph-list-row:focus-visible { background: var(--surface-hover); }
     .graph-list-row small { color: var(--muted); }
     .graph-node-state { color: var(--muted); font-size: var(--fs); text-transform: capitalize; }
-    .graph-workbench.list-mode { display: block; overflow: auto; }
-    .graph-workbench.list-mode .graph-canvas-wrap, .graph-workbench.list-mode .graph-inspector { display: none; }
-    .graph-workbench.list-mode .graph-accessible-list { display: block !important; }
+    .graph-workbench.list-mode:has([data-empty="true"]) { grid-template-columns: 1fr; }
+    .list-mode .graph-canvas-wrap, .list-mode .graph-inspector[data-empty="true"] { display: none; }
+    .list-mode .graph-accessible-list { grid-area: 1 / 1; }
+    .graph-list-row > span:first-child { overflow-wrap: anywhere; }
+    .graph-list-row strong { display: block; }
+    .graph-inspector-body > button { float: right; }
+    .graph-inspector-body { overflow-wrap: anywhere; }
     @media (max-width: 1279px) {
       .review-workspace { grid-template-columns: 1fr; }
       .diff-panel { border-right: 0; border-bottom: 1px solid var(--file-line); }
@@ -3237,11 +3240,19 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
         transform: translateX(0);
         pointer-events: auto;
       }
-      .workspace-dock { height: var(--native-titlebar-height); padding-right: var(--workbench-gutter-compact); }
+      .workspace-dock { height: auto; min-height: var(--native-titlebar-height); padding-block: 2px; padding-right: var(--workbench-gutter-compact); flex-wrap: wrap; }
+      #settingsButton, .workspace-dock [data-notebook-space-new], #cr-main [data-context-hub-project-goto] {
+        display: inline-flex; align-items: center; justify-content: center; min-width: 44px; margin: 0; font-size: 0; gap: 0;
+      }
+      #settingsButton svg, .workspace-dock [data-notebook-space-new] svg { display: block; width: 19px; height: 19px; }
+      .workspace-dock [data-context-hub-project-goto] { margin-left: auto; }
+      #home:not(:has(#projectPageHead:not([hidden]))) #reviewQueuePanel > header { flex-flow: row wrap; align-items: center; justify-content: space-between; }
+      .workspace-dock .dock-button { padding-inline: 6px; }
       .workspace-title { display: none; }
-      .dock-status { flex: 0 1 88px; min-width: 0; max-width: 88px; margin-inline: 2px; font-size: var(--fs); }
-      .context-room-brand { min-width: max-content; min-height: 40px; padding-inline: 7px; }
-      .workspace-dock > .dock-button { min-height: 40px; }
+      .dock-status { flex: 1 0 100%; max-width: 100%; white-space: normal; overflow-wrap: anywhere; max-height: 4.8em; overflow: auto; padding-block: 4px; margin: 0; }
+      #status[data-quiet], #status[data-redundant] { display: none; }
+      .context-room-brand { min-width: max-content; min-height: 44px; padding-inline: 2px; gap: 5px; }
+      .workspace-dock > .dock-button { min-height: 44px; }
       #graphLocal.dock-button { min-width: 40px; }
       #back.dock-button, #forward.dock-button { display: none; }
       #graphLocal span { display: none; }
@@ -3343,7 +3354,14 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       .doc-content { font-size: 15px; }
       .shared-proposal-workspace-head { grid-template-columns: minmax(0,1fr) auto; padding-inline: var(--workbench-gutter-compact); }
       .graph-toolbar { padding: 10px var(--workbench-gutter-compact); }
-      .graph-filterbar { gap: 8px; padding-inline: var(--workbench-gutter-compact); overflow-x: auto; flex-wrap: nowrap; }
+      .graph-filterbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; padding-inline: var(--workbench-gutter-compact); max-height: 40dvh; overflow: auto; font-size: var(--fs); }
+      #graphFiltersToggle { display: flex; grid-column: 1 / -1; align-items: center; justify-content: space-between; min-height: 44px; }
+      #graphFiltersToggle::after { content: "▾"; }
+      #graphFiltersToggle[aria-expanded="false"]::after { content: "▸"; }
+      #graphFiltersToggle[aria-expanded="false"] ~ *, .graph-filter-separator { display: none; }
+      .graph-compact-filter { grid-column: 1 / -1; justify-content: space-between; }
+      .graph-compact-filter select { width: 60%; max-width: none; }
+      .graph-filterbar input { width: 18px; height: 18px; }
       .review-list { max-height: none; overflow: visible; scrollbar-gutter: auto; }
       .review-item.context-hub-review-row { flex-wrap: wrap; row-gap: 2px; }
       .review-item.context-hub-review-row > .context-hub-review-project { order: 3; flex-basis: 100%; max-width: none; }
@@ -3352,8 +3370,11 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       .graph-list-row > span:first-child { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
       .graph-list-row > small { grid-column: 1; grid-row: 2; min-width: 0; overflow-wrap: anywhere; }
       .graph-list-row > .graph-node-state { grid-column: 2; grid-row: 2; justify-self: end; }
-      .graph-toolbar-controls label:not(.graph-search) { flex: 1 1 100px; }
-      .graph-toolbar-controls select { width: 100%; }
+      .graph-toolbar-controls { gap: 4px; }
+      .graph-toolbar-controls label:not(.graph-search) { flex: 1 1 76px; min-width: 0; }
+      .graph-toolbar-controls #graphDepthField { flex: 0 0 46px; }
+      .graph-toolbar-controls select { min-width: 0; width: 100%; }
+      .graph-toolbar-controls .file-action { padding-inline: 5px; }
       .graph-inspector { width: 100vw; }
     }
     html[data-context-room-runtime-profile="hosted-hub"] .app > aside,
@@ -3568,12 +3589,14 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     body:not(.app-booting):not(.app-recovery) .boot-screen { display: none; }
     @keyframes bootSpin { to { transform: rotate(360deg); } }
     /* Touch targets: 44px on coarse pointers and drawer-size screens. */
-    @media (pointer: coarse) { :root { --fs: 13px; } .global-project-tree-entry, .workspace-title button, [data-context-hub-project-goto], .workspace-dock > .dock-button, .workspace-dock .dock-button, .context-room-brand, .explorer-document-tab, input.search, .global-project-row, .global-project-row-menu, :is(.doc-toc, .review-history-panel, .review-risk-notice) summary, .doc-toc a, .mermaid-document button, .quiet-button, .file-action, .context-hub-review-filter select, .settings-search input, .settings-page :is(button, select, input:not([type=checkbox], [type=radio])) { min-height: 44px; } .workspace-dock .dock-button { min-width: 44px; } .file-actions .file-action { min-width: 44px; min-height: 44px; } }
+    @media (pointer: coarse) { .context-hub-project-picker-search, .global-project-tree-entry, .workspace-title button, [data-context-hub-project-goto], .workspace-dock > .dock-button, .workspace-dock .dock-button, .context-room-brand, .explorer-document-tab, input.search, .global-project-row, .global-project-row-menu, :is(.doc-toc, .review-history-panel, .review-risk-notice) summary, .doc-toc a, .mermaid-document button, .quiet-button, .file-action, .context-hub-review-filter select, .settings-search input, .settings-page :is(button, select, input:not([type=checkbox], [type=radio])) { min-height: 44px; } .workspace-dock .dock-button { min-width: 44px; } .file-actions .file-action { min-width: 44px; min-height: 44px; } }
     /* Coarse pointer first: the drawer contract test slices from the last drawer-width media block. The 44px Explorer button sits at top: 1px in the 46px dock. */
     @media (pointer: coarse), (max-width: 980px) {
       .explorer-open, .sidebar-toggle, .graph-open, .selection-action, .global-explorer-back,
       .context-hub-project-picker-close { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
-      .global-explorer-mode, .global-project-watch-filter, .watch-filter, .graph-filterbar label, #graphRefresh,
+      .graph-page :is(input[type=search], select, button), .graph-filterbar label,
+      .settings-search input[type=search], .context-hub-home-project-destination, .review-queue-tools > summary,
+      .global-explorer-mode, .global-project-watch-filter, .watch-filter,
       .project-priority-actions button, .settings-concept-help-button,
       [data-context-room-mode-prompt],
       .context-room-mode-warning button[data-context-room-mode-prompt] { min-width: 44px; min-height: 44px; }
@@ -3584,6 +3607,9 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
 <body class="app-booting">
   <a id="skipToMain" href="#cr-main" style="position:fixed;left:8px;top:-64px;z-index:99;padding:10px;background:var(--surface);color:var(--text)">Skip to content</a>
   <svg class="ui-icon-sprite" aria-hidden="true">
+    <symbol id="cr-icon-settings" viewBox="0 0 20 20"><path d="M2 6h3m5 0h8M2 14h8m5 0h3"></path><circle cx="7.5" cy="6" r="2.5"></circle><circle cx="12.5" cy="14" r="2.5"></circle></symbol>
+    <symbol id="cr-icon-write" viewBox="0 0 20 20"><path d="M9 3H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5M7 13l1-4 7-7a2 2 0 0 1 3 3l-7 7-4 1Zm7-10 3 3"></path></symbol>
+    <symbol id="cr-icon-folder" viewBox="0 0 20 20"><path d="M2 5a1.5 1.5 0 0 1 1.5-1.5H8L10 6h6.5A1.5 1.5 0 0 1 18 7.5V15a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 15Z"></path></symbol>
     <symbol id="cr-icon-sidebar" viewBox="0 0 20 20"><rect x="2.5" y="3" width="15" height="14" rx="2.5"></rect><path d="M7 3v14"></path></symbol>
     <symbol id="cr-icon-close" viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"></path></symbol>
     <symbol id="cr-icon-left" viewBox="0 0 20 20"><path d="M12.5 4.5L7 10l5.5 5.5"></path></symbol>
@@ -3647,9 +3673,9 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
         <div class="workspace-dock" role="toolbar" aria-label="Workspace navigation">
           <button id="proposalDockAccept" class="dock-button primary" type="button" hidden>Accept proposal</button>
           <button id="brandHome" class="context-room-brand" type="button" title="Home" aria-label="Home"><span class="context-room-brand-mark" aria-hidden="true"></span><strong>Context Room</strong></button>
-          <button id="settingsButton" class="dock-button workspace-switch" type="button" title="Open settings">Settings</button>
-          <button class="dock-button hub-home-action" type="button" data-context-hub-project-goto title="Go to project, file or text (⌘K)" hidden>Go to… <kbd>⌘K</kbd></button>
-          <button class="dock-button hub-home-action" type="button" data-notebook-space-new title="Draw a note that belongs to no project yet" hidden>New note</button>
+          <button id="settingsButton" class="dock-button workspace-switch" type="button" title="Open settings" aria-label="Settings"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-settings"></use></svg>Settings</button>
+          <button class="dock-button hub-home-action" type="button" data-context-hub-project-goto aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k" title="Go to project, file or text (⌘K)" hidden><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-search"></use></svg> Go to… <kbd>⌘K</kbd></button>
+          <button class="dock-button hub-home-action" type="button" data-notebook-space-new title="Draw a note that belongs to no project yet" aria-label="New note" hidden><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-write"></use></svg>New note</button>
           <button id="proposalDockBack" class="dock-button proposal-dock-back" type="button" hidden>← Proposal</button>
           <button id="back" class="dock-button" type="button" title="Previous file" aria-label="Previous file"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-left"></use></svg></button>
           <button id="forward" class="dock-button" type="button" title="Next file" aria-label="Next file"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-right"></use></svg></button>
@@ -3805,7 +3831,8 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
               <button id="graphListToggle" class="file-action" type="button" aria-pressed="false">List</button>
             </div>
           </header>
-          <div class="graph-filterbar" aria-label="Graph filters">
+          <div class="graph-filterbar" role="group" aria-label="Graph filters">
+            <button type="button" class="file-action" id="graphFiltersToggle" aria-expanded="false">Filters</button>
             <label><input id="graphLayerAccepted" type="checkbox" checked /> Accepted</label>
             <label><input id="graphLayerUnverified" type="checkbox" /> Unverified</label>
             <label><input id="graphLayerTarget" type="checkbox" /> Targets</label>
@@ -3976,7 +4003,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
         <button class="context-hub-project-picker-close" type="button" data-context-hub-project-picker-close aria-label="Close project picker">×</button>
       </header>
       <div class="context-hub-project-picker-search-wrap">
-        <input id="contextHubProjectPickerSearch" class="context-hub-project-picker-search" type="search" placeholder="Search by name, path or shared project…" autocomplete="off" aria-label="Search projects" aria-controls="contextHubProjectPickerList" />
+        <input id="contextHubProjectPickerSearch" class="context-hub-project-picker-search" type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" placeholder="Search by name, path or shared project…" autocomplete="off" aria-label="Search projects" aria-controls="contextHubProjectPickerList" />
         <div class="context-hub-project-picker-status"><span id="contextHubProjectPickerStatus" aria-live="polite"></span><span><kbd>↑</kbd> <kbd>↓</kbd> navigate · <kbd>↵</kbd> select</span></div>
       </div>
       <div id="contextHubProjectPickerList" class="context-hub-project-picker-list" role="listbox" aria-label="Projects"></div>
@@ -7713,7 +7740,7 @@ function saveReviewFlow() {
 }
 
 function reviewFlowCandidates() {
-  return contextHubHomeReviewItems("", "active")
+  return orderGlobalReviewsLast(contextHubHomeReviewItems("", "active"))
     .filter((item) => item.type === "local" && item.localReview?.path && !isDeletedReviewQueueItem(item.localReview));
 }
 
@@ -8544,11 +8571,20 @@ async function showTrustCurrentVersionsDialog(...args) {
   return (await projectMore()).showTrustCurrentVersionsDialog(...args);
 }
 
+// The compact endpoint pages whole projects and proposals. If there are more,
+// use one complete snapshot so a refresh cannot mix cursors from two revisions.
+async function readHubReviewQueue(read) {
+  const page = await read("/api/context-hub/review-queue?limit=80");
+  if (page.nextCursor == null) return page;
+  const full = await read("/api/context-hub");
+  return { ...full, total: full.items.length, nextCursor: null };
+}
+
 // Only the queue and its counts: no Git rescan and no Shared sync, unlike the full Hub refresh.
 async function reloadContextHubReviewQueueOnly() {
   try {
     const ticket = beginContextHubSnapshotRequest();
-    const reviews = sanitizeHostedHubCatalog(await api("/api/context-hub/review-queue?limit=80"));
+    const reviews = sanitizeHostedHubCatalog(await readHubReviewQueue(api));
     const current = state.contextHub || {};
     const queue = {
       ...current,
@@ -8812,9 +8848,9 @@ function contextHubProjectPickerChoices() {
   const open = state.contextHubProjectPickerPurpose === "open";
   // "New note" is an action of "Go to": a keyboard-only way to draw a note outside a project.
   const actions = open && IS_GLOBAL_CONTEXT_ROOM && !IS_HOSTED_HUB && "new note".includes(needle) ? [{ gotoKind: "action", name: "New note" }] : [];
-  const docs = gotoDocumentChoices();
-  // An exact file name ("runbook" or "runbook.md") goes before the projects.
-  const exact = docs.some((item) => item.gotoKind === "file" && [item.name, item.name.replace(/\.[^.]+$/, "")].some((name) => searchFold(name) === needle));
+  // Rank before trimming: an exact file can be outside the current project.
+  const docs = gotoDocumentChoices(needle);
+  const exact = docs[0]?.exact;
   return {
     projects,
     choices: !open ? (needle ? projects : [null, ...projects]) : needle ? (exact ? [...docs, ...projects, ...actions] : [...projects, ...actions, ...docs]) : [...gotoRecentChoices(), ...projects, ...actions],
@@ -8852,16 +8888,17 @@ const GOTO_MIN_QUERY = 2;
 
 // "Go to" lists documents after the projects: files (name match), then text (content match).
 // The selected project comes first; a group shows 8 rows and a "Show more" row.
-function gotoDocumentChoices() {
+function gotoDocumentChoices(needle) {
   if (state.contextHubProjectPickerPurpose !== "open" || !state.contextHubProjectPickerQuery.trim() || IS_HOSTED_HUB) return [];
   const goto = state.gotoSearch;
   // Lists from an older query are never shown or acted on.
   if (goto.query !== state.contextHubProjectPickerQuery.trim()) return [];
   const currentKey = state.globalExplorerProjectKey || state.sharedProposalProject || "";
-  const ordered = (items) => [...items.keys()].sort((left, right) =>
-    Number(items[right].projectKey === currentKey) - Number(items[left].projectKey === currentKey) || left - right).map((index) => items[index]);
+  const rank = (item) => Number(item.projectKey === currentKey) + 2 * Number(item.exact);
   const group = (items, kind, showAll) => {
-    const list = ordered(items).map((item) => ({ ...item, gotoKind: kind }));
+    const list = items.map((item) => ({ ...item, gotoKind: kind,
+      exact: kind === "file" && [item.name, item.name.replace(/\.[^.]+$/, "")].some((name) => searchFold(name) === needle),
+    })).sort((a, b) => rank(b) - rank(a));
     if (showAll || list.length <= GOTO_GROUP_LIMIT) return list;
     return [...list.slice(0, GOTO_GROUP_LIMIT), { gotoKind: "more", moreFor: kind, hidden: list.length - GOTO_GROUP_LIMIT }];
   };
@@ -8885,7 +8922,7 @@ function renderGotoPickerOption(item, index, active) {
   }
   const detail = item.gotoKind === "text"
     ? '<span class="context-hub-project-picker-option-location goto-snippet">' + gotoSnippetMarkup(item) + '</span>'
-    : '<span class="context-hub-project-picker-option-location" title="' + escapeHtml(item.path) + '">' + escapeHtml(item.path) + '</span>';
+    : '<span class="context-hub-project-picker-option-location" title="' + escapeHtml(item.path) + '"><bdi dir="ltr">' + escapeHtml(item.path) + '</bdi></span>';
   return '<button ' + id + ' data-goto-kind="' + item.gotoKind + '"><span class="context-hub-project-picker-option-main"><span class="context-hub-project-picker-option-title"><strong>' + escapeHtml(item.name) + '</strong>'
     + (item.gotoKind === "text" ? '<span class="goto-path">' + escapeHtml(item.path) + '</span>' : "") + '</span>' + detail + '</span>'
     + '<span class="context-hub-project-picker-option-meta">' + escapeHtml(item.projectTitle || "") + '</span></button>';
@@ -8909,12 +8946,16 @@ function scheduleGotoSearch(retry = 0) {
   if (!retry) { goto.showAllFiles = false; goto.showAllText = false; goto.attempts = 0; goto.exhausted = false; }
   const query = state.contextHubProjectPickerQuery.trim();
   // A queued Enter belongs to one query: a keystroke that leaves the trimmed query unchanged keeps it.
-  if (!retry && goto.pendingEnterQuery !== query) goto.pendingEnter = false;
+  if (!retry && goto.pendingEnterQuery !== query) {
+    goto.pendingEnter = false;
+    goto.pendingEnterQuery = "";
+    goto.navigated = false;
+  }
   if (state.contextHubProjectPickerPurpose !== "open" || IS_HOSTED_HUB || query.length < GOTO_MIN_QUERY) {
     goto.seq += 1;
     goto.files = [];
     goto.text = [];
-    goto.loading = false;
+    goto.loading = goto.failed = goto.truncated = false;
     goto.query = "";
     goto.pendingEnter = false;
     return;
@@ -8927,21 +8968,27 @@ function scheduleGotoSearch(retry = 0) {
     let failedNow = false;
     try {
       const result = await api("/api/context-hub/document-search?scope=all&limit=40&query=" + encodeURIComponent(query));
-      if (seq !== goto.seq || !state.contextHubProjectPickerOpen) return;
+      if (goto !== state.gotoSearch || seq !== goto.seq || !state.contextHubProjectPickerOpen) return;
+      const chosen = goto.navigated && contextHubProjectPickerChoices().choices[state.contextHubProjectPickerIndex];
       goto.files = Array.isArray(result.files) ? result.files : [];
       goto.text = Array.isArray(result.text) ? result.text : [];
+      goto.query = query;
+      if (chosen) {
+        const index = contextHubProjectPickerChoices().choices.findIndex((item) => item === chosen
+          || item.gotoKind && item.gotoKind === chosen.gotoKind && item.projectId === chosen.projectId && item.path === chosen.path && item.moreFor === chosen.moreFor);
+        if (index >= 0) state.contextHubProjectPickerIndex = index;
+      }
       goto.failed = Boolean(result.failed);
       goto.truncated = Boolean(result.truncated);
       building = Boolean(result.building);
       failedNow = goto.failed;
     } catch {
       failedNow = true;
-      if (seq !== goto.seq) return;
+      if (goto !== state.gotoSearch || seq !== goto.seq) return;
       goto.files = [];
       goto.text = [];
       goto.failed = true;
     }
-    goto.query = query;
     const wantsRetry = building || failedNow;
     const mayRetry = wantsRetry && goto.attempts < GOTO_RETRY_BUDGET;
     goto.exhausted = wantsRetry && !mayRetry;
@@ -8956,8 +9003,8 @@ function scheduleGotoSearch(retry = 0) {
     renderContextHubProjectPicker();
     if (!building && goto.pendingEnter) {
       goto.pendingEnter = false;
-      const first = contextHubProjectPickerChoices().choices.findIndex((item) => item?.gotoKind === "file" || item?.gotoKind === "text");
-      if (first >= 0) activateContextHubProjectPickerIndex(first);
+      const first = contextHubProjectPickerChoices().choices[0];
+      if (first && !failedNow) activateContextHubProjectPickerIndex(0);
     }
   }, retry ? 0 : 150);
 }
@@ -8974,23 +9021,20 @@ async function openGotoDocument(item) {
     || (state.contextHub?.projects || []).flatMap((entry) => entry.worktrees || []).find((entry) => entry?.id === item.projectId);
   if (!project) { setStatus("That project is no longer registered."); return; }
   await openContextHubProject(item.projectId, { filePath: item.path, pushHistory: true });
-  if (item.gotoKind === "text") revealGotoMatch(item.path, item.term || "");
+  if (item.gotoKind === "text") revealGotoMatch(item);
 }
 
 // Best effort: select the first occurrence in the opened reader. Gives up quietly after about 3 seconds.
-function revealGotoMatch(filePath, term, attempt = 0) {
-  const needle = searchFold(term);
-  if (!needle || attempt > 20) return;
-  const body = state.page === "file" && state.selected === filePath ? document.querySelector(".doc-reader-body") : null;
-  if (!body) {
-    window.setTimeout(() => revealGotoMatch(filePath, term, attempt + 1), 150);
-    return;
-  }
-  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+function revealGotoMatch(item, attempt = 0) {
+  const needle = searchFold(item.term);
+  if (!needle || state.contextHubProjectPickerOpen || state.page !== "file" ||
+      state.activeProjectLocationId !== item.projectId || state.selected !== item.path) return;
+  const body = document.querySelector(".doc-reader-body, .external-review-doc.review-rendered");
+  const walker = body && document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  for (let node = walker?.nextNode(); node; node = walker.nextNode()) {
     const folded = searchFold(node.nodeValue);
     const at = folded.indexOf(needle);
-    if (at < 0) continue;
+    if (at < 0 || node.parentElement.closest("button, del, .del:not(.intraline-merged)") || !node.parentElement.getClientRects().length) continue;
     const aligned = folded.length === node.nodeValue.length;
     const range = document.createRange();
     range.setStart(node, aligned ? at : 0);
@@ -9001,7 +9045,7 @@ function revealGotoMatch(filePath, term, attempt = 0) {
     node.parentElement?.scrollIntoView({ block: "center" });
     return;
   }
-  if (attempt < 20) window.setTimeout(() => revealGotoMatch(filePath, term, attempt + 1), 150);
+  if (attempt < 20) window.setTimeout(() => revealGotoMatch(item, attempt + 1), 150);
 }
 
 function activateContextHubProjectPickerIndex(index) {
@@ -9046,7 +9090,7 @@ function renderContextHubProjectPicker() {
   const openPurpose = state.contextHubProjectPickerPurpose === "open";
   const gotoCount = choices.filter((item) => item?.gotoKind === "file" || item?.gotoKind === "text").length;
   status.textContent = state.contextHubProjectPickerQuery.trim()
-    ? projects.length + (projects.length === 1 ? " project" : " projects") + (openPurpose && gotoCount ? ", " + gotoCount + (gotoCount === 1 ? " doc" : " docs") : "") + (openPurpose && state.gotoSearch.loading ? " · Searching…" : openPurpose && state.gotoSearch.failed ? " · Search unavailable" : openPurpose && state.gotoSearch.exhausted ? " · Gave up, type again to retry" : openPurpose && state.gotoSearch.truncated ? " · Partial results" : "")
+    ? projects.length + (projects.length === 1 ? " project" : " projects") + (openPurpose && gotoCount ? ", " + gotoCount + (gotoCount === 1 ? " doc" : " docs") : "") + (openPurpose && state.gotoSearch.loading ? " · Searching…" : openPurpose && state.gotoSearch.failed ? " · Search unavailable" : openPurpose && state.gotoSearch.exhausted ? " · Search incomplete. Type to retry." : openPurpose && state.gotoSearch.truncated ? " · Partial results" : "")
     : totalProjects + " project" + (totalProjects === 1 ? "" : "s");
   list.setAttribute("aria-label", openPurpose ? "Results" : "Projects");
   const optionMarkup = choices.length
@@ -9070,7 +9114,7 @@ function renderContextHubProjectPicker() {
             : toReview ? toReview + " to review" : "",
         ].filter(Boolean).join(" · ") || "no pending review";
         return '<button id="contextHubProjectPickerOption-' + index + '" class="context-hub-project-picker-option" type="button" role="option" aria-selected="' + String(selected) + '" data-active="' + String(active) + '" data-context-hub-project-picker-choice="' + escapeHtml(project.projectKey) + '" data-context-hub-project-picker-index="' + index + '"' + (state.sharedContextBusy ? ' disabled' : '') + '>'
-          + '<span class="context-hub-project-picker-option-main"><span class="context-hub-project-picker-option-title"><strong>' + escapeHtml(project.title || project.id) + '</strong>' + contextHubProjectSourceBadges(project) + '</span><span class="context-hub-project-picker-option-location" title="' + escapeHtml(contextHubProjectPickerLocation(project)) + '">' + escapeHtml(contextHubProjectPickerLocation(project)) + '</span></span>'
+          + '<span class="context-hub-project-picker-option-main"><span class="context-hub-project-picker-option-title"><strong>' + escapeHtml(project.title || project.id) + '</strong>' + contextHubProjectSourceBadges(project) + '</span><span class="context-hub-project-picker-option-location" title="' + escapeHtml(contextHubProjectPickerLocation(project)) + '"><bdi dir="ltr">' + escapeHtml(contextHubProjectPickerLocation(project)) + '</bdi></span></span>'
           + '<span class="context-hub-project-picker-option-meta"' + (meta.length > 40 ? ' title="' + escapeHtml(meta) + '"' : "") + '>' + escapeHtml(meta) + (selected && !project.current ? ' · <span class="context-hub-project-picker-option-check">current</span>' : "") + '</span>'
           + '</button>';
       })
@@ -9085,9 +9129,16 @@ function renderContextHubProjectPicker() {
         }, [])
         .map((group) => '<div class="context-hub-project-picker-group" role="group" aria-label="' + gotoGroupLabel(group.kind) + '"><div class="context-hub-project-picker-group-label" aria-hidden="true">' + gotoGroupLabel(group.kind) + '</div>' + group.items.join("") + '</div>').join("")
     : null;
-  list.innerHTML = optionMarkup
+  const loading = openPurpose && state.gotoSearch.loading;
+  list.setAttribute("aria-busy", String(Boolean(loading)));
+  const markup = optionMarkup
     ? (grouped ?? optionMarkup.join(""))
-    : '<div class="context-hub-project-picker-empty"><strong>' + (openPurpose && state.contextHubProjectPickerQuery.trim().length >= GOTO_MIN_QUERY && !state.gotoSearch.loading ? (state.gotoSearch.failed ? "Document search is unavailable." : "Nothing found.") : "No project found.") + '</strong><br />' + (openPurpose ? (state.gotoSearch.failed ? "Projects still match by name. Type again in a few seconds." : "Try a project, a file name or a word from a file.") : "Try a name, folder path, or shared project ID.") + '</div>';
+    : loading ? '<div class="context-hub-project-picker-empty" role="status">Finding files and text…</div>'
+    : '<div class="context-hub-project-picker-empty"><strong>' + (openPurpose && state.contextHubProjectPickerQuery.trim().length >= GOTO_MIN_QUERY ? (state.gotoSearch.failed ? "Document search is unavailable." : "Nothing found.") : "No project found.") + '</strong><br />' + (openPurpose ? (state.gotoSearch.failed ? "Projects still match by name. Type again in a few seconds." : state.contextHubProjectPickerQuery.trim().length < GOTO_MIN_QUERY ? "Type at least two characters to search documents." : "Try a project, a file name or a word from a file.") : "Try a name, folder path, or shared project ID.") + '</div>';
+  if (list.renderedMarkup !== markup) {
+    list.innerHTML = list.renderedMarkup = markup;
+    for (const option of list.querySelectorAll('[role="option"]')) option.tabIndex = -1;
+  }
   const activeId = choices.length ? "contextHubProjectPickerOption-" + state.contextHubProjectPickerIndex : "";
   if (activeId) search.setAttribute("aria-activedescendant", activeId);
   else search.removeAttribute("aria-activedescendant");
@@ -9099,6 +9150,7 @@ function isolateContextRoomModalBackground(activeModal = null) {
     document.querySelector(".app"),
     el("sharedProposalWorkspace"),
     el("contextHubProjectPicker"),
+    el("reviewFlowBar"),
     el("sharedSkillsWizard"),
   ].filter((node, index, all) => node && node !== activeModal && all.indexOf(node) === index);
   const previous = surfaces.map((node) => ({
@@ -9124,6 +9176,7 @@ function isolateContextRoomModalBackground(activeModal = null) {
 
 function openContextHubProjectPicker(trigger, { purpose = "filter", initialQuery = "" } = {}) {
   if (state.sharedContextBusy) return;
+  if (!state.contextHubProjectPickerOpen) state.pickerOpener = trigger || document.activeElement;
   state.contextHubProjectPickerOpen = true;
   state.contextHubProjectPickerPurpose = purpose === "open" ? "open" : "filter";
   const pickerTitle = el("contextHubProjectPickerTitle");
@@ -9149,6 +9202,7 @@ function openContextHubProjectPicker(trigger, { purpose = "filter", initialQuery
   state.contextHubProjectPickerIsolationRelease = isolateContextRoomModalBackground(el("contextHubProjectPicker"));
   window.requestAnimationFrame(() => {
     const search = el("contextHubProjectPickerSearch");
+    if (!state.contextHubProjectPickerOpen || search === document.activeElement) return;
     search?.focus();
     search?.select();
   });
@@ -9165,9 +9219,13 @@ function closeContextHubProjectPicker({ restoreFocus = true } = {}) {
   state.contextHubProjectPickerIsolationRelease?.();
   state.contextHubProjectPickerIsolationRelease = null;
   document.querySelectorAll("[data-context-hub-project-picker-trigger]").forEach((button) => button.setAttribute("aria-expanded", "false"));
-  if (restoreFocus && returnFocus) {
-    window.requestAnimationFrame(() => document.querySelector('[data-context-hub-project-picker-trigger="' + returnFocus + '"]')?.focus());
-  }
+  const opener = state.pickerOpener;
+  state.pickerOpener = null;
+  if (restoreFocus) window.requestAnimationFrame(() => {
+    if (state.contextHubProjectPickerOpen) return;
+    const fallback = returnFocus ? document.querySelector('[data-context-hub-project-picker-trigger="' + returnFocus + '"]') : document.querySelector("[data-context-hub-project-goto]");
+    (opener?.isConnected && opener !== document.body && opener.getClientRects().length ? opener : fallback)?.focus({ preventScroll: true });
+  });
 }
 
 function selectContextHubProjectPickerChoice(projectKey = "") {
@@ -9222,7 +9280,12 @@ function contextRoomReviewIsSelectable(item) {
 // T-c1 L6 (P2-17): on a project page, files outside the project (global skills, ~/…) come last, under « Global ».
 function isGlobalReviewItem(item) { return item.type === "local" && String(item.localFile || "").startsWith("~"); }
 function orderGlobalReviewsLast(items) {
-  return state.sharedProposalProject ? [...items].sort((a, b) => Number(isGlobalReviewItem(a)) - Number(isGlobalReviewItem(b))) : items;
+  if (state.sharedProposalProject) return [...items].sort((a, b) => Number(isGlobalReviewItem(a)) - Number(isGlobalReviewItem(b)));
+  if (!IS_GLOBAL_CONTEXT_ROOM || IS_HOSTED_HUB) return items;
+  // Group before paging. The same order drives Later and Previous in a review.
+  const ranks = new Map(contextHubPrioritizedProjects(state.contextHub?.projects || []).map((p, index) => [p.projectKey, index]));
+  const rank = (item) => ranks.get(item.type === "shared" ? contextHubProjectForItem(item)?.projectKey : item.projectKey) ?? ranks.size;
+  return [...items].sort((a, b) => rank(a) - rank(b));
 }
 
 function renderContextRoomReviewRow(item) {
@@ -9284,7 +9347,11 @@ function renderContextRoomReviewRow(item) {
   const reviewFile = reviewFolder
     ? '<span class="review-path">' + escapeHtml(reviewFolder) + '</span>' + reviewName
     : reviewName + (reviewTitle === reviewDescription ? "" : '<span class="review-path">' + escapeHtml(reviewDescription) + '</span>');
-  const localNeedsChanges = item.localReview?.reviewStatus === "needs_changes";
+  const detail = item.localReview;
+  const localLabel = detail?.reviewStatus === "needs_changes" ? "Needs changes"
+    : detail?.resourceState === "absent" ? "Deleted" : detail?.oldPath ? "Renamed"
+    : detail?.reviewReason === "added" ? "New file" : detail?.reviewReason === "changed" ? "Modified"
+    : detail?.reviewReason === "dependency-changed" ? "Dependency" : "To review";
   // Lot I: the checkout name only tells rows apart when the project has several checkouts.
   const worktreeLabel = (project?.worktrees || []).length > 1 ? item.localReview?.worktreeLabel || "" : "";
   const localSelectionAttributes = selectionMode
@@ -9293,7 +9360,8 @@ function renderContextRoomReviewRow(item) {
   return entryStart + '<button class="review-item context-hub-review-row' + active + '" type="button" data-context-room-review="' + escapeHtml(item.id) + '" data-review-lever="' + reviewFlowLever(item.localReview || { path: item.localFile }) + '" title="' + escapeHtml(reviewDescription) + '"' + localSelectionAttributes + (state.sharedContextBusy ? " disabled" : "") + '>'
     + '<span class="context-hub-review-project" data-source="local">' + escapeHtml(projectLabel) + '</span>' + (worktreeLabel ? '<span class="context-hub-worktree-label">' + escapeHtml(worktreeLabel) + '</span>' : '')
     + '<span class="review-file">' + reviewFile + '</span>'
-    + '<span class="context-room-review-row-state">' + staleBadge + snoozeBadge + '<span class="chip high">' + (localNeedsChanges ? "Needs changes" : "To review") + '</span></span>'
+    + '<span class="context-room-review-row-state">' + staleBadge + snoozeBadge
+    + (localLabel === "To review" ? '<span class="sr-only">To review</span><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-right"></use></svg>' : '<span class="chip high">' + localLabel + '</span>') + '</span>'
     + '</button></div>';
 }
 
@@ -9320,9 +9388,8 @@ function contextRoomSelectReview(item) {
 }
 
 function contextRoomVisibleSelectableReviews() {
-  return contextHubHomeReviewItems()
-    .slice(0, CONTEXT_HUB_HOME_REVIEW_LIMIT)
-    .filter(contextRoomReviewIsSelectable);
+  // Never apply “Select visible” to the next page, a folded row or a replacement revision.
+  return (state.visibleReviewRows || []).filter(contextRoomReviewIsSelectable);
 }
 
 function toggleContextRoomReviewSelection(item) {
@@ -9544,12 +9611,13 @@ function renderContextRoomReviewSelection(visibleReviews) {
   const selected = contextRoomSelectedReviewItems();
   if (!selected.length) {
     toolbar.hidden = true;
-    toolbar.innerHTML = "";
+    setReviewFlowMarkup(toolbar, "");
     return;
   }
   const proposals = selected.filter((item) => item.type === "shared").length;
   const localReviews = selected.length - proposals;
   const visibleSelectable = visibleReviews.filter(contextRoomReviewIsSelectable);
+  const outside = selected.length - visibleSelectable.filter((item) => state.contextRoomSelectedReviews.has(item.id)).length;
   const allVisibleSelected = visibleSelectable.length > 0
     && visibleSelectable.every((item) => state.contextRoomSelectedReviews.has(item.id));
   const disabled = state.contextRoomBulkBusy || state.sharedContextBusy ? " disabled" : "";
@@ -9557,10 +9625,11 @@ function renderContextRoomReviewSelection(visibleReviews) {
   const acceptable = selected.filter((item) => contextRoomReviewCanAccept(item) && !item.selectionStale);
   const rejectable = selected.filter((item) => contextRoomReviewCanReject(item) && !item.selectionStale);
   toolbar.hidden = false;
-  toolbar.innerHTML = '<div class="context-room-review-selection-copy" role="status" aria-live="polite" aria-atomic="true"><strong>' + selected.length + ' selected</strong><span>'
+  setReviewFlowMarkup(toolbar, '<div class="context-room-review-selection-copy" role="status" aria-live="polite" aria-atomic="true"><strong>' + selected.length + ' selected</strong><span>'
     + [
       proposals ? proposals + " proposal" + (proposals === 1 ? "" : "s") : "",
       localReviews ? localReviews + " local file" + (localReviews === 1 ? "" : "s") : "",
+      outside ? outside + " outside this view" : "",
       changed ? changed + " changed since selected" : "",
     ].filter(Boolean).join(" · ")
     + '</span></div><div class="context-room-review-selection-actions">'
@@ -9569,7 +9638,7 @@ function renderContextRoomReviewSelection(visibleReviews) {
     + '<button type="button" data-context-room-snooze-selected' + disabled + '>' + (state.contextRoomBulkBusy ? "Snoozing…" : "Snooze…") + '</button>'
     + (acceptable.length ? '<button class="primary" type="button" data-context-room-accept-selected' + disabled + '>' + (state.contextRoomBulkBusy ? "Accepting…" : "Accept " + acceptable.length) + '</button>' : "")
     + (rejectable.length ? '<button class="danger-action" type="button" data-context-room-reject-selected' + disabled + '>' + (state.contextRoomBulkBusy ? "Rejecting…" : "Reject " + rejectable.length) + '</button>' : "")
-    + '</div>' + contextRoomReviewResultMarkup();
+    + '</div>' + contextRoomReviewResultMarkup());
 }
 
 function contextRoomReviewResultMarkup() {
@@ -9883,10 +9952,16 @@ function renderContextRoomGlobalReviewQueue() {
         || !isDeletedReviewQueueItem(item.localReview || item)
       ))
     : reviews);
-  // On a project page the docs come first: « To review » shows 5 rows until « Show all N ».
-  if (state.reviewQueueShowAll !== state.sharedProposalProject) state.reviewQueueShowAll = "";
-  const foldedQueue = IS_GLOBAL_CONTEXT_ROOM && Boolean(state.sharedProposalProject) && !state.reviewQueueShowAll && renderedReviews.length > PROJECT_PAGE_REVIEW_ROWS;
-  const visibleReviews = renderedReviews.slice(0, foldedQueue ? PROJECT_PAGE_REVIEW_ROWS : CONTEXT_HUB_HOME_REVIEW_LIMIT);
+  // A project starts with five rows. Opening it never builds a thousand DOM nodes.
+  const scope = JSON.stringify([state.sharedProposalProject, state.contextHubSource]);
+  if (state.reviewWindow?.scope !== scope) state.reviewWindow = { scope, offset: 0, expanded: false };
+  const view = state.reviewWindow;
+  const size = CONTEXT_HUB_HOME_REVIEW_LIMIT;
+  const total = renderedReviews.length;
+  const foldedQueue = IS_GLOBAL_CONTEXT_ROOM && state.sharedProposalProject && !view.expanded && total > PROJECT_PAGE_REVIEW_ROWS;
+  const offset = view.offset = Math.min(view.offset, Math.max(0, Math.ceil(total / size) - 1) * size);
+  const visibleReviews = renderedReviews.slice(offset, offset + (foldedQueue ? PROJECT_PAGE_REVIEW_ROWS : size));
+  state.visibleReviewRows = visibleReviews;
   // T-c1 L4: on a project page, what waits in the other projects is not « still pending » here.
   const pageProject = IS_GLOBAL_CONTEXT_ROOM && state.sharedProposalProject ? { projectKey: state.sharedProposalProject } : null;
   const allPendingReviews = contextHubHomeReviewItems("", "all", { ignoreUserFilters: true }).filter((item) => !pageProject || contextHubItemMatchesProject(item, pageProject));
@@ -9972,12 +10047,18 @@ function renderContextRoomGlobalReviewQueue() {
         : "Review work is still pending. Clear the filters or refresh to show it.";
   const refreshedAt = state.contextHub?.freshness?.generatedAt || state.contextHub?.generatedAt || state.docqa?.generatedAt || "";
   const refreshedLabel = refreshedAt && !Number.isNaN(Date.parse(refreshedAt)) ? new Date(refreshedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "just now";
-  queueElement.innerHTML = cleanQueue
+  const markup = cleanQueue
     ? '<div class="review-all-clear" role="status"><strong>' + (drafts.length ? 'No submitted review pending' : 'Everything is reviewed') + '</strong><span>' + (drafts.length ? 'Working drafts remain unaccepted. ' : (IS_HOSTED_HUB ? 'New shared proposals' : 'New local files and shared proposals') + ' will appear here. ') + 'Last checked ' + escapeHtml(refreshedLabel) + '.</span><button class="quiet-button" type="button" data-review-refresh>Refresh</button></div>'
     : modeWarning + unconfirmedReviewMarkup + (queueMarkup || (hubReady
       ? (reviewStateUnconfirmed && noPendingReviews ? "" : '<div class="issue">' + emptyQueueCopy + '</div>')
       : '<div class="issue">Loading project reviews…</div>'));
-  queueElement.querySelector("[data-review-refresh]")?.addEventListener("click", () => refreshContextRoomReviewQueue().catch((error) => setStatus(error.message)));
+  if (showDeletionBatch || queueElement.renderedMarkup !== markup || queueElement.reviewScope !== scope) {
+    const focused = document.activeElement?.dataset.contextRoomReview;
+    queueElement.reviewScope = scope;
+    queueElement.innerHTML = queueElement.renderedMarkup = markup;
+    if (focused) queueElement.querySelector('[data-context-room-review="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
+    queueElement.querySelector("[data-review-refresh]")?.addEventListener("click", () => refreshContextRoomReviewQueue().catch((error) => setStatus(error.message)));
+  }
   const reviewRefresh = queueElement.querySelector("[data-review-refresh]");
   if (reviewRefresh) reviewRefresh.disabled = Boolean(state.sharedContextBusy);
   window.requestAnimationFrame(syncContextRoomProposalDescriptionToggles);
@@ -9986,10 +10067,12 @@ function renderContextRoomGlobalReviewQueue() {
   if (showDeletionBatch) wireDeletionReviewBatch();
   limit.hidden = hiddenReviewCount === 0;
   // Rewritten only on a change, so a refresh never swaps the button under a press.
+  const end = offset + visibleReviews.length;
+  const pageButton = (target, label) => '<button class="quiet-button" type="button" data-review-offset="' + target + '">' + label + '</button>';
   const limitMarkup = foldedQueue
-    ? '<button class="quiet-button" type="button" data-review-show-all>Show all ' + renderedReviews.length + '</button>'
+    ? pageButton(0, total > size ? "Show first " + size + " of " + total : "Show all " + total)
     : hiddenReviewCount
-      ? "Showing the first " + visibleReviews.length + " of " + renderedReviews.length + " items." + (state.sharedProposalProject ? "" : " Open a project to narrow the queue.")
+      ? (offset ? pageButton(offset - size, "Previous") : "") + '<span>' + (offset + 1) + '–' + end + ' of ' + total + '</span>' + (end < total ? pageButton(end, "Next") : "")
       : "";
   if (limit.renderedMarkup !== limitMarkup) limit.innerHTML = limit.renderedMarkup = limitMarkup;
   renderContextRoomOtherAttention();
@@ -11608,8 +11691,8 @@ function previewSelectedFileTheme() {
 
 function renderFileThemeOptions(selected = currentFileThemeId()) {
   return FILE_THEMES.map((theme) =>
-    '<option value="' + escapeHtml(theme.id) + '" ' + (theme.id === selected ? 'selected' : '') + '>' +
-      escapeHtml(theme.label + " - " + theme.description) +
+    '<option value="' + escapeHtml(theme.id) + '" title="' + escapeHtml(theme.description) + '" ' + (theme.id === selected ? 'selected' : '') + '>' +
+      escapeHtml(theme.label) +
     '</option>'
   ).join("");
 }
@@ -14382,11 +14465,16 @@ function renderAfterBackgroundReportPayload() {
   renderFiles();
   renderSharedContextControls();
   if (state.page === "file" && state.selected && !state.openingFilePath) {
-    const viewState = captureEditorViewState();
-    renderViewer();
+    if (document.querySelector("#docReader, .html-preview-frame") && !state.selectedStartupContext && !activeFileConflict() && !activeExternalChange()) {
+      // A late queue changes the controls, not the document being read.
+      refreshDocReviewBanner(true);
+    } else {
+      const viewState = captureEditorViewState();
+      renderViewer();
+      restoreEditorViewState(viewState);
+    }
     updateHeader();
     updatePreview();
-    restoreEditorViewState(viewState);
   } else if (state.page === "hub") {
     showHome();
   } else if (state.page === "proposal") {
@@ -14789,7 +14877,7 @@ async function loadInitialContextHubData({ openRequestedProject = false, onCatal
   }
   onCatalog?.();
   const [reviewsRaw, sectionsRaw] = await Promise.all([
-    apiReadRetryingRegistryBusy("/api/context-hub/review-queue?limit=80"),
+    readHubReviewQueue(apiReadRetryingRegistryBusy),
     apiReadRetryingRegistryBusy("/api/context-hub/sections"),
   ]);
   // The requested project is selected from the catalogue immediately. Its
@@ -18043,11 +18131,11 @@ function renderSettingsTabs(items = []) {
   ).join("") + '</nav>';
 }
 
-function renderSettingsSection({ id, kicker, title, copy, scope = "Project", pills = [], body = "" } = {}) {
+function renderSettingsSection({ id, title, copy, scope = "Project", pills = [], body = "" } = {}) {
   const sectionId = String(id || "review");
   return '<section id="settings-section-' + sectionId + '" class="settings-section" role="tabpanel" aria-labelledby="settings-tab-' + escapeHtml(settingsTabForPanel(sectionId)) + '" tabindex="0" data-settings-section-panel="' + sectionId + '" hidden>' +
     '<div class="settings-section-head">' +
-      '<div class="settings-section-title"><span class="settings-kicker">Settings / ' + escapeHtml(kicker || "") + '</span><h3>' + escapeHtml(title || "") + '</h3>' + (copy ? '<p class="settings-section-copy">' + escapeHtml(copy) + '</p>' : '') + '</div>' +
+      '<div class="settings-section-title"><h3>' + escapeHtml(title || "") + '</h3>' + (copy ? '<p class="settings-section-copy">' + escapeHtml(copy) + '</p>' : '') + '</div>' +
       '<div class="settings-section-actions"><span class="settings-pill">' + escapeHtml(scope) + '</span>' + pills.map((pill) => '<span class="settings-pill">' + escapeHtml(pill) + '</span>').join("") + '</div>' +
     '</div>' +
     '<div class="settings-section-body">' + body + '</div>' +
@@ -18519,8 +18607,10 @@ function activateSettingsSection(sectionId, options = {}) {
     const cacheKey = projectId || "__current__";
     if (!state.sharedSkillLocations.has(cacheKey)) void loadSharedSkillLocations({ projectId }).catch((error) => setStatus(error.message));
   }
-  if (options.resetScroll !== false) el("settingsPage").scrollTop = 0;
-  if (options.focus) document.querySelector('[data-settings-section-target="' + next + '"]')?.focus();
+  const tab = document.querySelector('[data-settings-section-target="' + next + '"]');
+  if (options.resetScroll !== false) el("settings-content")?.scrollTo(0, 0);
+  if (options.focus) tab?.focus({ preventScroll: true });
+  tab?.scrollIntoView({ block: "nearest", inline: "nearest" });
   scheduleSessionStatePush();
 }
 
@@ -19506,7 +19596,6 @@ function renderSettingsPanel() {
   ]) + '<div id="settings-content" class="settings-content">' +
   renderSettingsSection({
     id: "shared-contexts",
-    kicker: "Projects",
     title: "Where your docs are kept",
     copy: "Each project keeps one accepted copy of its docs, the same for everyone who works on it.",
     scope: "Project + Device",
@@ -19515,7 +19604,6 @@ function renderSettingsPanel() {
   }) +
   renderSettingsSection({
     id: "review",
-    kicker: "Review",
     title: showGlobalProjectPicker ? "Global review overview" : "Review rules",
     copy: showGlobalProjectPicker ? "Understand the aggregate queue, then select one project in Explorer to change its review rules here." : "Choose what enters the queue and which Git actions wait for human review.",
     scope: showGlobalProjectPicker ? "All projects" : "Project",
@@ -19544,7 +19632,6 @@ function renderSettingsPanel() {
   }) +
   renderSettingsSection({
     id: "startup",
-    kicker: "Startup",
     title: "Agent startup environment",
     copy: "Control which instructions, local skills, and executable hooks Context Room discovers for this project.",
     pills: [nounCount(startupContextCount, "names"), nounCount(startupSkillFolderCount, "folders"), nounCount(startupHookNameCount, "git names"), nounCount(startupAgentHookCount, "agent paths"), nounCount(startupHookManagerCount, "managers")],
@@ -19567,7 +19654,6 @@ function renderSettingsPanel() {
   }) +
   renderSettingsSection({
     id: "shared-skills",
-    kicker: "Shared contexts",
     title: "Shared resources",
     copy: "Select accepted Shared skills for each project. Any harness can read them with the CLI; native installation is optional.",
     pills: sharedSkillsStatus?.connected ? [(sharedSkillsStatus.collections || []).length + " skill collections", (sharedSkillsStatus.conflicts || []).length + " skill conflicts"] : [],
@@ -19575,7 +19661,6 @@ function renderSettingsPanel() {
   }) +
   renderSettingsSection({
     id: "appearance",
-    kicker: "Appearance",
     title: "Interface preferences",
     copy: "Personal preferences shared by every Context Room on this computer.",
     scope: "All rooms",
@@ -19611,7 +19696,6 @@ function renderSettingsPanel() {
   }) +
   renderSettingsSection({
     id: "templates",
-    kicker: "Templates",
     title: showGlobalProjectPicker ? "Project document templates" : "Markdown document templates",
     copy: showGlobalProjectPicker ? "Templates belong to one project and stay out of the global Hub host." : "Reusable shapes for new documentation files.",
     pills: showGlobalProjectPicker ? ["Project-specific"] : [selectedProjectPill, nounCount(markdownTemplates.length, "templates")].filter(Boolean),
@@ -19620,7 +19704,6 @@ function renderSettingsPanel() {
   }) +
   renderSettingsSection({
     id: "hub",
-    kicker: "Hub",
     title: "Hub organization",
     copy: "Prioritize projects across the device and arrange the selected project's Home sections.",
     pills: [nounCount((state.contextHub?.projects || []).filter((project) => !contextHubIsNotebookSpace(project)).length, "projects"), showGlobalProjectPicker ? "Select a project for sections" : selectedProjectPill, !showGlobalProjectPicker ? nounCount(sections.length, "sections") : ""].filter(Boolean),
@@ -19633,7 +19716,6 @@ function renderSettingsPanel() {
   }) +
   renderSettingsSection({
     id: "codex-prompts",
-    kicker: "Codex prompts",
     title: "Codex Prompt Center",
     copy: "Advanced device-wide prompt overrides published by the installed Codex runtime.",
     scope: "All rooms",
@@ -21078,7 +21160,10 @@ function renderGraphAccessibleList() {
   if (!list) return;
   const nodes = graphVisibleNodes();
   list.innerHTML = nodes.length ? nodes.map((node) => '<button class="graph-list-row" type="button" data-graph-list-node="' + escapeHtml(node.id) + '"><span><strong>' + escapeHtml(node.label) + '</strong><small>' + escapeHtml(node.path || node.summary || node.kind) + '</small></span><small>' + escapeHtml(node.kind) + '</small><span class="graph-node-state">' + escapeHtml(node.truthState) + '</span></button>').join("") : '<div class="graph-empty-static">No graph nodes match this search.</div>';
-  list.querySelectorAll("[data-graph-list-node]").forEach((button) => button.addEventListener("click", () => selectGraphNode(button.dataset.graphListNode)));
+  list.querySelectorAll("[data-graph-list-node]").forEach((button) => button.addEventListener("click", () => {
+    selectGraphNode(button.dataset.graphListNode);
+    el("graphClose")?.focus();
+  }));
 }
 
 function renderGraphInspector() {
@@ -21095,7 +21180,11 @@ function renderGraphInspector() {
   const incoming = (state.graph.edges || []).filter((edge) => edge.to === node.id);
   const outgoing = (state.graph.edges || []).filter((edge) => edge.from === node.id);
   const canOpenNode = node.kind === "project" || (node.path && node.source !== "shared-main");
-  body.innerHTML = '<h3>' + escapeHtml(node.label) + '</h3><p>' + escapeHtml(node.summary || node.kind) + '</p><code>' + escapeHtml(node.path || node.projectKey || node.id) + '</code><div class="graph-stat-grid"><div class="graph-stat"><strong>' + incoming.length + '</strong><span>backlinks</span></div><div class="graph-stat"><strong>' + outgoing.length + '</strong><span>outgoing</span></div></div><div class="graph-inspector-actions">' + (canOpenNode ? '<button class="primary" type="button" data-graph-open-node>Open</button>' : '') + (node.path ? '<button class="secondary" type="button" data-graph-local-node>Local graph</button>' : '') + '</div>';
+  body.innerHTML = '<button type="button" class="file-action" id="graphClose" aria-label="Close details">✕</button><h3>' + escapeHtml(node.label) + '</h3><p>' + escapeHtml(node.summary || node.kind) + '</p><code>' + escapeHtml(node.path || node.projectKey || node.id) + '</code><div class="graph-stat-grid"><div class="graph-stat"><strong>' + incoming.length + '</strong><span>backlinks</span></div><div class="graph-stat"><strong>' + outgoing.length + '</strong><span>outgoing</span></div></div><div class="graph-inspector-actions">' + (canOpenNode ? '<button class="primary" type="button" data-graph-open-node>Open</button>' : '') + (node.path ? '<button class="secondary" type="button" data-graph-local-node>Local graph</button>' : '') + '</div>';
+  el("graphClose").onclick = () => {
+    selectGraphNode("");
+    (state.graphListMode ? document.querySelector('[data-graph-list-node="' + cssEscape(node.id) + '"]') || el("graphListToggle") : el("graphCanvas")).focus();
+  };
   body.querySelector("[data-graph-open-node]")?.addEventListener("click", () => openGraphNode(node));
   body.querySelector("[data-graph-local-node]")?.addEventListener("click", () => showGraphPage({ scope: "local", path: node.path }));
 }
@@ -21528,16 +21617,6 @@ function renderHubSectionHeading(section) {
   return '<div class="hub-section-heading"><div class="hub-section-title">' + title + '</div><div class="hub-section-origin" aria-label="' + escapeHtml(accessibleOrigin) + '"><span class="hub-section-origin-label">Project</span><strong>' + escapeHtml(project.title || project.id) + '</strong>' + locationMarkup + '</div></div>';
 }
 
-function renderHubBreadcrumb() {
-  const crumbs = hubBreadcrumbForCard(state.rootHubSections || state.hubSections || [], state.activeHubCardId);
-  if (crumbs.length <= 1) return "";
-  return '<nav class="hub-breadcrumb" aria-label="hub path">' + crumbs.map((crumb, index) => {
-    const isCurrent = index === crumbs.length - 1;
-    const button = '<button class="hub-crumb ' + (isCurrent ? 'current' : '') + '" type="button" data-hub-crumb="' + escapeHtml(crumb.id || '') + '">' + escapeHtml(crumb.title || "Hub") + '</button>';
-    return (index ? '<span class="hub-crumb-separator">›</span>' : '') + button;
-  }).join("") + '</nav>';
-}
-
 function activeHubCardIds(sections = state.rootHubSections || state.hubSections || []) {
   return new Set(hubBreadcrumbForCard(sections, state.activeHubCardId).map((crumb) => crumb.id).filter(Boolean));
 }
@@ -21722,12 +21801,6 @@ function openHubPath(cardId = null) {
   setStatus(cardId ? "hub path" : "hub");
 }
 
-function hubSectionViewForCard(sections = [], cardId = null) {
-  if (!cardId) return sections;
-  const found = findHubCardById(sections || [], cardId);
-  return found ? [{ id: found.id, title: found.title, cards: found.cards || [] }] : sections;
-}
-
 function hubBreadcrumbForCard(sections = [], cardId = null) {
   const root = { id: null, title: "Hub" };
   if (!cardId) return [root];
@@ -21854,15 +21927,6 @@ async function advanceAfterInlineReviewRemoval(path, previousQueue, statusWhenDo
   if (state.sharedContext?.mode === "review") showProposalReview();
   else goHub();
   setStatus((nextItem ? "review applied · next review available" : statusWhenDone) + (backup ? " · copy in " + backup : ""));
-}
-
-function nextReviewPath(queue = [], currentPath = null) {
-  const paths = queue.map((item) => item?.path).filter(Boolean);
-  if (!paths.length) return null;
-  if (paths.length === 1 && paths[0] === currentPath) return null;
-  const index = paths.indexOf(currentPath);
-  if (index < 0) return paths[0] || null;
-  return paths[(index + 1) % paths.length] || null;
 }
 
 async function requestReviewDecision(path, status) {
@@ -22182,7 +22246,7 @@ function renderViewer() {
   wireImageDocumentPreview();
   wireMermaidDocuments();
   wireHtmlPreviewNavigation();
-  if (isHtmlDocument && !loadingFile && !loadError && !conflict) {
+  if (isHtmlDocument && (visualDocumentStyles || externalChange) && !loadingFile && !loadError && !conflict) {
     const before = externalChange ? externalReviewBaseContent(externalChange) : "";
     const source = externalChange ? externalChange.diskContent || "" : state.saved;
     if (/<script\b/i.test(source) || /<script\b/i.test(before)) {
@@ -22261,13 +22325,26 @@ function docAwaitingReview(path) {
   return Boolean(item && !(item.review?.status === "verified" && item.review.current) && !(state.reviewModePath === path && state.reviewModeStatus === "verified"));
 }
 // The queue can arrive after the doc is shown (a direct link, a reload): the banner follows it.
-function refreshDocReviewBanner() {
+function refreshDocReviewBanner(refreshActions = false) {
   const path = state.selected;
   renderReviewFlowBar();
   if (state.page !== "file" || state.mode !== "view" || state.dirty || state.openingFilePath || IS_HOSTED_CONTEXT_ROOM || state.selectedReadOnly || activeFileConflict() || activeExternalChange()) return;
   // A review hint in the top bar ends with the review.
   if (!docAwaitingReview(path) && /^(no changed lines|last_verified synced ·)/.test(el("status")?.textContent || "")) setStatus("");
-  if (!document.querySelector("[data-doc-review-banner]") === !docAwaitingReview(path)) return;
+  const mark = document.querySelector("[data-doc-review-banner]");
+  const pending = docAwaitingReview(path);
+  const reader = el("docReader");
+  if (reader && !state.selectedStartupContext) {
+    if (pending && !mark) reader.insertAdjacentHTML("beforebegin", docReviewBannerMarkup(path));
+    if (!pending) mark?.remove();
+    if (refreshActions || pending !== Boolean(mark)) {
+      replaceExternalReviewActionsInPlace(state.saved);
+      wireDocTapToEdit();
+      updateHeader();
+    }
+    return;
+  }
+  if (Boolean(mark) === pending) return;
   const viewState = captureEditorViewState();
   renderViewer();
   updateHeader();
@@ -22292,8 +22369,9 @@ function docTapEditable() {
 function wireDocTapToEdit() {
   // A Mermaid file is edited from its source text (Source or Split view).
   const reader = el("docReader") || document.querySelector(".file-panel [data-mermaid-document].standalone .mermaid-source"), editor = el("docEditor");
-  if (reader && docTapEditable()) {
-    reader.dataset.tapEdit = "";
+  reader?.toggleAttribute("data-tap-edit", docTapEditable());
+  if (reader?.hasAttribute("data-tap-edit") && !reader.tapWired) {
+    reader.tapWired = true;
     reader.addEventListener("pointerdown", (event) => state.docTapDown = { x: event.clientX, y: event.clientY });
     reader.addEventListener("click", (event) => editDocAtTap(event, reader));
   }
@@ -24456,7 +24534,8 @@ function replaceExternalReviewActionsInPlace(text = "") {
   const actions = document.querySelector(".file-panel > header .file-actions");
   if (!actions) return;
   const templateState = !state.selectedStartupContext && !activeFileConflict() ? templateStateForContent(text) : null;
-  actions.outerHTML = renderFileActionButtons({
+  const template = document.createElement("template");
+  template.innerHTML = renderFileActionButtons({
     reviewAction: headerReviewAction(reviewActionForSelectedFile()),
     secondaryReviewAction: headerReviewAction(secondaryReviewActionForSelectedFile()),
     nextReviewAction: nextReviewActionForSelectedFile(),
@@ -24465,8 +24544,15 @@ function replaceExternalReviewActionsInPlace(text = "") {
     blockedByConflict: Boolean(activeFileConflict()),
     readOnly: Boolean(state.selectedStartupContext?.readOnly || state.selectedReadOnly),
     deletable: !Boolean(state.selectedStartupContext || state.selectedReadOnly),
+    modeToggle: el("docReader") && !state.selectedReadOnly ? "edit" : null,
   });
-  wireFileActionButtons(document.querySelector(".file-panel > header") || document);
+  // A report may arrive between opening Discuss and choosing Annotate.
+  const next = template.content.firstElementChild;
+  const open = actions.querySelector("details[open] summary")?.ariaLabel;
+  if (open) next.querySelector('summary[aria-label="' + CSS.escape(open) + '"]')?.parentElement.setAttribute("open", "");
+  if (actions.isEqualNode(next)) return;
+  actions.replaceWith(next);
+  wireFileActionButtons(next);
 }
 
 function settleFinishedExternalReview(viewState) {
@@ -26471,8 +26557,9 @@ function setStatus(text) {
   status.textContent = text;
   status.title = text;
   // T-c1 P1-9: where the app is (ready, project selected, settings…) is not a message: it stays out of sight.
-  status.toggleAttribute("data-quiet", /^(?:ready|settings|selection mode|startup environment open|Context health open|changes waiting for review|review (?:stopped|finished|\d+ of \d+)|project selected(?: · (?!Shared (?:refresh failed|unavailable|offline|sync continuing)).*)?)$/.test(String(text || "").trim()));
+  status.toggleAttribute("data-quiet", /^(?:ready|settings|graph|selection mode|startup environment open|Context health open|changes waiting for review|review (?:stopped|finished|\d+ of \d+)|project selected(?: · (?!Shared (?:refresh failed|unavailable|offline|sync continuing)).*)?)$/.test(String(text || "").trim()));
   status.toggleAttribute("data-hub-lost", text === hubUnreachableText());
+  status.toggleAttribute("data-redundant", /^(new|renamed) file waiting for review$/.test(text));
 }
 function rememberButtonLabel(button) {
   if (!button) return "";
@@ -27136,8 +27223,9 @@ for (const host of [document.querySelector(".workspace-dock"), el("contextHubPro
     createSpaceNotebook().catch((error) => setStatus(error.message));
     return;
   }
-  if (event.target.closest("[data-context-hub-project-goto]")) {
-    openContextHubProjectPicker(null, { purpose: "open" });
+  const goTo = event.target.closest("[data-context-hub-project-goto]");
+  if (goTo) {
+    openContextHubProjectPicker(goTo, { purpose: "open" });
     return;
   }
   const button = event.target.closest("[data-context-hub-project-destination]");
@@ -27175,11 +27263,13 @@ el("contextHubProjectPickerSearch")?.addEventListener("input", (event) => {
   renderContextHubProjectPicker();
 });
 el("contextHubProjectPickerSearch")?.addEventListener("keydown", (event) => {
-  if (state.sharedContextBusy) return;
+  if (state.sharedContextBusy || event.isComposing) return;
   const { choices } = contextHubProjectPickerChoices();
   if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
     event.preventDefault();
     if (!choices.length) return;
+    state.gotoSearch.pendingEnter = false;
+    state.gotoSearch.navigated = true;
     if (event.key === "Home") state.contextHubProjectPickerIndex = 0;
     else if (event.key === "End") state.contextHubProjectPickerIndex = choices.length - 1;
     else {
@@ -27189,17 +27279,19 @@ el("contextHubProjectPickerSearch")?.addEventListener("keydown", (event) => {
     renderContextHubProjectPicker();
     return;
   }
-  if (event.key === "Enter" && choices.length) {
-    event.preventDefault();
-    activateContextHubProjectPickerIndex(state.contextHubProjectPickerIndex);
-  } else if (event.key === "Enter" && state.gotoSearch.loading) {
-    // Nothing to open yet: wait for the answer to this query. An older answer is never used.
-    event.preventDefault();
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  const choice = choices[state.contextHubProjectPickerIndex];
+  const query = state.contextHubProjectPickerQuery.trim();
+  // A project may match only because it contains the file being sought.
+  // Wait for that file unless the user chose a row or named the project.
+  if (state.gotoSearch.loading && !state.gotoSearch.navigated && !choice?.gotoKind && searchFold(choice?.title || "") !== searchFold(query)) {
     state.gotoSearch.pendingEnter = true;
-    state.gotoSearch.pendingEnterQuery = state.contextHubProjectPickerQuery.trim();
-  }
+    state.gotoSearch.pendingEnterQuery = query;
+  } else if (choices.length) activateContextHubProjectPickerIndex(state.contextHubProjectPickerIndex);
 });
 el("contextHubProjectPicker")?.addEventListener("keydown", (event) => {
+  if (event.isComposing) return;
   if (event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
@@ -27274,9 +27366,7 @@ el("contextRoomReviewSelection")?.addEventListener("click", (event) => {
   if (state.sharedContextBusy) return;
   const visibleAction = event.target.closest("[data-context-room-select-visible]");
   if (visibleAction) {
-    const visible = contextHubHomeReviewItems()
-      .slice(0, CONTEXT_HUB_HOME_REVIEW_LIMIT)
-      .filter(contextRoomReviewIsSelectable);
+    const visible = contextRoomVisibleSelectableReviews();
     if (visibleAction.dataset.contextRoomSelectVisible === "clear") {
       for (const item of visible) state.contextRoomSelectedReviews.delete(item.id);
     } else {
@@ -27773,11 +27863,16 @@ el("graphOpen")?.addEventListener("click", () => showGraphPage({ scope: "global"
 el("graphLocal")?.addEventListener("click", () => showGraphPage({ scope: "local", path: state.selected }).catch((error) => setStatus(error.message)));
 el("brandHome").addEventListener("click", () => handleBrandHomeAction().catch((error) => setStatus(error.message)));
 el("contextRoomReviewLimit")?.addEventListener("click", (event) => {
-  if (!event.target.closest("[data-review-show-all]")) return;
-  state.reviewQueueShowAll = state.sharedProposalProject;
+  const button = event.target.closest("[data-review-offset]");
+  const view = state.reviewWindow;
+  if (!button || !view) return;
+  const first = view.expanded || !state.sharedProposalProject ? 0 : PROJECT_PAGE_REVIEW_ROWS;
+  view.expanded = true;
+  view.offset = Number(button.dataset.reviewOffset);
   renderContextRoomGlobalReviewQueue();
-  // The button is gone: the keyboard goes to the first row it revealed.
-  el("reviewQueue")?.querySelectorAll(":scope > [data-context-room-review-entry]")[PROJECT_PAGE_REVIEW_ROWS]?.querySelector("button, a")?.focus();
+  const row = el("reviewQueue").querySelectorAll(":scope > [data-context-room-review-entry]")[first];
+  row?.scrollIntoView({ block: "start" });
+  row?.querySelector("button:not(:disabled), a")?.focus({ preventScroll: true });
 });
 // The folded group of Shared projects without a local folder stays as the person left it through a redraw.
 el("globalProjectList")?.addEventListener("toggle", (event) => {
@@ -27793,8 +27888,22 @@ el("workspaceTitle").addEventListener("click", async (event) => {
   await waitForReviewFinalizationBeforeNavigation();
   goHub();
 });
+el("graphFiltersToggle").onclick = ({ currentTarget: button }) => {
+  button.focus({ preventScroll: true });
+  button.setAttribute("aria-expanded", button.getAttribute("aria-expanded") !== "true");
+  renderGraphCanvas();
+};
+el("graphPage").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  const toggle = el("graphFiltersToggle");
+  if (toggle.offsetWidth && toggle.getAttribute("aria-expanded") === "true") {
+    toggle.click();
+    toggle.focus();
+  } else el("graphClose")?.click();
+});
 el("graphSearch")?.addEventListener("input", (event) => {
   state.graphSearch = event.currentTarget.value;
+  if (state.graphSelectedNode) selectGraphNode("");
   renderGraphCanvas();
   renderGraphAccessibleList();
   scheduleSessionStatePush();

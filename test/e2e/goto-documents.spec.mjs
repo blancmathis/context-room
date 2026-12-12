@@ -38,6 +38,7 @@ test("@smoke Go to finds a document by its text and opens it", async ({ page }) 
   await expect(page.locator("#contextHubProjectPicker")).toBeHidden();
   await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe("docs/operations.md");
   await expect.poll(() => new URL(page.url()).searchParams.get("view")).toBe("file");
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString().toLowerCase())).toBe("procedure");
 });
 
 test("@smoke Go to finds a document by its name, ignoring case", async ({ page }) => {
@@ -137,6 +138,34 @@ test("Go to does not open a result when Enter was pressed for an earlier query",
   await expect(page.locator("#contextHubProjectPicker")).toBeVisible();
 });
 
+test("Escape returns focus and cancels a queued Enter even if Go to is reopened", async ({ page }) => {
+  const search = await openGoto(page);
+  await search.press("Escape");
+  const opener = page.locator("[data-context-hub-project-goto]").first();
+  await opener.click();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const request = /\/api\/context-hub\/document-search\?.*query=zzpending/;
+  await page.route(request, async (route) => {
+    await gate;
+    await route.fulfill({ json: { files: [{ projectId: fixture().projects.atlas.id, path: "docs/operations.md", name: "operations.md" }], text: [] } });
+  });
+  const sent = page.waitForRequest(request);
+  await search.fill("zzpending");
+  await sent;
+  await search.press("Enter");
+  await search.press("Escape");
+  await expect(opener).toBeFocused();
+  await opener.click();
+  await expect(search).toHaveValue("");
+  const received = page.waitForResponse(request);
+  release();
+  await (await received).finished();
+  await search.fill("operations");
+  await expect(page.locator('[data-goto-kind="file"]').first()).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("file")).toBeNull();
+});
+
 test("Go to tells the user when search failed or was partial", async ({ page }) => {
   let mode = "failed";
   await page.route("**/api/context-hub/document-search?*", (route) => route.fulfill({
@@ -147,9 +176,15 @@ test("Go to tells the user when search failed or was partial", async ({ page }) 
   await search.fill("zzqqword");
   await expect(page.locator("#contextHubProjectPickerStatus")).toContainText("Search unavailable");
   await expect(page.locator("#contextHubProjectPickerList")).toContainText("Document search is unavailable");
+  // A single character only filters projects. No previous document status applies.
+  await search.fill("z");
+  const status = page.locator("#contextHubProjectPickerStatus");
+  await expect(status).not.toContainText("Search unavailable");
   mode = "partial";
   await search.fill("zzqqword2");
-  await expect(page.locator("#contextHubProjectPickerStatus")).toContainText("Partial results");
+  await expect(status).toContainText("Partial results");
+  await search.fill("z");
+  await expect(status).not.toContainText("Partial results");
 });
 
 test("Go to keeps its footer inside a laptop-height window", async ({ page }) => {
@@ -179,7 +214,8 @@ test("Go to keeps a queued Enter when a keystroke leaves the trimmed query uncha
 test("Go to says search is unavailable, then searches again by itself", async ({ page }) => {
   test.setTimeout(45_000);
   let calls = 0;
-  await page.route("**/api/context-hub/document-search?*", async (route) => {
+  // Only the query should fail. Opening the picker sends a separate warm-up request.
+  await page.route(/\/api\/context-hub\/document-search\?.*query=zzqqnothing/, async (route) => {
     calls += 1;
     if (calls === 1) await route.fulfill({ json: { terms: [], files: [], text: [], truncated: true, building: false, failed: true } });
     else await route.continue();
@@ -208,7 +244,7 @@ test("Go to with no query lists the files opened last; from a doc, ⌘K + Enter 
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe("docs/operations.md");
-  await expect(page.locator(".doc-reader-body")).toBeVisible();
+  await expect(page.locator(".doc-reader-body, .external-review-doc.review-rendered")).toContainText("Accepted operating procedure.");
   await page.keyboard.press("ControlOrMeta+k");
   const recent = page.locator('#contextHubProjectPickerList [role="group"][aria-label="Recent"]');
   await expect(recent.getByRole("option")).toHaveCount(1);
@@ -220,11 +256,32 @@ test("Go to with no query lists the files opened last; from a doc, ⌘K + Enter 
 test("Go to puts an exact file name before the projects", async ({ page }) => {
   const { projects } = fixture();
   await page.route("**/api/context-hub/document-search?*", (route) => route.fulfill({
-    json: { files: [{ projectKey: "local:x", projectId: projects.atlas.id, projectTitle: "Atlas", path: "docs/atlas.md", name: "atlas.md" }], text: [] },
+    json: { files: ["atlas-draft.md", "atlas.md"].map((name) => ({
+      projectKey: "local:x", projectId: projects.atlas.id, projectTitle: "Atlas", path: "docs/" + name, name,
+    })), text: [] },
   }));
   const search = await openGoto(page);
   await search.fill("atlas");
   await expect(page.locator("#contextHubProjectPickerStatus")).not.toContainText("Searching");
   await expect(page.locator("#contextHubProjectPickerList [role='group']").first()).toHaveAttribute("aria-label", "Files");
-  await expect(page.locator("#contextHubProjectPickerList [role='option']").first()).toContainText("atlas.md");
+  await expect(page.locator("#contextHubProjectPickerList [role='option']").first()).toContainText("docs/atlas.md");
+});
+
+test("Go to keeps the project chosen with the keyboard when an exact file arrives", async ({ page }) => {
+  const search = await openGoto(page);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(/document-search\?.*query=atlas/, async (route) => {
+    await gate;
+    await route.fulfill({ json: { files: [{ name: "atlas.md", path: "docs/atlas.md", projectId: fixture().projects.atlas.id, projectTitle: "Atlas" }], text: [] } });
+  });
+  await search.fill("atlas");
+  await search.press("Home");
+  const active = page.locator('#contextHubProjectPickerList [data-active="true"]');
+  await expect(active).toContainText("Atlas");
+  release();
+  await expect(page.locator('[data-goto-kind="file"]').first()).toBeVisible();
+  await expect(active).not.toHaveAttribute("data-goto-kind", "file");
+  await search.press("Enter");
+  await expect(page.locator("#projectPageHead h2")).toContainText("Atlas");
 });

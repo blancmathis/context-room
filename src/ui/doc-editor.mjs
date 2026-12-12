@@ -1,5 +1,4 @@
-// Markdown editor core, loaded by app.mjs with the first Markdown doc (R7): undo history, pointer selection,
-// the caret drawn over the rendered lines, and find. Moved as is out of the main script; app passes what it uses.
+// Markdown editor, loaded with the first document.
 export function createDocEditor(app) {
   const { el, state, isMacPlatform, isDocLinkModifierEventActive, scheduleCodexReferenceActionUpdate, syncMarkdownEditorScroll, wireMarkdownEditorDocLinks, updateMarkdownEditorHighlight, updateHeader, updatePreview, updateConflictCompareLive, scheduleConflictCheck, scheduleSessionStatePush, loadTextTools, setStatus, scheduleDocAutosave } = app;
 
@@ -22,7 +21,8 @@ export function createDocEditor(app) {
       scheduleCodexReferenceActionUpdate();
     });
     docEditor.addEventListener("keydown", (event) => {
-      if ((isMacPlatform() ? event.metaKey : event.ctrlKey) && !event.altKey && !event.shiftKey && String(event.key || "").toLowerCase() === "f") {
+      if (event.isComposing) return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && String(event.key || "").toLowerCase() === "f") {
         event.preventDefault();
         openEditorFind();
         return;
@@ -153,6 +153,7 @@ export function createDocEditor(app) {
 
   function syncMarkdownEditorValue(editor) {
     el("editor").value = editor.value;
+    state.editorFind?.changed();
     state.dirty = editor.value !== state.saved;
     updateMarkdownEditorHighlight(editor.value);
     updateHeader();

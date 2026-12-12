@@ -63,14 +63,23 @@ test("@daily L4: a Hub refresh during a press on a « To review » row keeps the
     await page.goto(hub.origin + "/?hub=1&view=hub&explorer=collapsed");
     const row = page.locator("#reviewQueue .review-item").first();
     await expect(row).toBeVisible({ timeout: 30_000 });
+    await row.focus();
+    expect(await row.evaluate((node) => {
+      renderContextRoomGlobalReviewQueue();
+      return node.isConnected && document.activeElement === node;
+    })).toBe(true);
     const press = async () => {
       // The list may be drawn again between two steps (a Hub refresh): ask for the row's box until it has one.
       let box = null;
       await expect.poll(async () => Boolean(box = await row.boundingBox()), { timeout: 15_000 }).toBe(true);
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
-      // What each Hub refresh does (one per agent write since F2): the rows are written again.
-      await page.evaluate(() => { window.pressed = document.querySelector("#reviewQueue .review-item"); renderContextRoomGlobalReviewQueue(); });
+      // Exercise a refresh with changed content. An unchanged refresh preserves the nodes.
+      await page.evaluate(() => {
+        window.pressed = document.querySelector("#reviewQueue .review-item");
+        state.contextHubSelection = state.contextHubSelection ? "" : window.pressed.dataset.contextRoomReview;
+        renderContextRoomGlobalReviewQueue();
+      });
       expect(await page.evaluate(() => window.pressed.isConnected), "the pressed row is still in the page").toBe(true);
     };
     // A press that stays: the redraw waits 1 s at most.

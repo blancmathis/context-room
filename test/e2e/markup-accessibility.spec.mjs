@@ -72,6 +72,8 @@ test("the reader lists the documents that link to the open document", async ({ p
   await waitForBoot(page);
   const backlinks = page.locator("#docReader details.doc-backlinks");
   await backlinks.locator("summary").click();
+  await page.evaluate(() => renderAfterBackgroundReportPayload());
+  await expect(backlinks).toHaveAttribute("open", "");
   await expect(backlinks.locator("summary")).toHaveText("Referenced by 0");
   await expect(backlinks).toContainText("No document links here.");
 

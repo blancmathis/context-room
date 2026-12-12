@@ -72,10 +72,33 @@ test("@daily « All docs » comes first on the project page: its filter is on sc
     await filter.click();
     // What is typed next filters the docs.
     await page.keyboard.type("plan");
-    await expect(page.locator("#projectDocs [data-pd-open]")).toHaveText(["plan.md"]);
+    await expect(page.locator("#projectDocs [data-pd-open] strong")).toHaveText(["plan.md"]);
   } finally {
     await hub.close();
   }
+});
+
+test("All docs retries a failed read without losing the filter or the chosen sort", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    let unavailable = true;
+    await page.route("**/api/context-hub/project-docs?*", (route) => unavailable
+      ? route.fulfill({ status: 500, json: { error: "Cannot list this project" } })
+      : route.fulfill({ json: { files: [
+        { path: "docs/a.md", updatedAt: "2026-03-01" },
+        { path: "docs/b.md", updatedAt: "2026-04-01" },
+        { path: "other.md", updatedAt: "2026-05-01" },
+      ] } }));
+    await openNotes(page, hub);
+    const docs = page.locator("#projectDocs");
+    await expect(docs.getByRole("button", { name: "Retry" })).toBeVisible();
+    await docs.locator("[data-pd-filter]").fill("docs/");
+    await docs.locator("[data-pd-sort]").selectOption("date");
+    unavailable = false;
+    await docs.getByRole("button", { name: "Retry" }).click();
+    await expect(docs.locator("[data-pd-open] strong")).toHaveText(["b.md", "a.md"]);
+    await expect(docs.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  } finally { await hub.close(); }
 });
 
 test("@daily « All docs » lists HTML pages, finds them, and shows a doc written while another page was open", async ({ page }) => {
@@ -87,7 +110,10 @@ test("@daily « All docs » lists HTML pages, finds them, and shows a doc writte
     await expect(docs.getByRole("heading", { name: "All docs · 4" })).toBeVisible({ timeout: 30_000 });
     await expect(docs.locator("[data-pd-others]")).toHaveCount(0);
     await docs.locator("[data-pd-filter]").fill("launch");
-    await expect(docs.locator("[data-pd-open]")).toHaveText(["index.html"]);
+    await expect(docs.locator("[data-pd-open] strong")).toHaveText(["index.html"]);
+    await expect(docs.locator("[data-pd-open] small")).toContainText("Launch page");
+    await expect(docs.locator("[data-pd-open]")).toHaveAccessibleDescription("To review");
+    await expect(docs.getByRole("heading")).toHaveText("1 match of 4");
     await docs.locator("[data-pd-filter]").fill("");
 
     // A doc opens; meanwhile an agent writes a new one. Back on the project page, the list has it.

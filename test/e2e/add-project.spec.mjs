@@ -43,7 +43,7 @@ async function emptyHub({ registered = false } = {}) {
       await new Promise((resolve) => { runtime.server.close(resolve); runtime.server.closeAllConnections?.(); });
       await runtime.waitForShutdown?.();
       for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
-      fs.rmSync(base, { recursive: true, force: true });
+      fs.rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
     },
   };
 }

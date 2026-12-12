@@ -77,7 +77,10 @@ test('@smoke the reader reaches any section in one click and never writes the do
     await toc.locator('a').nth(2).click();
     const repeated = reader.locator('[data-heading-id="setup-1"]');
     await expect(repeated).toBeInViewport();
+    await page.evaluate(() => renderAfterBackgroundReportPayload());
+    await expect(page.locator('.file-panel [data-reading-settings]')).toHaveCount(1);
     await expect(repeated).toBeFocused();
+    await expect(repeated).toBeInViewport();
 
     await reader.getByRole('link', { name: 'the second part' }).click();
     await expect(reader.locator('[data-heading-id="second-part"]')).toBeInViewport();
@@ -357,6 +360,27 @@ test('@smoke the editor finds and replaces, and Replace all is one undo step', a
     await page.keyboard.press('ControlOrMeta+f');
     await expect(bar).toBeVisible();
     await expect(bar.getByRole('searchbox', { name: 'Find' })).toBeFocused();
+    // Submit in the same task as the input event, before the delayed count can run.
+    const selection = await bar.evaluate((node) => {
+      const field = node.querySelector('[data-find-query]');
+      field.value = 'two';
+      field.dispatchEvent(new Event('input'));
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      const editor = document.querySelector('#docEditor');
+      return editor.value.slice(editor.selectionStart, editor.selectionEnd);
+    });
+    expect(selection).toBe('two');
+    await bar.evaluate((node) => {
+      const field = node.querySelector('[data-find-query]');
+      field.value = 'three';
+      field.dispatchEvent(new Event('input'));
+      const replacement = node.querySelector('[data-find-replacement]');
+      replacement.value = 'third';
+      replacement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    await expect(editor).toHaveValue('# Original document\n\nnote one\nnote two\nnote third\n');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(bar.locator('[data-find-count]')).toHaveText('1 match');
   } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
 });
 
@@ -551,7 +575,11 @@ test('a README reads as clean text with its image; line numbers only in review',
     await page.evaluate(() => selectFile('docs/README.md'));
     await expect(page.locator('[data-doc-review-banner]')).toHaveCount(1);
     await expect(reader.locator('img.markdown-image')).toHaveCount(1);
-    expect(await reader.locator('p.markdown-line').first().evaluate((line) => getComputedStyle(line, '::before').content)).toBe('"3"');
+    const numbered = reader.locator('p.markdown-line').first();
+    await expect(numbered).toHaveAttribute('data-line-number', '3');
+    // Firefox serializes the attr() expression instead of the resolved string.
+    const content = await numbered.evaluate((line) => getComputedStyle(line, '::before').content);
+    expect(['"3"', 'attr(data-line-number)']).toContain(content);
   } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
 });
 

@@ -35,8 +35,9 @@ async function fixture({ readme = {}, many = 0 } = {}) {
     write(root, "docs/next.md", "# Next " + title + "\n");
     if (title === "Alpha") for (let index = 0; index < many; index += 1) {
       const rel = "docs/n" + String(index).padStart(3, "0") + ".md";
+      // These filler rows exercise listing and search, not review writes. Only
+      // the documents actually opened below require an accepted baseline.
       write(root, rel, "# Note " + index + "\n");
-      rels.push(rel);
     }
     if (title === "Alpha" && many) { write(root, "docs/zz-last.md", "# Last of many\n"); rels.push("docs/zz-last.md"); }
     initializeContextRoomProject(root, { title, allowedPaths: ["docs/"], watchAllow: ["docs/"] });
@@ -137,6 +138,32 @@ test("@daily lot V #3: Undo in one project never brings back the text typed in a
     await page.waitForTimeout(3_000);
     expect(hub.read("Beacon")).toBe(SAME + "Extra.");
     await expect(editor).toHaveValue(SAME + "Extra.");
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily Go to highlights a word on a line added in an open review", async ({ page, isMobile }) => {
+  const hub = await fixture();
+  try {
+    if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
+    hub.write("Alpha", AGENT);
+    const ids = await bootHub(page, hub);
+    await page.goto(hub.origin + "/?hub=1&project=" + encodeURIComponent(ids.Alpha) + "&view=file&file=docs/README.md");
+    await expect(page.getByRole("document", { name: "Document with file changes highlighted" })).toBeVisible();
+    const pending = page.locator(".external-review-block.pending");
+    const count = await pending.count();
+    expect(count).toBeGreaterThan(0);
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.locator("#contextHubProjectPickerSearch").fill("make");
+    const match = page.locator('[data-goto-kind="text"]').filter({ hasText: "README.md" });
+    await expect(match).toBeVisible();
+    await match.click();
+    await expect.poll(() => page.evaluate(() => {
+      const selection = getSelection();
+      return selection?.anchorNode?.parentElement?.closest(".external-review-line.add") && selection.toString();
+    })).toBe("make");
+    await expect(pending).toHaveCount(count);
   } finally {
     await hub.close();
   }
@@ -359,7 +386,7 @@ test("@daily lot V V3.4: « All docs » opens a doc listed after the first 250 e
     const docs = page.locator("#projectDocs");
     await expect(docs.locator("[data-pd-open]").first()).toBeVisible({ timeout: 30_000 });
     await docs.locator("[data-pd-filter]").fill("zz-last");
-    await expect(docs.locator("[data-pd-open]")).toHaveText(["zz-last.md"]);
+    await expect(docs.locator("[data-pd-open] strong")).toHaveText(["zz-last.md"]);
     await docs.locator("[data-pd-filter]").press("Enter");
     await expect.poll(() => new URL(page.url()).searchParams.get("file"), { timeout: 30_000 }).toBe("docs/zz-last.md");
     await expect(page.locator("#docReader")).toContainText("Last of many");

@@ -50,8 +50,25 @@ test('@assistant on a phone with a 330 px keyboard, the focused message field is
     await page.evaluate(() => selectFile('docs/Original.md')); await page.getByRole('button', { name: 'Discuss', exact: true }).tap();
     const pane = page.getByRole('complementary', { name: 'Original document conversation' }), textbox = pane.getByRole('textbox', { name: 'Message to the original document agent' });
     await expect(textbox).toBeVisible();
-    await page.setViewportSize({ width: 390, height: 330 }); await textbox.tap(); await expect(textbox).toBeFocused();
-    await expect.poll(() => textbox.evaluate(node => { const box = node.getBoundingClientRect(), panel = node.closest('.assistant-panel').getBoundingClientRect(); return box.top >= Math.max(0, panel.top) - 0.5 && box.bottom <= Math.min(innerHeight, panel.bottom) + 0.5; })).toBe(true);
+    const send = pane.getByRole('button', { name: 'Send', exact: true });
+    const checkComposer = async () => {
+      await expect(textbox).toBeFocused();
+      for (const control of [textbox, send]) {
+        await expect.poll(() => control.evaluate(node => {
+          const box = node.getBoundingClientRect(), panel = node.closest('.assistant-panel').getBoundingClientRect();
+          return box.top >= Math.max(0, panel.top) - 0.5 && box.bottom <= Math.min(innerHeight, panel.bottom) + 0.5;
+        })).toBe(true);
+      }
+    };
+    // A keyboard can already be visible or shrink the viewport after focus.
+    await page.setViewportSize({ width: 390, height: 330 });
+    await textbox.tap();
+    await checkComposer();
+    await textbox.blur();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await textbox.tap();
+    await page.setViewportSize({ width: 390, height: 330 });
+    await checkComposer();
   } finally { await context.close(); await f.close(); }
 });
 
