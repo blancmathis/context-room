@@ -480,7 +480,7 @@ test("Explorer projects an opened document into explicit Location and Related vi
   assert.match(script, /Referenced by/);
   assert.match(script, /Appears in diagrams/);
   assert.match(script, /Unresolved/);
-  assert.match(script, /relatedProjection\.dependsOn\.length[\s\S]*relatedProjection\.appearsInDiagrams\.length/);
+  assert.match(script, /projection\.dependsOn\][\s\S]*projection\.appearsInDiagrams\][\s\S]*projection\.unresolved\][\s\S]*items\.filter\(matches\)[\s\S]*count \+= rows\.length/);
   assert.match(script, /data-explorer-reveal-location/);
   assert.match(script, /data-explorer-open-local-graph/);
   assert.match(script, /scope: "local"/);
@@ -8620,7 +8620,8 @@ test("the explorer persists its state and only its own controls can change it", 
   assert.match(html, /const overlayOpen = !desktop && !collapsed;[\s\S]*main\.inert = overlayOpen;[\s\S]*main\.setAttribute\("aria-hidden", "true"\)/);
   assert.match(html, /event\.key === "Escape"[\s\S]*setExplorerCollapsedFromUser\(true\);[\s\S]*restoreFocusAfterExplorerClose\(\)/);
   assert.match(html, /event\.key === "Tab"[\s\S]*explorerFocusableElements\(\)/);
-  assert.match(html, /aria-pressed="' \+ String\(filter === value\) \+ '" data-global-project-watch-filter/);
+  assert.match(html, /<select class="global-project-watch-filter[^\n]*data-global-project-watch-filter aria-label="Filter files by watch status"/);
+  assert.match(html, /globalProjectWatchFilters\.set\(state\.globalExplorerProjectKey, event\.target\.value\)/);
 });
 
 test("responsive Explorer uses one shared mobile, drawer, and desktop contract", () => {

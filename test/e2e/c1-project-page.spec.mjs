@@ -88,6 +88,163 @@ test("@daily project search moves between results and opens a match without a mo
   } finally { await hub.close(); }
 });
 
+test("@daily Computer keeps focus when folders open and counts matches without their parents", async ({ page }) => {
+  const hub = await lotHub();
+  let release;
+  const ready = new Promise((resolve) => { release = resolve; });
+  try {
+    await openNotes(page, hub);
+    await page.locator('[data-global-explorer-mode="computer"]').click();
+    const count = page.locator("#globalProjectCount");
+    const folder = (name) => page.locator('[data-computer-explorer-folder$="/' + name + '"]');
+    const search = page.locator("#globalProjectSearch");
+    await expect(count).toHaveText("1 item");
+    await search.press("ArrowDown");
+    await expect(folder("work")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(count).toHaveText("3 items");
+    await expect(folder("work")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(folder("Field Notes")).toBeFocused();
+    await page.route("**/api/context-hub/computer-explorer?*", async (route) => { await ready; await route.continue(); });
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".computer-explorer-loading")).toBeVisible();
+    await expect(folder("Field Notes")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(folder("Old Trial")).toBeFocused();
+    release();
+    await expect(folder("docs")).toBeVisible();
+    await expect(folder("Old Trial")).toBeFocused();
+    await folder("docs").press("Enter");
+    await expect(page.locator('[data-computer-explorer-file$="/guide.md"]')).toBeVisible();
+    await expect(folder("docs")).toBeFocused();
+    const rows = page.locator(".computer-explorer-tree .global-project-tree-entry");
+    await expect(count).toHaveText((await rows.count()) + " items");
+    await page.keyboard.press("Escape");
+    await expect(search).toBeFocused();
+    await search.fill("guide");
+    await expect(count).toHaveText("1 result");
+    await expect(folder("docs")).toBeVisible();
+    await search.fill("missing doc");
+    await expect(count).toHaveText("0 results");
+    await search.clear();
+    await folder("work").press("Enter");
+    await expect(count).toHaveText("1 item");
+    await expect(folder("work")).toBeFocused();
+  } finally { release(); await hub.close(); }
+});
+
+test("@daily the project tree counts open folders and keeps its filter and keyboard position", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await openNotes(page, hub);
+    const count = page.locator(".global-project-folder-head > span");
+    const filter = page.getByRole("combobox", { name: "Filter files by watch status" });
+    const search = page.locator("#globalProjectSearch");
+    const folder = page.locator('[data-global-project-folder="docs"]');
+    await expect(count).toHaveText("1 item");
+    await search.press("ArrowDown");
+    await expect(folder).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(count).toHaveText("5 items");
+    await expect(folder).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.locator('[data-global-project-folder="docs/notes"]')).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(search).toBeFocused();
+    await filter.focus();
+    await filter.selectOption("unwatched");
+    await expect(filter).toBeFocused();
+    await expect(filter).toHaveValue("unwatched");
+    await expect(page.locator('[data-global-project-file="docs/guide.md"]')).toHaveCount(0);
+    await filter.selectOption("watched");
+    await expect(count).toHaveText("5 items");
+    fs.writeFileSync(path.join(hub.notes.folder, "docs/notes/guide.md"), "# Meeting guide");
+    await search.fill("guide");
+    await expect(count).toHaveText("2 results");
+    await expect(page.locator(".global-project-tree-name small")).toHaveText(["docs/", "docs/notes/"]);
+    await search.fill("docs/guide");
+    await expect(count).toHaveText("1 result");
+    await search.press("ArrowDown");
+    await expect(page.locator('[data-global-project-file="docs/guide.md"]')).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(url => url.searchParams.get("file") === "docs/guide.md");
+    const location = page.locator('[data-explorer-document-view="location"]');
+    const related = page.locator('[data-explorer-document-view="related"]');
+    await location.focus();
+    const top = (await location.boundingBox()).y;
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator(".explorer-related-empty")).toHaveText("No related files for this document.");
+    await expect(page.locator(".explorer-related-section")).toHaveCount(0);
+    await expect(related).toBeFocused();
+    expect((await related.boundingBox()).y).toBe(top);
+    await page.keyboard.press("ArrowLeft");
+    await expect(location).toHaveAttribute("aria-selected", "true");
+    await expect(location).toBeFocused();
+    await expect(filter).toHaveValue("watched");
+  } finally { await hub.close(); }
+});
+
+test("@layout a narrow Explorer keeps names readable even fourteen folders deep", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    const parts = ["docs", ...Array.from({ length: 13 }, (_, index) => "Documentation folder " + index)];
+    const leaf = "guide-reference-for-onboarding.md";
+    fs.mkdirSync(path.join(hub.notes.folder, ...parts), { recursive: true });
+    fs.writeFileSync(path.join(hub.notes.folder, ...parts, leaf), "# Reference");
+    await openNotes(page, hub);
+    const resizer = page.locator("#sidebarResizer");
+    await resizer.press("Home");
+    await expect(resizer).toHaveAttribute("aria-valuenow", "220");
+    const scope = page.locator("#globalExplorerScope code");
+    await expect(scope).toHaveAttribute("title", hub.notes.folder);
+    await expect(scope.locator("bdi")).toHaveText(hub.notes.folder);
+    for (let i = 1; i <= parts.length; i++) {
+      await page.locator('[data-global-project-folder="' + parts.slice(0, i).join("/") + '"]').press("Enter");
+    }
+    const name = page.locator('[data-global-project-file$="/' + leaf + '"] .global-project-tree-name');
+    await expect(name).toHaveAttribute("title", [...parts, leaf].join("/"));
+    expect(await name.evaluate((node) => node.clientWidth)).toBeGreaterThanOrEqual(72);
+    expect(await page.locator("#globalProjectList").evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+  } finally { await hub.close(); }
+});
+
+test("@daily Related counts filtered links, keeps missing references visible and skips empty groups", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await page.route("**/api/context-hub/document-graph?*", async (route) => {
+      if (new URL(route.request().url()).searchParams.get("path") !== "docs/guide.md") return route.continue();
+      await route.fulfill({ json: {
+        centerId: "guide",
+        nodes: [
+          { id: "guide", path: "docs/guide.md", label: "Field guide", truthState: "unverified" },
+          { id: "plan", path: "docs/plan.md", label: "Spring plan", truthState: "discovered" },
+          { id: "missing", path: "docs/archive/draft.md", label: "Draft", missing: true },
+        ],
+        edges: [{ from: "guide", to: "plan", type: "references" }, { from: "guide", to: "missing", type: "depends-on" }],
+      } });
+    });
+    await openNotes(page, hub);
+    await page.locator('[data-pd-open="docs/guide.md"]').click();
+    await page.locator('[data-explorer-document-view="related"]').click();
+    const total = page.locator(".explorer-related-total");
+    const groups = page.locator(".explorer-related-section h3");
+    const search = page.locator("#globalProjectSearch");
+    await expect(total).toHaveText("2 relations");
+    await expect(groups).toHaveText(["References", "Unresolved"]);
+    await expect(page.locator(".explorer-related-row.missing")).toContainText("docs/archive/draft.md");
+    await search.fill("spring");
+    await expect(total).toHaveText("1 result");
+    await expect(groups).toHaveText(["References"]);
+    await search.press("ArrowDown");
+    await expect(page.locator('[data-global-related-file="docs/plan.md"]')).toBeFocused();
+    await page.keyboard.press("Escape");
+    await search.fill("autumn");
+    await expect(page.locator(".explorer-related-empty")).toHaveText("No related files match this search.");
+    await expect(total).toHaveCount(0);
+  } finally { await hub.close(); }
+});
+
 test("@daily the Explorer count takes one press to reach reviews even when docs arrive later", async ({ page }) => {
   const hub = await lotHub();
   try {

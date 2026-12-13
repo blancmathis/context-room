@@ -334,7 +334,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .global-explorer-scope > .global-explorer-scope-copy:only-child { grid-column: 1 / -1; }
     .global-explorer-scope-copy strong, .global-explorer-scope-copy code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .global-explorer-scope-copy strong { font-size: var(--fs); }
-    .global-explorer-scope-copy code { color: var(--muted); font-size: var(--fs); }
+    .global-explorer-scope-copy code { color: var(--muted); font-size: var(--fs); text-align: left; }
     .context-hub-worktree-switch { grid-column: 1 / -1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs); font-weight: 760; }
     .context-hub-worktree-switch select { min-width: 0; min-height: 31px; padding: 4px 28px 4px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-card); color: var(--text); font-size: var(--fs); }
     .single-project-worktree-switch { margin: 10px 0 2px; }
@@ -413,7 +413,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .notebook-space-item .notebook-space-resume { grid-row: 2; grid-column: 1 / -1; border-color: var(--accent); font-weight: 780; }
     .documents-map { display: grid; gap: 2px; padding: 6px; }
     .docs-map-group > summary { min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 4px 10px; list-style: none; color: var(--muted); cursor: pointer; font-size: var(--fs); font-weight: 700; }
-    .docs-map-group > summary::-webkit-details-marker, .global-project-group > summary::-webkit-details-marker, summary.global-project-watch-filter::-webkit-details-marker { display: none; }
+    .docs-map-group > summary::-webkit-details-marker, .global-project-group > summary::-webkit-details-marker { display: none; }
     .docs-map-group > summary::before, .global-project-group > summary::before { content: "▸"; width: 1em; }
     .docs-map-group[open] > summary::before, .global-project-group[open] > summary::before { content: "▾"; }
     .docs-map-group > summary span { font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -440,44 +440,50 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .explorer-document-tab:hover { color: var(--text); background: var(--surface-card-hover); }
     .explorer-document-tab.active { background: color-mix(in srgb, var(--accent) 11%, var(--surface-card-hover)); color: var(--text); }
     .explorer-document-tab:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 62%, transparent); outline-offset: 1px; }
-    .global-project-watch-filters { display: flex; flex-wrap: wrap; gap: 4px; }
-    .global-project-watch-filter { display: inline-block; list-style: none; min-height: 25px; padding: 3px 7px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; font-size: var(--fs); }
-    .global-project-watch-filter:hover { background: var(--surface-card-hover); color: var(--text); }
-    .global-project-watch-filter.active { border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text); }
+    .global-project-explorer-summary:has(+ #globalProjectList :is(.global-project-folder-head, .explorer-document-tabs)) { display: none; }
+    .global-project-watch-filter { min-width: 0; padding: 3px 6px; cursor: pointer; }
+    .global-project-folder-head > span { flex: none; padding-right: 7px; font-variant-numeric: tabular-nums; }
     .global-project-folder-tree { min-width: 0; display: grid; gap: 1px; padding: 3px 0 18px; }
-    .global-project-tree-entry { width: 100%; min-width: 0; min-height: 28px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 4px 7px; border: 0; border-radius: 6px; background: transparent; color: var(--text-soft); cursor: pointer; text-align: left; text-decoration: none; }
+    .global-project-tree-entry { width: 100%; min-width: 0; min-height: 28px; display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 4px 7px; border: 0; border-radius: 6px; background: transparent; color: var(--text-soft); cursor: pointer; text-align: left; text-decoration: none; }
+    .global-project-tree-entry > :first-child { text-align: center; }
+    [data-computer-explorer-file] { cursor: default; }
     .global-project-tree-entry:hover { background: var(--surface-card-hover); color: var(--text); }
     .global-project-tree-entry:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 58%, transparent); outline-offset: -1px; }
-    .global-project-tree-entry[data-kind="file"] { color: var(--muted); }
+    a.global-project-tree-entry { row-gap: 1px; }
+    a.global-project-tree-entry .global-project-tree-meta:not(:empty) { grid-area: 2 / 2 / auto / -1; }
+    .global-project-tree-entry[data-computer-explorer-file] { color: var(--muted); }
+    a.global-project-tree-entry .global-project-tree-name { color: var(--text); }
     .global-project-tree-name { min-width: 0; overflow: hidden; font-size: var(--fs); line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+    .global-project-tree-name:has(small) { white-space: normal; overflow-wrap: anywhere; }
+    .global-project-tree-name small { display: block; color: var(--muted); font: 400 var(--fs)/1.4 system-ui; }
     .global-project-tree-meta { color: var(--muted); font-size: var(--fs); }
     .global-project-folder-state { padding: 20px 8px; color: var(--muted); font-size: var(--fs); line-height: 1.45; text-align: center; }
-    .explorer-related-current { display: grid; gap: 4px; padding: 8px 7px 10px; border-bottom: 1px solid var(--line); }
+    .explorer-related-current { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: baseline; padding: 8px 7px 10px; border-bottom: 1px solid var(--line); }
     .explorer-related-current > strong { min-width: 0; overflow: hidden; color: var(--text); font-size: var(--fs); text-overflow: ellipsis; white-space: nowrap; }
-    .explorer-related-current > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs); }
+    .explorer-related-current > div { grid-column: 1/-1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs); overflow-wrap: anywhere; }
     .explorer-related-current > div strong { color: var(--text-soft); font-weight: 650; }
     .explorer-related-state { padding: 2px 5px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 11%, transparent); color: var(--accent); font-weight: 700; }
     .explorer-related-section { display: grid; gap: 2px; padding: 10px 0 4px; border-bottom: 1px solid var(--line); }
     .explorer-related-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 7px 4px; }
     .explorer-related-section-head h3 { margin: 0; color: var(--text-soft); font-size: var(--fs); font-weight: 700; letter-spacing: 0; }
-    .explorer-related-section-head span { color: var(--muted); font-size: var(--fs); font-variant-numeric: tabular-nums; }
-    .explorer-related-list { display: grid; gap: 1px; }
-    .explorer-related-row { min-width: 0; min-height: 40px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 5px 7px; border-radius: 6px; color: var(--text-soft); text-decoration: none; }
+    .explorer-related-section-head span, .explorer-related-total { color: var(--muted); font-size: var(--fs); font-variant-numeric: tabular-nums; }
+    .explorer-related-list { display: grid; grid-template-columns: minmax(0,1fr); gap: 1px; list-style: none; margin: 0; padding: 0; }
+    .explorer-related-row { min-width: 0; min-height: 40px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 3px 7px; padding: 7px; border-radius: 6px; color: var(--text-soft); text-decoration: none; }
     .explorer-related-row:hover { background: var(--surface-card-hover); color: var(--text); }
     .explorer-related-row:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 58%, transparent); outline-offset: -1px; }
     .explorer-related-row.missing { color: var(--muted); cursor: default; }
     .explorer-related-icon { width: 16px; color: var(--accent); font-size: var(--fs); text-align: center; }
     .explorer-related-row.missing .explorer-related-icon { color: var(--warning); font-weight: 800; }
     .explorer-related-copy { min-width: 0; display: grid; gap: 2px; }
-    .explorer-related-copy strong, .explorer-related-copy code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .explorer-related-copy strong, .explorer-related-copy code { min-width: 0; overflow-wrap: anywhere; }
     .explorer-related-copy strong { font-size: var(--fs); font-weight: 650; }
     .explorer-related-copy code { color: var(--muted); font-size: var(--fs); }
-    .explorer-related-meta { display: grid; justify-items: end; gap: 2px; color: var(--muted); font-size: var(--fs); white-space: nowrap; }
+    .explorer-related-meta { grid-column: 2; display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--muted); font-size: var(--fs); }
     .explorer-related-meta small { font-size: inherit; }
     .explorer-related-meta span { color: var(--text-soft); }
-    .explorer-related-empty { margin: 0; padding: 5px 7px 9px; color: var(--muted); font-size: var(--fs); line-height: 1.4; }
-    .explorer-related-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px 0 18px; }
-    .explorer-related-actions button { min-width: 0; min-height: 30px; padding-inline: 7px; font-size: var(--fs); }
+    .explorer-related-empty { margin: 0; padding: 14px 7px 6px; color: var(--muted); font-size: var(--fs); line-height: 1.4; }
+    .explorer-related-actions { display: grid; gap: 6px; padding: 10px 0 18px; }
+    .explorer-related-actions button { min-width: 0; min-height: 34px; padding-inline: 7px; font-size: var(--fs); }
     .global-project-shared-action { min-height: 30px; margin-top: 7px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-card); color: var(--accent); cursor: pointer; font-size: var(--fs); font-weight: 760; }
     .computer-explorer-tree { min-width: 0; display: grid; gap: 1px; padding-bottom: 18px; }
     .computer-explorer-loading { padding: 7px 8px 7px 28px; color: var(--muted); font-size: var(--fs); }
@@ -2774,6 +2780,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .workspace-title button:hover { color: var(--accent-fg); text-decoration: underline; text-underline-offset: 3px; }
     .global-project-tree-entry[aria-current="page"] { background: var(--native-selection); color: var(--text); }
     .tree-dot, [data-review-count] { color: var(--accent); font-weight: 700; }
+    .global-project-tree-entry .tree-dot { font-size: 11px; }
     /* The Explorer head and the file search stay in view while the tree scrolls. */
     .app > aside .sidebar-head, #globalProjectExplorer .search-row { position: sticky; z-index: 3; background: linear-gradient(var(--surface-sidebar), var(--surface-sidebar)), var(--bg); }
     .app > aside .sidebar-head { top: -10px; margin-top: -10px; padding-top: 10px; }
@@ -3290,8 +3297,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       .context-room-proposal-description-toggle { width: 40px; min-width: 40px; height: 40px; margin-bottom: -11px; }
       .explorer-document-tab { min-height: 40px; font-size: var(--fs); }
       .explorer-related-row { min-height: 44px; padding-block: 7px; }
-      .explorer-related-actions { grid-template-columns: 1fr; }
-      .explorer-related-actions button { min-height: 40px; font-size: var(--fs); }
       .app > aside {
         inset: 0;
         width: 100vw;
@@ -3518,7 +3523,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       .context-hub-project-picker-close { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
       .graph-page :is(input[type=search], select, button), .graph-filterbar label,
       .settings-search input[type=search], .context-hub-home-project-destination, .review-queue-tools > summary,
-      .global-explorer-mode, .global-project-watch-filter, .watch-filter,
+      .global-explorer-mode, .global-project-watch-filter, .watch-filter, .explorer-related-actions button, .explorer-document-tab, .explorer-related-row,
       .project-priority-actions button, .settings-concept-help-button,
       [data-context-room-mode-prompt],
       .context-room-mode-warning button[data-context-room-mode-prompt] { min-width: 44px; min-height: 44px; }
@@ -6359,7 +6364,18 @@ function workspaceProjectHref(projectId, filePath = "", { fresh = false } = {}) 
   return target.toString();
 }
 
-function renderGlobalProjectExplorerPage(project, page, depth = 0, filter = "all", reviews) {
+// Use a smaller step past three levels and reserve room for the name at 220px.
+function explorerIndent(depth) {
+  return Math.min(depth * 12, 36 + (depth - 3) * 3, 72);
+}
+
+function explorerEntryName(entry, query) {
+  const folder = query && entry.path.slice(0, entry.path.lastIndexOf("/") + 1);
+  return '<span class="global-project-tree-name" title="' + escapeHtml(entry.path) + '">' + escapeHtml(entry.name || entry.path)
+    + (folder ? '<small>' + escapeHtml(folder) + '</small>' : '') + '</span>';
+}
+
+function renderGlobalProjectExplorerPage(project, page, filter, visible, depth = 0, reviews) {
   if (!page) return "";
   const worktree = globalProjectSelectedWorktree(project);
   // Review dots and folder counts, read once per tree: file -> Git status, "folder/" -> count.
@@ -6372,6 +6388,7 @@ function renderGlobalProjectExplorerPage(project, page, depth = 0, filter = "all
     }
   }
   const entries = (page.entries || []).filter((entry) => globalProjectExplorerEntryMatchesFilter(entry, filter)).map((entry) => {
+    visible.count++;
     if (entry.type === "directory") {
       const count = reviews.get(entry.path + "/") || 0;
       const folderId = globalProjectExpandedFolderKey(project, entry.path);
@@ -6380,18 +6397,18 @@ function renderGlobalProjectExplorerPage(project, page, depth = 0, filter = "all
       const child = state.globalProjectExplorerDetails.get(childKey);
       const loading = state.globalProjectExplorerLoading.has(childKey);
       const error = state.globalProjectExplorerErrors.get(childKey);
-      return '<button class="global-project-tree-entry" type="button" data-kind="folder" aria-expanded="' + (expanded ? "true" : "false") + '" data-global-project-folder="' + escapeHtml(entry.path) + '" data-global-project-key="' + escapeHtml(project.projectKey) + '" aria-label="' + escapeHtml(entry.name) + ' folder' + (count ? ', ' + count + ' to review' : '') + '" style="padding-left:' + (7 + depth * 12) + 'px">'
-        + '<span aria-hidden="true">' + (expanded ? "⌄" : "›") + '</span><span class="global-project-tree-name">' + escapeHtml(entry.name) + '</span><span class="global-project-tree-meta"' + (count ? ' data-review-count title="' + count + ' to review">' + count : '>') + '</span></button>'
-        + (expanded && loading ? '<div class="computer-explorer-loading" style="padding-left:' + (28 + depth * 12) + 'px">Opening…</div>' : '')
-        + (expanded && error ? '<div class="computer-explorer-loading" style="padding-left:' + (28 + depth * 12) + 'px">' + escapeHtml(error) + '</div>' : '')
-        + (expanded && child ? renderGlobalProjectExplorerPage(project, child, depth + 1, filter, reviews) : "");
+      return '<button class="global-project-tree-entry" type="button" data-kind="folder" aria-expanded="' + (expanded ? "true" : "false") + '" data-global-project-folder="' + escapeHtml(entry.path) + '" data-global-project-key="' + escapeHtml(project.projectKey) + '" aria-label="' + escapeHtml(entry.name) + ' folder' + (count ? ', ' + count + ' to review' : '') + '" style="padding-left:' + (7 + explorerIndent(depth)) + 'px">'
+        + '<span aria-hidden="true">' + (expanded ? "⌄" : "›") + '</span>' + explorerEntryName(entry) + '<span class="global-project-tree-meta"' + (count ? ' data-review-count title="' + count + ' to review">' + count : '>') + '</span></button>'
+        + (expanded && loading ? '<div class="computer-explorer-loading" style="padding-left:' + (28 + explorerIndent(depth)) + 'px">Opening…</div>' : '')
+        + (expanded && error ? '<div class="computer-explorer-loading" style="padding-left:' + (28 + explorerIndent(depth)) + 'px">' + escapeHtml(error) + '</div>' : '')
+        + (expanded && child ? renderGlobalProjectExplorerPage(project, child, filter, visible, depth + 1, reviews) : "");
     }
     const review = reviews.has(entry.path);
     const fresh = /^(\?\?|A)/.test(reviews.get(entry.path));
-    return '<a class="global-project-tree-entry" href="' + escapeHtml(workspaceProjectHref(worktree?.id || project.id, entry.path)) + '" data-kind="file" data-global-project-file="' + escapeHtml(entry.path) + '" data-global-project-key="' + escapeHtml(project.projectKey) + '" style="padding-left:' + (25 + depth * 12) + 'px">'
-      + (review ? '<span class="tree-dot" role="img" title="' + (fresh ? 'New, to review" aria-label="New, to review">○' : 'Changed, to review" aria-label="To review">●') : entry.watchState ? '<span title="Watched, nothing to review" aria-hidden="true">◇' : '<span title="Not watched" aria-hidden="true">·') + '</span><span class="global-project-tree-name" title="' + escapeHtml(entry.path) + '">' + escapeHtml(entry.name || entry.path) + '</span><span class="global-project-tree-meta">' + (entry.watchState ? "" : "Not watched") + '</span></a>';
+    return '<a class="global-project-tree-entry" href="' + escapeHtml(workspaceProjectHref(worktree?.id || project.id, entry.path)) + '" data-kind="file" data-global-project-file="' + escapeHtml(entry.path) + '" data-global-project-key="' + escapeHtml(project.projectKey) + '" style="padding-left:' + (7 + explorerIndent(depth)) + 'px">'
+      + (review ? '<span class="tree-dot" role="img" title="' + (fresh ? 'New, to review" aria-label="New, to review">○' : 'Changed, to review" aria-label="To review">●') : entry.watchState ? '<span title="Watched, nothing to review" aria-hidden="true">◇' : '<span title="Not watched" aria-hidden="true">·') + '</span>' + explorerEntryName(entry, page.query) + '<span class="global-project-tree-meta">' + (entry.watchState ? "" : "Not watched") + '</span></a>';
   }).join("");
-  const more = page.nextCursor == null ? "" : '<button class="global-project-tree-entry" type="button" data-global-project-more="' + escapeHtml(page.nextCursor) + '" data-global-project-path="' + escapeHtml(page.directory || "") + '" data-global-project-query="' + escapeHtml(page.query || "") + '" data-global-project-key="' + escapeHtml(project.projectKey) + '" style="padding-left:' + (25 + depth * 12) + 'px"><span aria-hidden="true">＋</span><span class="global-project-tree-name">Load more</span><span class="global-project-tree-meta">' + Math.max(0, Number(page.total || 0) - (page.entries || []).length) + ' remaining</span></button>';
+  const more = page.nextCursor == null ? "" : '<button class="global-project-tree-entry" type="button" data-global-project-more="' + escapeHtml(page.nextCursor) + '" data-global-project-path="' + escapeHtml(page.directory || "") + '" data-global-project-query="' + escapeHtml(page.query || "") + '" data-global-project-key="' + escapeHtml(project.projectKey) + '" style="padding-left:' + (25 + explorerIndent(depth)) + 'px"><span aria-hidden="true">＋</span><span class="global-project-tree-name">Load more</span><span class="global-project-tree-meta">' + Math.max(0, Number(page.total || 0) - (page.entries || []).length) + ' remaining</span></button>';
   return entries + more;
 }
 
@@ -6557,21 +6574,16 @@ function explorerRelationLabel(edge) {
   return label;
 }
 
-function renderExplorerRelatedRow(item, project, { missing = false } = {}) {
+function renderExplorerRelatedRow(item, project) {
   const node = item.node;
+  const missing = node.missing;
   const worktree = globalProjectSelectedWorktree(project);
   const stateLabel = missing ? "Missing" : node.truthState === "accepted" ? "Accepted" : node.truthState === "discovered" ? "Not reviewed" : node.truthState;
   const content = '<span class="explorer-related-icon" aria-hidden="true">' + (missing ? "!" : "◇") + '</span>'
     + '<span class="explorer-related-copy"><strong>' + escapeHtml(node.label || node.path) + '</strong><code title="' + escapeHtml(node.path || "") + '">' + escapeHtml(node.path || "") + '</code></span>'
     + '<span class="explorer-related-meta"><small>' + escapeHtml(explorerRelationLabel(item.edge)) + '</small><span>' + escapeHtml(stateLabel) + '</span></span>';
-  if (missing || !node.path) return '<div class="explorer-related-row missing" role="listitem">' + content + '</div>';
+  if (missing || !node.path) return '<div class="explorer-related-row missing">' + content + '</div>';
   return '<a class="explorer-related-row" href="' + escapeHtml(workspaceProjectHref(worktree?.id || project.id, node.path)) + '" data-global-project-file="' + escapeHtml(node.path) + '" data-global-project-key="' + escapeHtml(project.projectKey) + '" data-global-related-file="' + escapeHtml(node.path) + '">' + content + '</a>';
-}
-
-function renderExplorerRelatedSection(title, items, project, emptyCopy, options = {}) {
-  return '<section class="explorer-related-section"><div class="explorer-related-section-head"><h3>' + escapeHtml(title) + '</h3><span>' + items.length + '</span></div>'
-    + (items.length ? '<div class="explorer-related-list" role="list">' + items.map((item) => renderExplorerRelatedRow(item, project, options)).join("") + '</div>' : '<p class="explorer-related-empty">' + escapeHtml(emptyCopy) + '</p>')
-    + '</section>';
 }
 
 function renderExplorerRelated(project, filePath) {
@@ -6586,22 +6598,28 @@ function renderExplorerRelated(project, filePath) {
   if (!projection.center) return '<div class="global-project-folder-state">This document has no graph entry in the selected truth layers.</div>';
   const needle = searchFold(state.globalProjectSearch.trim());
   const matches = (item) => !needle || searchFold([item.node.label, item.node.path, item.edge.type].filter(Boolean).join(" ")).includes(needle);
-  const dependsOn = projection.dependsOn.filter(matches);
-  const dependedOnBy = projection.dependedOnBy.filter(matches);
-  const references = projection.references.filter(matches);
-  const referencedBy = projection.referencedBy.filter(matches);
-  const appearsInDiagrams = projection.appearsInDiagrams.filter(matches);
-  const unresolved = projection.unresolved.filter(matches);
+  let count = 0;
+  const sections = [
+    ["Depends on", projection.dependsOn],
+    ["Depended on by", projection.dependedOnBy],
+    ["References", projection.references],
+    ["Referenced by", projection.referencedBy],
+    ["Appears in diagrams", projection.appearsInDiagrams],
+    ["Unresolved", projection.unresolved],
+  ].map(([title, items]) => {
+    const rows = items.filter(matches);
+    if (!rows.length) return "";
+    count += rows.length;
+    return '<section class="explorer-related-section"><div class="explorer-related-section-head"><h3>' + title + '</h3><span>' + rows.length + '</span></div>'
+      + '<ul class="explorer-related-list">' + rows.map((item) => '<li>' + renderExplorerRelatedRow(item, project) + '</li>').join("") + '</ul></section>';
+  }).join("");
   const metadata = projection.center.metadata || {};
   const canonical = projection.center.documentId ? '<span>ID <strong>' + escapeHtml(projection.center.documentId) + '</strong></span>' : metadata.canonicalFor ? '<span>Canonical for <strong>' + escapeHtml(metadata.canonicalFor) + '</strong></span>' : '<span>' + escapeHtml(metadata.kind || projection.center.kind || "Document") + '</span>';
   const truth = projection.center.truthState === "accepted" ? "Accepted" : projection.center.truthState === "unverified" ? "Review" : "Target";
-  return '<div class="explorer-related-current"><strong title="' + escapeHtml(filePath) + '">' + escapeHtml(projection.center.label || filePath) + '</strong><div>' + canonical + '<span class="explorer-related-state">' + escapeHtml(truth) + '</span></div></div>'
-    + renderExplorerRelatedSection("Depends on", dependsOn, project, "No direct maintenance dependencies.")
-    + renderExplorerRelatedSection("Depended on by", dependedOnBy, project, "No documents depend on this version.")
-    + renderExplorerRelatedSection("References", references, project, "No accepted outgoing references.")
-    + renderExplorerRelatedSection("Referenced by", referencedBy, project, "No accepted backlinks.")
-    + renderExplorerRelatedSection("Appears in diagrams", appearsInDiagrams, project, "No accepted diagram links.")
-    + renderExplorerRelatedSection("Unresolved", unresolved, project, "No unresolved dependencies or references.", { missing: true })
+  return '<div class="explorer-related-current"><strong title="' + escapeHtml(filePath) + '">' + escapeHtml(projection.center.label || filePath) + '</strong>'
+    + (count ? '<span class="explorer-related-total">' + nounCount(count, needle ? "results" : "relations") + '</span>' : '')
+    + '<div>' + canonical + '<span class="explorer-related-state">' + escapeHtml(truth) + '</span></div></div>'
+    + (sections || '<p class="explorer-related-empty">' + (needle ? "No related files match this search." : "No related files for this document.") + '</p>')
     + '<div class="explorer-related-actions"><button class="secondary" type="button" data-explorer-reveal-location>Reveal in Location</button><button class="secondary" type="button" data-explorer-open-local-graph>Open local graph</button></div>';
 }
 
@@ -6716,15 +6734,15 @@ function renderGlobalProjectFolder(project) {
     return withDocumentTabs('<div class="global-project-folder-state">Loading project folder…</div>');
   }
   const filter = state.globalProjectWatchFilters.get(project.projectKey) || "all";
-  const markup = renderGlobalProjectExplorerPage(project, details, 0, filter);
-  const visibleCount = (details.entries || []).filter((entry) => globalProjectExplorerEntryMatchesFilter(entry, filter)).length;
-  const locationContent = '<div class="global-project-folder-head"><details><summary class="global-project-watch-filter' + (filter === "all" ? "" : " active") + '" aria-label="Watch filter: ' + filter + '" title="Show all files, watched files or files not watched">⋯</summary><div class="global-project-watch-filters" aria-label="Project watch filter">'
+  const visible = { count: 0 };
+  const markup = renderGlobalProjectExplorerPage(project, details, filter, visible);
+  const locationContent = '<div class="global-project-folder-head"><select class="global-project-watch-filter' + (filter === "all" ? "" : " active") + '" data-global-project-watch-filter aria-label="Filter files by watch status">'
     + [
-      ["all", "All"],
+      ["all", "All files"],
       ["watched", "Watched"],
       ["unwatched", "Not watched"],
-    ].map(([value, label]) => '<button class="global-project-watch-filter' + (filter === value ? " active" : "") + '" type="button" aria-pressed="' + String(filter === value) + '" data-global-project-watch-filter="' + value + '">' + label + '</button>').join("")
-    + '</div></details><span class="global-project-tree-meta">' + visibleCount + (needle ? " results" : visibleCount === 1 ? " item" : " items") + '</span></div>'
+    ].map(([value, label]) => '<option value="' + value + '"' + (filter === value ? ' selected' : '') + '>' + label + '</option>').join("")
+    + '</select><span class="global-project-tree-meta">' + nounCount(visible.count, needle ? "results" : "items") + '</span></div>'
     + '<div class="global-project-folder-tree">' + (markup || (needle && !IS_HOSTED_HUB
       ? '<div class="global-project-folder-state">No file name matches. <button class="file-action" type="button" data-goto-text-search="' + escapeHtml(needle) + '">Search the text with ⌘K</button></div>'
       : '<div class="global-project-folder-state">No files match this view.</div>')) + '</div>';
@@ -6887,32 +6905,35 @@ function renderComputerExplorerNode(snapshot, depth = 0, needle = "") {
       const childTree = expanded && child ? renderComputerExplorerNode(child, depth + 1, needle) : { markup: "", visibleCount: 0 };
       const selfMatches = !needle || searchFold(entry.name).includes(needle);
       if (needle && !selfMatches && !childTree.visibleCount) return "";
-      visibleCount += 1 + childTree.visibleCount;
+      // Folders shown only to locate a match are not themselves results.
+      visibleCount += Number(selfMatches) + childTree.visibleCount;
       const loading = state.computerExplorerLoadingFolders.has(entry.path);
       const error = state.computerExplorerErrors.get(entry.path);
-      return '<button class="global-project-tree-entry" type="button" data-kind="folder" data-computer-explorer-folder="' + escapeHtml(entry.path) + '" aria-expanded="' + String(expanded) + '" aria-label="' + escapeHtml((expanded ? "Collapse " : "Expand ") + entry.name + " folder") + '" style="padding-left:' + (7 + depth * 12) + 'px">'
-        + '<span aria-hidden="true">' + (expanded ? "⌄" : "›") + '</span><span class="global-project-tree-name">' + escapeHtml(entry.name) + '</span><span class="global-project-tree-meta">folder</span></button>'
-        + (loading ? '<div class="computer-explorer-loading" style="padding-left:' + (28 + depth * 12) + 'px">Opening…</div>' : '')
-        + (error ? '<div class="computer-explorer-loading" style="padding-left:' + (28 + depth * 12) + 'px">' + escapeHtml(error) + '</div>' : '')
+      return '<button class="global-project-tree-entry" type="button" data-kind="folder" data-computer-explorer-folder="' + escapeHtml(entry.path) + '" aria-expanded="' + String(expanded) + '" aria-label="' + escapeHtml((expanded ? "Collapse " : "Expand ") + entry.name + " folder") + '" style="padding-left:' + (7 + explorerIndent(depth)) + 'px">'
+        + '<span aria-hidden="true">' + (expanded ? "⌄" : "›") + '</span>' + explorerEntryName(entry) + '</button>'
+        + (loading ? '<div class="computer-explorer-loading" style="padding-left:' + (28 + explorerIndent(depth)) + 'px">Opening…</div>' : '')
+        + (error ? '<div class="computer-explorer-loading" style="padding-left:' + (28 + explorerIndent(depth)) + 'px">' + escapeHtml(error) + '</div>' : '')
         + (expanded ? childTree.markup : "");
     }
     if (needle && !searchFold(entry.name).includes(needle)) return "";
     visibleCount += 1;
-    return '<div class="global-project-tree-entry" data-kind="file" data-computer-explorer-file="' + escapeHtml(entry.path) + '" title="Files outside a project are browse-only" style="padding-left:' + (25 + depth * 12) + 'px"><span aria-hidden="true">◇</span><span class="global-project-tree-name">' + escapeHtml(entry.name) + '</span><span class="global-project-tree-meta">' + escapeHtml(formatExplorerBytes(entry.bytes || 0)) + '</span></div>';
+    return '<div class="global-project-tree-entry" data-kind="file" data-computer-explorer-file="' + escapeHtml(entry.path) + '" title="Files outside a project are browse-only" style="padding-left:' + (7 + explorerIndent(depth)) + 'px"><span aria-hidden="true">◇</span>' + explorerEntryName(entry) + '<span class="global-project-tree-meta">' + escapeHtml(formatExplorerBytes(entry.bytes || 0)) + '</span></div>';
   }).join("");
   return { markup, visibleCount };
 }
 
-function renderComputerExplorer() {
+function renderComputerExplorer(count) {
   const snapshot = state.computerExplorer;
   if (!snapshot) {
     const error = state.computerExplorerErrors.get("__root__");
+    count.textContent = "";
     if (error) return '<div class="global-project-folder-state">' + escapeHtml(error) + '</div>';
     return '<div class="global-project-folder-state">Loading computer folders…</div>';
   }
   const needle = searchFold(state.globalProjectSearch.trim());
   const tree = renderComputerExplorerNode(snapshot, 0, needle);
-  return '<div class="computer-explorer-tree">' + (tree.markup || '<div class="global-project-folder-state">No loaded items match this search.</div>') + '</div>';
+  count.textContent = nounCount(tree.visibleCount, needle ? "results" : "items");
+  return '<div class="computer-explorer-tree">' + (tree.markup || '<div class="global-project-folder-state">' + (needle ? "No loaded items match this search." : "This folder is empty.") + '</div>') + '</div>';
 }
 
 function formatExplorerBytes(bytes = 0) {
@@ -7363,7 +7384,7 @@ function updateGlobalExplorerMarkup(node, markup) {
   }
   // A background refresh redraws the tree: the focused row keeps the keyboard focus.
   const focused = node.contains(document.activeElement) ? document.activeElement : null;
-  const id = focused && [...focused.attributes].find(({ name }) => name.startsWith("data-global-project-") || name === "data-project-key");
+  const id = focused && [...focused.attributes].find(({ name }) => name.startsWith("data-global-project-") || name === "data-project-key" || name === "data-computer-explorer-folder" || name === "data-explorer-document-view");
   node.innerHTML = markup;
   node.__contextRoomMarkup = markup;
   if (id) node.querySelector("[" + id.name + '="' + CSS.escape(id.value) + '"]')?.focus({ preventScroll: true });
@@ -8627,6 +8648,12 @@ function projectListShows(project) {
   return project.projectKey === state.sharedProposalProject || !isInternalHubProject(project) || projectListPrefs().showInternal === true;
 }
 
+function explorerScopeMarkup(name, path) {
+  // Keep the distinctive end of a long path visible without reversing its text.
+  const root = escapeHtml(path);
+  return '<span class="global-explorer-scope-copy"><strong>' + escapeHtml(name) + '</strong><code dir="rtl" title="' + root + '"><bdi dir="ltr">' + root + '</bdi></code></span>';
+}
+
 function renderGlobalProjectExplorer() {
   renderContextHubHomeProjects();
   const explorer = el("globalProjectExplorer");
@@ -8653,15 +8680,14 @@ function renderGlobalProjectExplorer() {
   syncNotebookSpaceRow();
   if (state.globalExplorerMode === "notebooks") return;
   if (state.globalExplorerMode === "computer") {
-    search.placeholder = "Search explorer...";
-    search.setAttribute("aria-label", "Search computer explorer");
+    search.placeholder = "Filter loaded items…";
+    search.setAttribute("aria-label", "Filter loaded folders and files");
     if (clearSearch) clearSearch.title = "Clear Explorer search";
     const snapshot = state.computerExplorer;
     scope.hidden = false;
-    updateGlobalExplorerMarkup(scope, '<span class="global-explorer-scope-copy"><strong>Computer</strong><code title="' + escapeHtml(snapshot?.root || state.settings?.explorer?.computerRoot || "") + '">' + escapeHtml(snapshot?.root || state.settings?.explorer?.computerRoot || "") + '</code></span>');
-    listLabel.textContent = "Items";
-    count.textContent = snapshot ? (snapshot.entries || []).length + " items" : "Loading…";
-    updateGlobalExplorerMarkup(list, renderComputerExplorer());
+    updateGlobalExplorerMarkup(scope, explorerScopeMarkup("Computer", snapshot?.root || state.settings?.explorer?.computerRoot || ""));
+    listLabel.textContent = "Contents";
+    updateGlobalExplorerMarkup(list, renderComputerExplorer(count));
     return;
   }
   const selectedProject = (state.contextHub?.projects || []).find((project) => project.projectKey === state.globalExplorerProjectKey);
@@ -8672,20 +8698,10 @@ function renderGlobalProjectExplorer() {
     search.setAttribute("aria-label", related ? "Search related files" : "Search project files");
     if (clearSearch) clearSearch.title = related ? "Clear related-file search" : "Clear project file search";
     scope.hidden = false;
-    updateGlobalExplorerMarkup(scope, '<span class="global-explorer-scope-copy"><strong>' + escapeHtml(selectedProject.title || selectedProject.id) + '</strong><code title="' + escapeHtml(selectedWorktree?.root || contextHubProjectPickerLocation(selectedProject)) + '">' + escapeHtml(selectedWorktree?.root || contextHubProjectPickerLocation(selectedProject)) + '</code></span>'
+    updateGlobalExplorerMarkup(scope, explorerScopeMarkup(selectedProject.title || selectedProject.id, selectedWorktree?.root || contextHubProjectPickerLocation(selectedProject))
       + contextHubWorktreeSelectorMarkup(selectedProject, selectedWorktree?.id || "", 'data-global-project-worktree="' + escapeHtml(selectedProject.projectKey) + '"'));
     listLabel.textContent = related ? "Related" : selectedProject.mode === "shared" ? "Shared files" : "Files";
-    const relatedGraph = state.explorerRelatedGraphs.get(explorerRelatedGraphKey(selectedProject));
-    const relatedProjection = relatedGraph ? explorerRelatedProjection(relatedGraph, explorerDocumentPathForProject(selectedProject)) : null;
-    const directRelationCount = relatedProjection
-      ? relatedProjection.dependsOn.length
-        + relatedProjection.dependedOnBy.length
-        + relatedProjection.references.length
-        + relatedProjection.referencedBy.length
-        + relatedProjection.appearsInDiagrams.length
-        + relatedProjection.unresolved.length
-      : 0;
-    count.textContent = related ? (relatedGraph ? directRelationCount + " relations" : "Loading…") : selectedProject.mode === "shared" ? "Proposals only" : "Project files";
+    count.textContent = selectedProject.mode === "shared" ? "Proposals only" : "";
     updateGlobalExplorerMarkup(list, renderGlobalProjectFolder(selectedProject));
     markCurrentTreeRow();
     return;
@@ -14163,7 +14179,7 @@ function renderTreeNode(node, depth) {
     const selectionMode = state.selectedForDelete.size > 0;
     const watchClass = watchStateForPath(file.path, state.settings || {});
     return '<div class="tree-node tree-entry ' + [selected ? "selected" : "", watchClass].filter(Boolean).join(" ") + '">' +
-      '<button class="tree-row file ' + (state.selected === file.path ? "active" : "") + '" style="padding-left:' + (depth * 12 + 7) + 'px" data-file-path="' + escapeHtml(file.path) + '" aria-label="' + escapeHtml(selectionMode ? (selected ? "Remove " : "Add ") + (file.label || node.name) + (selected ? " from selection" : " to selection") : "Open " + (file.label || node.name)) + '"' + (selectionMode ? ' aria-pressed="' + String(selected) + '"' : '') + (state.selected === file.path ? ' aria-current="page"' : '') + ' title="Open · right-click for actions · ⌘-click to select">' +
+      '<button class="tree-row file ' + (state.selected === file.path ? "active" : "") + '" style="padding-left:' + (7 + explorerIndent(depth)) + 'px" data-file-path="' + escapeHtml(file.path) + '" aria-label="' + escapeHtml(selectionMode ? (selected ? "Remove " : "Add ") + (file.label || node.name) + (selected ? " from selection" : " to selection") : "Open " + (file.label || node.name)) + '"' + (selectionMode ? ' aria-pressed="' + String(selected) + '"' : '') + (state.selected === file.path ? ' aria-current="page"' : '') + ' title="Open · right-click for actions · ⌘-click to select">' +
         '<span class="twisty" aria-hidden="true"></span><span class="icon" aria-hidden="true">' + iconForPath(file.path) + '</span><span class="tree-name">' + escapeHtml(file.label || node.name) + '</span>' +
       '</button>' +
     '</div>';
@@ -14175,7 +14191,7 @@ function renderTreeNode(node, depth) {
   const watchClass = watchStateForPath(selectPath, state.settings || {});
   return '<div class="tree-node">' +
     '<div class="tree-entry ' + [selected ? "selected" : "", watchClass].filter(Boolean).join(" ") + '">' +
-      '<button class="tree-row folder" style="padding-left:' + (depth * 12 + 7) + 'px" data-folder-path="' + escapeHtml(node.path) + '" aria-expanded="' + String(open) + '" aria-label="' + escapeHtml(selectionMode ? (selected ? "Remove " : "Add ") + node.name + " folder" + (selected ? " from selection" : " to selection") : (open ? "Collapse " : "Expand ") + node.name + " folder") + '"' + (selectionMode ? ' aria-pressed="' + String(selected) + '"' : '') + ' title="' + escapeHtml((open ? "Collapse" : "Expand") + " folder · right-click for actions · ⌘-click to select") + '">' +
+      '<button class="tree-row folder" style="padding-left:' + (7 + explorerIndent(depth)) + 'px" data-folder-path="' + escapeHtml(node.path) + '" aria-expanded="' + String(open) + '" aria-label="' + escapeHtml(selectionMode ? (selected ? "Remove " : "Add ") + node.name + " folder" + (selected ? " from selection" : " to selection") : (open ? "Collapse " : "Expand ") + node.name + " folder") + '"' + (selectionMode ? ' aria-pressed="' + String(selected) + '"' : '') + ' title="' + escapeHtml((open ? "Collapse" : "Expand") + " folder · right-click for actions · ⌘-click to select") + '">' +
         '<span class="twisty" data-toggle-folder="' + escapeHtml(node.path) + '" aria-hidden="true">' + (open ? "▾" : "▸") + '</span><span class="icon" aria-hidden="true">' + (open ? "📂" : "📁") + '</span><span class="tree-name">' + escapeHtml(node.name) + '</span>' +
       '</button>' +
     '</div>' +
@@ -26857,7 +26873,10 @@ function navigateSearchRows(event, input, list, selector) {
 }
 
 el("globalProjectExplorer")?.addEventListener("keydown", (event) => {
-  if (state.globalExplorerMode === "projects") navigateSearchRows(event, el("globalProjectSearch"), el("globalProjectList"), ".global-project-row");
+  const mode = state.globalExplorerMode;
+  if (mode === "notebooks" || (mode === "computer" && event.key === "Enter")) return;
+  navigateSearchRows(event, el("globalProjectSearch"), el("globalProjectList"),
+    mode === "projects" ? ".global-project-row" : "a.global-project-tree-entry, button.global-project-tree-entry, a.explorer-related-row");
 });
 el("globalProjectSearch")?.addEventListener("input", (event) => {
   state.globalProjectSearch = event.target.value;
@@ -26913,6 +26932,11 @@ el("globalExplorerScope")?.addEventListener("change", (event) => {
     return;
   }
   openContextHubProject(select.value, { pushHistory: true }).catch((error) => setStatus(error.message));
+});
+el("globalProjectList")?.addEventListener("change", (event) => {
+  if (!event.target.matches("[data-global-project-watch-filter]")) return;
+  state.globalProjectWatchFilters.set(state.globalExplorerProjectKey, event.target.value);
+  renderGlobalProjectExplorer();
 });
 el("globalProjectList")?.addEventListener("click", (event) => {
   const projectMenu = event.target.closest("[data-global-project-menu]");
@@ -27005,12 +27029,6 @@ el("globalProjectList")?.addEventListener("click", (event) => {
         }
       })
       .catch((error) => setStatus(error.message));
-    return;
-  }
-  const watchFilter = event.target.closest("[data-global-project-watch-filter]");
-  if (watchFilter) {
-    state.globalProjectWatchFilters.set(state.globalExplorerProjectKey, watchFilter.dataset.globalProjectWatchFilter);
-    renderGlobalProjectExplorer();
     return;
   }
   const sharedButton = event.target.closest("[data-global-project-shared]");
