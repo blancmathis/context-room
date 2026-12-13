@@ -498,6 +498,8 @@ test("Explorer projects an opened document into explicit Location and Related vi
 test("project links keep the Explorer hierarchy quiet instead of looking like web links", () => {
   const html = renderAppHtml();
 
+  const script = extractInlineAppScript(html);
+  assert.match(script, /<\/span><\/a>'\s*\+ \(count \? '<button class="project-review-count" type="button" data-context-hub-project-destination="review"/);
   assert.match(html, /\.global-project-row \{[^}]*text-decoration: none;/);
   assert.match(html, /\.global-project-tree-entry \{[^}]*text-decoration: none;/);
 });

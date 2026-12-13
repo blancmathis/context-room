@@ -669,11 +669,11 @@ test("@layout the 272px Explorer shows each project on one line, path on hover",
     const main = node.querySelector(".global-project-row-main");
     const title = node.querySelector(".global-project-row-title strong");
     const side = node.querySelector(".global-project-row-side");
-    const metrics = side?.querySelector(":scope > span:first-child");
+    const metrics = node.parentElement.querySelector(".project-review-count") || side;
     const action = node.parentElement.querySelector(".global-project-row-menu");
     return {
       explorerWidth: document.querySelector(".app > aside")?.getBoundingClientRect().width || 0,
-      row: rect(node),
+      row: rect(node.parentElement),
       main: rect(main),
       title: rect(title),
       side: rect(side),
@@ -689,7 +689,8 @@ test("@layout the 272px Explorer shows each project on one line, path on hover",
   expect(await row.getAttribute("title")).toBeTruthy();
   await expect(row.locator(".global-project-row-location")).toHaveCount(0);
   // The menu button is 44 px wide at the end of the line, as tall as the row; it takes no width from the project name.
-  expect(geometry.metrics?.right || 0).toBeLessThanOrEqual((geometry.action?.left || 0) + 0.5);
+  expect(geometry.metrics.left).toBeGreaterThanOrEqual(geometry.main.right - 0.5);
+  expect(geometry.metrics.right).toBeLessThanOrEqual(geometry.action.left + 0.5);
   expect(geometry.action?.width || 0).toBeGreaterThanOrEqual(44);
   expect(geometry.action?.height || 0).toBeCloseTo(geometry.row?.height || 0, 0);
   for (const child of [geometry.main, geometry.side]) {

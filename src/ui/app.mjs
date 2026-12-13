@@ -353,9 +353,10 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .global-project-row-side { flex: none; min-width: 0; display: flex; color: var(--muted); font-size: var(--fs); white-space: nowrap; }
     .global-project-row-side b { font-size: var(--fs); font-weight: 600; font-variant-numeric: tabular-nums; }
     .global-project-group > summary { min-height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--muted); cursor: pointer; font-size: var(--fs); font-weight: 600; }
-    .global-project-row-wrap { position: relative; min-width: 0; }
-    .global-project-row-wrap .global-project-row { padding-right: 44px; }
-    .global-project-row-menu { position: absolute; top: 0; right: 0; bottom: 0; width: 44px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; }
+    .global-project-row-wrap { display: flex; min-width: 0; }
+    .global-project-row-wrap button { flex: none; min-width: 44px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; }
+    .global-project-row-wrap .project-review-count { padding-inline: 5px; font-size: var(--fs); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent-fg); }
+    .project-review-count:is(:hover, :focus-visible) { background: var(--native-selection); }
     .global-project-row-menu:hover, .global-project-row-menu:focus-visible, .global-project-notes-row:hover { background: var(--surface-card-hover); color: var(--text); }
     .global-project-notes-row { min-height: 44px; padding: 0 10px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--text-soft); cursor: pointer; font-size: var(--fs); font-weight: 650; text-align: left; }
     .hub-home-action kbd { margin-left: 4px; font-size: var(--fs); color: var(--label-strong); }
@@ -2666,7 +2667,24 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       background: var(--native-selection);
       box-shadow: none;
     }
-    .global-project-row { padding: 9px 8px; }
+    .global-project-row { padding: 9px 4px 9px 8px; }
+    @media (min-width: 981px) and (pointer: fine) {
+      .global-project-row-wrap .project-review-count { min-width: 32px; }
+      #reviewQueue .pp-group { position: sticky; top: 0; z-index: 2; background: var(--bg); }
+      #reviewQueue:has(.pp-group) { scroll-padding-top: 52px; }
+      #reviewQueue .context-hub-review-row { min-height: 44px; padding-block: 8px; }
+      #reviewQueue .review-file { grid-template-columns: minmax(0, 42%) minmax(0, 1fr); align-items: center; gap: 16px; }
+      #reviewQueue .review-title { grid-column: 1; font-size: 15px; }
+      #reviewQueue :is(.review-title, .review-path),
+      :is([data-goto-kind=file], [data-goto-kind=recent]) :is(.context-hub-project-picker-option-title strong, .context-hub-project-picker-option-location) { white-space: normal; overflow-wrap: anywhere; }
+      #reviewQueue .review-title:only-child { grid-column: 1 / -1; }
+      #reviewQueue .review-path { grid-area: 1 / 2; font-size: 14px; }
+      .context-hub-project-picker-dialog { width: min(760px, 100%); }
+      :is([data-goto-kind=file], [data-goto-kind=recent]).context-hub-project-picker-option { min-height: 44px; padding-block: 8px; grid-template-columns: minmax(0, 36%) minmax(0, 1fr) minmax(0, 24%); align-items: center; }
+      :is([data-goto-kind=file], [data-goto-kind=recent]) .context-hub-project-picker-option-main { display: contents; }
+      [data-goto-kind] .context-hub-project-picker-option-location[title] { margin: 0; }
+      [data-goto-kind] .context-hub-project-picker-option-meta { overflow: hidden; text-overflow: ellipsis; }
+    }
     .global-project-row-title strong, .global-project-tree-name { font-size: 14px; font-weight: 500; }
     .global-project-row-title .ui-icon { flex: none; color: var(--accent-fg); width: 19px; height: 19px; }
     .global-project-row-side, .global-project-tree-meta { font-size: var(--fs); }
@@ -2838,7 +2856,8 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .context-hub-project-trigger, .context-hub-review-filter select { min-height: 32px; border: 1px solid var(--control-line); border-radius: var(--native-radius-control); background: var(--panel); color: var(--text); }
     .review-list { max-height: min(52vh, 520px); padding: 0; gap: 0; overflow: auto; }
     @media (min-width: 981px) {
-      #home:not(:has(#projectPageHead:not([hidden]))) #reviewQueue { max-height: max(240px, calc(100dvh - 232px)); }
+      #home:not(:has(#projectPageHead:not([hidden]))) #reviewQueue { max-height: max(240px, calc(100dvh - 176px)); }
+      #home:has(#contextRoomReviewLimit:not([hidden])) #reviewQueue { max-height: max(240px, calc(100dvh - 232px)); }
     }
     .review-all-clear, .context-health-clear {
       min-height: 88px;
@@ -7344,7 +7363,7 @@ function updateGlobalExplorerMarkup(node, markup) {
   }
   // A background refresh redraws the tree: the focused row keeps the keyboard focus.
   const focused = node.contains(document.activeElement) ? document.activeElement : null;
-  const id = focused && [...focused.attributes].find((attribute) => attribute.name.startsWith("data-global-project-"));
+  const id = focused && [...focused.attributes].find(({ name }) => name.startsWith("data-global-project-") || name === "data-project-key");
   node.innerHTML = markup;
   node.__contextRoomMarkup = markup;
   if (id) node.querySelector("[" + id.name + '="' + CSS.escape(id.value) + '"]')?.focus({ preventScroll: true });
@@ -8525,23 +8544,19 @@ async function openContextHubProjectDestination(projectKey, destination) {
   const project = (state.contextHub?.projects || []).find((item) => item.projectKey === projectKey);
   if (!project) return;
   const worktree = globalProjectSelectedWorktree(project);
-  // A newer destination (a second Go to, a "To review" click) owns the page and the focus now:
-  // the older one must not render or move focus when its open ends late.
+  // Only the latest destination can change the page or move focus.
   const destinationSeq = state.contextHubDestinationSeq = (state.contextHubDestinationSeq || 0) + 1;
   await openContextHubProject(worktree?.id || project.id, { pushHistory: true });
   if (destinationSeq !== state.contextHubDestinationSeq) return;
   if (state.globalExplorerProjectKey !== projectKey) return;
-  // On drawer viewports, opening a project shows the Explorer over the page; close it for page destinations.
+  // Keep the drawer clear of the destination.
   if (destination !== "documents" && !isExplorerDesktopViewport() && !isExplorerCollapsed()) setExplorerCollapsedFromUser(true);
-  // "Go to project" (⌘K) lands on the page the user is on, with the project selected: keep the drawer closed.
   if (destination === "open" && !isExplorerDesktopViewport()) return;
   if (destination === "review") {
     state.sharedProposalProject = projectKey;
     state.contextHubSource = "all";
     renderContextRoomGlobalReviewQueue();
-    const heading = el("reviewQueueHeading");
-    heading?.scrollIntoView({ block: "start", behavior: "smooth" });
-    window.requestAnimationFrame(() => heading?.focus({ preventScroll: true }));
+    revealProjectReviews(projectKey);
     return;
   }
   if (destination === "context") {
@@ -8553,33 +8568,40 @@ async function openContextHubProjectDestination(projectKey, destination) {
   if (isExplorerCollapsed()) setExplorerCollapsedFromUser(false);
   // The map stays hidden until it is rendered for the newly selected project; scrolling to a hidden panel did nothing.
   renderDocumentsMap();
-  if (isExplorerDesktopViewport()) revealDocumentsMap(projectKey);
+  if (isExplorerDesktopViewport()) revealProjectSection(projectKey, () => el("documentsMapPanel").hidden ? el("projectDocs") : el("documentsMapPanel"));
   window.requestAnimationFrame(() => el("globalProjectList")?.querySelector("a, button")?.focus());
 }
 
-function revealDocumentsMap(projectKey) {
-  // The map shows once its index has loaded: until then "All docs" is the target.
-  const target = () => (el("documentsMapPanel").hidden ? el("projectDocs") : el("documentsMapPanel"));
+function revealProjectReviews(projectKey) {
+  revealProjectSection(projectKey, () => el("reviewQueuePanel"), el("reviewQueueHeading"));
+}
+
+// A late list or banner can push the requested section below the fold. Hold its
+// position only until the person moves on, never refocus it during a refresh.
+function revealProjectSection(projectKey, target, heading) {
   const page = el("home");
   const panel = target();
   if (!panel || panel.hidden || !page) return;
-  panel.scrollIntoView({ block: "start", behavior: "smooth" });
-  // The map and the review queue above it both finish loading after the click and push the map down.
-  // Keep it in view while the page settles (bounded), unless the user scrolls on their own.
-  const keep = () => {
+  panel.scrollIntoView({ block: "start" });
+  heading?.focus({ preventScroll: true });
+  const observer = new ResizeObserver(() => {
     const now = target();
-    if (state.globalExplorerProjectKey === projectKey && now && !now.hidden) now.scrollIntoView({ block: "start" });
-  };
-  const observer = typeof ResizeObserver === "function" ? new ResizeObserver(keep) : null;
+    if (state.globalExplorerProjectKey !== projectKey || page.hidden || !now || now.hidden) return stop();
+    now.scrollIntoView({ block: "start" });
+  });
   const userEvents = ["wheel", "touchstart", "keydown", "pointerdown"];
   const stop = () => {
-    observer?.disconnect();
+    observer.disconnect();
     window.clearTimeout(timer);
-    for (const type of userEvents) page.removeEventListener(type, stop, true);
+    heading?.removeEventListener("blur", stop);
+    for (const type of userEvents) document.removeEventListener(type, stop, true);
   };
-  const timer = window.setTimeout(stop, 3000);
-  for (const type of userEvents) page.addEventListener(type, stop, { capture: true, passive: true });
-  if (observer) for (const child of [...(page.querySelector(".docqa-grid")?.children || []), el("documentsMapPanel"), el("projectDocs")]) if (child) observer.observe(child);
+  const timer = document.activeElement === heading ? null : window.setTimeout(stop, 3000);
+  heading?.addEventListener("blur", stop);
+  for (const type of userEvents) document.addEventListener(type, stop, { capture: true, passive: true });
+  const grid = page.querySelector(".docqa-grid");
+  observer.observe(grid);
+  for (const child of grid.children) observer.observe(child);
 }
 
 // The internal Hub folder (R12) stays in the browser. Hidden projects are Hub state.
@@ -8690,11 +8712,16 @@ function renderGlobalProjectExplorer() {
     const attention = contextHubProjectAttentionLabel(project);
     const selected = project.projectKey === state.sharedProposalProject;
     const worktree = globalProjectSelectedWorktree(project);
-    const mark = projectToReviewCount(project) || (contextHubProjectSharedRecovery(project) || (project.mode !== "shared" && project.available === false) ? "!" : "");
-    return '<div class="global-project-row-wrap"><a class="global-project-row" href="' + escapeHtml(workspaceProjectHref(worktree?.id || project.id)) + '" aria-current="' + String(selected) + '" data-global-project-key="' + escapeHtml(project.projectKey) + '" title="' + escapeHtml(contextHubProjectPickerLocation(project) + " · " + attention) + '">'
-      + '<span class="global-project-row-main"><span class="global-project-row-title"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-folder"></use></svg><strong>' + escapeHtml(project.title || project.id) + '</strong></span></span>'
-      + '<span class="global-project-row-side"><span class="sr-only">' + escapeHtml(attention) + '</span>' + (mark ? '<b aria-hidden="true">' + mark + '</b>' : '') + '</span>'
-      + '</a><button class="global-project-row-menu" type="button" data-global-project-menu="' + escapeHtml(project.projectKey) + '" aria-haspopup="menu" aria-label="Project actions · ' + escapeHtml(project.title || project.id) + '">⋯</button></div>';
+    const count = projectToReviewCount(project);
+    const warning = !count && (contextHubProjectSharedRecovery(project) || (project.mode !== "shared" && project.available === false));
+    const key = escapeHtml(project.projectKey);
+    const title = escapeHtml(project.title || project.id);
+    const label = title + " · " + count + " to review";
+    return '<div class="global-project-row-wrap"><a class="global-project-row" href="' + escapeHtml(workspaceProjectHref(worktree?.id || project.id)) + '" aria-current="' + String(selected) + '" data-global-project-key="' + key + '" title="' + escapeHtml(contextHubProjectPickerLocation(project) + " · " + attention) + '">'
+      + '<span class="global-project-row-main"><span class="global-project-row-title"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-folder"></use></svg><strong>' + title + '</strong></span></span>'
+      + '<span class="global-project-row-side"><span class="sr-only">' + escapeHtml(attention) + '</span>' + (warning ? '<b aria-hidden="true">!</b>' : '') + '</span></a>'
+      + (count ? '<button class="project-review-count" type="button" data-context-hub-project-destination="review" data-project-key="' + key + '" aria-label="' + label + '" title="' + label + '">' + count + '</button>' : '')
+      + '<button class="global-project-row-menu" type="button" data-global-project-menu="' + key + '" aria-haspopup="menu" aria-label="Project actions · ' + title + '">⋯</button></div>';
   };
   // Group remote projects except in search results.
   const sharedOnly = needle ? [] : projects.filter((project) => project.mode === "shared");
@@ -8827,12 +8854,14 @@ function renderGotoPickerOption(item, index, active) {
   if (item.gotoKind === "action") {
     return '<button ' + id + ' data-goto-kind="action"><span class="context-hub-project-picker-option-main"><span class="context-hub-project-picker-option-title"><strong>' + item.name + '</strong></span><span class="context-hub-project-picker-option-location">Draw a note that belongs to no project yet</span></span></button>';
   }
+  const path = String(item.path || "");
+  const split = path.split("/").pop() === item.name ? path.lastIndexOf("/") + 1 : path.length;
   const detail = item.gotoKind === "text"
     ? '<span class="context-hub-project-picker-option-location goto-snippet">' + gotoSnippetMarkup(item) + '</span>'
-    : '<span class="context-hub-project-picker-option-location" title="' + escapeHtml(item.path) + '"><bdi dir="ltr">' + escapeHtml(item.path) + '</bdi></span>';
+    : '<span class="context-hub-project-picker-option-location" title="' + escapeHtml(item.path) + '"><bdi dir="ltr">' + escapeHtml(path.slice(0, split)) + '<span class="sr-only">' + escapeHtml(path.slice(split)) + '</span></bdi></span>';
   return '<button ' + id + ' data-goto-kind="' + item.gotoKind + '"><span class="context-hub-project-picker-option-main"><span class="context-hub-project-picker-option-title"><strong>' + escapeHtml(item.name) + '</strong>'
     + (item.gotoKind === "text" ? '<span class="goto-path">' + escapeHtml(item.path) + '</span>' : "") + '</span>' + detail + '</span>'
-    + '<span class="context-hub-project-picker-option-meta">' + escapeHtml(item.projectTitle || "") + '</span></button>';
+    + '<span class="context-hub-project-picker-option-meta" title="' + escapeHtml(item.projectTitle || "") + '">' + escapeHtml(item.projectTitle || "") + '</span></button>';
 }
 
 function gotoGroupLabel(kind) {
@@ -8852,7 +8881,7 @@ function scheduleGotoSearch(retry = 0) {
   window.clearTimeout(goto.timer);
   if (!retry) { goto.showAllFiles = false; goto.showAllText = false; goto.attempts = 0; goto.exhausted = false; }
   const query = state.contextHubProjectPickerQuery.trim();
-  // A queued Enter belongs to one query: a keystroke that leaves the trimmed query unchanged keeps it.
+  // Keep a queued Enter across whitespace edits.
   if (!retry && goto.pendingEnterQuery !== query) {
     goto.pendingEnter = false;
     goto.pendingEnterQuery = "";
@@ -8995,7 +9024,10 @@ function renderContextHubProjectPicker() {
     : 0;
   const totalProjects = (state.contextHub?.projects || []).filter((project) => !contextHubIsNotebookSpace(project)).length;
   const openPurpose = state.contextHubProjectPickerPurpose === "open";
-  const gotoCount = choices.filter((item) => item?.gotoKind === "file" || item?.gotoKind === "text").length;
+  const { query, files, text } = state.gotoSearch;
+  // A file can match both ways. Expanding a group does not change the total.
+  const gotoCount = query === state.contextHubProjectPickerQuery.trim()
+    ? new Set([...files, ...text].map((item) => JSON.stringify([item.projectId || item.projectKey, item.path]))).size : 0;
   status.textContent = state.contextHubProjectPickerQuery.trim()
     ? projects.length + (projects.length === 1 ? " project" : " projects") + (openPurpose && gotoCount ? ", " + gotoCount + (gotoCount === 1 ? " doc" : " docs") : "") + (openPurpose && state.gotoSearch.loading ? " · Searching…" : openPurpose && state.gotoSearch.failed ? " · Search unavailable" : openPurpose && state.gotoSearch.exhausted ? " · Search incomplete. Type to retry." : openPurpose && state.gotoSearch.truncated ? " · Partial results" : "")
     : totalProjects + " project" + (totalProjects === 1 ? "" : "s");
@@ -9184,7 +9216,7 @@ function contextRoomReviewIsSelectable(item) {
   )));
 }
 
-// T-c1 L6 (P2-17): on a project page, files outside the project (global skills, ~/…) come last, under « Global ».
+// On a project page, global files come last.
 function isGlobalReviewItem(item) { return item.type === "local" && String(item.localFile || "").startsWith("~"); }
 function orderGlobalReviewsLast(items) {
   if (state.sharedProposalProject) return [...items].sort((a, b) => Number(isGlobalReviewItem(a)) - Number(isGlobalReviewItem(b)));
@@ -9224,8 +9256,7 @@ function renderContextRoomReviewRow(item) {
     const readinessStatus = String(item.openReadiness?.status || "ready");
     const preparing = openable && readinessStatus === "preparing";
     const blocked = !openable || readinessStatus === "blocked";
-    // A blocked card stays clickable: the click opens the notice that says why
-    // review is unavailable. A disabled card gave no feedback at all.
+    // A blocked proposal opens its explanation.
     const disabled = preparing || (blocked && selectionMode);
     const description = item.authorityMessage || item.description || "Review the files together, then accept or reject the proposal as one shared change.";
     const descriptionId = "contextRoomProposalDescription-" + item.id.replace(/[^A-Za-z0-9_-]/g, "-");
@@ -9259,7 +9290,7 @@ function renderContextRoomReviewRow(item) {
     : detail?.resourceState === "absent" ? "Deleted" : detail?.oldPath ? "Renamed"
     : detail?.reviewReason === "added" ? "New file" : detail?.reviewReason === "changed" ? "Modified"
     : detail?.reviewReason === "dependency-changed" ? "Dependency" : "To review";
-  // Lot I: the checkout name only tells rows apart when the project has several checkouts.
+  // Only disambiguate multiple checkouts.
   const worktreeLabel = (project?.worktrees || []).length > 1 ? item.localReview?.worktreeLabel || "" : "";
   const localSelectionAttributes = selectionMode
     ? ' aria-pressed="' + String(selected) + '" aria-label="' + escapeHtml(selected ? "Remove " + reviewTitle + " from selection" : "Add " + reviewTitle + " to selection") + '"'
@@ -9821,11 +9852,10 @@ function renderContextRoomGlobalReviewQueue() {
   renderReviewHistoryPanel();
   const hub = state.contextHub || { projects: [] };
   const hubReady = Boolean(state.contextHub);
-  // Lot P: a file an agent took out of review gets a « Restore » notice above the queue (module on demand).
+  // Surface removals above the queue, with Restore.
   if (hub.projects.some((project) => (project.worktrees || [project]).some((entry) => entry.watchRemovals?.length)) || el("homeWatchRemovals")) importUi("/assets/ui/watch-removals.mjs").then((module) => module.renderWatchRemovals("homeWatchRemovals", (box) => queueElement.before(box), (state.sharedProposalProject || state.globalExplorerProjectKey) ? [] : hub.projects.flatMap((project) => project.worktrees || [project]), true), () => {});
-  // « To review » has no search field since R9: a hidden search text must never thin it out.
+  // A hidden search must never narrow the queue.
   const reviews = contextHubHomeReviewItems("", "active");
-  const activeReviews = reviews;
   const snoozedReviews = contextHubHomeReviewItems("", "snoozed");
   const s = state.docqa?.summary || {};
   const groupDeletions = Number(s.deletedDocs || 0) > 1 || state.deletionBatchItems.length > 0;
@@ -9859,7 +9889,7 @@ function renderContextRoomGlobalReviewQueue() {
         || !isDeletedReviewQueueItem(item.localReview || item)
       ))
     : reviews);
-  // A project starts with five rows. Opening it never builds a thousand DOM nodes.
+  // Fold a large project before building its rows.
   const scope = JSON.stringify([state.sharedProposalProject, state.contextHubSource]);
   if (state.reviewWindow?.scope !== scope) state.reviewWindow = { scope, offset: 0, expanded: false };
   const view = state.reviewWindow;
@@ -9869,7 +9899,7 @@ function renderContextRoomGlobalReviewQueue() {
   const offset = view.offset = Math.min(view.offset, Math.max(0, Math.ceil(total / size) - 1) * size);
   const visibleReviews = renderedReviews.slice(offset, offset + (foldedQueue ? PROJECT_PAGE_REVIEW_ROWS : size));
   state.visibleReviewRows = visibleReviews;
-  // T-c1 L4: on a project page, what waits in the other projects is not « still pending » here.
+  // Count pending items only within this project.
   const pageProject = IS_GLOBAL_CONTEXT_ROOM && state.sharedProposalProject ? { projectKey: state.sharedProposalProject } : null;
   const allPendingReviews = contextHubHomeReviewItems("", "all", { ignoreUserFilters: true }).filter((item) => !pageProject || contextHubItemMatchesProject(item, pageProject));
   const hasUnrepresentedLocalReviews = Number(s.needsReview || 0) > currentProjectQueue.length;
@@ -9878,7 +9908,7 @@ function renderContextRoomGlobalReviewQueue() {
     && (state.contextHub?.sharedRepositories || []).every((repository) => repository.status?.online === true)
   );
   const localReviewCoverageConfirmed = (state.contextHub?.projects || []).every((p) => p.projectKey !== state.sharedProposalProject && state.sharedProposalProject || homeHides(p) || contextHubLocalReviewsConfirmed(p));
-  // Counts depend on coverage, not freshness: a refresh or cached snapshot keeps known counts.
+  // Keep covered counts during a refresh.
   const reviewSnapshotConfirmed = Boolean(state.contextHubReviewQueueReady);
   const reviewStateConfirmedFresh = Boolean(
     state.contextHubReviewQueueReady
@@ -9902,14 +9932,13 @@ function renderContextRoomGlobalReviewQueue() {
     const draftsHtml = drafts.length ? '<strong>Working drafts</strong><p>Saved work awaiting submission.</p>'
       + drafts.map(draft => '<button type="button" class="quiet-button" data-local-draft="' + escapeHtml(draft.id)
         + '" data-draft-project="' + escapeHtml(draft.projectId) + '">' + escapeHtml(draft.projectTitle) + ' · ' + escapeHtml(draft.title) + '</button>').join("") : "";
-    // Hub refreshes re-render often. Replacing an unchanged button between
-    // mousedown and mouseup loses the click and its keyboard focus.
+    // Keep an unchanged button under the pointer.
     if (draftsPanel.renderedDraftsHtml !== draftsHtml) {
       draftsPanel.innerHTML = draftsHtml;
       draftsPanel.renderedDraftsHtml = draftsHtml;
     }
   }
-  // T-c1 L6 (P2-16, F11): an unreachable project keeps the known total on screen and is named as « not checked ».
+  // Keep the known total when a project cannot be checked.
   const localCoverage = contextHubLocalCoverage();
   const unchecked = state.sharedProposalProject ? 1 : Math.max(1, localCoverage.total - localCoverage.inspected);
   const sharedReviewCount = reviews.filter((item) => item.type === "shared" || item.type === "local-proposal").length;
@@ -9917,8 +9946,7 @@ function renderContextRoomGlobalReviewQueue() {
   sourceFilter.value = state.contextHubSource;
   sourceFilter.disabled = Boolean(state.sharedContextBusy);
   const reviewToolbar = queueElement.closest(".docqa-panel")?.querySelector(".context-room-review-toolbar");
-  // The toolbar keeps its place on a clean queue (no layout jump) unless the
-  // user chose to hide it.
+  // Reserve the toolbar's space unless hidden by preference.
   if (reviewToolbar) reviewToolbar.hidden = cleanQueue && state.settings?.appearance?.hideEmptyReviewToolbar === true;
   // The filters stay folded until one is on.
   if (state.contextHubSource !== "all") el("reviewQueueTools").open = true;
@@ -9940,8 +9968,7 @@ function renderContextRoomGlobalReviewQueue() {
   const locationsToConfirmMarkup = IS_GLOBAL_CONTEXT_ROOM && !IS_HOSTED_CONTEXT_ROOM ? renderContextHubLocationsToConfirm() : "";
   const unconfirmedReviewMarkup = locationsToConfirmMarkup && sharedReviewCoverageConfirmed
     ? locationsToConfirmMarkup
-    // Shown after the first reply only, and not while the Hub already reads again: it left by itself and the list jumped.
-    // Nor during the first read of a new Hub (no snapshot yet): nothing failed, the projects are being read (T-c1 L7).
+    // Avoid a transient warning during the first read and an automatic retry.
     : reviewStateUnconfirmed && state.contextHubReviewQueueReady && !(state.contextHub?.freshness?.refreshing === true && !state.contextHub.freshness.generatedAt) && (!sharedReviewCoverageConfirmed || !localReviewCoverageConfirmed || state.contextHub?.freshness?.refreshing !== true)
     ? locationsToConfirmMarkup + '<div class="issue review-status-unconfirmed" role="status">' + unconfirmedReviewCopy + ' <button class="quiet-button" type="button" data-review-refresh>Refresh</button></div>'
     : "";
@@ -9949,7 +9976,7 @@ function renderContextRoomGlobalReviewQueue() {
       ? (IS_GLOBAL_CONTEXT_ROOM
         ? (IS_HOSTED_HUB ? "Everything is reviewed. New shared proposals will appear here." : "Everything is reviewed. New local files and shared proposals will appear here.")
         : "Everything in this project is reviewed.")
-      : !activeReviews.length && snoozedReviews.length
+      : !reviews.length && snoozedReviews.length
         ? "No active reviews. " + snoozedReviews.length + " snoozed review" + (snoozedReviews.length === 1 ? " remains" : "s remain") + " pending in Settings."
         : "Review work is still pending. Clear the filters or refresh to show it.";
   const refreshedAt = state.contextHub?.freshness?.generatedAt || state.contextHub?.generatedAt || state.docqa?.generatedAt || "";
@@ -26812,6 +26839,26 @@ el("singleProjectWorktreeSwitch")?.addEventListener("change", (event) => {
   if (!select || !select.value || select.value === state.projectId) return;
   openContextHubProject(select.value, { pushHistory: true }).catch((error) => setStatus(error.message));
 });
+// Use the original links and buttons for keyboard activation.
+function navigateSearchRows(event, input, list, selector) {
+  const { key, target } = event;
+  if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  if (target === input) {
+    if (key !== "ArrowDown" && !(key === "Enter" && input.value.trim())) return;
+  } else if (!["ArrowDown", "ArrowUp", "Escape"].includes(key) || !target.matches(selector)) return;
+  event.preventDefault();
+  const rows = [...list.querySelectorAll(selector)].filter((row) => !row.closest("details:not([open])"));
+  if (key === "Enter") return rows[0]?.click();
+  const index = rows.indexOf(target);
+  if (key === "Escape" || key === "ArrowUp" && index === 0) {
+    input.focus();
+    input.select();
+  } else rows[index + (key === "ArrowDown" ? 1 : -1)]?.focus();
+}
+
+el("globalProjectExplorer")?.addEventListener("keydown", (event) => {
+  if (state.globalExplorerMode === "projects") navigateSearchRows(event, el("globalProjectSearch"), el("globalProjectList"), ".global-project-row");
+});
 el("globalProjectSearch")?.addEventListener("input", (event) => {
   state.globalProjectSearch = event.target.value;
   renderGlobalProjectExplorer();
@@ -27117,7 +27164,7 @@ if (globalThis.ContextRoomNativeOwner) {
   gotoButton?.querySelector("kbd")?.remove();
   gotoButton?.setAttribute("title", "Go to project or file");
 }
-for (const host of [document.querySelector(".workspace-dock"), el("contextHubProjectsPanel")]) host?.addEventListener("click", (event) => {
+for (const host of [document.querySelector(".workspace-dock"), el("contextHubProjectsPanel"), el("globalProjectList")]) host?.addEventListener("click", (event) => {
   if (event.target.closest("[data-notebook-space-new]")) {
     createSpaceNotebook().catch((error) => setStatus(error.message));
     return;

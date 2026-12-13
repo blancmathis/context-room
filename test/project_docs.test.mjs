@@ -56,6 +56,7 @@ test('the filter of All docs puts a name that starts with the query first and re
 
 test('All docs is served from the fixed asset list and fetched by the project page on demand', () => {
   assert.equal(NOTEBOOK_WEB_ASSETS.get('/assets/ui/project-docs.mjs')?.file, 'ui/project-docs.mjs');
+  assert.equal(NOTEBOOK_WEB_ASSETS.get('/assets/ui/project-doc-list.mjs')?.file, 'ui/project-doc-list.mjs');
   const page = fs.readFileSync(new URL('../src/ui/project-page.mjs', import.meta.url), 'utf8');
   assert.match(page, /importUi\('\/assets\/ui\/project-docs\.mjs'\)/);
 });

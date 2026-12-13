@@ -47,6 +47,9 @@ test("@smoke Go to finds a document by its name, ignoring case", async ({ page }
   const group = page.locator('#contextHubProjectPickerList [role="group"][aria-label="Files"]');
   await expect(group).toBeVisible();
   await expect(group.getByRole("option").first()).toContainText("docs/runbook.md");
+  const folder = group.getByRole("option").first().locator(".context-hub-project-picker-option-location");
+  await expect(folder).toHaveAttribute("title", "docs/runbook.md");
+  await expect(folder).toContainText("docs/");
   await expect(group.getByRole("option").first()).toContainText("Beacon");
   // An exact file name comes before the projects: Enter opens it.
   await expect(page.locator("#contextHubProjectPickerList [role='option']").first()).toContainText("runbook.md");
@@ -195,6 +198,12 @@ test("Go to keeps its footer inside a laptop-height window", async ({ page }) =>
   await search.fill("zzqqword");
   await expect(page.locator('#contextHubProjectPickerList [role="group"][aria-label="In text"]')).toBeVisible();
   await page.waitForTimeout(400);
+  // The same 40 files match by name and in text. Only eight in each group are visible at first.
+  const count = page.locator("#contextHubProjectPickerStatus");
+  await expect(count).toContainText("40 docs");
+  await page.locator('[data-goto-kind="more"]').first().click();
+  await expect(page.locator('[data-goto-kind="file"]')).toHaveCount(40);
+  await expect(count).toContainText("40 docs");
   const footer = await page.locator("#contextHubProjectPicker footer").first().boundingBox();
   expect(footer.y + footer.height).toBeLessThanOrEqual(800);
 });

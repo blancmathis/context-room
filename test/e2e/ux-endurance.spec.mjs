@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
+import { LAYOUT_CONTRACT } from "./layout-contract.mjs";
 
 function fixture() {
   const fixturePath = process.env.CONTEXT_ROOM_E2E_FIXTURE;
@@ -438,17 +439,20 @@ async function expectChildrenInsideContentBox(page, selector) {
 }
 
 async function assertWorkbenchGutters(page, data, width) {
-  const compact = width <= 639;
-  const gutter = compact ? 12 : 20;
+  const { breakpoints, spacing } = LAYOUT_CONTRACT;
+  const compact = width <= breakpoints.mobileMax;
+  const gutter = compact ? spacing.mobileWorkbench : spacing.workbench;
+  const inspectorGutter = compact ? spacing.mobileInspector : spacing.inspector;
+  const dialogGutter = compact ? spacing.mobileDialog : spacing.dialog;
   await page.setViewportSize({ width, height: compact ? 844 : 900 });
   await page.goto(`${data.origin}/?hub=1&project=${encodeURIComponent(data.projects.atlas.id)}&view=hub`);
   await waitForReady(page);
   await ensureExplorerOpen(page);
-  await expectHorizontalPadding(page, ".app > aside", 8);
+  await expectHorizontalPadding(page, ".app > aside", spacing.explorer);
   await expectChildrenInsideContentBox(page, ".app > aside");
   await closeExplorerDrawer(page);
 
-  await expectHorizontalPadding(page, ".workspace-dock", width <= 980 ? { left: 48, right: 12 } : 12);
+  await expectHorizontalPadding(page, ".workspace-dock", width <= breakpoints.drawerMax ? { left: 48, right: spacing.mobileWorkbench } : spacing.mobileWorkbench);
   await expectHorizontalPadding(page, "#reviewQueuePanel > header", gutter);
   await expectHorizontalPadding(page, ".review-queue-tools > summary", gutter);
   await page.locator("#reviewQueueTools").evaluate((node) => { node.open = true; });
@@ -475,7 +479,6 @@ async function assertWorkbenchGutters(page, data, width) {
   }
   const projectInspection = page.locator(".global-project-inspection");
   if (await projectInspection.isVisible().catch(() => false)) {
-    const inspectorGutter = compact ? 12 : 16;
     await expectHorizontalPadding(page, "#contextHealthPanel > header", inspectorGutter);
     await expectHorizontalPadding(page, ".global-project-inspection", inspectorGutter);
     await expectChildrenInsideContentBox(page, ".global-project-inspection");
@@ -498,7 +501,7 @@ async function assertWorkbenchGutters(page, data, width) {
     };
   });
   expect(settingsSearchGeometry.rightPadding).toBeGreaterThanOrEqual(38);
-  expect(settingsSearchGeometry.iconRight).toBe(12);
+  expect(settingsSearchGeometry.iconRight).toBe(spacing.mobileWorkbench);
   expect(settingsSearchGeometry.iconCenterDelta).toBeLessThanOrEqual(0.5);
   expect(settingsSearchGeometry.insideViewport).toBe(true);
   await expectHorizontalPadding(page, ".settings-section-head", gutter, { first: true });
@@ -547,7 +550,6 @@ async function assertWorkbenchGutters(page, data, width) {
   await expectNoHorizontalOverflow(page);
 
   await page.locator("#contextPanelToggle").click();
-  const inspectorGutter = compact ? 12 : 16;
   await expectHorizontalPadding(page, ".document-context-head", inspectorGutter);
   await expectHorizontalPadding(page, ".document-context-body", inspectorGutter);
   await expectNoHorizontalOverflow(page);
@@ -591,9 +593,9 @@ async function assertWorkbenchGutters(page, data, width) {
 
     await page.keyboard.press("ControlOrMeta+k");
     const picker = "#contextHubProjectPicker:not([hidden])";
-    await expectHorizontalPadding(page, `${picker} .context-hub-project-picker-head`, compact ? 12 : 20);
-    await expectHorizontalPadding(page, `${picker} .context-hub-project-picker-search-wrap`, compact ? 12 : 20);
-    await expectHorizontalPadding(page, `${picker} .context-hub-project-picker-footer`, compact ? 12 : 20);
+    await expectHorizontalPadding(page, `${picker} .context-hub-project-picker-head`, dialogGutter);
+    await expectHorizontalPadding(page, `${picker} .context-hub-project-picker-search-wrap`, dialogGutter);
+    await expectHorizontalPadding(page, `${picker} .context-hub-project-picker-footer`, dialogGutter);
     await expectChildrenInsideContentBox(page, `${picker} .context-hub-project-picker-dialog`);
     await page.keyboard.press("Escape");
 
@@ -602,8 +604,8 @@ async function assertWorkbenchGutters(page, data, width) {
       body: "Keep dialog content aligned at every viewport.",
       confirmVariant: "secondary",
     }));
-    await expectHorizontalPadding(page, ".confirm-backdrop", compact ? 12 : 20);
-    await expectHorizontalPadding(page, ".confirm-dialog", compact ? 12 : 20);
+    await expectHorizontalPadding(page, ".confirm-backdrop", dialogGutter);
+    await expectHorizontalPadding(page, ".confirm-dialog", dialogGutter);
     await expectChildrenInsideContentBox(page, ".confirm-dialog");
     await page.keyboard.press("Escape");
 

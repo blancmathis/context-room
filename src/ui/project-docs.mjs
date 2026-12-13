@@ -2,9 +2,12 @@
 
 /* global state, escapeHtml, api, globalProjectSelectedWorktree, contextRoomReviewsForExplorerPath, deferExplorerRender */
 
+import { mountDocList } from './project-doc-list.mjs';
+
 const DOC = /\.(md|mdx|markdown|txt|html?)$/i;
 const FOLDER_ROWS = 12;
 
+const filterWords = (query) => fold(query).split(/\s+/).filter(Boolean);
 export const fold = (text) => String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const nameOf = (path) => path.slice(path.lastIndexOf('/') + 1);
 export const folderOf = (path) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
@@ -31,7 +34,7 @@ export const byDate = (docs) => [...docs].sort((a, b) => String(b.updatedAt).loc
 
 /** Match every word. Prefer filename prefixes, then names, then paths or headings. */
 export function filterDocs(docs, query) {
-  const words = fold(query).split(/\s+/).filter(Boolean);
+  const words = filterWords(query);
   if (!words.length) return docs;
   const rank = (doc) => {
     const name = fold(nameOf(doc.path));
@@ -44,33 +47,23 @@ export function filterDocs(docs, query) {
     .map(([, doc]) => doc);
 }
 
-const STYLES = `
-.pd{display:grid;gap:16px;padding:12px var(--page-gutter) 24px}
-.pd-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
-.pd-head h2{margin:0;font-size:20px;letter-spacing:-.02em}
-.pd-head input{flex:1 1 200px;min-width:0}
-.pd-head label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:0}
-.pd-head select{border:0;background:transparent;color:var(--accent-fg);font:500 14px system-ui}
-.pd-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:12px 24px;align-items:start}
-.pd summary{display:flex;align-items:center;gap:8px;min-height:36px;font-size:16px;overflow-wrap:anywhere;cursor:pointer;font-weight:600}
-.pd summary::before{content:"";flex:none;width:7px;height:7px;border:solid var(--accent-fg);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
-.pd [open]>summary::before{transform:rotate(45deg)}
-.pd summary span,.pd-list small,.pd-list time{color:var(--muted);font:400 13px/1.35 system-ui}
-.pd-list{margin:0;padding:0;list-style:none;background:var(--panel);border-radius:var(--native-radius-group)}
-.pd-list li+li{border-top:var(--hairline)}
-.pd-list button.pp-link{display:grid;width:100%;min-width:0;color:var(--text);overflow-wrap:anywhere;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:2px 12px;padding:10px 16px;min-height:48px;border-radius:10px}
-.pd-list button:is(:hover,:focus-visible){background:var(--native-hover)}
-.pd-list strong{font-size:16px;font-weight:550;letter-spacing:-.012em}
-.pd-list i{position:relative;grid-row:1/3}
-.pd-list [aria-description] i:after{content:"";position:absolute;bottom:-2px;right:-2px;width:9px;height:9px;border:1px solid var(--panel);background:var(--accent);border-radius:50%}
-.pd-list small{grid-area:2/2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.pd-list time{white-space:nowrap;grid-area:1/3/3}
-.pd-more{border:0;background:none;color:var(--accent-fg);font:inherit;padding:6px 18px;cursor:pointer}
-.pd-empty{margin:0;color:var(--muted)}
-@media (min-width:981px){.pd-cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:639px){.pd-head input{order:1;flex-basis:100%;font-size:16px}.pd-head label{margin-left:auto}}
-@media (pointer:coarse){.pd summary,.pd-more,.pd-head select{min-height:44px}}
-`;
+// Mark the first matching term in each field. Never apply folded offsets to a different-length string.
+function docLabel(query) {
+  const words = filterWords(query);
+  if (!words.length) return escapeHtml;
+  return (value) => {
+    const text = value.normalize('NFC');
+    const lower = fold(text);
+    if (lower.length !== text.length) return escapeHtml(value);
+    for (const word of words) {
+      const start = lower.indexOf(word);
+      if (start < 0) continue;
+      const end = start + word.length;
+      return escapeHtml(text.slice(0, start)) + '<mark>' + escapeHtml(text.slice(start, end)) + '</mark>' + escapeHtml(text.slice(end));
+    }
+    return escapeHtml(value);
+  };
+}
 
 /** The docs in the order of the project's index (the accepted docs it links, in its order), then the others by path. */
 export function byIndex(docs, sequence) {
@@ -80,25 +73,13 @@ export function byIndex(docs, sequence) {
 }
 
 export function createProjectDocs(box, open, changed) {
-  const style = document.createElement('style');
-  style.textContent = STYLES;
-  document.head.append(style);
-  box.className = 'docqa-panel pd';
-  box.innerHTML = '<div class="pd-head"><h2 id="projectDocsHeading">All docs</h2><input type="search" data-pd-filter placeholder="Filter by file, folder or title…" aria-label="Filter the docs of this project">'
-    + '<label>Sort <select data-pd-sort aria-label="Sort the docs"><option value="folder">By folder</option><option value="date">By date</option></select></label></div><div data-pd-list></div>';
-  box.setAttribute('aria-labelledby', 'projectDocsHeading');
-  const input = box.querySelector('[data-pd-filter]');
-  const sort = box.querySelector('[data-pd-sort]');
-  const list = box.querySelector('[data-pd-list]');
-  const heading = box.querySelector('h2');
-  heading.setAttribute('aria-live', 'polite');
+  const { input, sort, list, heading } = mountDocList(box, () => draw(current, true));
   const cache = new Map();
   const more = new Set();
   const opened = new Map();
   const open_ = (key, fallback) => opened.has(key) ? opened.get(key) : fallback;
   let id = '';
   let drawn = '';
-  let shown = [];
   // An older reply never replaces a newer one.
   let reads = 0;
   let away = false;
@@ -108,17 +89,19 @@ export function createProjectDocs(box, open, changed) {
     const date = new Date(value);
     return date.toLocaleDateString([], date.getFullYear() === new Date().getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
   };
-  const row = (doc, review, detail) => {
+  const row = (doc, review, folder, label = escapeHtml) => {
     const name = nameOf(doc.path);
     const title = doc.title && fold(doc.title) !== fold(name.replace(DOC, '')) ? doc.title : '';
     const off = doc.watched === false;
-    const text = [title, detail, off && 'Not watched'].filter(Boolean).join(' · ');
+    const info = [off && 'Not watched', title && label(title)].filter(Boolean).join(' · ');
+    const detail = (info ? '<span>' + info + '</span>' : '')
+      + (folder ? '<span class="pd-folder">' + label(folder) + '</span>' : '');
     const waiting = review.has(doc.path);
-    return '<li><button type="button" class="pp-link" data-pd-open="' + escapeHtml(doc.path) + '" title="' + escapeHtml(doc.path) + '"'
+    return '<li><button type="button" class="pp-link" data-pd-open="' + escapeHtml(doc.path) + '" title="' + escapeHtml(title ? doc.path + ' · ' + title : doc.path) + '"'
       + (waiting ? ' aria-description="To review"' : '') + '>'
-      + '<i aria-hidden="true"><svg class="ui-icon doc-glyph"><use href="#cr-icon-doc"></use></svg></i><strong>' + escapeHtml(name) + '</strong>'
-      + (text ? '<small>' + escapeHtml(text) + '</small>' : '')
-      + '<time>' + escapeHtml(when(doc.updatedAt)) + '</time></button></li>';
+      + '<i aria-hidden="true"><svg class="ui-icon doc-glyph"><use href="#cr-icon-doc"></use></svg></i><span class="pd-copy"><strong>' + label(name) + '</strong>'
+      + (detail ? '<small>' + detail + '</small>' : '')
+      + '</span><time>' + escapeHtml(when(doc.updatedAt)) + '</time></button></li>';
   };
   const folderBlock = ([folder, docs], review, root, folded) => {
     const all = more.has(folder) || docs.length <= FOLDER_ROWS;
@@ -142,7 +125,6 @@ export function createProjectDocs(box, open, changed) {
     if (key === drawn || (!immediate && deferExplorerRender(list, () => draw(current)))) return;
     drawn = key;
     const focused = list.contains(document.activeElement) && document.activeElement.dataset.pdOpen;
-    shown = [];
     if (!data?.files) heading.textContent = 'All docs';
     if (!data) return void (list.innerHTML = '<p class="pd-empty">Reading the docs…</p>');
     const warning = data.error ? '<p class="pd-empty" role="status">' + (data.files ? 'Showing the last list. ' : '')
@@ -154,27 +136,21 @@ export function createProjectDocs(box, open, changed) {
     const query = input.value.trim();
     const dated = sort.value !== 'folder';
     const matches = query ? filterDocs(docs, query) : docs;
-    shown = sort.value === 'order' ? byIndex(matches, order) : dated ? byDate(matches) : matches;
-    const flat = (items) => '<ul class="pd-list">' + items.map((doc) => row(doc, review, folderOf(doc.path))).join('') + '</ul>';
+    const shown = sort.value === 'order' ? byIndex(matches, order) : dated ? byDate(matches) : matches;
+    const label = docLabel(query);
+    const flat = (items) => '<ul class="pd-list pd-flat">' + items.map((doc) => row(doc, review, folderOf(doc.path), label)).join('') + '</ul>';
     // Leave the first folder open, even on touch. Its initial list is capped at twelve rows.
     const compact = docs.length > FOLDER_ROWS && matchMedia('(pointer:coarse)').matches;
     list.innerHTML = warning + (query ? (shown.length ? flat(shown) : '<p class="pd-empty">No doc matches « ' + escapeHtml(query) + ' ».</p>')
       : dated ? flat(shown)
       : docs.length ? '<div class="pd-cols">' + groupByFolder(docs).map((group, index) => folderBlock(group, review, project.title || project.id, compact && index > 0)).join('') + '</div>'
       : '<p class="pd-empty">No doc in this project yet.</p>')
-      + (others.length && !query ? '<details data-pd-others data-pd-key="/"' + (open_('/', false) ? ' open' : '') + '><summary>Other files<span>· ' + others.length + '</span></summary><ul class="pd-list">' + others.map((doc) => row(doc, review, folderOf(doc.path))).join('') + '</ul></details>' : '');
+      + (others.length && !query ? '<details data-pd-others data-pd-key="/"' + (open_('/', false) ? ' open' : '') + '><summary>Other files<span>· ' + others.length + '</span></summary>' + flat(others) + '</details>' : '');
     if (focused) list.querySelector('[data-pd-open="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
     if (query) heading.textContent = shown.length + (shown.length === 1 ? ' match' : ' matches') + ' of ' + docs.length;
   }
 
   list.addEventListener('toggle', (event) => { if (event.target.dataset?.pdKey != null) opened.set(event.target.dataset.pdKey, event.target.open); }, true);
-  input.addEventListener('input', () => draw(current));
-  sort.addEventListener('change', () => draw(current));
-  input.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' || !input.value.trim() || !shown.length || event.isComposing) return;
-    event.preventDefault();
-    open(shown[0].path);
-  });
   list.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (button?.hasAttribute('data-pd-retry')) {

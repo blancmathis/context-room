@@ -192,6 +192,14 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   // 3 400 -> 4 250 on 2026-12-09 (C1 lot L1): « Reading order » is a sort of this list (its own panel left the Hub), a heading
   // takes two lines, and a folder tile reads its doc count here: 3 854, limit +10 %.
   expect(zlib.brotliCompressSync(projectDocs.body).length).toBeLessThan(4_250);
+  // Project list layout and keyboard controls, only requested with All docs.
+  const docList = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/project-doc-list.mjs", samples[0].jsUrls[0]), (response) => {
+    const chunks = [];
+    response.on("data", (chunk) => chunks.push(chunk));
+    response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
+  }).on("error", reject));
+  expect(docList.status).toBe(200);
+  expect(zlib.brotliCompressSync(docList.body).length).toBeLessThan(2_350);
   // R12: Trust the current versions, the project's notebooks and ⋯ load with the project page: 1 733 on 2026-11-16, limit +10 %.
   const projectMore = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/project-more.mjs", samples[0].jsUrls[0]), (response) => {
     const chunks = [];

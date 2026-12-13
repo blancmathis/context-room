@@ -114,7 +114,7 @@ ICONS.all = ICONS.folder;
    globalProjectExplorerPageKey, globalProjectExpandedFolderKey, loadGlobalProjectExplorerPage, isExplorerCollapsed,
    isExplorerDesktopViewport, setExplorerCollapsedFromUser, applyExplorerCollapsed, agentContextProvider,
    contextHubReviewItems, contextHubProjectForItem, openGlobalProjectExplorer,
-   reviewQueueRedrawHeld, contextHubFolderMissing */
+   reviewQueueRedrawHeld, revealProjectReviews, contextHubFolderMissing */
 
 // A copy on an unmounted disk keeps its root but is not available: no request goes to it.
 const mounted = (worktree) => Boolean(worktree?.root) && worktree.available !== false;
@@ -305,7 +305,6 @@ export function createProjectPage() {
     }).catch((error) => setStatus(error.message));
   }
 
-  // « Recent docs » lists the newest docs of this project under the shortcuts; a second press hides it.
   function toggleRecent(project) {
     const worktree = globalProjectSelectedWorktree(project);
     if (!mounted(worktree)) return setStatus('This project has no local copy on this device');
@@ -351,7 +350,6 @@ export function createProjectPage() {
     levelsBox.innerHTML = !data ? '<p class="pp-empty">Reading agent files…</p>' : data.error ? '<p class="pp-empty">' + escapeHtml(data.error) + '</p>' : levelMarkup(data, provider, fileRow);
   }
 
-  // « Skills & MCP » is its own module (skills-mcp.mjs), fetched on the first press and placed under the shortcuts.
   function syncTools(project) {
     const worktree = project && toolsOpen ? globalProjectSelectedWorktree(project) : null;
     const id = mounted(worktree) ? worktree.id : '';
@@ -442,7 +440,6 @@ export function createProjectPage() {
       const now = currentProject();
       if (now) openFile(now, filePath);
     }, sync))).then((view) => { docCount = view.count; view.show(currentProject()); }, (error) => setStatus(error.message));
-    // Trust, notebooks and ⋯ (R12) are their own module too.
     if (project || moreView) (moreView ||= importUi('/assets/ui/project-more.mjs').then((module) => module.createProjectMore(head, docsBox))).then((view) => view.show(currentProject()), (error) => setStatus(error.message));
     group();
     if (!project) {
@@ -451,7 +448,7 @@ export function createProjectPage() {
       entered = '';
       return;
     }
-    // Below 981 px the Explorer is a drawer: entering a project closes it, so it never covers the page.
+    // Close the drawer on entry.
     if (entered !== project.projectKey) {
       entered = project.projectKey;
       if (!isExplorerDesktopViewport()) applyExplorerCollapsed(true);
@@ -541,10 +538,7 @@ export function createProjectPage() {
     const project = currentProject();
     if (!project) return;
     if (event.target.closest('[data-pp-home]')) void returnToGlobalContextHubHome().catch((error) => setStatus(error.message));
-    else if (event.target.closest('[data-pp-queue]')) {
-      queue?.scrollIntoView({ block: 'start' });
-      el('reviewQueueHeading')?.focus({ preventScroll: true });
-    }
+    else if (event.target.closest('[data-pp-queue]')) revealProjectReviews(project.projectKey);
     else if (event.target.closest('[data-pp-agents]')) {
       if (state.projectAgentsOpen) closeAgents();
       else openAgents(project);

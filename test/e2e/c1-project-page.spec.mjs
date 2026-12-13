@@ -66,6 +66,100 @@ test("@daily the project page lists the docs first, folds To review to five rows
   }
 });
 
+test("@daily project search moves between results and opens a match without a mouse", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(hub.origin + "/?hub=1&view=hub&explorer=expanded");
+    const search = page.locator("#globalProjectSearch");
+    const projects = page.locator("#globalProjectList .global-project-row");
+    await expect(projects).toHaveCount(2);
+    await search.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(projects.first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(projects.last()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(search).toBeFocused();
+    await search.fill("trial");
+    await search.press("Enter");
+    await expect(page.locator("#projectPageHead h2")).toHaveText("Old Trial");
+    await expect(page.locator("#projectDocsHeading")).toHaveText("All docs · 1");
+  } finally { await hub.close(); }
+});
+
+test("@daily the Explorer count takes one press to reach reviews even when docs arrive later", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    for (let n = 0; n < 24; n++) fs.writeFileSync(path.join(hub.notes.folder, "docs", "extra-" + n + ".md"), "# Extra " + n);
+    let release;
+    const ready = new Promise((resolve) => { release = resolve; });
+    await page.route("**/api/context-hub/project-docs?*", async (route) => { await ready; await route.continue(); });
+    await page.goto(hub.origin + "/?hub=1&view=hub&explorer=expanded");
+    const count = page.locator("#globalProjectList").getByRole("button", { name: "Field Notes · 28 to review" });
+    try {
+      await expect(count).toHaveText("28");
+      await count.click();
+      await expect(page.locator("#reviewQueueHeading")).toBeFocused();
+    } finally { release(); }
+    await expect(page.locator("#projectDocsHeading")).toHaveText("All docs · 28");
+    await expect(page.locator("#projectPageHead h2")).toHaveText("Field Notes");
+    await expect(page.locator("#reviewQueueHeading")).toBeInViewport();
+    await expect(page.locator("#reviewQueue [data-context-room-review-entry]").first()).toBeInViewport();
+    await expect(page.locator("#reviewQueue [data-context-room-review-entry]")).toHaveCount(5);
+    await expect(page.locator("#reviewQueue .pp-group")).toHaveCount(0);
+  } finally { await hub.close(); }
+});
+
+test("@daily a desktop project keeps the filter in view, distinguishes namesakes and navigates by keyboard", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    for (const dir of ["design", "support", "team"]) {
+      const folder = path.join(hub.notes.folder, "docs", dir);
+      fs.mkdirSync(folder);
+      fs.writeFileSync(path.join(folder, "brief.md"), "# Été <draft> & plans");
+      for (let n = 0; n < 9; n++) fs.writeFileSync(path.join(folder, "file-" + n + ".md"), "# Doc " + n);
+    }
+    await openNotes(page, hub);
+    const filter = page.locator("[data-pd-filter]");
+    await expect(page.locator("#projectDocsHeading")).toHaveText("All docs · 34");
+    const first = page.locator('[data-pd-open="docs/design/brief.md"]');
+    const second = page.locator('[data-pd-open="docs/support/brief.md"]');
+    await second.evaluate((row) => row.scrollIntoView({ block: "start" }));
+    if (await page.evaluate(() => matchMedia("(pointer:fine)").matches)) await expect(filter).toBeInViewport();
+    await page.keyboard.press("/");
+    await expect(filter).toBeFocused();
+    await page.keyboard.type("bri ete");
+    await expect(page.locator("#projectDocsHeading")).toHaveText("3 matches of 34");
+    await expect(first).toBeInViewport();
+    await expect(first.locator("strong mark")).toHaveText("bri");
+    await expect(second.locator("small mark")).toHaveText("Été");
+    await expect(second.locator("small")).toContainText("<draft> & plans");
+    await expect(second.locator(".pd-folder")).toHaveText("docs/support");
+    await page.keyboard.press("ArrowDown");
+    await expect(first).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(filter).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect(second).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(filter).toBeFocused();
+    await page.keyboard.type("docs/ brief");
+    await expect(filter).toHaveValue("docs/ brief");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect(second).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe("docs/support/brief.md");
+    await page.locator("#workspaceTitle [data-crumb-project]").click();
+    await expect(filter).toHaveValue("docs/ brief");
+    await expect(second).toBeFocused();
+    await expect(second).toBeInViewport();
+  } finally { await hub.close(); }
+});
+
 test("@daily the project breadcrumb on a phone returns to the filtered document and keeps keyboard focus", async ({ page }) => {
   const hub = await lotHub();
   try {
@@ -252,7 +346,7 @@ test("@layout the Projects list gives the row to the name, shows the count alone
     await expect.poll(() => sharedGroup(page), { timeout: 30_000 }).toEqual({ open: false, summary: "Shared, no local folder · 5", rows: 5 });
     // A local project: the whole name shows; on the right the count alone, and the state is read aloud and in the hover title.
     const row = list.locator(".global-project-row", { hasText: "Field Notes" });
-    await expect(row.locator(".global-project-row-side b")).toHaveText(/^\d+$/);
+    await expect(list.getByRole("button", { name: /^Field Notes · \d+ to review$/ })).toHaveText(/^\d+$/);
     await expect(row.locator(".global-project-row-side .sr-only")).toHaveText(/^\d+ to review$/);
     await expect(row).toHaveAttribute("title", /Field Notes · \d+ to review$/);
     await expect(row.locator(".context-hub-source")).toHaveCount(0);
@@ -262,16 +356,18 @@ test("@layout the Projects list gives the row to the name, shows the count alone
     const shared = list.locator('[data-global-project-key="shared:c1:1"]');
     await expect(shared).toBeVisible();
     await expect(shared.locator("strong")).toHaveText("Peerlab Site");
-    await expect(shared.locator(".global-project-row-side b")).toHaveText("2");
+    await expect(list.getByRole("button", { name: "Peerlab Site · 2 to review" })).toHaveText("2");
     // The list waits while the pointer is on it: move away, then redraw with a new count.
     await page.mouse.move(900, 500);
+    await list.getByRole("button", { name: "Peerlab Site · 2 to review" }).focus();
     extra[1].sharedProposalCount = 3;
     await expect.poll(() => page.evaluate(() => {
       state.contextHub.projects.find((project) => project.projectKey === "shared:c1:1").sharedProposalCount = 3;
       renderGlobalProjectExplorer();
       const row = document.querySelector('#globalProjectList [data-global-project-key="shared:c1:1"]');
-      return { count: row?.querySelector(".global-project-row-side b")?.textContent, open: row?.closest("details")?.open };
+      return { count: row?.nextElementSibling?.textContent, open: row?.closest("details")?.open };
     })).toEqual({ count: "3", open: true });
+    await expect(list.getByRole("button", { name: "Peerlab Site · 3 to review" })).toBeFocused();
     await expect(shared).toBeVisible();
   } finally {
     await hub.close();
