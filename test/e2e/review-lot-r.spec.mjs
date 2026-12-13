@@ -45,7 +45,7 @@ test('@daily lot R #1: blocks accepted while an agent writes leave the newer ver
     });
     for (let left = 2; left > 0; left--) {
       await page.locator('.external-review-block.pending [data-external-block-decision="accept"]').first().click();
-      if (left > 1) await expect(page.locator('.external-review-actions')).toContainText('1 left');
+      if (left > 1) await expect(page.locator('.external-review-actions')).toContainText('1 change left');
     }
     await expect(page.locator('#status')).toContainText('changed before', { timeout: 30_000 });
     expect(typeof seen?.expectedContentHash).toBe('string');
@@ -65,7 +65,7 @@ test('@daily lot R #7: Reject on the card after OK on one block brings back the 
   try {
     await openReview(page, f, AGENT);
     await page.locator('.external-review-block.pending [data-external-block-decision="accept"]').first().click();
-    await expect(page.locator('.external-review-actions')).toContainText('1 left');
+    await expect(page.locator('.external-review-actions')).toContainText('1 change left');
     await page.locator('#reviewFlowBar [data-review-flow="reject"]').click();
     await expect.poll(() => fs.readFileSync(path.join(f.root, 'docs/Other.md'), 'utf8'), { timeout: 30_000 }).toBe(BASE);
     await expect(page.locator('#status')).toHaveText('changes rejected · the accepted text is back', { timeout: 30_000 });
@@ -78,7 +78,7 @@ test('@daily lot R #7: x on one block then Accept on the card keeps that refusal
   try {
     await openReview(page, f, AGENT);
     await page.locator('.external-review-block.pending [data-external-block-decision="reject"]').first().click();
-    await expect(page.locator('.external-review-actions')).toContainText('1 left');
+    await expect(page.locator('.external-review-actions')).toContainText('1 change left');
     await page.locator('#reviewFlowBar [data-review-flow="accept"]').click();
     const kept = '# Other document\n\nIndependent human content.\n\n## New part\n\nRun **make up** first.\n';
     await expect.poll(() => fs.readFileSync(path.join(f.root, 'docs/Other.md'), 'utf8'), { timeout: 30_000 }).toBe(kept);

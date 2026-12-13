@@ -42,8 +42,10 @@ test('a changed doc in review reads as rendered Markdown, with OK / x on each bl
 
     // The top bar says what is left. It decides nothing.
     const top = page.locator('.external-review-actions');
-    await expect(top).toContainText('2 left');
-    await expect(top.locator('[data-external-review-jump="first"]')).toBeVisible();
+    await expect(top).toContainText('2 changes left');
+    const jump = top.getByRole('button', { name: '2 changes left. Jump to the first change' });
+    await jump.click();
+    await expect(doc.locator('.external-review-block.pending').first()).toHaveClass(/attention/);
     await expect(page.locator('[data-external-review-all]')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^(Accept|Reject) all$/ })).toHaveCount(0);
 
@@ -55,7 +57,7 @@ test('a changed doc in review reads as rendered Markdown, with OK / x on each bl
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(32);
     }
     await controls.first().locator('[data-external-block-decision="reject"]').click();
-    await expect(top).toContainText('1 left');
+    await expect(top).toContainText('1 change left');
     await page.locator('.external-review-block.pending [data-external-block-decision="accept"]').click();
     const kept = '# Other document\n\nIndependent human content.\n\n## New part\n\nRun **make up** first.\n';
     await expect.poll(() => fs.readFileSync(path.join(f.root, 'docs/Other.md'), 'utf8'), { timeout: 30_000 }).toBe(kept);

@@ -71,8 +71,20 @@ test("the reader lists the documents that link to the open document", async ({ p
   await page.goto(`${data.origin}/?hub=1&project=${encodeURIComponent(data.projects.atlas.id)}&view=file&file=${encodeURIComponent("docs/README.md")}`);
   await waitForBoot(page);
   const backlinks = page.locator("#docReader details.doc-backlinks");
-  await backlinks.locator("summary").click();
-  await page.evaluate(() => renderAfterBackgroundReportPayload());
+  const summary = backlinks.locator("summary");
+  await summary.press("Enter");
+  await expect(backlinks).toHaveAttribute("open", "");
+  // A late Git diff or link resolution can redraw the reader without an editor snapshot.
+  const shared = await page.evaluate(async () => {
+    const project = workspaceSelectedProject();
+    const first = loadExplorerRelatedGraph(project);
+    renderViewer();
+    renderAfterBackgroundReportPayload();
+    const [before, after] = await Promise.all([first, loadExplorerRelatedGraph(project)]);
+    return Boolean(before && before === after);
+  });
+  expect(shared).toBe(true);
+  await expect(summary).toBeFocused();
   await expect(backlinks).toHaveAttribute("open", "");
   await expect(backlinks.locator("summary")).toHaveText("Referenced by 0");
   await expect(backlinks).toContainText("No document links here.");

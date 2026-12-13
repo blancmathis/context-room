@@ -7559,7 +7559,7 @@ test("rendered app supports selectable file themes and colored markdown reading"
   assert.match(html, /:root\[data-file-theme="light-plus"\]\s*\{[\s\S]*color-scheme:\s*light;[\s\S]*--bg:\s*#f6f8fa;[\s\S]*--on-accent:\s*#ffffff/);
   assert.doesNotMatch(html, /@keyframes starDrift|@keyframes nebulaPulse|@keyframes workbenchGridDrift/);
   assert.match(html, /QUIET NATIVE WORKBENCH/);
-  assert.match(html, /--native-titlebar-height:\s*46px/);
+  assert.match(html, /--native-titlebar-height:\s*54px/);
   assert.match(html, /grid-template-columns:\s*var\(--explorer-width\) minmax\(0, 1fr\)/);
   assert.match(html, /font-family:\s*-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif/);
   assert.match(html, /aside\s*\{[^}]*background:\s*var\(--surface-sidebar\)/);
@@ -7627,7 +7627,12 @@ test("rendered app supports selectable file themes and colored markdown reading"
   assert.match(html, /\.external-review-line::before \{[^}]*content:\s*attr\(data-review-marker\)/);
   assert.match(html, /\.external-review-token\.add \{[^}]*background:\s*rgba\(48,215,111,0\.32\)/);
   assert.match(html, /\.external-review-token\.del \{[^}]*background:\s*rgba\(255,86,117,0\.3\)/);
-  assert.match(html, /\.external-review-block\.change \{[^}]*margin:\s*0;[^}]*padding:\s*0;[^}]*box-shadow:\s*inset 2px 0 0/);
+  assert.match(html, /\.external-review-block\.change \{ margin: 0; padding: 0; \}/);
+  assert.match(html, /\.external-review-lines \{[^}]*max-width: 62ch;/);
+  for (const [kind, tone] of [["add", "good"], ["del", "danger"]]) {
+    assert.ok(html.includes(".external-review-line." + kind + " { background: color-mix(in srgb, var(--" + tone + ")"));
+    assert.ok(html.includes(".external-review-line." + kind + "::before { color: var(--" + tone + "-fg); }"));
+  }
   assert.match(html, /function isMarkdownPathToken\(value\)/);
   assert.match(html, /function resolveDocLinkPath\(rawTarget\)/);
   assert.match(html, /function markdownDocLinkAttributes\(rawTarget, options = \{\}\)/);
@@ -8650,17 +8655,17 @@ test("responsive Explorer uses one shared mobile, drawer, and desktop contract",
   assert.match(html, /\.diff-panel > \.diff-header, \.file-panel > header \{ flex:\s*0 0 auto; \}/);
   assert.match(html, /\.dock-status \{[\s\S]*?flex:\s*0 1 220px;[\s\S]*?text-overflow:\s*ellipsis;/);
   assert.doesNotMatch(html, /\.dock-status \{[^}]*clip:\s*rect/);
-  assert.match(html, /--workbench-gutter:\s*var\(--space-5\)/);
-  assert.match(html, /--workbench-gutter-compact:\s*var\(--space-3\)/);
+  assert.match(html, /--workbench-gutter:\s*var\(--space-6\)/);
+  assert.match(html, /--workbench-gutter-compact:\s*var\(--space-4\)/);
   assert.match(html, /\.settings-page \.settings-card > \.settings-page-header \{[^}]*padding:\s*16px var\(--workbench-gutter\)/);
 });
 
 test("quiet workbench spacing uses semantic gutters instead of competing surface values", () => {
   const html = renderAppHtml();
 
-  assert.match(html, /--workbench-gutter:\s*var\(--space-5\)/);
-  assert.match(html, /--workbench-gutter-compact:\s*var\(--space-3\)/);
-  assert.match(html, /--explorer-gutter:\s*var\(--space-2\)/);
+  assert.match(html, /--workbench-gutter:\s*var\(--space-6\)/);
+  assert.match(html, /--workbench-gutter-compact:\s*var\(--space-4\)/);
+  assert.match(html, /--explorer-gutter:\s*var\(--space-3\)/);
   assert.match(html, /--inspector-gutter:\s*var\(--space-4\)/);
   assert.match(html, /--dialog-gutter:\s*var\(--space-5\)/);
   assert.match(html, /\.workspace-dock \{[^}]*padding:\s*5px var\(--workbench-gutter-compact\)/);
@@ -8685,8 +8690,10 @@ test("quiet workbench spacing uses semantic gutters instead of competing surface
   assert.doesNotMatch(html, /(?:^|\n)\s*aside \{/);
   assert.doesNotMatch(html, /\.app\.sidebar-collapsed aside/);
   assert.match(html, /\.app\.sidebar-collapsed > aside \{[^}]*transform:\s*translateX\(-105%\)/);
-  assert.match(html, /@media \(max-width: 639px\) \{[\s\S]*?--dialog-gutter:\s*var\(--space-3\)/);
-  assert.match(html, /@media \(max-width: 639px\) \{[\s\S]*?--inspector-gutter:\s*var\(--space-3\)/);
+  assert.match(html, /@media \(max-width: 639px\) \{[\s\S]*?--dialog-gutter:\s*var\(--workbench-gutter-compact\)/);
+  assert.doesNotMatch(html, /@media \(max-width: 639px\) \{[\s\S]*?--inspector-gutter:\s*var\(--space-3\)/);
+  assert.match(html, /id="cr-icon-doc"/);
+  assert.match(html, /class="ui-icon doc-glyph" aria-hidden="true"/);
   assert.match(html, /@media \(max-width: 639px\) \{[\s\S]*?\.hub-disclosure summary, \.docqa-disclosure summary,[\s\S]*?\.hub-disclosure-body \{ padding-inline:\s*var\(--workbench-gutter-compact\)/);
   assert.match(html, /@media \(max-width: 639px\) \{[\s\S]*?\.graph-list-row \{[^}]*padding-inline:\s*var\(--workbench-gutter-compact\)/);
 });
@@ -8967,7 +8974,7 @@ test("disk changes stay pending for review instead of silently reloading the ope
   assert.match(reviewSource, /data-external-review-jump="first"/);
   assert.match(reviewSource, />OK<\/button>/);
   assert.match(reviewSource, />✕<\/button>/);
-  assert.match(reviewSource, />First change<\/button>/);
+  assert.match(reviewSource, /data-external-review-jump="first" title="Jump to the first change" aria-label=/);
   // One place decides a whole file: the card at the bottom. No « Accept all / Reject all » at the top.
   assert.doesNotMatch(html + reviewSource, /data-external-review-all|Accept all|Reject all/);
   assert.match(reviewSource, /button\("accept", "Accept", "A"/);
@@ -9025,7 +9032,7 @@ test("disk changes stay pending for review instead of silently reloading the ope
   assert.match(html, /renderExternalReviewDocument/);
   assert.match(reviewSource, /class="doc-editor external-review-doc review-rendered"/);
   assert.match(html, /renderExternalReviewActions/);
-  assert.match(reviewSource, /const left = summary\.pending \? summary\.pending \+ " left" : "saving\.\.\.";/);
+  assert.match(reviewSource, /const left = summary\.pending \? .*" change left" : " changes left".* : "saving\.\.\.";/);
   assert.doesNotMatch(html, /const pendingLabel = summary\.pending \? summary\.pending \+ " left" : "reviewed";/);
   assert.match(html, /function updateExternalReviewActionsInPlace\(change = activeExternalChange\(\)\)/);
   assert.match(html, /function renderFileActionItems\(/);
@@ -9142,7 +9149,7 @@ test("disk changes stay pending for review instead of silently reloading the ope
   assert.match(html, /function focusFirstExternalReviewChange\(\)/);
   assert.match(html, /function focusExternalReviewChange\(blockId\)/);
   assert.match(html, /function closestExternalReviewChangeElement\(\)/);
-  assert.match(html, /target\.scrollIntoView\(\{ behavior: "smooth", block: "center", inline: "nearest" \}\)/);
+  assert.match(html, /target\.scrollIntoView\(\{ behavior: matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches \? "instant" : "smooth", block: "center", inline: "nearest" \}\)/);
   assert.match(html, /\.external-review-block\.attention/);
   assert.match(html, /@keyframes externalReviewAttention/);
   assert.match(html, /if \(syncEditorDirtyState\(\)\) \{\s*const conflictDetected = await checkSelectedFileConflict\(\);\s*if \(conflictDetected \|\| syncEditorDirtyState\(\)\) return;\s*\}/);

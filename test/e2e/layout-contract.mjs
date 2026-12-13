@@ -3,7 +3,7 @@ import fs from "node:fs";
 export const LAYOUT_CONTRACT = Object.freeze({
   schemaVersion: "context-room.layout/1",
   breakpoints: Object.freeze({ mobileMax: 639, drawerMax: 980, desktopMin: 981, wideInspectorMin: 1280 }),
-  spacing: Object.freeze({ allowed: [4, 8, 12, 16, 20, 24], workbench: 20, mobileWorkbench: 12, explorer: 8, inspector: 16, mobileInspector: 12, dialog: 20, mobileDialog: 12 }),
+  spacing: Object.freeze({ allowed: [4, 8, 12, 16, 20, 24], workbench: 24, mobileWorkbench: 16, explorer: 12, inspector: 16, mobileInspector: 16, dialog: 20, mobileDialog: 16 }),
   tolerance: Object.freeze({ edge: 1, iconCenter: 0.5 }),
   surfaces: Object.freeze([
     { name: "Explorer", selector: ".app > aside", gutter: "explorer" },

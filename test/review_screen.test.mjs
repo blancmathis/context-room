@@ -42,7 +42,7 @@ test('review card decides the whole file: Accept, Reject, Later, then the naviga
   const flow = { index: 1, items: [{ id: 'a', path: 'docs/a.md' }, item], results: {}, last: { path: 'docs/a.md', result: 'rejected' } };
   const lever = { label: 'Docs', effect: 'Accepting serves this version.' };
   const html = api.flowBar({ flow, item, lever, why: 'Agents read it.', accept: true, reject: 'diff' });
-  assert.match(html, /<strong>2 of 2<\/strong> · Beacon &lt;b&gt; · Docs/);
+  assert.match(html, /<strong>File 2 of 2<\/strong> · Beacon &lt;b&gt; <span class="review-flow-detail">Docs/);
   assert.match(html, /role="status">Rejected a\.md\. It is back to its accepted text\.<\/p>/);
   const order = [...html.matchAll(/data-review-flow="(\w+)"/g)].map((match) => match[1]);
   assert.deepEqual(order, ['accept', 'reject', 'later', 'previous', 'stop']);
@@ -79,9 +79,10 @@ test('review card decides the whole file: Accept, Reject, Later, then the naviga
 test('review top bar says what is left and decides nothing', () => {
   const { api } = screen();
   const top = api.actions({ path: 'docs/a.md', source: 'review' }, { pending: 2, additions: 5, deletions: 1 }, false);
-  assert.match(top, /<span class="pending">2 left<\/span><span class="add">\+5<\/span><span class="del">-1<\/span>/);
+  assert.match(top, /<button [^>]*aria-label="2 changes left\. Jump to the first change">2 changes left<\/button><span class="add">\+5<\/span><span class="del">-1<\/span>/);
   assert.match(top, /data-external-review-jump="first"/);
   assert.doesNotMatch(top, /Accept all|Reject all|data-external-review-all/);
+  assert.match(api.actions({ path: 'page.html' }, { pending: 1, additions: 1, deletions: 0 }, true), /1 change left/);
   assert.doesNotMatch(api.actions({ path: 'page.html' }, { pending: 1, additions: 1, deletions: 0 }, true), /data-external-review-jump/);
 
   const rows = [{ line: 'new' }];

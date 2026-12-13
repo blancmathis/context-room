@@ -302,6 +302,32 @@ test("@layout the project page shows what agents load per level and this project
   }
 });
 
+test("@layout opening the phone Explorer while the project page loads keeps it open and focused", async ({ page }) => {
+  const data = fixture();
+  await page.setViewportSize({ width: 390, height: 844 });
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route("**/assets/project-page.mjs*", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const drawer = page.locator(".app");
+  try {
+    await page.goto(`${data.origin}/?hub=1&project=${encodeURIComponent(data.projects.atlas.id)}&view=hub&explorer=collapsed`, { waitUntil: "domcontentloaded" });
+    await waitForBoot(page);
+    await page.locator("#explorerOpen").click();
+    await expect(drawer).toHaveClass(/explorer-expanded/);
+    await expect(page.locator("#sidebarToggle")).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(page.locator("#projectPageHead h2")).toHaveText("Atlas");
+  await expect(drawer).toHaveClass(/explorer-expanded/);
+  await expect(page.locator("#sidebarToggle")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#explorerOpen")).toBeFocused();
+});
+
 test("@layout at 820 px the Explorer does not cover the project page and the back button keeps the count", async ({ page }) => {
   const data = fixture();
   await page.setViewportSize({ width: 820, height: 1180 });

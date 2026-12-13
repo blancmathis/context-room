@@ -4123,7 +4123,7 @@ test("Context Room Home combines global review queues without nesting another Ho
   assert.match(rootSource, /\/api\/context-hub\/accept/);
   assert.match(rootSource, /\/api\/context-hub\/reject/);
   assert.match(rootSource, /exact Git revision stays archived on a rejected branch/);
-  assert.match(rootSource, /<details id="reviewQueueTools" class="review-queue-tools">\s*<summary>Filter and clean up<\/summary>/);
+  assert.match(rootSource, /<details id="reviewQueueTools" class="review-queue-tools">\s*<summary><svg [^>]*aria-hidden="true">[^<]*<use href="#cr-icon-settings"><\/use><\/svg>Filter and clean up<svg [^>]*aria-hidden="true"><use href="#cr-icon-right"><\/use><\/svg><\/summary>/);
   assert.match(rootSource, /projectFilter\.disabled = Boolean\(state\.sharedContextBusy\)/);
   assert.match(rootSource, /project selected · Shared offline · cached @/);
   assert.match(rootSource, /repositoryId: repositorySelector/);

@@ -385,6 +385,9 @@ test("@daily lot V V3.4: « All docs » opens a doc listed after the first 250 e
     await openProjectPage(page, hub, ids.Alpha, "Alpha");
     const docs = page.locator("#projectDocs");
     await expect(docs.locator("[data-pd-open]").first()).toBeVisible({ timeout: 30_000 });
+    const folder = docs.locator('[data-pd-key="docs"]');
+    await folder.locator("[data-pd-more]").click();
+    await expect(folder.locator("[data-pd-open]").nth(12)).toBeFocused();
     await docs.locator("[data-pd-filter]").fill("zz-last");
     await expect(docs.locator("[data-pd-open] strong")).toHaveText(["zz-last.md"]);
     await docs.locator("[data-pd-filter]").press("Enter");

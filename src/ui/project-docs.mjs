@@ -1,6 +1,6 @@
 // All docs, loaded with the project page.
 
-/* global state, escapeHtml, api, globalProjectSelectedWorktree, contextRoomReviewsForExplorerPath */
+/* global state, escapeHtml, api, globalProjectSelectedWorktree, contextRoomReviewsForExplorerPath, deferExplorerRender */
 
 const DOC = /\.(md|mdx|markdown|txt|html?)$/i;
 const FOLDER_ROWS = 12;
@@ -9,7 +9,6 @@ export const fold = (text) => String(text || '').normalize('NFD').replace(/[̀-�
 const nameOf = (path) => path.slice(path.lastIndexOf('/') + 1);
 export const folderOf = (path) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
 
-/** Docs (Markdown, text and HTML pages) and the other files of the index, each list kept apart. */
 export function splitDocs(files) {
   const docs = [];
   const others = [];
@@ -30,7 +29,7 @@ export function groupByFolder(docs) {
 
 export const byDate = (docs) => [...docs].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || a.path.localeCompare(b.path));
 
-/** The docs that match every word of the query: a name that starts with it first, then a name that holds it, then the path or the heading. */
+/** Match every word. Prefer filename prefixes, then names, then paths or headings. */
 export function filterDocs(docs, query) {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return docs;
@@ -45,30 +44,32 @@ export function filterDocs(docs, query) {
     .map(([, doc]) => doc);
 }
 
-const CSS = `
-.pd{display:grid;gap:14px;padding:16px var(--page-gutter) 20px;background:var(--panel)}
-.pd-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
-.pd-head h2{margin:0;font-size:17px}
-.pd-head input{flex:1 1 200px;min-width:0;padding:7px 10px}
-.pd-head label{display:flex;align-items:center;gap:6px;color:var(--muted)}
-.pd-head select{padding:4px}
-.pd-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:10px 28px;align-items:start}
-.pd summary{display:flex;align-items:center;gap:8px;min-height:36px;border-bottom:1px solid var(--line);overflow-wrap:anywhere;cursor:pointer;font-weight:600}
-.pd summary::before{content:"";flex:none;width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+const STYLES = `
+.pd{display:grid;gap:16px;padding:12px var(--page-gutter) 24px}
+.pd-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.pd-head h2{margin:0;font-size:20px;letter-spacing:-.02em}
+.pd-head input{flex:1 1 200px;min-width:0}
+.pd-head label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:0}
+.pd-head select{border:0;background:transparent;color:var(--accent-fg);font:500 14px system-ui}
+.pd-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:12px 24px;align-items:start}
+.pd summary{display:flex;align-items:center;gap:8px;min-height:36px;font-size:16px;overflow-wrap:anywhere;cursor:pointer;font-weight:600}
+.pd summary::before{content:"";flex:none;width:7px;height:7px;border:solid var(--accent-fg);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
 .pd [open]>summary::before{transform:rotate(45deg)}
 .pd summary span,.pd-list small,.pd-list time{color:var(--muted);font:400 13px/1.35 system-ui}
-.pd-list{margin:0;padding:0;list-style:none}
-.pd-list button.pp-link{display:grid;width:100%;min-width:0;color:var(--text);overflow-wrap:anywhere;grid-template-columns:12px minmax(0,1fr) auto;align-items:center;column-gap:6px;padding:7px 4px;min-height:36px;border-radius:6px}
+.pd-list{margin:0;padding:0;list-style:none;background:var(--panel);border-radius:var(--native-radius-group)}
+.pd-list li+li{border-top:var(--hairline)}
+.pd-list button.pp-link{display:grid;width:100%;min-width:0;color:var(--text);overflow-wrap:anywhere;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:2px 12px;padding:10px 16px;min-height:48px;border-radius:10px}
 .pd-list button:is(:hover,:focus-visible){background:var(--native-hover)}
-.pd-list strong{font-size:14px;font-weight:550}
-.pd-list i{font:11px system-ui;color:var(--accent)}
-.pd-list small{grid-area:2/2;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.pd-list time{white-space:nowrap;grid-area:1/3}
+.pd-list strong{font-size:16px;font-weight:550;letter-spacing:-.012em}
+.pd-list i{position:relative;grid-row:1/3}
+.pd-list [aria-description] i:after{content:"";position:absolute;bottom:-2px;right:-2px;width:9px;height:9px;border:1px solid var(--panel);background:var(--accent);border-radius:50%}
+.pd-list small{grid-area:2/2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.pd-list time{white-space:nowrap;grid-area:1/3/3}
 .pd-more{border:0;background:none;color:var(--accent-fg);font:inherit;padding:6px 18px;cursor:pointer}
 .pd-empty{margin:0;color:var(--muted)}
 @media (min-width:981px){.pd-cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:639px){.pd-head input{order:1;flex-basis:100%;font-size:16px}.pd-head label{margin-left:auto}}
-@media (pointer:coarse){.pd-list button.pp-link,.pd summary,.pd-more,.pd-head input,.pd-head select{min-height:44px}}
+@media (pointer:coarse){.pd summary,.pd-more,.pd-head select{min-height:44px}}
 `;
 
 /** The docs in the order of the project's index (the accepted docs it links, in its order), then the others by path. */
@@ -80,7 +81,7 @@ export function byIndex(docs, sequence) {
 
 export function createProjectDocs(box, open, changed) {
   const style = document.createElement('style');
-  style.textContent = CSS;
+  style.textContent = STYLES;
   document.head.append(style);
   box.className = 'docqa-panel pd';
   box.innerHTML = '<div class="pd-head"><h2 id="projectDocsHeading">All docs</h2><input type="search" data-pd-filter placeholder="Filter by file, folder or title…" aria-label="Filter the docs of this project">'
@@ -115,7 +116,7 @@ export function createProjectDocs(box, open, changed) {
     const waiting = review.has(doc.path);
     return '<li><button type="button" class="pp-link" data-pd-open="' + escapeHtml(doc.path) + '" title="' + escapeHtml(doc.path) + '"'
       + (waiting ? ' aria-description="To review"' : '') + '>'
-      + '<i aria-hidden="true">' + (waiting ? '●' : '') + '</i><strong>' + escapeHtml(name) + '</strong>'
+      + '<i aria-hidden="true"><svg class="ui-icon doc-glyph"><use href="#cr-icon-doc"></use></svg></i><strong>' + escapeHtml(name) + '</strong>'
       + (text ? '<small>' + escapeHtml(text) + '</small>' : '')
       + '<time>' + escapeHtml(when(doc.updatedAt)) + '</time></button></li>';
   };
@@ -126,7 +127,7 @@ export function createProjectDocs(box, open, changed) {
       + (all ? '' : '<button type="button" class="pd-more" data-pd-more="' + escapeHtml(folder) + '">+ ' + (docs.length - FOLDER_ROWS) + ' more</button>') + '</details>';
   };
 
-  function draw(project) {
+  function draw(project, immediate) {
     const data = cache.get(id);
     const review = pending;
     const map = state.docNavigation;
@@ -138,7 +139,7 @@ export function createProjectDocs(box, open, changed) {
       option.remove();
     }
     const key = JSON.stringify([id, data?.read, input.value, sort.value, [...more], [...review], order && map.key]);
-    if (key === drawn) return;
+    if (key === drawn || (!immediate && deferExplorerRender(list, () => draw(current)))) return;
     drawn = key;
     const focused = list.contains(document.activeElement) && document.activeElement.dataset.pdOpen;
     shown = [];
@@ -186,7 +187,7 @@ export function createProjectDocs(box, open, changed) {
       const folder = button.dataset.pdMore;
       more.add(folder);
       opened.set(folder, true);
-      draw(current);
+      draw(current, true);
       list.querySelector('[data-pd-key="' + CSS.escape(folder) + '"]')?.querySelectorAll('button')[FOLDER_ROWS]?.focus();
     }
   });

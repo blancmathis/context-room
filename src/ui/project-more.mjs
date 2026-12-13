@@ -6,9 +6,11 @@
    captureNotebookApi, openContextRoomNotebook, openGlobalExplorerContextMenu, applyContextHubAttentionState, renderGlobalProjectExplorer,
    projectListPrefs, projectListHidden, saveProjectListPrefs, confirmReviewUndo */
 
-const CSS = `#projectTrust{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:6px var(--page-gutter) 10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+const CSS = `#projectTrust{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 var(--page-gutter) 12px;padding:12px 16px;border-radius:var(--native-radius-group);background:var(--native-selection)}
+#projectTrust button{padding:4px 0;line-height:1.3;color:var(--accent-fg)}
 #projectNotebooks{padding:0 var(--page-gutter) 12px}
 #projectTrust p{margin:0;flex:1 1 240px}
+@media(max-width:639px){#projectTrust{padding-inline:12px;column-gap:8px}#projectTrust button{flex:1;text-wrap:balance}#projectTrust [data-pp-trust]{flex:1.22}#projectTrust p{flex-basis:100%}}
 #projectNotebooks h2{margin:18px 0 6px;font-size:15px}
 #projectNotebooks ul{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
 @media (pointer:coarse){#projectTrust button,#projectNotebooks button,#projectPageHead [data-pp-more]{min-height:44px;min-width:44px}}`;
@@ -63,7 +65,7 @@ export function createProjectMore(head, docsBox) {
       trust.innerHTML = done ? '<p><strong>Trusted ' + done.count + ' current version' + (done.count === 1 ? '' : 's') + '.</strong> Agents now get them. Later changes still go to review.</p>'
         + '<button class="secondary" type="button" data-pp-trust-undo>Undo…</button>'
         : '<p><strong>No file is accepted yet, so agents get none.</strong></p>'
-        + '<button class="primary" type="button" data-pp-trust>Trust the current versions…</button><button class="secondary" type="button" data-pp-scope>Documents to review ›</button>';
+        + '<button class="secondary" type="button" data-pp-trust>Trust the current versions…</button><button class="secondary" type="button" data-pp-scope>Documents to review ›</button>';
     }
     // Lot P: a file an agent took out of review gets a « Restore » notice under the banner (module on demand).
     const removals = mounted(worktree) && worktree.watchRemovals?.length;

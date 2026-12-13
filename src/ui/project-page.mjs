@@ -57,14 +57,16 @@ const TILE_INFO = {
 const tileName = (tile) => TILE_INFO[tile.type]?.[0] || tile.path.split('/').pop() + (tile.type === 'folder' ? '/' : '');
 
 const CSS = `
-#projectPageHead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:14px var(--page-gutter) 10px}
-#projectPageHead h2{margin:0;font-size:22px;letter-spacing:-.02em;overflow-wrap:anywhere}
-#projectPageHead .pp-count{border:0;padding:0;background:none;color:var(--muted);font:inherit}
-#projectPageHead button.pp-count{cursor:pointer;color:var(--accent-fg);text-decoration:underline;text-underline-offset:3px}
-#projectPageHead .pp-end{margin-left:auto}
+#projectPageHead{display:grid;grid-template-columns:minmax(44px,1fr) auto auto auto;align-items:center;gap:6px;padding:8px var(--page-gutter) 12px}
+#projectPageHead .pp-back{justify-self:start;padding:0;color:var(--accent-fg)}
+#projectPageHead>div{grid-area:2/1/3/-1;display:flex;align-items:center;gap:12px}
+#projectPageHead h2{flex:1;margin:0;font:700 28px/1.2 system-ui;letter-spacing:-.03em;overflow-wrap:anywhere}
+#projectPageHead .pp-count{flex:none;border:0;padding:0;background:none;color:var(--muted);font:inherit}
+#projectPageHead button.pp-count{cursor:pointer;color:var(--accent-fg);font-weight:550}
+#projectPageHead button.pp-count:hover{text-decoration:underline}
 .pp-tiles{display:grid;gap:10px;padding:12px var(--page-gutter)}
 .pp-tiles-head{display:flex;align-items:center;gap:10px}
-.pp-tiles-head h2{margin:0;font-size:15px}
+.pp-tiles-head h2{margin:0;font-size:18px}
 .pp-tiles-head button{margin-left:auto}
 .pp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0;padding:0;list-style:none}
 .pp-grid>li{grid-column:span 2;display:flex;gap:6px;min-width:0}
@@ -79,8 +81,8 @@ const CSS = `
 .pp-add{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--muted)}
 .pp-empty{color:var(--muted);margin:0}
 #reviewQueuePanel.pp-none{display:none!important}
-.pp-group{display:flex;align-items:center;gap:10px;padding:7px var(--page-gutter);cursor:pointer;background:var(--surface-sidebar);border-bottom:1px solid var(--line);font-size:15px;overflow-wrap:anywhere}
-.pp-group button{margin-left:auto;flex:none;display:flex;align-items:center;gap:6px;color:var(--accent-fg)}
+.pp-group{display:flex;align-items:center;gap:8px;padding:12px var(--page-gutter) 4px;cursor:pointer;font-size:18px;overflow-wrap:anywhere;letter-spacing:-.02em}
+.pp-group button{margin-left:auto;flex:none;display:flex;align-items:center;gap:6px;color:var(--accent-fg);padding-inline:4px}
 .pp-levels{display:grid;gap:6px;margin-bottom:12px}
 .pp-levels h3,.pp-recent h3{margin:0;font-size:14px}
 .pp-levels summary{display:flex;flex-wrap:wrap;gap:4px 10px;padding:8px 0;cursor:pointer}
@@ -89,7 +91,13 @@ const CSS = `
 .pp-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-height:36px}
 .pp-list li>span:last-child{margin-left:auto;color:var(--muted)}
 .pp-link{border:0;background:none;color:var(--accent);font:inherit;padding:4px 0;min-height:32px;cursor:pointer;text-align:left}
-@media (max-width:639px){.pp-grid>li.pp-half{grid-column:span 2}}
+@media (max-width:639px){
+.pp-grid>li.pp-half{grid-column:span 2}
+#projectPageHead{column-gap:0}
+#projectPageHead button{padding-inline:5px}
+#projectPageHead .pp-back{font-size:0;text-align:left}
+.pp-back:before{content:"";display:inline-block;width:11px;height:11px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(45deg)}
+}
 @media (pointer:coarse){.pp-edit button,.pp-add button,#projectPageHead button,.pp-tiles-head button,.pp-link,.pp-group button{min-height:44px;min-width:44px}}
 `;
 
@@ -154,7 +162,7 @@ export function createProjectPage() {
   // The markup of one level (project-levels.mjs) comes with the first open of the panel.
   let levelMarkup = null;
   let recent = null;
-  let entered = '';
+  let entered = state.initialDrawerProject || '';
   const pages = new Map();
   let editing = false;
   let toolsOpen = false;
@@ -423,7 +431,7 @@ export function createProjectPage() {
     if (gone || goneView) (goneView ||= importUi('/assets/ui/project-gone.mjs').then((module) => module.createProjectGone(head, currentProject))).then((view) => view.show(), (error) => setStatus(error.message));
     if (gone) {
       head.querySelector('[data-pp-more]')?.remove();
-      setHead('<button class="secondary pp-back" type="button" data-pp-home>‹ To review</button><h2>' + escapeHtml(project.title || project.id) + '</h2>');
+      setHead('<button class="secondary pp-back" type="button" data-pp-home>‹ To review</button><div><h2>' + escapeHtml(project.title || project.id) + '</h2></div>');
       return;
     }
     const toReview = reviewCount(project);
@@ -451,9 +459,9 @@ export function createProjectPage() {
     }
     if (!pages.has(project.projectKey)) void load(project);
     const all = contextHubToReviewTotal();
-    setHead('<button class="secondary pp-back" type="button" data-pp-home>‹ To review' + (all ? ' · ' + all : '') + '</button><h2>' + escapeHtml(project.title || project.id) + '</h2>'
+    setHead('<button class="secondary pp-back" type="button" data-pp-home>‹ To review' + (all ? ' · ' + all : '') + '</button><div><h2>' + escapeHtml(project.title || project.id) + '</h2>'
       + (toReview ? '<button class="pp-count" type="button" data-pp-queue>' + toReview + ' to review</button>' : '<span class="pp-count">' + (project.localReviewCount == null && project.available !== false ? 'Checking…' : 'Nothing to review') + '</span>')
-      + '<button class="secondary pp-end" type="button" data-pp-tools aria-expanded="' + toolsOpen + '">Skills &amp; MCP</button>'
+      + '</div><button class="secondary" type="button" data-pp-tools aria-expanded="' + toolsOpen + '">Skills &amp; MCP</button>'
       + '<button class="secondary" type="button" data-pp-agents aria-expanded="' + String(Boolean(state.projectAgentsOpen)) + '">What agents load</button>');
     const list = tilesOf(project);
     const keys = new Set(list.map(projectTileKey));

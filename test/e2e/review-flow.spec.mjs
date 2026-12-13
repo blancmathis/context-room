@@ -15,7 +15,7 @@ async function reachSameProjectPair(page) {
   for (const step of [2, 3]) {
     await expect(bar.locator('[data-review-flow="later"]')).toBeEnabled({ timeout: 30_000 });
     await page.keyboard.press('l');
-    await expect(bar).toContainText(new RegExp('^' + step + ' of \\d+'), { timeout: 30_000 });
+    await expect(bar).toContainText(new RegExp('^File ' + step + ' of \\d+'), { timeout: 30_000 });
   }
   await expect(bar.locator('[data-review-flow="accept"]')).toBeEnabled({ timeout: 30_000 });
   return bar;
@@ -49,14 +49,14 @@ test('@smoke @daily review flow walks pending files across projects and ends wit
 
   const bar = page.locator('#reviewFlowBar');
   await expect(bar).toBeVisible({ timeout: 30_000 });
-  await expect(bar).toContainText(/^1 of \d+/);
+  await expect(bar).toContainText(/^File 1 of \d+/);
   // The flow keeps the order of the rows on screen, from the row clicked.
   const [flow, rows] = await page.evaluate(() => [currentReviewFlow().items.map((item) => item.id), reviewFlowCandidates().map((item) => item.id)]);
   const start = rows.indexOf(flow[0]);
   expect(flow).toEqual([...rows.slice(start), ...rows.slice(0, start)]);
   await expect(bar.locator('[data-review-flow="later"]')).toBeEnabled();
   await page.keyboard.press('l');
-  await expect(bar).toContainText(/^2 of \d+/, { timeout: 30_000 });
+  await expect(bar).toContainText(/^File 2 of \d+/, { timeout: 30_000 });
 
   const requests = [];
   page.on('request', request => requests.push(`${request.method()} ${new URL(request.url()).pathname}`));
@@ -89,7 +89,7 @@ test('@smoke review flow accept opens the next file at once and keeps a failed s
   await startFlow(page);
   const bar = await reachSameProjectPair(page);
   await page.keyboard.press('a');
-  await expect(bar).toContainText(/^4 of \d+/, { timeout: 30_000 });
+  await expect(bar).toContainText(/^File 4 of \d+/, { timeout: 30_000 });
 
   // The save starts once the next file is shown; nothing has answered it yet.
   await expect.poll(() => held.length, { timeout: 30_000 }).toBe(1);
@@ -236,7 +236,7 @@ test('@smoke review flow pagehide sends the review of a decision whose base is o
     void decideReviewFlow('accept');
   });
   // The next file opens, then the queue sends the base, which never answers.
-  await expect(bar).toContainText(/^4 of \d+/, { timeout: 30_000 });
+  await expect(bar).toContainText(/^File 4 of \d+/, { timeout: 30_000 });
   await expect.poll(() => page.evaluate(() => window.__decisionCalls), { timeout: 30_000 }).toEqual(['/api/docqa/review-baseline']);
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   await expect.poll(() => page.evaluate(() => window.__decisionCalls), { timeout: 5_000 }).toEqual(['/api/docqa/review-baseline', '/api/docqa/review']);
@@ -262,7 +262,7 @@ test('@smoke review flow project change reads cached reports, not a full recompu
   for (const step of [2, 3]) {
     await expect(bar.locator('[data-review-flow="later"]')).toBeEnabled({ timeout: 30_000 });
     await page.keyboard.press('l');
-    await expect(bar).toContainText(new RegExp('^' + step + ' of \\d+'), { timeout: 30_000 });
+    await expect(bar).toContainText(new RegExp('^File ' + step + ' of \\d+'), { timeout: 30_000 });
   }
   await expect(bar.locator('[data-review-flow="later"]')).toBeEnabled({ timeout: 30_000 });
   // WebKit has no requestIdleCallback: the reports read leaves after 120 ms.
@@ -288,30 +288,30 @@ test('@smoke review flow previous shows the earlier decision and lets it change'
   await startFlow(page);
   const bar = await reachSameProjectPair(page);
   await page.keyboard.press('a');
-  await expect(bar).toContainText(/^4 of \d+/, { timeout: 30_000 });
+  await expect(bar).toContainText(/^File 4 of \d+/, { timeout: 30_000 });
   await expect.poll(async () => Object.values(await flowResults(page)), { timeout: 30_000 }).toContain('accepted');
 
   const previous = bar.locator('[data-review-flow="previous"]');
   await expect(previous).toBeEnabled();
   expect((await previous.boundingBox()).height).toBeGreaterThanOrEqual(48);
   await page.keyboard.press('p');
-  await expect(bar).toContainText(/^3 of \d+/, { timeout: 30_000 });
+  await expect(bar).toContainText(/^File 3 of \d+/, { timeout: 30_000 });
   await expect(bar.locator('.review-flow-decided')).toContainText('You accepted this file.');
   // "Next" moves on and keeps the decision.
   await expect(bar.locator('[data-review-flow="later"]')).toContainText('Next');
   await page.keyboard.press('l');
-  await expect(bar).toContainText(/^4 of \d+/, { timeout: 30_000 });
+  await expect(bar).toContainText(/^File 4 of \d+/, { timeout: 30_000 });
   // Files 1 and 2 were left for later; file 3 keeps its acceptance.
   expect(Object.values(await flowResults(page)).sort()).toEqual(['accepted', 'later', 'later']);
 
   // Back twice, to file 2 left for later: Accept replaces "later".
   await bar.locator('[data-review-flow="previous"]').click();
-  await expect(bar).toContainText(/^3 of \d+/, { timeout: 30_000 });
+  await expect(bar).toContainText(/^File 3 of \d+/, { timeout: 30_000 });
   await bar.locator('[data-review-flow="previous"]').click();
-  await expect(bar).toContainText(/^2 of \d+/, { timeout: 30_000 });
+  await expect(bar).toContainText(/^File 2 of \d+/, { timeout: 30_000 });
   await expect(bar.locator('[data-review-flow="accept"]')).toBeEnabled({ timeout: 30_000 });
   await page.keyboard.press('a');
-  await expect(bar).toContainText(/^3 of \d+/, { timeout: 30_000 });
+  await expect(bar).toContainText(/^File 3 of \d+/, { timeout: 30_000 });
   await expect.poll(async () => Object.values(await flowResults(page)).sort(), { timeout: 30_000 }).toEqual(['accepted', 'accepted', 'later']);
   // The base request (first review) carries no status.
   expect(decisions.filter(Boolean)).toEqual(['verified', 'verified']);
@@ -342,14 +342,14 @@ test('@smoke review flow reject brings back the accepted text and says so on the
   await expect(page.locator('.external-review-doc.review-rendered')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-external-review-all]')).toHaveCount(0);
   await page.keyboard.press('r');
-  await expect(bar).toContainText(/^4 of \d+/, { timeout: 30_000 });
+  await expect(bar).toContainText(/^File 4 of \d+/, { timeout: 30_000 });
   await expect(bar.locator('.review-flow-last')).toHaveText('Rejected runbook.md. It is back to its accepted text.');
   expect(writes.map((write) => write.path)).toEqual(['docs/runbook.md']);
   expect(writes[0].content).not.toContain('Pending Beacon change.');
   expect(Object.values(await flowResults(page)).sort()).toEqual(['later', 'later', 'rejected']);
   // The sentence is about the last decision only: it leaves with the next move.
   await page.keyboard.press('p');
-  await expect(bar).toContainText(/^3 of \d+/, { timeout: 30_000 });
+  await expect(bar).toContainText(/^File 3 of \d+/, { timeout: 30_000 });
   await expect(bar.locator('.review-flow-last')).toHaveCount(0);
   await expect(bar.locator('.review-flow-decided')).toContainText('You rejected this file.');
   await bar.locator('[data-review-flow="stop"]').click();
@@ -366,7 +366,7 @@ test('@smoke review flow focus refreshes reports without a full recompute', asyn
   const bar = page.locator('#reviewFlowBar');
   await expect(bar.locator('[data-review-flow="later"]')).toBeEnabled({ timeout: 30_000 });
   await page.keyboard.press('l');
-  await expect(bar).toContainText(/^2 of \d+/, { timeout: 30_000 });
+  await expect(bar).toContainText(/^File 2 of \d+/, { timeout: 30_000 });
   await expect(bar.locator('[data-review-flow="later"]')).toBeEnabled({ timeout: 30_000 });
   // "Later" opened the next item in another project. That open queues its own
   // reports read (loadFiles), sent on an idle callback, or after 120 ms where

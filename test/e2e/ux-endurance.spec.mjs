@@ -346,9 +346,20 @@ async function exerciseResponsiveExplorer(page) {
       const compactControls = page.locator("#sidebarToggle, #brandHome, [data-global-explorer-mode=projects]");
       for (let index = 0; index < await compactControls.count(); index += 1) {
         const box = await compactControls.nth(index).boundingBox();
-        expect(box?.height || 0).toBeGreaterThanOrEqual(40);
+        expect(box?.height || 0).toBeGreaterThanOrEqual(44);
       }
-      await expect(page.locator("#status")).not.toHaveCSS("display", "none");
+      // Routine status should not add a row on a phone. An outage still has to be legible.
+      const messages = await page.locator("#status").evaluate((status) => {
+        const previous = status.textContent;
+        try {
+          setStatus("project selected");
+          const quiet = status.offsetHeight;
+          setStatus("project selected · Shared offline");
+          const visible = status.offsetHeight > 0 && getComputedStyle(status).visibility === "visible";
+          return { quiet, visible };
+        } finally { setStatus(previous); }
+      });
+      expect(messages).toEqual({ quiet: 0, visible: true });
     }
   }
 }

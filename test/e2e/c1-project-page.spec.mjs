@@ -66,6 +66,60 @@ test("@daily the project page lists the docs first, folds To review to five rows
   }
 });
 
+test("@daily the project breadcrumb on a phone returns to the filtered document and keeps keyboard focus", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await openNotes(page, hub, 390);
+    const filter = page.locator("#projectDocs [data-pd-filter]");
+    await filter.fill("spring");
+    const file = page.locator('[data-pd-open="docs/plan.md"]');
+    await expect(file).toBeVisible();
+    await file.click();
+    const back = page.locator("#workspaceTitle [data-crumb-project]");
+    await expect(back).toHaveText("Field Notes");
+    await expect(back).toBeInViewport();
+    await back.focus();
+    await page.evaluate(() => updateActionBanner());
+    await expect(back).toBeFocused();
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const { w, h, overflow } = await back.evaluate((button) => {
+        const dock = button.closest(".workspace-dock");
+        return { w: button.offsetWidth, h: button.offsetHeight, overflow: dock.scrollWidth - dock.clientWidth };
+      });
+      expect(Math.min(w, h)).toBeGreaterThanOrEqual(44);
+      expect(overflow).toBeLessThanOrEqual(1);
+    }
+    await back.press("Enter");
+    await expect(filter).toHaveValue("spring");
+    await expect(file).toBeFocused();
+    await expect(file).toBeInViewport();
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily a reading order arriving during a click leaves the document under the pointer", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await openNotes(page, hub, 390);
+    const file = page.locator('[data-pd-open="docs/guide.md"]');
+    await expect(page.locator("#projectTrust")).toBeVisible();
+    await file.hover();
+    await page.mouse.down();
+    await page.evaluate(async (id) => {
+      state.docNavigation = { key: id + "|index", value: { index: true, sequence: [] } };
+      syncProjectPage();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, hub.notes.id);
+    await expect(page.locator("[data-pd-sort] option[value=order]")).toBeAttached();
+    await page.mouse.up();
+    await expect(page.locator("#docReader")).toContainText("Field guide");
+  } finally {
+    await hub.close();
+  }
+});
+
 test("@daily a large project pages every review, and Select visible follows the page and the fold", async ({ page }) => {
   const hub = await lotHub();
   try {
@@ -109,7 +163,7 @@ test("@daily a large project pages every review, and Select visible follows the 
   } finally { await hub.close(); }
 });
 
-for (const [width, gutter] of [[1440, 20], [390, 12]]) {
+for (const [width, gutter] of [[1440, 24], [390, 16]]) {
   test("@layout at " + width + " px every block of the project page and of the home page starts on one gutter of " + gutter + " px", async ({ page }) => {
     const hub = await lotHub();
     try {
@@ -126,6 +180,28 @@ for (const [width, gutter] of [[1440, 20], [390, 12]]) {
           return [selector, Math.round(box.left - left), Math.round(left + home.clientWidth - box.right)];
         });
       }, selectors);
+      if (width === 1440) {
+        const scope = page.locator(".global-explorer-modes");
+        const metrics = await scope.evaluate((group) => {
+          const sidebar = group.closest("aside");
+          const tab = group.querySelector('[data-global-explorer-mode="project"]');
+          const title = tab.textContent;
+          try {
+            tab.textContent = "Survey Handbook for a very long project name";
+            const fixed = [...group.children].filter((button) => button !== tab);
+            return {
+              overflow: sidebar.scrollWidth - sidebar.clientWidth,
+              tab: tab.clientWidth,
+              labels: fixed.every((button) => button.scrollWidth <= button.clientWidth + 1),
+              right: Math.round(sidebar.getBoundingClientRect().left + sidebar.clientWidth - group.getBoundingClientRect().right),
+            };
+          } finally { tab.textContent = title; }
+        });
+        expect(metrics.overflow).toBeLessThanOrEqual(1);
+        expect(metrics.tab).toBeGreaterThanOrEqual(44);
+        expect(metrics.labels).toBe(true);
+        expect(metrics.right).toBe(12);
+      }
       const project = await edges(HEADINGS);
       for (const [selector, left] of project) expect(left, selector + " " + JSON.stringify(project)).toBe(gutter);
       // The framed blocks keep the same gutter on the right; nothing touches the edge.

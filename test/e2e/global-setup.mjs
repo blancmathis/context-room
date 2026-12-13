@@ -160,7 +160,16 @@ export default async function globalSetup() {
     });
     await waitForShutdown();
     try { execFileSync("chmod", ["-R", "u+w", base], { stdio: "ignore" }); } catch {}
-    makeFixtureTreeRemovable(base);
-    fs.rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+    const removeFixture = () => {
+      makeFixtureTreeRemovable(base);
+      fs.rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+    };
+    try {
+      removeFixture();
+    } catch (error) {
+      // A finishing shared read can have sealed a snapshot again during the first pass.
+      if (error.code !== "EACCES" && error.code !== "EPERM") throw error;
+      removeFixture();
+    }
   };
 }
