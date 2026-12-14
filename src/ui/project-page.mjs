@@ -95,7 +95,14 @@ const CSS = `
 .pp-grid>li.pp-half{grid-column:span 2}
 #projectPageHead{column-gap:0}
 #projectPageHead button{padding-inline:5px}
-#projectPageHead .pp-back{font-size:0;text-align:left}
+}
+@media(min-width:981px){
+#projectPageHead{grid-template-columns:auto minmax(0,1fr) auto auto auto;padding-block:16px 6px}
+#projectPageHead>div{grid-area:auto;flex-wrap:wrap;gap:0 14px}
+#projectPageHead h2{flex:initial;font-size:24px}
+}
+@media(max-width:639px),(min-width:981px){
+#projectPageHead .pp-back{font-size:0;text-align:center}
 .pp-back:before{content:"";display:inline-block;width:11px;height:11px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(45deg)}
 }
 @media (pointer:coarse){.pp-edit button,.pp-add button,#projectPageHead button,.pp-tiles-head button,.pp-link,.pp-group button{min-height:44px;min-width:44px}}
@@ -415,7 +422,8 @@ export function createProjectPage() {
     const tab = document.querySelector('[data-global-explorer-mode="project"]');
     if (tab) {
       tab.hidden = !tabProject;
-      tab.textContent = tabProject ? tabProject.title || tabProject.id : '';
+      if (!tab.textContent) tab.textContent = 'Files';
+      tab.title = tabProject?.title || tabProject?.id || '';
     }
     const back = document.querySelector('[data-global-explorer-mode="projects"]');
     const inProject = Boolean(tabProject) && state.globalExplorerMode === 'project';
@@ -456,7 +464,7 @@ export function createProjectPage() {
     }
     if (!pages.has(project.projectKey)) void load(project);
     const all = contextHubToReviewTotal();
-    setHead('<button class="secondary pp-back" type="button" data-pp-home>‹ To review' + (all ? ' · ' + all : '') + '</button><div><h2>' + escapeHtml(project.title || project.id) + '</h2>'
+    setHead('<button class="secondary pp-back" type="button" data-pp-home title="All projects · To review">‹ To review' + (all ? ' · ' + all : '') + '</button><div><h2>' + escapeHtml(project.title || project.id) + '</h2>'
       + (toReview ? '<button class="pp-count" type="button" data-pp-queue>' + toReview + ' to review</button>' : '<span class="pp-count">' + (project.localReviewCount == null && project.available !== false ? 'Checking…' : 'Nothing to review') + '</span>')
       + '</div><button class="secondary" type="button" data-pp-tools aria-expanded="' + toolsOpen + '">Skills &amp; MCP</button>'
       + '<button class="secondary" type="button" data-pp-agents aria-expanded="' + String(Boolean(state.projectAgentsOpen)) + '">What agents load</button>');

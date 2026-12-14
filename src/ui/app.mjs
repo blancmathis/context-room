@@ -1841,7 +1841,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .review-item.context-hub-review-row .review-file { flex: 1 1 0; min-width: 0; display: grid; gap: 1px; }
     .review-file .review-title { grid-row: 1; font-size: 16px; font-weight: 550; letter-spacing: -.012em; }
     .review-file .review-path { margin: 0; font: 400 13px/1.35 system-ui, sans-serif; }
-    .doc-glyph { flex: none; width: 22px; height: 22px; stroke-width: 1.4; color: var(--accent-fg); }
+    .doc-glyph { flex: none; width: 18px; height: 18px; stroke-width: 1.5; color: var(--muted); }
     .review-item.context-hub-review-row .context-room-review-row-state { flex: none; margin-left: auto; }
     .context-room-review-row-state .ui-icon { color: var(--muted); }
     .review-item:hover .context-room-review-row-state .ui-icon { color: var(--accent-fg); }
@@ -1864,14 +1864,8 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .context-room-snooze-badge { display: inline-flex; align-items: center; min-height: 20px; padding: 2px 7px; border: 1px solid color-mix(in srgb, var(--warning) 30%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--warning) 8%, transparent); color: var(--warning); font-size: var(--fs); font-weight: 700; white-space: nowrap; }
     .context-room-review-row-state { display: inline-flex; align-items: center; gap: 7px; }
     .context-room-review-entry { min-width: 0; display: block; border-bottom: var(--hairline); }
-    #reviewQueue > .context-room-review-entry {
-      margin-inline: var(--page-gutter);
-      background: var(--panel);
-      border-radius: var(--native-radius-group) var(--native-radius-group) 0 0;
-    }
-    #reviewQueue .context-room-review-entry + .context-room-review-entry { border-top-left-radius: 0; border-top-right-radius: 0; }
-    #reviewQueue .context-room-review-entry:not(:has(+ .context-room-review-entry)) { border-bottom: 0; border-bottom-left-radius: var(--native-radius-group); border-bottom-right-radius: var(--native-radius-group); }
-    #reviewQueue .context-room-review-entry > :is(button, article) { border-radius: inherit; outline-offset: -2px; }
+    #reviewQueue > .context-room-review-entry { margin-inline: var(--page-gutter); }
+    #reviewQueue .context-room-review-entry > :is(button, article) { outline-offset: -2px; }
     #reviewQueue > .context-room-review-entry[data-selected="true"] { background: var(--native-selection); }
     #reviewQueue .review-item:active { background: var(--native-selection); }
     .context-room-review-entry[data-selected="true"] { background: color-mix(in srgb, var(--accent) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent); }
@@ -2194,8 +2188,8 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .context-room-brand { min-width: 0; min-height: 34px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--label-strong); white-space: nowrap; cursor: pointer; }
     .context-room-brand:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
     .context-room-brand:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 68%, transparent); outline-offset: -2px; }
-    .context-room-brand-mark { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 36%, transparent); }
-    .hub-connection-lost .context-room-brand-mark { background: var(--danger); box-shadow: none; }
+    .context-room-brand-mark { width: 14px; height: 14px; flex: 0 0 14px; border: 4px solid var(--accent); border-radius: 50%; }
+    .hub-connection-lost .context-room-brand-mark { background: var(--danger); border-color: var(--danger); }
     #status[data-hub-lost] { color: var(--danger); font-weight: 600; }
     #status[data-quiet] { visibility: hidden; }
     .context-room-brand strong { font-size: var(--fs); line-height: 1.2; font-weight: 820; }
@@ -2352,7 +2346,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     :root {
       --explorer-width: 272px;
       --inspector-width: 320px;
-      --native-radius-control: 9px;
+      --native-radius-control: 6px;
       --native-radius-group: 12px;
       --native-radius-dialog: 16px;
       --native-titlebar-height: 54px;
@@ -2367,7 +2361,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       --native-selection: color-mix(in srgb, var(--accent) 11%, var(--panel));
       --native-hover: color-mix(in srgb, var(--text) 5%, transparent);
       --native-focus: var(--accent);
-      --field: color-mix(in srgb, var(--text) 9%, var(--panel));
+      --field: color-mix(in srgb, var(--text) 5%, var(--panel));
       --hairline: 1px solid var(--line);
       --text-soft: color-mix(in srgb, var(--text) 88%, var(--muted));
       --surface: var(--panel);
@@ -2380,85 +2374,85 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     }
     :root[data-file-theme="context-room"][data-color-mode="dark"] {
       color-scheme: dark;
-      --bg: #111215;
-      --panel: #1c1d21;
-      --panel-strong: #1c1d21;
-      --line: rgba(235,235,245,.14);
-      --control-line: #777980;
-      --text: #f5f5f7;
-      --text-soft: #d3d4d9;
-      --muted: #a7a9b2;
-      --accent: #70b6ff;
-      --accent-2: #99caff;
-      --good: #79ce9d;
-      --warn: #efb865;
-      --danger: #ff8a90;
-      --on-accent: #071729;
-      --surface-wash: var(--bg);
-      --surface-sidebar: #18191c;
-      --surface-floating: #232429;
-      --surface-floating-soft: #222328;
-      --surface-card: #202126;
-      --surface-card-hover: #292b31;
-      --surface-reader: #16171a;
-      --label-strong: var(--text);
-      --file-panel-bg: var(--surface-reader);
-      --file-header-bg: var(--panel);
-      --file-bg: var(--surface-reader);
-      --file-fg: #ebebf0;
-      --file-muted: var(--muted);
-      --file-line: var(--line);
-      --file-h1: var(--text);
-      --file-h2: #e6e7ea;
-      --file-h3: #dadbe0;
-      --file-h4: #c5c6cf;
-      --file-code: #a4d5ff;
-      --file-quote: #b6b9c3;
-      --file-list: var(--accent);
-      --file-marker: var(--muted);
-      --file-hr: var(--line);
+      --bg: #101211;
+      --panel: #171918;
+      --panel-strong: #1b1d1c;
+      --line: rgba(245,247,246,.09);
+      --control-line: #6e706f;
+      --text: #f1f3f1;
+      --text-soft: #d3d6d3;
+      --muted: #929793;
+      --accent: #69c7d4;
+      --accent-2: #8ddbe5;
+      --good: #72c894;
+      --warn: #d8aa62;
+      --danger: #e37b83;
+      --on-accent: #071113;
+      --surface-wash: #101211;
+      --surface-sidebar: #141615;
+      --surface-floating: #1b1d1c;
+      --surface-floating-soft: #191b1a;
+      --surface-card: #191b1a;
+      --surface-card-hover: #202321;
+      --surface-reader: #121413;
+      --label-strong: #f1f3f1;
+      --file-panel-bg: #121413;
+      --file-header-bg: #171918;
+      --file-bg: #121413;
+      --file-fg: #e8ebe8;
+      --file-muted: #919792;
+      --file-line: rgba(245,247,246,.10);
+      --file-h1: #f3f5f3;
+      --file-h2: #dce1dd;
+      --file-h3: #c7d0ca;
+      --file-h4: #aeb9b1;
+      --file-code: #9fd6de;
+      --file-quote: #9fa6a1;
+      --file-list: #86ced8;
+      --file-marker: #777e79;
+      --file-hr: rgba(245,247,246,.12);
     }
     :root[data-file-theme="context-room"][data-color-mode="light"] {
       color-scheme: light;
-      --bg: #f5f5f7;
-      --panel: #fff;
-      --panel-strong: #fff;
-      --line: rgba(40,42,52,.13);
-      --control-line: #85868e;
-      --text: #1d1d1f;
-      --text-soft: #36373d;
-      --muted: #5e616b;
-      --accent: #06c;
-      --accent-fg: #005ebd;
-      --accent-2: #185ba4;
-      --good: #217145;
-      --good-fg: #19653c;
-      --warn: #895b0e;
-      --danger: #b32236;
-      --on-accent: #fff;
-      --surface-wash: var(--bg);
-      --surface-sidebar: #ededef;
-      --surface-floating: #fff;
-      --surface-floating-soft: #f6f7fa;
-      --surface-card: var(--bg);
-      --surface-card-hover: #e9ebf0;
-      --surface-reader: #fff;
-      --label-strong: var(--text);
-      --file-panel-bg: #fff;
-      --file-header-bg: #fff;
-      --file-bg: #fff;
-      --file-fg: #222329;
-      --file-muted: var(--muted);
-      --file-line: var(--line);
-      --file-h1: var(--text);
-      --file-h2: #272830;
-      --file-h3: #393b44;
-      --file-h4: #545763;
-      --file-code: #125994;
-      --file-quote: #545763;
-      --file-list: var(--accent);
-      --file-marker: var(--muted);
-      --file-hr: var(--line);
+      --bg: #f7f8f6;
+      --panel: #ffffff;
+      --panel-strong: #fbfcfa;
+      --line: rgba(28,32,29,.11);
+      --control-line: #878988;
+      --text: #1d211e;
+      --text-soft: #353a36;
+      --muted: #4d534e;
+      --accent: #176f7b;
+      --accent-fg: #136b77;
+      --accent-2: #167584;
+      --good: #26784b;
+      --good-fg: #217346;
+      --warn: #9a681f;
+      --danger: #b9424d;
+      --on-accent: #ffffff;
+      --surface-wash: #f7f8f6;
+      --surface-sidebar: #f0f2ef;
+      --surface-floating: #ffffff;
+      --surface-floating-soft: #f8f9f7;
+      --surface-card: #f7f8f6;
+      --surface-card-hover: #eef1ee;
+      --surface-reader: #ffffff;
+      --label-strong: #1d211e;
+      --file-panel-bg: #ffffff;
+      --file-header-bg: #f7f8f6;
+      --file-bg: #ffffff;
+      --file-fg: #252a26;
+      --file-muted: #4d534e;
+      --file-line: rgba(28,32,29,.12);
+      --file-h1: #1d211e;
+      --file-h2: #303631;
+      --file-h3: #485049;
+      --file-h4: #626a63;
+      --file-code: #176d78;
+      --file-quote: #59645b;
+      --file-list: #146a75;
+      --file-marker: #646d65;
+      --file-hr: rgba(28,32,29,.13);
     }
     html, body { width: 100%; height: 100%; }
     [hidden] { display: none !important; }
@@ -2640,6 +2634,8 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       font-weight: 550;
       box-shadow: none;
     }
+    .global-explorer-modes { background: transparent; padding: 0; border-radius: 0; border-bottom: var(--hairline); }
+    .global-explorer-modes .global-explorer-mode.active { color: var(--accent-fg); box-shadow: inset 0 -2px var(--accent); background: transparent; border-radius: 0; }
     .global-explorer-mode { flex: 1 0 auto; min-width: 44px; padding-inline: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     [data-global-explorer-mode="project"] { flex-shrink: 1; }
     .watch-filter:hover, .global-explorer-mode:hover, .global-project-watch-filter:hover { background: var(--native-hover); color: var(--text); }
@@ -2676,7 +2672,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .global-project-row { padding: 9px 4px 9px 8px; }
     @media (min-width: 981px) and (pointer: fine) {
       .global-project-row-wrap .project-review-count { min-width: 32px; }
-      #reviewQueue .pp-group { position: sticky; top: 0; z-index: 2; background: var(--bg); }
+      #reviewQueue .pp-group { position: sticky; top: 0; z-index: 2; background: var(--surface-reader); }
       #reviewQueue:has(.pp-group) { scroll-padding-top: 52px; }
       #reviewQueue .context-hub-review-row { min-height: 44px; padding-block: 8px; }
       #reviewQueue .review-file { grid-template-columns: minmax(0, 42%) minmax(0, 1fr); align-items: center; gap: 16px; }
@@ -2692,7 +2688,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       [data-goto-kind] .context-hub-project-picker-option-meta { overflow: hidden; text-overflow: ellipsis; }
     }
     .global-project-row-title strong, .global-project-tree-name { font-size: 14px; font-weight: 500; }
-    .global-project-row-title .ui-icon { flex: none; color: var(--accent-fg); width: 19px; height: 19px; }
+    .global-project-row-title .ui-icon { flex: none; color: var(--accent-fg); width: 18px; height: 18px; }
     .global-project-row-side, .global-project-tree-meta { font-size: var(--fs); }
     .global-project-explorer-empty { border: 0; background: color-mix(in srgb, var(--text) 3%, transparent); }
     main {
@@ -2729,7 +2725,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       font-weight: 650;
     }
     .context-room-brand strong { font-size: 15px; font-weight: 650; letter-spacing: -.02em; }
-    .context-room-brand-mark { width: 7px; height: 7px; flex-basis: 7px; box-shadow: none; }
     .workspace-switch, .dock-button, .file-action, button.primary, button.secondary {
       min-width: 32px;
       min-height: 32px;
@@ -2752,12 +2747,15 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .workspace-dock [data-context-hub-project-goto] { display: inline-flex; align-items: center; gap: 7px; background: var(--native-hover); }
     .workspace-dock [data-context-hub-project-goto]:hover { background: var(--native-selection); color: var(--accent-fg); }
     main:has(:is(#home,#settingsPage):not([hidden])) #status[data-quiet] { display: none; }
-    main:has(:is(#settingsPage, #home):not([hidden])) [data-context-hub-project-goto] { margin-left: auto; }
     @media (min-width: 981px) {
-      main:has(#home:not([hidden])) [data-context-hub-project-goto] { min-width: min(28vw, 320px); padding-inline: 12px; }
-      main:has(#home:not([hidden])) #settingsButton { display: inline-flex; gap: 6px; align-items: center; }
-      main:has(#home:not([hidden])) #settingsButton svg { display: block; }
-      .hub-home-action kbd { margin-left: auto; }
+      .workspace-dock #settingsButton { display: inline-flex; align-items: center; justify-content: center; padding: 0; width: 44px; font-size: 0; }
+      .workspace-dock #settingsButton svg { display: block; }
+      .workspace-dock [data-context-hub-project-goto] { margin-left: 6px; background: transparent; }
+      #settingsButton[hidden] + [data-context-hub-project-goto] { margin-left: 56px; }
+      .hub-home-action kbd { color: var(--muted); }
+    }
+    @media (max-width: 980px) {
+      main:has(:is(#settingsPage, #home):not([hidden])) [data-context-hub-project-goto] { margin-left: auto; }
     }
     #proposalDockAccept:not([hidden]) {
       position: static;
@@ -2778,6 +2776,19 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .workspace-title span:last-child, .workspace-title button { color: var(--text); }
     .workspace-title button { min-height: 32px; padding: 0 4px; border: 0; background: none; font: inherit; font-weight: 650; cursor: pointer; }
     .workspace-title button:hover { color: var(--accent-fg); text-decoration: underline; text-underline-offset: 3px; }
+    @media (min-width: 981px) {
+      .workspace-title [data-crumb-project] { max-width: 100%; color: var(--accent-fg); vertical-align: middle; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    }
+    @media (min-width: 981px) and (max-width: 1279px) {
+      #graphLocal span, #status[data-quiet], #status[data-redundant] { display: none; }
+      #contextPanelToggle { font-size: 0; }
+      #contextPanelToggle svg { display: block; transform: scaleX(-1); }
+      .workspace-title:has([data-crumb-project]) { min-width: 64px; }
+      .dock-status { flex-basis: 110px; }
+      .file-panel > header:has(.file-actions) { align-items: center; }
+      .file-panel .file-header-copy { flex-basis: 144px; }
+      .file-panel .file-actions { flex: 0 1 auto; justify-content: flex-end; }
+    }
     .global-project-tree-entry[aria-current="page"] { background: var(--native-selection); color: var(--text); }
     .tree-dot, [data-review-count] { color: var(--accent); font-weight: 700; }
     .global-project-tree-entry .tree-dot { font-size: 11px; }
@@ -2819,7 +2830,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     }
     .docqa-grid { display: grid; gap: 0; }
     /* Align the first useful edge on every screen. */
-    .docqa-home { --page-gutter: var(--workbench-gutter); }
+    .docqa-home { --page-gutter: var(--workbench-gutter); background: var(--surface-reader); }
     .docqa-panel, .settings-card, .proposal-review-shell {
       border: 0;
       border-radius: 0;
@@ -3609,7 +3620,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
           <button id="back" class="dock-button" type="button" title="Previous file" aria-label="Previous file"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-left"></use></svg></button>
           <button id="forward" class="dock-button" type="button" title="Next file" aria-label="Next file"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-right"></use></svg></button>
           <div id="workspaceTitle" class="workspace-title">Context Room</div>
-          <button id="graphLocal" class="dock-button" type="button" title="Open local document graph" hidden><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-graph"></use></svg><span>Local graph</span></button>
+          <button id="graphLocal" class="dock-button" type="button" aria-label="Local graph" title="Open local document graph" hidden><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-graph"></use></svg><span>Local graph</span></button>
           <button id="contextPanelToggle" class="dock-button" type="button" title="Inspect document context" aria-label="Context" hidden><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-sidebar"></use></svg>Context</button>
           <button id="proposalDockReject" class="dock-button danger-action" type="button" hidden>Reject proposal</button>
           <div id="status" class="dock-status" role="status" aria-live="polite" aria-atomic="true" title="Starting">Starting…</div>
@@ -8667,7 +8678,7 @@ function renderGlobalProjectExplorer() {
   explorer.hidden = !IS_GLOBAL_CONTEXT_ROOM;
   if (!IS_GLOBAL_CONTEXT_ROOM) return;
   syncProjectPage();
-  // The project page module names the project tab and turns Projects into the way back.
+  // The Files tab belongs to the project shown below it.
   const section = state.globalExplorerMode === "computer" ? "computer" : state.globalExplorerMode === "project" && state.globalExplorerProjectKey ? "project" : "projects";
   document.querySelectorAll("[data-global-explorer-mode]").forEach((button) => {
     const active = button.dataset.globalExplorerMode === section;
@@ -8755,8 +8766,7 @@ function renderGlobalProjectExplorer() {
       : '<div class="global-project-explorer-empty">Loading projects…</div>');
 }
 
-async function returnToGlobalContextHubHome() {
-  const generation = ++state.contextHubPendingOpenGeneration;
+function clearHubProject() {
   window.clearTimeout(state.contextHubSnapshotPollTimer);
   state.contextHubSnapshotPollTimer = null;
   state.activeProjectLocationId = "";
@@ -8767,6 +8777,11 @@ async function returnToGlobalContextHubHome() {
   state.globalExplorerProjectKey = "";
   state.globalProjectSearch = "";
   state.projectAgentsOpen = false;
+}
+
+async function returnToGlobalContextHubHome() {
+  const generation = ++state.contextHubPendingOpenGeneration;
+  clearHubProject();
   renderGlobalProjectExplorer();
   renderContextRoomGlobalReviewQueue();
   renderSharedProposalWorkspace();
@@ -20901,7 +20916,7 @@ async function handleBrandHomeAction() {
     return;
   }
   await waitForReviewFinalizationBeforeNavigation();
-  goHub();
+  goHub({ allProjects: IS_GLOBAL_CONTEXT_ROOM && state.page === "file" && !IS_HOSTED_HUB });
 }
 
 function graphCurrentCenterPath() {
@@ -21293,7 +21308,7 @@ function updateActionBanner() {
           ? "New document"
           : "";
     if (crumbProject) {
-      const markup = '<button type="button" data-crumb-project><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-left"></use></svg>' + escapeHtml(crumbProject.title || crumbProject.id) + '</button>' + state.selected.split("/").map((part) => ' › <span>' + escapeHtml(part) + '</span>').join("");
+      const markup = '<button type="button" data-crumb-project title="Back to project documents"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-left"></use></svg>' + escapeHtml(crumbProject.title || crumbProject.id) + '</button>' + state.selected.split("/").map((part) => ' › <span>' + escapeHtml(part) + '</span>').join("");
       if (!workspaceTitle.firstElementChild || workspaceTitle.crumb !== markup) workspaceTitle.innerHTML = workspaceTitle.crumb = markup;
     }
     workspaceTitle.title = crumbProject ? state.selected : workspaceTitle.textContent;
@@ -21912,7 +21927,7 @@ async function goHistory(delta) {
   await selectFile(path, { pushHistory: false });
 }
 
-function goHub({ replaceProposalHistory = false, restoreProposalFocus = false, returnToDoc = "" } = {}) {
+function goHub({ allProjects = false, replaceProposalHistory = false, restoreProposalFocus = false, returnToDoc = "" } = {}) {
   if (!saveBeforeLeaving(() => goHub(arguments[0]), "You have unsaved changes. Return to hub?")) return;
   const adoptedReviewReturnUrl = state.contextRoomReviewDocumentScope
     ? contextRoomReturnUrl() || contextRoomHubReturnUrl(window.location.href)
@@ -21940,6 +21955,13 @@ function goHub({ replaceProposalHistory = false, restoreProposalFocus = false, r
   state.pendingMarkdown = null;
   state.activeHubCardId = null;
   state.hubSections = state.rootHubSections;
+  // Home and the project breadcrumb have distinct destinations. Only clear the
+  // project after saveBeforeLeaving has allowed navigation, before recording history.
+  if (allProjects && !adoptedReviewReturnUrl) {
+    clearHubProject();
+    renderGlobalProjectExplorer();
+    refreshGlobalSettingsScopeFromExplorer();
+  }
   showHome();
   if (adoptedReviewReturnUrl) {
     window.history[replaceProposalHistory ? "replaceState" : "pushState"](window.history.state, "", adoptedReviewReturnUrl);

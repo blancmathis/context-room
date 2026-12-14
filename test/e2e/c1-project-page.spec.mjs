@@ -66,6 +66,33 @@ test("@daily the project page lists the docs first, folds To review to five rows
   }
 });
 
+test("@daily Home from a file opens all projects in one step and keeps Go to in place", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await openNotes(page, hub);
+    const search = page.locator(".workspace-dock [data-context-hub-project-goto]");
+    const position = async () => Math.round((await search.boundingBox()).x);
+    const link = page.locator('[data-pd-open="docs/guide.md"]');
+    await expect(link).toBeVisible();
+    const x = await position();
+    await link.click();
+    const crumb = page.locator("#workspaceTitle [data-crumb-project]");
+    await expect(crumb).toHaveText("Field Notes");
+    expect(await position()).toBe(x);
+    await page.locator("#brandHome").click();
+    await expect(page.locator("#projectPageHead")).toBeHidden();
+    await expect(page.locator("#reviewQueue .pp-group")).toHaveCount(2);
+    await expect(page.locator('[data-global-explorer-mode="projects"]')).toHaveAttribute("aria-pressed", "true");
+    expect(await position()).toBe(x);
+    expect(new URL(page.url()).searchParams.has("project")).toBe(false);
+    await page.goBack();
+    await expect(crumb).toHaveText("Field Notes");
+    await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe("docs/guide.md");
+    await crumb.click();
+    await expect(link).toBeFocused();
+  } finally { await hub.close(); }
+});
+
 test("@daily project search moves between results and opens a match without a mouse", async ({ page }) => {
   const hub = await lotHub();
   try {

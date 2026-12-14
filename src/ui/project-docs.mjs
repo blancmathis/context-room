@@ -99,7 +99,7 @@ export function createProjectDocs(box, open, changed) {
     const waiting = review.has(doc.path);
     return '<li><button type="button" class="pp-link" data-pd-open="' + escapeHtml(doc.path) + '" title="' + escapeHtml(title ? doc.path + ' · ' + title : doc.path) + '"'
       + (waiting ? ' aria-description="To review"' : '') + '>'
-      + '<i aria-hidden="true"><svg class="ui-icon doc-glyph"><use href="#cr-icon-doc"></use></svg></i><span class="pd-copy"><strong>' + label(name) + '</strong>'
+      + '<i aria-hidden="true"></i><span class="pd-copy"><strong>' + label(name) + '</strong>'
       + (detail ? '<small>' + detail + '</small>' : '')
       + '</span><time>' + escapeHtml(when(doc.updatedAt)) + '</time></button></li>';
   };

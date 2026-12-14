@@ -429,7 +429,7 @@ test("app presents a compact review-first workspace", () => {
   assert.doesNotMatch(html, /Back to Home/);
   assert.doesNotMatch(html, /state\.page === "hub" \? "Settings" : "Home"/);
   // On the home page the brand does nothing; on a project page of the Hub it leads back to the home page (T-c1, P1-2).
-  assert.match(html, /async function handleBrandHomeAction\(\) \{[\s\S]*if \(state\.page === "hub"\) \{[^}]*if \(IS_GLOBAL_CONTEXT_ROOM && state\.globalExplorerProjectKey\) await returnToGlobalContextHubHome\(\);\s*return;\s*\}\s*await waitForReviewFinalizationBeforeNavigation\(\);[\s\S]*goHub\(\);/);
+  assert.match(html, /async function handleBrandHomeAction\(\) \{[\s\S]*if \(state\.page === "hub"\) \{[^}]*if \(IS_GLOBAL_CONTEXT_ROOM && state\.globalExplorerProjectKey\) await returnToGlobalContextHubHome\(\);\s*return;\s*\}\s*await waitForReviewFinalizationBeforeNavigation\(\);\s*goHub\(\{ allProjects: IS_GLOBAL_CONTEXT_ROOM && state\.page === "file" && !IS_HOSTED_HUB \}\);/);
   assert.match(html, /el\("brandHome"\)\.addEventListener\("click", \(\) => handleBrandHomeAction\(\)\.catch/);
   assert.match(html, /el\("settingsButton"\)\.addEventListener\("click", showSettingsPage\)/);
   assert.match(html, /<h2 id="reviewQueueHeading" tabindex="-1">To review<\/h2>/);
@@ -7562,6 +7562,8 @@ test("rendered app supports selectable file themes and colored markdown reading"
   assert.doesNotMatch(html, /@keyframes starDrift|@keyframes nebulaPulse|@keyframes workbenchGridDrift/);
   assert.match(html, /QUIET NATIVE WORKBENCH/);
   assert.match(html, /--native-titlebar-height:\s*54px/);
+  assert.match(html, /:root\[data-file-theme="context-room"\]\[data-color-mode="dark"\]\s*\{[^}]*--accent:\s*#69c7d4;[^}]*--surface-sidebar:\s*#141615;/);
+  assert.match(html, /:root\[data-file-theme="context-room"\]\[data-color-mode="light"\]\s*\{[^}]*--accent:\s*#176f7b;[^}]*--surface-sidebar:\s*#f0f2ef;/);
   assert.match(html, /grid-template-columns:\s*var\(--explorer-width\) minmax\(0, 1fr\)/);
   assert.match(html, /font-family:\s*-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif/);
   assert.match(html, /aside\s*\{[^}]*background:\s*var\(--surface-sidebar\)/);
@@ -8521,7 +8523,7 @@ test("verification actions are limited to files opened from the review queue", (
   assert.match(html, /function nextReviewItemForManualAdvance\(\) \{[\s\S]*return nextReviewItemAfter\(queue, state\.reviewModePath \|\| state\.selected \|\| state\.selectedReview, queue\);/);
   assert.match(html, /async function waitForReviewFinalizationBeforeNavigation\(\)/);
   assert.match(html, /async function openNextReviewManually\(\) \{\s*await waitForReviewFinalizationBeforeNavigation\(\);/);
-  assert.match(html, /async function handleBrandHomeAction\(\)[\s\S]*await waitForReviewFinalizationBeforeNavigation\(\);\s*goHub\(\);/);
+  assert.match(html, /async function handleBrandHomeAction\(\)[\s\S]*await waitForReviewFinalizationBeforeNavigation\(\);\s*goHub\(\{ allProjects:/);
   assert.match(html, /async function selectFile\(path, options = \{\}\) \{[\s\S]*await waitForReviewFinalizationBeforeNavigation\(\);/);
   assert.match(html, /async function advanceAfterInlineReviewRemoval\(path, previousQueue, statusWhenDone, backup\)/);
   assert.doesNotMatch(html, /file verified · next doc open/);

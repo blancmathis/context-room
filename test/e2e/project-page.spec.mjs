@@ -74,8 +74,11 @@ test("@layout the project page shows its docs first, then its own review, then s
     // « To review » holds this project only; « What agents load » stays closed until asked for.
     await expect.poll(() => page.evaluate(() => state.sharedProposalProject)).toBe(projectKey);
     await expect(page.locator("#contextHealthPanel")).toBeHidden();
-    // The project tab sits between Projects and Computer; the Projects tab leads back to the list.
-    await expect(page.locator('[data-global-explorer-mode="project"]')).toHaveText("Atlas");
+    // Files stays in the same place and the project name remains available as a tooltip.
+    const filesTab = page.locator('[data-global-explorer-mode="project"]');
+    await expect(filesTab).toHaveText("Files");
+    await expect(filesTab).toHaveAttribute("title", "Atlas");
+    await expect(page.locator("#globalExplorerScope strong")).toHaveText("Atlas");
     await expect(page.locator('[data-global-explorer-mode="projects"]')).toHaveAttribute("aria-label", "Back to projects");
 
     // Default shortcuts: one per top-level folder, with its number of docs. « Agent files » is no default tile: the header has « What agents load ».

@@ -1,30 +1,29 @@
 /* global navigateSearchRows */
 
 // The list keeps its native buttons, disclosure controls and reading order.
-// A folder can use both columns without leaving space below a shorter neighbour.
+// A single reading order for both the eye and the arrow keys.
 const STYLES = `
 .pd{display:grid;gap:16px;padding:12px var(--page-gutter) 24px}
 .pd-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
-.pd-head h2{margin:0;font-size:20px;letter-spacing:-.02em}
-.pd-search{flex:1 1 200px;min-width:0;position:relative}
+.pd-head h2{margin:0 auto 0 0;font-size:17px;letter-spacing:-.02em}
+.pd-search{flex:0 1 320px;min-width:0;position:relative}
 .pd-search input{width:100%;min-width:0}
 .pd-search kbd{display:none}
 .pd-head label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:0}
-.pd-head select{border:0;background:transparent;color:var(--accent-fg);font:500 14px system-ui}
+.pd-head select{border:0;background:transparent;color:var(--text-soft);font:500 14px system-ui}
 .pd-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:12px 24px;align-items:start}
-.pd summary{display:flex;align-items:center;gap:8px;min-height:36px;font-size:16px;overflow-wrap:anywhere;cursor:pointer;font-weight:600}
+.pd summary{display:flex;align-items:center;gap:8px;min-height:38px;font-size:14px;overflow-wrap:anywhere;cursor:pointer;font-weight:600;color:var(--accent-fg);border-bottom:var(--hairline)}
 .pd summary::before{content:"";flex:none;width:7px;height:7px;border:solid var(--accent-fg);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
 .pd [open]>summary::before{transform:rotate(45deg)}
 .pd summary span,.pd-list small,.pd-list time{color:var(--muted);font:400 13px/1.35 system-ui}
-.pd-list{margin:0;padding:0;list-style:none;background:var(--panel);border-radius:var(--native-radius-group)}
-.pd-list li+li{border-top:var(--hairline)}
-.pd-list button.pp-link{display:grid;width:100%;min-width:0;color:var(--text);overflow-wrap:anywhere;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:2px 12px;padding:10px 16px;min-height:48px;border-radius:10px}
+.pd-list{margin:0;padding:0;list-style:none}
+.pd-list button.pp-link{display:grid;width:100%;min-width:0;color:var(--text);overflow-wrap:anywhere;grid-template-columns:8px minmax(0,1fr) auto;align-items:center;gap:2px 10px;padding:10px 6px;min-height:48px;border-radius:6px}
 .pd-list button:hover{background:var(--native-hover)}
 .pd-list button:is(:active,:focus-visible){background:var(--native-selection);outline-offset:-2px}
 .pd-copy{display:contents}
 .pd-list strong{font-size:16px;font-weight:550;letter-spacing:-.012em}
-.pd-list i{position:relative;grid-row:1/3}
-.pd-list [aria-description] i:after{content:"";position:absolute;bottom:-2px;right:-2px;width:9px;height:9px;border:1px solid var(--panel);background:var(--accent);border-radius:50%}
+.pd-list i{grid-row:1/3;width:7px;height:7px;border-radius:50%}
+.pd-list [aria-description] i{background:var(--accent)}
 .pd-list small{grid-area:2/2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .pd-list small span+span:before{content:" · "}
 .pd-list time{white-space:nowrap;grid-area:1/3/3;font-variant-numeric:tabular-nums}
@@ -33,28 +32,23 @@ const STYLES = `
 .pd-empty{margin:0;color:var(--muted)}
 @media (min-width:981px) and (pointer:fine){
   .pd.docqa-panel{overflow:visible;gap:4px;padding-top:2px}
-  .pd-head{position:sticky;top:0;z-index:3;padding:10px 0;background:var(--bg)}
+  .pd-head{position:sticky;top:0;z-index:3;padding:10px 0;background:var(--surface-reader)}
   .pd-head h2{min-width:9em}
   .pd-search input:placeholder-shown:not(:focus)+kbd{display:block;position:absolute;right:10px;top:50%;transform:translateY(-50%);padding:1px 6px;border:var(--hairline);background:var(--panel);border-radius:5px;font:13px system-ui;color:var(--muted);pointer-events:none}
   .pd :is(summary,[data-pd-list] button){scroll-margin-top:68px}
-  .pd-cols .pd-list:has(li+li){columns:2 430px;column-gap:0;column-rule:var(--hairline)}
-  .pd-cols .pd-list{overflow:clip}
-  .pd-cols .pd-list li{border:0;break-inside:avoid;box-shadow:0 1px var(--line);margin-bottom:1px}
-  .pd-list button.pp-link{grid-template-columns:20px minmax(0,1fr) auto;min-height:44px;padding:7px 16px;column-gap:10px}
-  .pd-cols .pd-copy{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
-  .pd-cols strong{min-width:36%;max-width:100%}
-  .pd-cols small{flex:1 1 36%;min-width:0}
+  .pd-list button.pp-link{grid-template-columns:8px minmax(0,28%) minmax(0,1fr) auto;min-height:44px;padding:6px 8px;column-gap:12px}
+  .pd-list li+li{border-top:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
+  .pd-list strong:only-child{grid-column:2/-2}
+  .pd-list small{grid-area:1/3;font-size:14px}
   .pd-list strong{font-size:15px}
   .pd-list i{grid-row:1}
   .pd-list time{grid-area:1/-2;min-width:6ch;text-align:right}
-  .pd-flat button.pp-link{grid-template-columns:20px minmax(0,28%) 1fr minmax(0,27%) auto;column-gap:14px}
-  .pd-flat strong:only-child{grid-column:2/-2}
+  .pd-flat button.pp-link{grid-template-columns:8px minmax(0,28%) 1fr minmax(0,27%) auto}
   .pd-flat small{display:contents;font-size:14px}
   .pd-flat small span{grid-area:1/3}
   .pd-flat small .pd-folder{grid-area:1/4}
   .pd-flat small span+span:before{content:none}
 }
-@media (min-width:981px) and (pointer:coarse){.pd-cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:639px){.pd-search{order:1;flex-basis:100%}.pd-head label{margin-left:auto}}
 @media (pointer:coarse){.pd summary,.pd-more,.pd-head select{min-height:44px}}
 `;
