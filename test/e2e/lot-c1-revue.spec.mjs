@@ -69,17 +69,18 @@ test("@daily F1: in a project just added, the queue opens with Accept; A writes 
     await page.keyboard.press("a");
     await expect.poll(() => hub.queued("README.md"), { timeout: 15_000 }).toBe(false);
     // P2-2: a save by the human in the app is not a line of « Recent decisions ».
-    const lines = await page.evaluate(() => {
-      state.reviewHistory = [
+    await page.route("**/api/context-hub/review-history?*", route => route.fulfill({ json: {
+      receipts: [
         { id: "a", action: "accept", status: "verified", source: "internal", path: "README.md", undo: { available: false } },
         { id: "b", action: "accept", status: "verified", source: "file-review", path: "docs/guide.md", undo: { available: true } },
-      ];
-      state.reviewHistoryAt = Date.now();
-      state.reviewHistoryStale = false;
-      renderReviewHistoryPanel();
-      return [...document.querySelectorAll("#reviewHistoryPanel li strong")].map((node) => node.textContent);
+      ],
+    } }));
+    await page.waitForFunction(() => !state.reviewHistoryLoading);
+    await page.evaluate(async () => {
+      await loadReviewHistory();
+      document.querySelector("#reviewHistoryPanel").open = true;
     });
-    expect(lines).toEqual(["docs/guide.md"]);
+    await expect(page.locator("#reviewHistoryPanel li strong")).toHaveText(["docs/guide.md"]);
   } finally {
     await hub.close();
   }

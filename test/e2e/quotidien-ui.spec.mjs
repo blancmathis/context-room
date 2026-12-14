@@ -32,7 +32,7 @@ test("@daily n° 1: Back and Forward step through home, project and doc, with on
   await waitForBoot(page);
   const workspace = () => new URL(page.url()).searchParams.get("workspace");
   const id = workspace();
-  await page.getByRole("button", { name: "Open project ›" }).first().click();
+  await page.locator("#reviewQueue").getByRole("button", { name: /^Open project / }).first().click();
   await expect(page.locator("#projectPageHead h2")).toBeVisible();
   await expect.poll(() => params(page).project).toBeTruthy();
   const project = params(page);

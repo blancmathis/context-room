@@ -4088,11 +4088,11 @@ test("Context Room Home combines global review queues without nesting another Ho
   assert.doesNotMatch(rootSource, /id="contextRoomReviewSearch"/);
   assert.match(rootSource, /data-context-room-review/);
   assert.match(rootSource, /class="context-room-review-proposal/);
-  assert.match(rootSource, /class="context-room-proposal-hitbox"/);
-  assert.match(rootSource, /context-room-proposal-hitbox[^\n]+data-context-room-review=/);
+  assert.doesNotMatch(rootSource, /class="context-room-proposal-hitbox"/);
+  assert.match(rootSource, /context-room-review-proposal" aria-busy=[\s\S]*?class="review-item context-hub-review-row[^\n]+data-context-room-review=/);
   assert.match(rootSource, /data-context-room-proposal-description=/);
   assert.match(rootSource, /data-context-room-proposal-description-toggle=/);
-  assert.match(rootSource, /function syncContextRoomProposalDescriptionToggles\(\)/);
+  assert.match(rootSource, /data-context-room-proposal-description-toggle=[^\n]*aria-expanded=[^\n]*aria-controls=/);
   assert.ok(rootSource.indexOf("const descriptionToggle = event.target.closest") < rootSource.indexOf("const selectionEntry = event.target.closest"));
   assert.doesNotMatch(rootSource, /data-context-room-proposal-toggle/);
   assert.match(rootSource, /id="contextRoomReviewSelection"/);

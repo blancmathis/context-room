@@ -81,8 +81,6 @@ const CSS = `
 .pp-add{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--muted)}
 .pp-empty{color:var(--muted);margin:0}
 #reviewQueuePanel.pp-none{display:none!important}
-.pp-group{display:flex;align-items:center;gap:8px;padding:12px var(--page-gutter) 4px;cursor:pointer;font-size:18px;overflow-wrap:anywhere;letter-spacing:-.02em}
-.pp-group button{margin-left:auto;flex:none;display:flex;align-items:center;gap:6px;color:var(--accent-fg);padding-inline:4px}
 .pp-levels{display:grid;gap:6px;margin-bottom:12px}
 .pp-levels h3,.pp-recent h3{margin:0;font-size:14px}
 .pp-levels summary{display:flex;flex-wrap:wrap;gap:4px 10px;padding:8px 0;cursor:pointer}
@@ -105,7 +103,7 @@ const CSS = `
 #projectPageHead .pp-back{font-size:0;text-align:center}
 .pp-back:before{content:"";display:inline-block;width:11px;height:11px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(45deg)}
 }
-@media (pointer:coarse){.pp-edit button,.pp-add button,#projectPageHead button,.pp-tiles-head button,.pp-link,.pp-group button{min-height:44px;min-width:44px}}
+@media (pointer:coarse){.pp-edit button,.pp-add button,#projectPageHead button,.pp-tiles-head button,.pp-link{min-height:44px;min-width:44px}}
 `;
 
 const ICONS = {
@@ -439,7 +437,6 @@ export function createProjectPage() {
       if (now) openFile(now, filePath);
     }, sync))).then((view) => { docCount = view.count; view.show(currentProject()); }, (error) => setStatus(error.message));
     if (project || moreView) (moreView ||= importUi('/assets/ui/project-more.mjs').then((module) => module.createProjectMore(head, docsBox))).then((view) => view.show(currentProject()), (error) => setStatus(error.message));
-    group();
     if (!project) {
       editing = false;
       toolsOpen = false;
@@ -483,53 +480,43 @@ export function createProjectPage() {
   }
 
   const reviewList = el('reviewQueue');
-  const watcher = new MutationObserver(group);
+  if (reviewList) new MutationObserver(() => band(currentProject())).observe(reviewList, { childList: true });
+  function changeReviewGroup(button) {
+    if (!button.isConnected || state.sharedContextBusy) return;
+    const { reviewProject, reviewExpand } = button.dataset;
+    const reviewPages = button.closest('[data-review-pages]')?.dataset.reviewPages;
+    const key = reviewProject ?? reviewExpand ?? reviewPages;
+    if (reviewProject != null) {
+      const project = state.contextHub.projects.find(p => p.projectKey === key);
+      if (project) void openGlobalProjectExplorer(project).catch(error => setStatus(error.message));
+      return;
+    }
+    const pages = state.reviewWindow.pages;
+    if (button.getAttribute('aria-expanded') === 'true') pages.delete(key);
+    else pages.set(key, Number(button.dataset.reviewOffset || 0));
+    renderContextRoomGlobalReviewQueue();
+    const header = reviewList.querySelector('[data-pp-group="' + window.CSS.escape(key) + '"]');
+    const next = header?.nextElementSibling;
+    const target = reviewPages != null ? next?.querySelector('[data-context-room-review]') : header?.querySelector('[data-review-expand]');
+    if (!target) return;
+    // Keep an expanded group in place unless its contents would open below
+    // the fold. A sticky heading can move, so anchor to the row below it
+    // unless the last group has folded down to just its heading.
+    const box = reviewList.getBoundingClientRect();
+    const top = next ? next.getBoundingClientRect().top - header.offsetHeight : header.getBoundingClientRect().top;
+    if (reviewPages != null || top < box.top || top + 200 > Math.min(box.bottom, innerHeight)) {
+      if (reviewList.scrollHeight > reviewList.clientHeight) {
+        reviewList.scrollTop += top - box.top;
+        header.scrollIntoView({ block: 'nearest' });
+      } else header.scrollIntoView({ block: 'start' });
+    }
+    target.focus({ preventScroll: true });
+  }
+
   function band(project) {
     const busy = (key) => reviewCount(project) || contextHubReviewItems().some((item) => contextHubProjectForItem(item)?.projectKey === key)
       || (state.contextHub?.workingDrafts || []).some((draft) => draft.projectKey === key) || !el('reviewFlowPanel')?.hidden;
     queue?.classList.toggle('pp-none', Boolean(project && state.contextHubReviewQueueReady && project.localReviewCount != null && !busy(project.projectKey)));
-  }
-
-  function group() {
-    if (!reviewList || reviewQueueRedrawHeld()) return;
-    watcher.disconnect();
-    const old = new Set(reviewList.querySelectorAll(':scope > .pp-group'));
-    const project = currentProject();
-    band(project);
-    if (!project) {
-      // Rows arrive in flow order. Reuse headings without detaching focused rows.
-      const items = new Map((state.visibleReviewRows || []).map((item) => [item.id, item]));
-      let previous;
-      for (const row of reviewList.querySelectorAll(':scope > [data-context-room-review-entry]')) {
-        const owner = contextHubProjectForItem(items.get(row.dataset.contextRoomReviewEntry));
-        if (!owner || owner.projectKey === previous) continue;
-        previous = owner.projectKey;
-        let header = row.previousElementSibling;
-        if (header?.dataset.ppGroup !== owner.projectKey) {
-          header = document.createElement('div');
-          header.className = 'pp-group';
-          header.dataset.ppGroup = owner.projectKey;
-          header.innerHTML = '<strong></strong><button class="secondary" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-folder"></use></svg>Open project ›</button>';
-          header.addEventListener('click', (event) => {
-            event.stopPropagation();
-            const target = state.contextHub.projects.find((p) => p.projectKey === header.dataset.ppGroup);
-            if (target) void openGlobalProjectExplorer(target).catch((error) => setStatus(error.message));
-          });
-          row.before(header);
-        }
-        old.delete(header);
-        header.firstChild.textContent = (owner.title || owner.id) + ' · ' + reviewCount(owner);
-      }
-    }
-    for (const node of old) node.remove();
-    // Lot I: a checkout name once per group.
-    let last;
-    for (const row of reviewList.querySelectorAll(':scope > *')) {
-      const label = row.querySelector('.context-hub-worktree-label');
-      if (label) label.hidden = label.textContent === last;
-      last = label?.textContent;
-    }
-    watcher.observe(reviewList, { childList: true });
   }
 
   head.addEventListener('click', (event) => {
@@ -608,7 +595,7 @@ export function createProjectPage() {
   el('contextHealthPanel')?.querySelector('h2')?.after(close);
 
   return {
-    sync, revealPath,
+    sync, revealPath, changeReviewGroup,
     /** Pins a file or a folder of the tree (⋯ › Pin to project page). */
     async pin(project, target) {
       // A pin never replaces shortcuts that were not read: it reads them again first.

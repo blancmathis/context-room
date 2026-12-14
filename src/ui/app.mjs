@@ -1,3 +1,35 @@
+export function isReviewProposal(item) {
+  return item.type === "shared" || item.type === "local-proposal";
+}
+
+// Keep the full queue in review order. Only the overview takes a sample, before
+// rendering any rows, so a busy project cannot push the next one off the page.
+export function homeReviewGroups(items, ownerFor, pages, size) {
+  const groups = new Map();
+  for (const item of items) {
+    const project = ownerFor(item);
+    const key = project?.projectKey || "";
+    if (!groups.has(key)) groups.set(key, { key, project, items: [], proposals: 0 });
+    const group = groups.get(key);
+    group.items.push(item);
+    if (isReviewProposal(item)) group.proposals++;
+  }
+  const preview = groups.size > size / 2 ? 0 : 2;
+  for (const group of groups.values()) {
+    const { items, key } = group;
+    group.foldable = groups.size > 1 && items.length > preview;
+    group.expanded = !group.foldable || pages.has(key);
+    group.offset = Math.min(pages.get(key) || 0, Math.floor((items.length - 1) / size) * size);
+    if (group.expanded) {
+      group.rows = items.slice(group.offset, group.offset + size);
+    } else if (preview && group.proposals && group.proposals < items.length) {
+      const first = items[0];
+      group.rows = [first, items.find(item => isReviewProposal(item) !== isReviewProposal(first))];
+    } else group.rows = items.slice(0, preview);
+  }
+  return [...groups.values()];
+}
+
 // Pure browser shell: runtime decisions and filesystem operations stay in the server.
 export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNonce = "", profile = "local" }, {
   DEFAULT_FILE_THEME,
@@ -1819,14 +1851,15 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .review-flow-panel[hidden] { display: none; }
     .review-flow-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .review-flow-actions button { min-height: 48px; padding: 0 14px; }
-    .review-history-panel { margin: 8px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
-    .review-history-panel[hidden] { display: none; }
-    .review-queue-tools > summary { display: flex; align-items: center; gap: 7px; padding: 8px var(--workbench-gutter); min-height: 40px; color: var(--accent-fg); cursor: pointer; font-size: 14px; font-weight: 500; }
+    .review-tools { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; }
+    .review-tools details[open] { flex-basis: 100%; }
+    .review-tools summary { width: fit-content; }
+    #reviewHistoryRows { padding-inline: var(--page-gutter); }
+    .review-queue-tools > summary { display: flex; align-items: center; gap: 7px; padding: 8px var(--workbench-gutter); min-height: 44px; color: var(--accent-fg); cursor: pointer; font-size: 14px; font-weight: 500; }
     .review-queue-tools > summary::-webkit-details-marker { display: none; }
     .review-queue-tools[open] > summary .ui-icon:last-child { transform: rotate(90deg); }
     .review-queue-tools [data-review-cleanup] { margin: 6px var(--space-4); }
-    #reviewQueuePanel > .review-flow-panel, #reviewQueuePanel > .review-history-panel { margin-inline: var(--page-gutter); }
-    .review-history-panel summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; font-weight: 600; }
+    #reviewQueuePanel > .review-flow-panel { margin-inline: var(--page-gutter); }
     .review-history-hint { margin: 4px 0 8px; color: var(--muted); font-size: var(--fs); }
     .review-history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
     .review-history-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
@@ -1842,10 +1875,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .review-file .review-title { grid-row: 1; font-size: 16px; font-weight: 550; letter-spacing: -.012em; }
     .review-file .review-path { margin: 0; font: 400 13px/1.35 system-ui, sans-serif; }
     .doc-glyph { flex: none; width: 18px; height: 18px; stroke-width: 1.5; color: var(--muted); }
-    .review-item.context-hub-review-row .context-room-review-row-state { flex: none; margin-left: auto; }
-    .context-room-review-row-state .ui-icon { color: var(--muted); }
-    .review-item:hover .context-room-review-row-state .ui-icon { color: var(--accent-fg); }
-    #reviewQueue .context-hub-review-project[data-source=local] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .review-item:hover .review-direction { color: var(--accent-fg); }
     .context-hub-review-project { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs); font-weight: 720; text-overflow: ellipsis; white-space: nowrap; }
     .review-item.context-hub-review-row .review-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .review-item.context-hub-review-row .review-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1861,8 +1891,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .context-room-review-selection button:hover { border-color: color-mix(in srgb, var(--accent) 38%, var(--line)); background: var(--surface-card-hover); color: var(--text); }
     .context-room-review-selection button:disabled { opacity: .5; cursor: wait; }
     .context-room-review-selection .danger-action { background: color-mix(in srgb, var(--danger) 7%, var(--surface-sidebar)); }
-    .context-room-snooze-badge { display: inline-flex; align-items: center; min-height: 20px; padding: 2px 7px; border: 1px solid color-mix(in srgb, var(--warning) 30%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--warning) 8%, transparent); color: var(--warning); font-size: var(--fs); font-weight: 700; white-space: nowrap; }
-    .context-room-review-row-state { display: inline-flex; align-items: center; gap: 7px; }
     .context-room-review-entry { min-width: 0; display: block; border-bottom: var(--hairline); }
     #reviewQueue > .context-room-review-entry { margin-inline: var(--page-gutter); }
     #reviewQueue .context-room-review-entry > :is(button, article) { outline-offset: -2px; }
@@ -1902,40 +1930,36 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .settings-snoozed-topline strong { overflow: hidden; font-size: var(--fs); text-overflow: ellipsis; white-space: nowrap; }
     .settings-snoozed-meta { overflow: hidden; color: var(--muted); font-size: var(--fs); text-overflow: ellipsis; white-space: nowrap; }
     .settings-snoozed-row button { min-height: 30px; white-space: nowrap; }
-    .context-room-review-proposal { position: relative; min-width: 0; overflow: hidden; background: color-mix(in srgb, var(--accent) 3%, transparent); }
-    .context-room-proposal-hitbox { position: absolute; z-index: 0; inset: 0; width: 100%; border: 0; background: transparent; cursor: pointer; }
-    .context-room-proposal-hitbox:hover,
-    .context-room-proposal-hitbox:focus-visible { background: color-mix(in srgb, var(--accent) 7%, transparent); }
-    .context-room-proposal-hitbox:disabled { cursor: default; }
-    .context-room-review-proposal[aria-busy="true"] .context-room-proposal-hitbox:disabled { cursor: progress; }
-    .context-room-proposal-content { position: relative; z-index: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 16px 16px 13px 8px; color: var(--text); pointer-events: none; }
-    .context-room-proposal-hitbox:focus-visible,
+    .pp-group { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px var(--page-gutter) 0; }
+    .pp-group h3 { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 18px; overflow-wrap: anywhere; }
+    .pp-group h3 span, .review-group-pages { color: var(--muted); font-size: var(--fs); font-weight: 400; font-variant-numeric: tabular-nums; }
+    .pp-group button, .review-group-pages button { min-height: 44px; min-width: 44px; display: flex; align-items: center; gap: 4px; padding: 0; background: none; border: 0; color: var(--accent-fg); font-size: var(--fs); cursor: pointer; }
+    .pp-group h3 button { color: var(--text); text-align: left; font-size: inherit; letter-spacing: -.02em; }
+    .pp-group h3 button .ui-icon { color: var(--muted); flex: none; }
+    .pp-group h3 span { flex: none; }
+    .pp-group > button { flex: none; }
+    .pp-group button:hover { color: var(--accent-fg); text-decoration: underline; }
+    .review-group-pages { display: flex; align-items: center; justify-content: center; gap: 14px; }
+    .context-room-review-proposal { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; }
+    .context-room-review-proposal .doc-glyph { color: var(--accent-fg); }
+    .context-room-review-proposal[aria-busy="true"] button { cursor: progress; }
     .context-room-review-selection button:focus-visible,
     .context-room-mode-warning button:focus-visible,
-    .context-room-proposal-description-toggle:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 62%, transparent); outline-offset: 1px; }
-    .context-room-proposal-stack { position: relative; width: 24px; height: 24px; display: grid; place-items: center; margin-top: 1px; border: 1px solid color-mix(in srgb, var(--accent) 58%, var(--line)); border-radius: 6px; background: color-mix(in srgb, var(--accent) 13%, var(--panel)); color: var(--accent); font-size: var(--fs); font-weight: 900; }
-    .context-room-proposal-stack::before,
-    .context-room-proposal-stack::after { content: ""; position: absolute; width: 12px; height: 1px; border-radius: 1px; background: color-mix(in srgb, var(--accent) 56%, transparent); }
-    .context-room-proposal-stack::before { top: 4px; }
-    .context-room-proposal-stack::after { bottom: 4px; }
-    .context-room-proposal-copy { min-width: 0; display: grid; gap: 5px; }
-    .context-room-proposal-topline { min-width: 0; display: flex; align-items: center; gap: 7px; }
-    .context-room-proposal-title { overflow: hidden; font-size: 14px; line-height: 1.3; font-weight: 790; text-overflow: ellipsis; white-space: nowrap; }
-    .context-room-proposal-meta { overflow: hidden; color: var(--muted); font-size: var(--fs); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
-    .context-room-proposal-description-row { min-width: 0; max-width: 76ch; display: flex; align-items: flex-end; gap: 3px; margin-top: 1px; }
-    .context-room-proposal-description { min-width: 0; display: -webkit-box; overflow: hidden; color: var(--text-soft); font-size: 13px; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-    .context-room-proposal-description[data-expanded="true"] { display: block; overflow: visible; -webkit-line-clamp: unset; }
-    .context-room-proposal-description-toggle { position: relative; z-index: 2; width: 28px; min-width: 28px; height: 28px; display: grid; place-items: center; margin: 0 0 -5px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: color-mix(in srgb, var(--muted) 78%, transparent); cursor: pointer; font: 650 var(--fs)/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; opacity: .8; pointer-events: auto; transition: background 120ms ease, color 120ms ease, opacity 120ms ease; }
-    .context-room-proposal-description-toggle[hidden] { display: none !important; }
-    .context-room-proposal-description-toggle:hover { background: var(--native-hover); color: var(--text); opacity: 1; }
-    .context-room-proposal-preview-files { min-width: 0; display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
-    .context-room-proposal-file { min-width: 0; max-width: min(360px, 100%); overflow: hidden; padding: 4px 7px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 7%, var(--surface-sidebar)); color: var(--muted); font: var(--fs)/1.25 ui-monospace, SFMono-Regular, Menlo, monospace; text-overflow: ellipsis; white-space: nowrap; }
-    .context-room-proposal-more { align-self: center; color: var(--muted); font-size: var(--fs); line-height: 1.35; white-space: nowrap; }
-    .context-room-proposal-state { display: flex; align-items: center; gap: 8px; padding-top: 3px; color: var(--muted); font-size: var(--fs); white-space: nowrap; }
-    .context-room-proposal-state[data-state="conflict"] { color: var(--danger-fg); }
-    .context-room-proposal-state[data-state="critical"] { color: var(--danger-fg); font-weight: 760; }
+    #reviewQueue button:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
+    #reviewQueue .context-hub-review-project { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #reviewQueue .context-room-review-proposal .review-item { border: 0; }
+    #reviewQueue :is(.review-title, .review-path), .pp-group strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: normal; }
+    .review-direction { flex: none; color: var(--muted); }
+    #reviewQueue .review-item > .review-direction { width: 44px; padding: 0 14px; margin-left: calc(var(--workbench-gutter) - 12px); margin-right: calc(-1 * var(--workbench-gutter)); }
+    .context-room-proposal-description { grid-column: 1 / -1; padding: 2px var(--workbench-gutter) 14px calc(var(--workbench-gutter) + 30px); color: var(--muted); font-size: var(--fs); line-height: 1.6; overflow-wrap: anywhere; }
+    .context-room-proposal-description > :first-child { color: var(--text); font-size: 14px; white-space: pre-line; max-width: 72ch; margin-bottom: 4px; }
+    .context-room-proposal-description-toggle { width: 44px; min-height: 44px; display: grid; place-items: center; padding: 0; background: transparent; border: 0; color: var(--muted); cursor: pointer; }
+    .context-room-proposal-description-toggle:hover { background: var(--native-hover); }
+    #reviewQueue button[aria-expanded="false"] .ui-icon { transform: rotate(90deg); }
+    #reviewQueue button[aria-expanded="true"] .ui-icon { transform: rotate(-90deg); }
+    .context-room-review-row-state, .context-room-proposal-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 6px; color: var(--muted); font-size: var(--fs); }
+    .context-room-proposal-state[data-state="conflict"], .context-room-proposal-state[data-state="critical"] { color: var(--danger-fg); font-weight: 600; }
     .context-room-proposal-state[data-state="updated"] { color: var(--accent-fg); }
-    .context-room-proposal-arrow { color: currentColor; font-size: 13px; }
     .context-room-proposal-opening-indicator { width: 12px; height: 12px; border: 1.5px solid color-mix(in srgb, var(--accent) 24%, var(--line)); border-top-color: var(--accent); border-radius: 50%; animation: bootSpin 700ms linear infinite; }
     .proposal-review-page { padding: clamp(18px, 3vw, 38px); background: var(--bg); scroll-padding-block: 24px; }
     .proposal-review-page[hidden] { display: none !important; }
@@ -2027,7 +2051,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .context-hub-source { display: inline-flex; align-items: center; min-height: 21px; padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-fg); font-size: var(--fs); line-height: 1.2; font-weight: 800; white-space: nowrap; }
     .context-hub-source[data-source="local"] { background: color-mix(in srgb, var(--good) 13%, transparent); color: var(--good-fg); }
     .context-hub-recovery-badge { display: inline-flex; align-items: center; min-height: 21px; padding: 2px 7px; border: 1px solid color-mix(in srgb, var(--danger) 34%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger-fg); font-size: var(--fs); line-height: 1.2; font-weight: 800; white-space: nowrap; }
-    .context-hub-worktree-count, .context-hub-worktree-label { display: inline-flex; align-items: center; min-height: 19px; padding: 2px 6px; border-radius: 6px; background: var(--surface-card); color: var(--muted); font: 700 var(--fs)/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+    .context-hub-worktree-count { display: inline-flex; align-items: center; min-height: 19px; padding: 2px 6px; border-radius: 6px; background: var(--surface-card); color: var(--muted); font: 700 var(--fs)/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
     .shared-proposal-project { padding: 2px 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent-fg); font: var(--fs)/1.25 ui-monospace, SFMono-Regular, Menlo, monospace; }
     .shared-proposal-card-title { display: block; margin-top: 9px; font-size: 14px; line-height: 1.3; font-weight: 720; }
     .shared-proposal-card-description { display: -webkit-box; margin-top: 5px; overflow: hidden; color: var(--text-soft); font-size: var(--fs); line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
@@ -2169,8 +2193,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       .settings-snoozed-row button { justify-self: start; }
       .context-room-mode-warning { grid-template-columns: 1fr; }
       .context-room-mode-warning-actions { flex-wrap: wrap; }
-      .context-room-proposal-content { grid-template-columns: auto minmax(0, 1fr); padding-right: 12px; }
-      .context-room-proposal-state { grid-column: 2; padding-top: 0; }
       .context-hub-project-picker-modal { padding: 8px; place-items: end center; }
       #contextHubProjectPicker { align-items: start; padding-top: max(12px, env(safe-area-inset-top)); }
       #contextHubProjectPicker .context-hub-project-picker-head { padding-block: 10px; }
@@ -2675,9 +2697,9 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       #reviewQueue .pp-group { position: sticky; top: 0; z-index: 2; background: var(--surface-reader); }
       #reviewQueue:has(.pp-group) { scroll-padding-top: 52px; }
       #reviewQueue .context-hub-review-row { min-height: 44px; padding-block: 8px; }
+      #reviewQueue :is(.context-room-proposal-state, .context-room-review-row-state) { flex: 0 0 144px; text-align: right; overflow-wrap: anywhere; }
       #reviewQueue .review-file { grid-template-columns: minmax(0, 42%) minmax(0, 1fr); align-items: center; gap: 16px; }
       #reviewQueue .review-title { grid-column: 1; font-size: 15px; }
-      #reviewQueue :is(.review-title, .review-path),
       :is([data-goto-kind=file], [data-goto-kind=recent]) :is(.context-hub-project-picker-option-title strong, .context-hub-project-picker-option-location) { white-space: normal; overflow-wrap: anywhere; }
       #reviewQueue .review-title:only-child { grid-column: 1 / -1; }
       #reviewQueue .review-path { grid-area: 1 / 2; font-size: 14px; }
@@ -2756,6 +2778,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     }
     @media (max-width: 980px) {
       main:has(:is(#settingsPage, #home):not([hidden])) [data-context-hub-project-goto] { margin-left: auto; }
+      #reviewQueue:has(.pp-group) { max-height: none; overflow: visible; }
     }
     #proposalDockAccept:not([hidden]) {
       position: static;
@@ -3305,7 +3328,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     }
     @media (max-width: 639px) {
       :root { --native-titlebar-height: 52px; --dialog-gutter: var(--workbench-gutter-compact); }
-      .context-room-proposal-description-toggle { width: 40px; min-width: 40px; height: 40px; margin-bottom: -11px; }
       .explorer-document-tab { min-height: 40px; font-size: var(--fs); }
       .explorer-related-row { min-height: 44px; padding-block: 7px; }
       .app > aside {
@@ -3465,8 +3487,18 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       .graph-compact-filter select { width: 60%; max-width: none; }
       .graph-filterbar input { width: 18px; height: 18px; }
       .review-list { max-height: none; overflow: visible; scrollbar-gutter: auto; }
-      .review-item.context-hub-review-row { flex-wrap: wrap; gap: 4px 10px; }
-      .review-item.context-hub-review-row > .context-hub-review-project { order: 3; flex-basis: 100%; max-width: none; }
+      #reviewHistoryCount { display: none; }
+      .pp-group h3 { flex-wrap: wrap; gap: 0 7px; }
+      #reviewQueue > .context-room-review-entry { margin-inline: 0; }
+      #reviewQueue .review-item.context-hub-review-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) fit-content(45%); gap: 2px 8px; padding-block: 8px; }
+      #reviewQueue .review-item .review-file { display: contents; }
+      #reviewQueue .review-title { grid-column: 2 / 4; }
+      #reviewQueue .review-title:only-child { grid-column: 2; }
+      #reviewQueue .review-path { grid-area: 2 / 2; }
+      #reviewQueue .review-item > .review-direction { grid-area: 1 / 4 / span 2; margin-inline: 8px calc(-1 * var(--workbench-gutter-compact)); }
+      #reviewQueue :is(.context-room-review-row-state, .context-room-proposal-state) { grid-area: 2 / 3; text-align: right; }
+      #reviewQueue .review-item:not(:has(.review-path)) .context-room-review-row-state { grid-row: 1; }
+      .context-room-proposal-description { padding-left: calc(var(--workbench-gutter-compact) + 24px); }
       .review-queue-tools > summary { padding-inline: var(--workbench-gutter-compact); }
       .graph-list-row { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; padding-inline: var(--workbench-gutter-compact); }
       .graph-list-row > span:first-child { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
@@ -3547,6 +3579,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
   <svg class="ui-icon-sprite" aria-hidden="true">
     <symbol id="cr-icon-settings" viewBox="0 0 20 20"><path d="M2 6h3m5 0h8M2 14h8m5 0h3"></path><circle cx="7.5" cy="6" r="2.5"></circle><circle cx="12.5" cy="14" r="2.5"></circle></symbol>
     <symbol id="cr-icon-write" viewBox="0 0 20 20"><path d="M9 3H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5M7 13l1-4 7-7a2 2 0 0 1 3 3l-7 7-4 1Zm7-10 3 3"></path></symbol>
+    <symbol id="cr-icon-proposal" viewBox="0 0 20 20"><path d="m2 6 8-4 8 4-8 4-8-4Zm0 4 8 4 8-4M2 14l8 4 8-4"></path></symbol>
     <symbol id="cr-icon-doc" viewBox="0 0 20 20"><path d="M5 1.5h6l5.5 5.4V17A1.5 1.5 0 0 1 15 18.5H5A1.5 1.5 0 0 1 3.5 17V3A1.5 1.5 0 0 1 5 1.5Zm6 0v4a1.5 1.5 0 0 0 1.5 1.5h4M7 10.5h6M7 14h4"></path></symbol>
     <symbol id="cr-icon-home" viewBox="0 0 20 20"><path d="m1.5 9 8.5-7 8.5 7M4 7v9a1.5 1.5 0 0 0 1.5 1.5h3v-6h3v6h3A1.5 1.5 0 0 0 16 16V7"></path></symbol>
     <symbol id="cr-icon-folder" viewBox="0 0 20 20"><path d="M2 5a1.5 1.5 0 0 1 1.5-1.5H8L10 6h6.5A1.5 1.5 0 0 1 18 7.5V15a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 15Z"></path></symbol>
@@ -3665,22 +3698,27 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
                 </div>
                 <div id="reviewSummary" class="review-summary" role="group" aria-label="review metrics"></div>
               </header>
-              <details id="reviewQueueTools" class="review-queue-tools">
-              <summary><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-settings"></use></svg>Filter and clean up<svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-right"></use></svg></summary>
-              <div class="context-hub-review-toolbar context-room-review-toolbar">
-                <label class="context-hub-review-filter">
-                  <span>Review type</span>
-                  <select id="contextRoomReviewSourceFilter" aria-label="Filter reviews by source">
-                    <option value="all">All review types</option>
-                    <option value="local">Local files</option>
-                    <option value="shared">Shared proposals</option>
-                  </select>
-                </label>
+              <div class="review-tools">
+                <details id="reviewQueueTools" class="review-queue-tools">
+                  <summary><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-settings"></use></svg>Filter and clean up<svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-right"></use></svg></summary>
+                  <div class="context-hub-review-toolbar context-room-review-toolbar">
+                    <label class="context-hub-review-filter">
+                      <span>Review type</span>
+                      <select id="contextRoomReviewSourceFilter" aria-label="Filter reviews by type">
+                        <option value="all">All review types</option>
+                        <option value="local">Files</option>
+                        <option value="shared">Proposals</option>
+                      </select>
+                    </label>
+                  </div>
+                  <button type="button" class="quiet-button" data-review-cleanup>Clean up older changes</button>
+                </details>
+                <details id="reviewHistoryPanel" class="review-queue-tools" hidden>
+                  <summary>Recent decisions <span id="reviewHistoryCount"></span><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-right"></use></svg></summary>
+                  <div id="reviewHistoryRows"></div>
+                </details>
               </div>
-              <button type="button" class="quiet-button" data-review-cleanup>Clean up older changes</button>
-              </details>
               <div id="reviewFlowPanel" class="review-flow-panel" role="status" hidden></div>
-              <details id="reviewHistoryPanel" class="review-history-panel" hidden></details>
               <div id="contextRoomWorkingDrafts" class="context-room-other-attention" hidden></div>
               <div id="contextRoomReviewSelection" class="context-room-review-selection" hidden></div>
               <div id="reviewQueue" class="review-list"></div>
@@ -3970,6 +4008,8 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     <kbd class="codex-reference-shortcut" data-codex-reference-shortcut></kbd>
   </button>
 	<script>
+		${isReviewProposal.toString()}
+		${homeReviewGroups.toString()}
 		${parseWorkspaceNavigationUrl.toString()}
 		${workspaceReloadCircuitDecision.toString()}
 		${shouldReplaceDuplicatedWorkspaceIdentity.toString()}
@@ -6291,7 +6331,7 @@ function contextHubHomeReviewItems(needle = "", visibility = "active", { ignoreU
       if (["clean", "merged", "unavailable"].includes(item.reviewStatus)) return false;
       const project = contextHubProjectForItem(item);
       if (IS_GLOBAL_CONTEXT_ROOM && homeHides(project)) return false;
-      const source = item.type === "shared" || project?.mode === "shared" ? "shared" : "local";
+      const source = isReviewProposal(item) && (!IS_HOSTED_HUB || item.type === "shared") ? "shared" : "local";
       const snoozed = Boolean(contextRoomReviewSnooze(item));
       return (
         (IS_GLOBAL_CONTEXT_ROOM
@@ -7703,7 +7743,7 @@ function reviewFlowCandidates() {
 
 function reviewFlowSeparateCount() {
   return contextHubHomeReviewItems("", "active", { ignoreUserFilters: true })
-    .filter((item) => item.type === "shared" || item.type === "local-proposal" || item.type === "local-asset").length;
+    .filter(isReviewProposal).length;
 }
 
 // A click on a file of the queue starts the flow there; the files before it come after the last one.
@@ -8311,16 +8351,6 @@ function renderReviewFlowPanel() {
   panel.hidden = true;
 }
 
-// Recent decisions: local review receipts across projects, with "Undo this acceptance".
-const REVIEW_HISTORY_REASONS = {
-  superseded: "A newer decision replaced it.",
-  expired: "Older than 30 days.",
-  file_changed: "The file changed since.",
-  source_not_undoable: "Not undoable from here.",
-  prior_evidence_untrusted: "The earlier review could not be verified.",
-  prior_baseline_unavailable: "The earlier accepted version was not kept.",
-};
-
 function reviewHistoryWhen(iso) {
   const minutes = Math.round((Date.now() - Date.parse(iso)) / 60000);
   if (!Number.isFinite(minutes)) return "";
@@ -8328,12 +8358,6 @@ function reviewHistoryWhen(iso) {
   if (minutes < 60) return minutes + " min ago";
   if (minutes < 48 * 60) return Math.round(minutes / 60) + " h ago";
   return new Date(iso).toLocaleDateString();
-}
-
-function reviewHistoryLabel(receipt) {
-  if (receipt.action === "trust-current") return "Trusted " + (receipt.count || 0) + " current version" + (receipt.count === 1 ? "" : "s");
-  if (receipt.action === "undo") return receipt.count ? "Trust undone · " + receipt.count + " file" + (receipt.count === 1 ? "" : "s") + " back to review" : "Acceptance undone";
-  return receipt.status === "verified" ? "Accepted" : receipt.status === "snoozed" ? "Later" : "Changes requested";
 }
 
 async function loadReviewHistory() {
@@ -8353,41 +8377,29 @@ async function loadReviewHistory() {
   renderReviewHistoryPanel();
 }
 
-function renderReviewHistoryPanel() {
+el("reviewHistoryPanel")?.addEventListener("toggle", renderReviewHistoryPanel);
+el("reviewHistoryRows")?.addEventListener("click", event => {
+  const button = event.target.closest("[data-review-undo]");
+  if (button) confirmReviewUndo(button.dataset.reviewUndo);
+});
+
+async function renderReviewHistoryPanel() {
   const panel = el("reviewHistoryPanel");
-  if (!panel) return;
-  if (IS_HOSTED_CONTEXT_ROOM) { panel.hidden = true; return; }
-  if (!state.reviewHistory || state.reviewHistoryStale || Date.now() - (state.reviewHistoryAt || 0) > 15000) queueMicrotask(loadReviewHistory);
-  // T-c1 P2-2: a save by the human in the app ("internal") is not a decision to list; it has no Undo here.
-  const receipts = (state.reviewHistory || []).filter((receipt) => receipt.source !== "internal");
-  // Nothing decided yet: no empty card.
+  if (!panel || IS_HOSTED_CONTEXT_ROOM) return;
+  const history = state.reviewHistory;
+  if (!history || state.reviewHistoryStale || Date.now() - state.reviewHistoryAt > 15000) queueMicrotask(loadReviewHistory);
+  const receipts = (history || []).filter(receipt => receipt.source !== "internal");
   panel.hidden = !receipts.length;
-  if (!receipts.length) return;
-  if (!panel.dataset.wired) {
-    panel.dataset.wired = "1";
-    panel.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-review-undo]");
-      if (button) confirmReviewUndo(button.dataset.reviewUndo);
-    });
+  if (panel.hidden) return;
+  el("reviewHistoryCount").textContent = "· " + receipts.length;
+  if (!panel.open) return;
+  const rows = el("reviewHistoryRows");
+  try {
+    const { historyRows } = await importUi("/assets/review-history.mjs");
+    if (history === state.reviewHistory && panel.open) setReviewFlowMarkup(rows, historyRows(receipts, escapeHtml, reviewHistoryWhen));
+  } catch (error) {
+    setReviewFlowMarkup(rows, escapeHtml(error.message));
   }
-  // The <details> element itself keeps the open state the user chose. Do not
-  // copy it back from a cached flag: the "toggle" event that would update that
-  // flag fires after the click, so a render in between closed the panel again.
-  // Rewrite the content only when it changes, so a refresh cannot swap the
-  // summary or a button out from under a click.
-  const markup = '<summary>Recent decisions · ' + receipts.length + '</summary>'
-    + '<p class="review-history-hint">Undo removes an acceptance. The file stays as it is and goes back to review.</p>'
-    + '<ul class="review-history-list">' + receipts.map((receipt) => {
-      const reason = receipt.action === "accept" && receipt.status === "verified" && !receipt.undo?.available ? REVIEW_HISTORY_REASONS[receipt.undo?.reason] || "" : "";
-      return '<li><div class="review-history-what"><strong>' + escapeHtml(receipt.path || (receipt.count ? receipt.count + " files" : "")) + '</strong>'
-        + '<span>' + escapeHtml([receipt.projectTitle, reviewHistoryLabel(receipt), reviewHistoryWhen(receipt.committedAt)].filter(Boolean).join(" · ")) + '</span>'
-        + (reason ? '<span>' + escapeHtml(reason) + '</span>' : "") + '</div>'
-        + (receipt.undo?.available ? '<button type="button" class="file-action" data-review-undo="' + escapeHtml(receipt.id) + '">' + (receipt.action === "trust-current" ? "Undo this trust" : "Undo this acceptance") + '</button>' : "")
-        + '</li>';
-    }).join("") + '</ul>';
-  if (panel.__reviewHistoryMarkup === markup) return;
-  panel.innerHTML = markup;
-  panel.__reviewHistoryMarkup = markup;
 }
 
 function confirmReviewUndo(receiptId) {
@@ -9263,76 +9275,61 @@ function orderGlobalReviewsLast(items) {
 function renderContextRoomReviewRow(item) {
   const project = contextHubProjectForItem(item);
   const projectLabel = project?.title || item.projectTitle || item.projectId || item.title || "Project";
-  if (item.type === "local-proposal" || item.type === "local-asset") return '<div class="context-room-review-entry" data-selected="' + String(state.contextRoomSelectedReviews.has(item.id)) + '" data-context-room-review-entry="' + escapeHtml(item.id) + '"><button type="button" class="review-item context-hub-review-row" data-context-room-review="' + escapeHtml(item.id) + '"><div class="review-top"><span class="context-hub-source" data-source="local">' + (item.type === "local-asset" ? 'Image or attachment' : 'Local proposal') + '</span><span>' + escapeHtml(projectLabel) + '</span></div><span class="review-file"><strong class="review-title">' + escapeHtml(item.title) + '</strong><span class="review-path">' + item.fileCount + ' changed files · ready for review</span></span></button></div>';
+  const id = escapeHtml(item.id);
+  const proposal = isReviewProposal(item);
+  const attachment = item.type === "local-asset";
+  const shared = item.type === "shared";
   const active = state.contextHubSelection === item.id ? " active" : "";
   const selected = state.contextRoomSelectedReviews.has(item.id);
   const selectionMode = state.contextRoomSelectedReviews.size > 0;
-  const snooze = contextRoomReviewSnooze(item);
-  const snoozeBadge = snooze
-    ? '<span class="context-room-snooze-badge" aria-label="Snoozed until ' + escapeHtml(new Date(snooze.until).toLocaleString()) + '" title="Returns ' + escapeHtml(new Date(snooze.until).toLocaleString()) + '">Snoozed · ' + escapeHtml(formatContextRoomSnoozeTime(snooze.until)) + '</span>'
-    : "";
   const staleBadge = selected && contextRoomSelectionStale(item) ? '<span class="chip" data-selection-stale>Changed since selected</span>' : "";
-  const entryStart = '<div class="context-room-review-entry" data-selected="' + String(selected) + '" data-context-room-review-entry="' + escapeHtml(item.id) + '">';
-  if (item.type === "shared") {
+  const entryStart = '<div class="context-room-review-entry" data-selected="' + String(selected) + '" data-context-room-review-entry="' + id + '">';
+  const title = item.title || item.branch || item.localFile?.split("/").pop() || projectLabel;
+  const name = '<strong class="review-title">' + escapeHtml(title) + '</strong>';
+  const owner = '<span class="context-hub-review-project" data-source="' + (shared ? "shared" : "local") + '">' + escapeHtml(projectLabel) + '</span>';
+  const glyph = '<svg class="ui-icon doc-glyph" aria-hidden="true"><use href="#cr-icon-' + (proposal ? "proposal" : "doc") + '"></use></svg>';
+  const arrow = '<svg class="ui-icon review-direction" aria-hidden="true"><use href="#cr-icon-right"></use></svg>';
+  const selection = selectionMode && contextRoomReviewIsSelectable(item)
+    ? ' aria-pressed="' + selected + '" aria-label="' + (selected ? "Remove " : "Add ") + (proposal ? "proposal " : "") + escapeHtml(title) + (selected ? " from selection" : " to selection") + '"' : "";
+  if (proposal) {
     const expanded = state.contextHubExpandedProposalDescriptions.has(item.id);
     const opening = state.contextRoomOpeningProposalId === item.id;
-    const files = Array.isArray(item.files) ? item.files : [];
-    const fileCount = Number(item.fileCount || files.length || 0);
-    const reviewState = contextRoomProposalReviewState(item);
-    const previewFiles = files.slice(0, 4).map((file) =>
-      '<span class="context-room-proposal-file" title="' + escapeHtml(file) + '">' + escapeHtml(file) + '</span>'
-    ).join("");
-    const moreFiles = fileCount > 4
-      ? '<span class="context-room-proposal-more">+' + (fileCount - 4) + ' more</span>'
-      : "";
-    const openable = contextRoomProposalIsOpenable(item);
-    const readinessStatus = String(item.openReadiness?.status || "ready");
-    const preparing = openable && readinessStatus === "preparing";
-    const blocked = !openable || readinessStatus === "blocked";
-    // A blocked proposal opens its explanation.
-    const disabled = preparing || (blocked && selectionMode);
-    const description = item.authorityMessage || item.description || "Review the files together, then accept or reject the proposal as one shared change.";
-    const descriptionId = "contextRoomProposalDescription-" + item.id.replace(/[^A-Za-z0-9_-]/g, "-");
-    const proposalLabel = item.title || item.branch || projectLabel;
-    const proposalActionLabel = selectionMode
-      ? (selected ? "Remove proposal " + proposalLabel + " from selection" : "Add proposal " + proposalLabel + " to selection")
-      : (preparing ? "Preparing proposal " + proposalLabel : blocked ? contextHubStatusLabel(item.reviewStatus, fileCount) + " · review unavailable" : "Open proposal " + proposalLabel);
-    return entryStart + '<article class="context-room-review-proposal' + active + '" aria-busy="' + String(opening) + '" data-proposal-openable="' + String(openable) + '">'
-      + '<button class="context-room-proposal-hitbox" type="button" data-context-room-review="' + escapeHtml(item.id) + '" aria-label="' + escapeHtml(proposalActionLabel) + '"' + (selectionMode && openable ? ' aria-pressed="' + String(selected) + '"' : '') + (state.sharedContextBusy || disabled ? " disabled" : "") + '></button>'
-      + '<div class="context-room-proposal-content">'
-      + '<span class="context-room-proposal-stack" aria-hidden="true">P</span>'
-      + '<span class="context-room-proposal-copy"><span class="context-room-proposal-topline"><span class="context-hub-source" data-source="shared">Proposal</span><span class="context-room-proposal-title">' + escapeHtml(proposalLabel) + '</span></span>'
-      + '<span class="context-room-proposal-meta">' + escapeHtml(projectLabel + " · " + fileCount + " changed file" + (fileCount === 1 ? "" : "s") + " · @" + shortSharedHash(item.head)) + '</span>'
-      + '<span class="context-room-proposal-description-row"><span id="' + escapeHtml(descriptionId) + '" class="context-room-proposal-description" data-context-room-proposal-description="' + escapeHtml(item.id) + '" data-expanded="' + String(expanded) + '">' + escapeHtml(description) + '</span>'
-      + '<button class="context-room-proposal-description-toggle" type="button" data-context-room-proposal-description-toggle="' + escapeHtml(item.id) + '" aria-expanded="' + String(expanded) + '" aria-controls="' + escapeHtml(descriptionId) + '" aria-label="' + (expanded ? "Collapse proposal description" : "Show full proposal description") + '" title="' + (expanded ? "Collapse description" : "Show full description") + '"' + (expanded ? "" : " hidden") + '>' + (expanded ? "⌃" : "⌄") + '</button></span>'
-      + '<span class="context-room-proposal-preview-files">' + (previewFiles || '<span class="context-room-proposal-more">No changed files reported.</span>') + moreFiles + '</span></span>'
-      + '<span class="context-room-proposal-state" data-state="' + escapeHtml(preparing ? "preparing" : reviewState.key) + '">' + staleBadge + snoozeBadge + '<span>' + escapeHtml(opening ? "Opening review…" : preparing ? "Preparing…" : reviewState.label) + '</span>' + (opening || preparing ? '<span class="context-room-proposal-opening-indicator" aria-hidden="true"></span>' : blocked ? '<span class="context-room-proposal-arrow" aria-hidden="true">!</span>' : '<span class="context-room-proposal-arrow" aria-hidden="true">→</span>') + '</span>'
-      + '</div>'
-      + '</article></div>';
+    const files = item.files || [];
+    const count = Number(item.fileCount || files.length);
+    const review = shared ? contextRoomProposalReviewState(item) : { key: "ready", label: "Ready to review" };
+    const openable = !shared || contextRoomProposalIsOpenable(item);
+    const preparing = openable && item.openReadiness?.status === "preparing";
+    const blocked = !openable || item.openReadiness?.status === "blocked";
+    const status = opening ? "Opening review…" : preparing ? "Preparing…" : review.label;
+    const action = preparing ? "Preparing proposal " + title : blocked ? review.label + " · review unavailable" : "Open proposal " + title;
+    const descriptionId = "contextRoomProposalDescription-" + encodeURIComponent(item.id);
+    const details = expanded ? '<div>' + escapeHtml(item.authorityMessage || item.description || "") + '</div>'
+      + files.slice(0, 4).map(file => '<div>' + escapeHtml(file) + '</div>').join("")
+      + (count > 4 ? "+" + (count - 4) + " more" : !count ? "No changed files reported." : "")
+      + (shared && item.head ? '<div>@' + escapeHtml(shortSharedHash(item.head)) + '</div>' : "") : "";
+    return entryStart + '<article class="context-room-review-proposal" aria-busy="' + opening + '" data-proposal-openable="' + openable + '">'
+      + '<button class="review-item context-hub-review-row' + active + '" type="button" data-context-room-review="' + id + '" title="' + escapeHtml(title) + '" aria-describedby="type-' + descriptionId + ' status-' + descriptionId + '"' + (selection || ' aria-label="' + escapeHtml(action) + '"') + (state.sharedContextBusy || preparing || (blocked && selectionMode) ? " disabled" : "") + '>'
+      + owner + glyph + '<span class="review-file">' + name + '<span id="type-' + descriptionId + '" class="review-path">' + (IS_HOSTED_HUB && !state.sharedProposalProject ? escapeHtml(projectLabel) + " · " : "") + (shared ? "Proposal" : "Local proposal") + ' · ' + count + (count === 1 ? " file" : " files") + '</span></span>'
+      + '<span id="status-' + descriptionId + '" class="context-room-proposal-state" data-state="' + escapeHtml(preparing ? "preparing" : review.key) + '">' + staleBadge + escapeHtml(status) + (opening || preparing ? '<span class="context-room-proposal-opening-indicator" aria-hidden="true"></span>' : "") + '</span></button>'
+      + '<button class="context-room-proposal-description-toggle" type="button" data-context-room-proposal-description-toggle="' + id + '" aria-expanded="' + expanded + '" aria-controls="' + descriptionId + '" aria-label="' + (expanded ? "Hide" : "Show") + ' details for ' + escapeHtml(title) + '" title="Proposal details">' + arrow + '</button>'
+      + '<div id="' + descriptionId + '" class="context-room-proposal-description" data-context-room-proposal-description="' + id + '"' + (expanded ? "" : " hidden") + '>' + details + '</div></article></div>';
   }
-  const reviewTitle = item.title || item.localFile?.split("/").pop() || item.localFile || projectLabel;
-  const reviewDescription = item.localFile || item.description || "Local file waiting for review.";
+  const path = item.localFile || item.assetPath || item.description || "";
   // Keep the full path in the accessible name, with the file name first visually.
-  const reviewFolder = reviewDescription.endsWith("/" + reviewTitle) ? reviewDescription.slice(0, -reviewTitle.length) : "";
-  const reviewName = '<strong class="review-title">' + escapeHtml(reviewTitle) + '</strong>';
-  const reviewFile = reviewFolder
-    ? '<span class="review-path">' + escapeHtml(reviewFolder) + '</span>' + reviewName
-    : reviewName + (reviewTitle === reviewDescription ? "" : '<span class="review-path">' + escapeHtml(reviewDescription) + '</span>');
+  const folder = path.endsWith("/" + title) ? path.slice(0, -title.length) : "";
   const detail = item.localReview;
-  const localLabel = detail?.reviewStatus === "needs_changes" ? "Needs changes"
+  const worktree = (project?.worktrees || []).length > 1 ? detail?.worktreeLabel : "";
+  const location = [worktree, folder || (title !== path ? path : "")].filter(Boolean).join(" · ");
+  const meta = location ? '<span class="review-path">' + escapeHtml(location) + '</span>' : "";
+  const file = folder ? meta + name : name + meta;
+  const label = attachment ? "Attachment" : detail?.reviewStatus === "needs_changes" ? "Needs changes"
     : detail?.resourceState === "absent" ? "Deleted" : detail?.oldPath ? "Renamed"
     : detail?.reviewReason === "added" ? "New file" : detail?.reviewReason === "changed" ? "Modified"
-    : detail?.reviewReason === "dependency-changed" ? "Dependency" : "To review";
-  // Only disambiguate multiple checkouts.
-  const worktreeLabel = (project?.worktrees || []).length > 1 ? item.localReview?.worktreeLabel || "" : "";
-  const localSelectionAttributes = selectionMode
-    ? ' aria-pressed="' + String(selected) + '" aria-label="' + escapeHtml(selected ? "Remove " + reviewTitle + " from selection" : "Add " + reviewTitle + " to selection") + '"'
-    : '';
-  return entryStart + '<button class="review-item context-hub-review-row' + active + '" type="button" data-context-room-review="' + escapeHtml(item.id) + '" data-review-lever="' + reviewFlowLever(item.localReview || { path: item.localFile }) + '" title="' + escapeHtml(reviewDescription) + '"' + localSelectionAttributes + (state.sharedContextBusy ? " disabled" : "") + '>'
-    + '<span class="context-hub-review-project" data-source="local">' + escapeHtml(projectLabel) + '</span>' + (worktreeLabel ? '<span class="context-hub-worktree-label">' + escapeHtml(worktreeLabel) + '</span>' : '')
-    + '<svg class="ui-icon doc-glyph" aria-hidden="true"><use href="#cr-icon-doc"></use></svg><span class="review-file">' + reviewFile + '</span>'
-    + '<span class="context-room-review-row-state">' + staleBadge + snoozeBadge
-    + (localLabel === "To review" ? '<span class="sr-only">To review</span><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-right"></use></svg>' : '<span class="chip high">' + localLabel + '</span>') + '</span>'
+    : detail?.reviewReason === "dependency-changed" ? "Dependency" : "";
+  const lever = attachment ? "" : ' data-review-lever="' + reviewFlowLever(detail || { path: item.localFile }) + '"';
+  return entryStart + '<button class="review-item context-hub-review-row' + active + '" type="button" data-context-room-review="' + id + '"' + lever + ' title="' + escapeHtml(worktree ? worktree + " · " + path : path) + '"' + selection + (state.sharedContextBusy ? " disabled" : "") + '>'
+    + owner + glyph + '<span class="review-file">' + file + '</span>'
+    + '<span class="context-room-review-row-state">' + staleBadge + (label || '<span class="sr-only">To review</span>') + '</span>' + arrow
     + '</button></div>';
 }
 
@@ -9585,7 +9582,7 @@ function renderContextRoomReviewSelection(visibleReviews) {
     setReviewFlowMarkup(toolbar, "");
     return;
   }
-  const proposals = selected.filter((item) => item.type === "shared").length;
+  const proposals = selected.filter(isReviewProposal).length;
   const localReviews = selected.length - proposals;
   const visibleSelectable = visibleReviews.filter(contextRoomReviewIsSelectable);
   const outside = selected.length - visibleSelectable.filter((item) => state.contextRoomSelectedReviews.has(item.id)).length;
@@ -9860,15 +9857,26 @@ async function sendContextRoomModePrompt(preferredMode) {
   }
 }
 
-function syncContextRoomProposalDescriptionToggles() {
-  document.querySelectorAll("[data-context-room-proposal-description]").forEach((description) => {
-    const entry = description.closest("[data-context-room-review-entry]");
-    const toggle = entry?.querySelector("[data-context-room-proposal-description-toggle]");
-    if (!toggle) return;
-    const proposalId = description.dataset.contextRoomProposalDescription;
-    const expanded = state.contextHubExpandedProposalDescriptions.has(proposalId);
-    toggle.hidden = !expanded && description.scrollHeight <= description.clientHeight + 1;
-  });
+function reviewPager(offset, total, size, key) {
+  if (total <= size) return "";
+  const end = Math.min(total, offset + size);
+  const button = (target, label) => '<button class="quiet-button" type="button" data-review-offset="' + target + '">' + label + '</button>';
+  const content = (offset ? button(offset - size, "Previous") : "") + '<span>' + (offset + 1) + '–' + end + ' of ' + total + '</span>' + (end < total ? button(end, "Next") : "");
+  return key == null ? content : '<div class="review-group-pages" data-review-pages="' + escapeHtml(key) + '">' + content + '</div>';
+}
+
+function renderHomeReviewGroup(group) {
+  const { project, items, rows, key, proposals, foldable, expanded, offset } = group;
+  const title = escapeHtml(project?.title || project?.id || "Other reviews");
+  const count = (n, noun) => n ? n + " " + noun + (n === 1 ? "" : "s") : "";
+  const types = [count(items.length - proposals, "file"), count(proposals, "proposal")].filter(Boolean).join(" · ");
+  const arrow = '<svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-right"></use></svg>';
+  return '<div class="pp-group" data-pp-group="' + escapeHtml(key) + '"><h3>'
+    + (project ? '<button type="button" data-review-project="' + escapeHtml(key) + '" title="' + escapeHtml(contextHubProjectPickerLabel(project)) + '" aria-label="Open project ' + title + '"><strong>' + title + '</strong>' + arrow + '</button>' : title)
+    + '<span>' + types + '</span></h3>'
+    + (foldable ? '<button type="button" data-review-expand="' + escapeHtml(key) + '" aria-expanded="' + expanded + '">' + (expanded ? "Show less" : "Show all") + '<span class="sr-only"> for ' + title + '</span>' + arrow + '</button>' : "")
+    + '</div>' + rows.map(renderContextRoomReviewRow).join("")
+    + (expanded ? reviewPager(offset, items.length, CONTEXT_HUB_HOME_REVIEW_LIMIT, key) : "");
 }
 
 function renderContextRoomGlobalReviewQueue() {
@@ -9924,13 +9932,17 @@ function renderContextRoomGlobalReviewQueue() {
     : reviews);
   // Fold a large project before building its rows.
   const scope = JSON.stringify([state.sharedProposalProject, state.contextHubSource]);
-  if (state.reviewWindow?.scope !== scope) state.reviewWindow = { scope, offset: 0, expanded: false };
+  if (state.reviewWindow?.scope !== scope) state.reviewWindow = { scope, offset: 0, expanded: false, pages: new Map() };
   const view = state.reviewWindow;
   const size = CONTEXT_HUB_HOME_REVIEW_LIMIT;
   const total = renderedReviews.length;
   const foldedQueue = IS_GLOBAL_CONTEXT_ROOM && state.sharedProposalProject && !view.expanded && total > PROJECT_PAGE_REVIEW_ROWS;
   const offset = view.offset = Math.min(view.offset, Math.max(0, Math.ceil(total / size) - 1) * size);
-  const visibleReviews = renderedReviews.slice(offset, offset + (foldedQueue ? PROJECT_PAGE_REVIEW_ROWS : size));
+  const groups = IS_LOCAL && IS_GLOBAL_CONTEXT_ROOM && !state.sharedProposalProject
+    ? homeReviewGroups(renderedReviews, contextHubProjectForItem, view.pages, size) : null;
+  let visibleReviews;
+  if (groups) visibleReviews = groups.flatMap(group => group.rows);
+  else visibleReviews = renderedReviews.slice(offset, offset + (foldedQueue ? PROJECT_PAGE_REVIEW_ROWS : size));
   state.visibleReviewRows = visibleReviews;
   // Count pending items only within this project.
   const pageProject = IS_GLOBAL_CONTEXT_ROOM && state.sharedProposalProject ? { projectKey: state.sharedProposalProject } : null;
@@ -9974,8 +9986,8 @@ function renderContextRoomGlobalReviewQueue() {
   // Keep the known total when a project cannot be checked.
   const localCoverage = contextHubLocalCoverage();
   const unchecked = state.sharedProposalProject ? 1 : Math.max(1, localCoverage.total - localCoverage.inspected);
-  const sharedReviewCount = reviews.filter((item) => item.type === "shared" || item.type === "local-proposal").length;
-  const hiddenReviewCount = Math.max(0, renderedReviews.length - visibleReviews.length);
+  const sharedReviewCount = reviews.filter(isReviewProposal).length;
+  const hiddenReviewCount = groups ? 0 : Math.max(0, total - visibleReviews.length);
   sourceFilter.value = state.contextHubSource;
   sourceFilter.disabled = Boolean(state.sharedContextBusy);
   const reviewToolbar = queueElement.closest(".docqa-panel")?.querySelector(".context-room-review-toolbar");
@@ -9985,14 +9997,18 @@ function renderContextRoomGlobalReviewQueue() {
   if (state.contextHubSource !== "all") el("reviewQueueTools").open = true;
   summary.innerHTML = cleanQueue
     ? '<div class="review-summary-item"><strong>All clear</strong><span>no review pending</span></div>'
+    : !IS_HOSTED_HUB && reviewStateConfirmedFresh && state.contextHubSource !== "all"
+      ? '<div class="review-summary-item"><strong>' + reviews.length + '</strong><span>' + (state.contextHubSource === "local" ? "file" : "proposal") + (reviews.length === 1 ? "" : "s") + ' to review</span></div>'
     : hubReady
       ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && (localReviewCoverageConfirmed || (!state.sharedProposalProject && localCoverage.inspected > 0)) ? (selectedProject ? projectToReviewCount(selectedProject) : contextHubToReviewTotal()) : "…") + '</strong><span>to review' + (localReviewCoverageConfirmed ? "" : " · " + unchecked + (unchecked === 1 ? " project" : " projects") + (state.contextHub?.freshness?.refreshing === true ? " being checked" : " not checked")) + '</span></div>')
-      + '<div class="review-summary-item' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed && !sharedReviewCount ? ' sr-only' : '') + '"><strong>' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed ? sharedReviewCount : "…") + '</strong><span>proposal' + (sharedReviewCount === 1 ? "" : "s") + '</span></div>'
+      + '<div class="review-summary-item' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed && !sharedReviewCount ? ' sr-only' : '') + '">' + (IS_HOSTED_HUB ? "" : "<span>including</span>") + '<strong>' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed ? sharedReviewCount : "…") + '</strong><span>proposal' + (sharedReviewCount === 1 ? "" : "s") + '</span></div>'
       : '<div class="review-summary-item"><strong>…</strong><span>loading reviews</span></div>';
   queueElement.classList.toggle("batch-open", showDeletionBatch && state.deletionBatchExpanded);
   const modeWarning = renderContextRoomModeWarning(selectedProject);
-  const queueMarkup = (showDeletionBatch ? renderDeletionReviewBatch(s) : "") + visibleReviews.map((item, index) => (state.sharedProposalProject && isGlobalReviewItem(item) && !isGlobalReviewItem(visibleReviews[index - 1] || {})
-    ? '<div class="context-room-review-group" title="Files outside this project folder, such as global skills">Global</div>' : "") + renderContextRoomReviewRow(item)).join("");
+  const queueMarkup = (showDeletionBatch ? renderDeletionReviewBatch(s) : "") + (groups
+    ? groups.map(renderHomeReviewGroup).join("")
+    : visibleReviews.map((item, index) => (state.sharedProposalProject && isGlobalReviewItem(item) && !isGlobalReviewItem(visibleReviews[index - 1] || {})
+      ? '<div class="context-room-review-group" title="Files outside this project folder, such as global skills">Global</div>' : "") + renderContextRoomReviewRow(item)).join(""));
   const unconfirmedReviewCopy = !sharedReviewCoverageConfirmed
     ? "Some Shared repositories could not be checked. The proposals shown below may be incomplete. Restore connectivity and refresh."
     : !localReviewCoverageConfirmed
@@ -10020,27 +10036,24 @@ function renderContextRoomGlobalReviewQueue() {
       ? (reviewStateUnconfirmed && noPendingReviews ? "" : '<div class="issue">' + emptyQueueCopy + '</div>')
       : '<div class="issue">Loading project reviews…</div>'));
   if (showDeletionBatch || queueElement.renderedMarkup !== markup || queueElement.reviewScope !== scope) {
-    const focused = document.activeElement?.dataset.contextRoomReview;
+    const focus = document.activeElement;
+    const attr = ["data-context-room-review", "data-context-room-proposal-description-toggle", "data-review-project", "data-review-expand"].find(key => focus?.hasAttribute(key));
+    if (queueElement.reviewScope !== scope) queueElement.scrollTop = 0;
     queueElement.reviewScope = scope;
     queueElement.innerHTML = queueElement.renderedMarkup = markup;
-    if (focused) queueElement.querySelector('[data-context-room-review="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
+    if (attr) queueElement.querySelector('[' + attr + '="' + CSS.escape(focus.getAttribute(attr)) + '"]')?.focus({ preventScroll: true });
     queueElement.querySelector("[data-review-refresh]")?.addEventListener("click", () => refreshContextRoomReviewQueue().catch((error) => setStatus(error.message)));
   }
   const reviewRefresh = queueElement.querySelector("[data-review-refresh]");
   if (reviewRefresh) reviewRefresh.disabled = Boolean(state.sharedContextBusy);
-  window.requestAnimationFrame(syncContextRoomProposalDescriptionToggles);
   renderContextRoomReviewSelection(visibleReviews);
   if (restoreDeletionBatchFocus) document.querySelector("[data-review-deletion-batch] > summary")?.focus();
   if (showDeletionBatch) wireDeletionReviewBatch();
   limit.hidden = hiddenReviewCount === 0;
   // Rewritten only on a change, so a refresh never swaps the button under a press.
-  const end = offset + visibleReviews.length;
-  const pageButton = (target, label) => '<button class="quiet-button" type="button" data-review-offset="' + target + '">' + label + '</button>';
   const limitMarkup = foldedQueue
-    ? pageButton(0, total > size ? "Show first " + size + " of " + total : "Show all " + total)
-    : hiddenReviewCount
-      ? (offset ? pageButton(offset - size, "Previous") : "") + '<span>' + (offset + 1) + '–' + end + ' of ' + total + '</span>' + (end < total ? pageButton(end, "Next") : "")
-      : "";
+    ? '<button class="quiet-button" type="button" data-review-offset="0">' + (total > size ? "Show first " + size + " of " + total : "Show all " + total) + '</button>'
+    : groups ? "" : reviewPager(offset, total, size);
   if (limit.renderedMarkup !== limitMarkup) limit.innerHTML = limit.renderedMarkup = limitMarkup;
   renderContextRoomOtherAttention();
   enforceHostedHubSourceFilters();
@@ -26783,7 +26796,6 @@ document.addEventListener("pointermove", (event) => {
 }, { passive: true });
 document.addEventListener("scroll", scheduleCodexReferenceActionUpdate, { capture: true, passive: true });
 window.addEventListener("resize", scheduleCodexReferenceActionUpdate, { passive: true });
-window.addEventListener("resize", syncContextRoomProposalDescriptionToggles, { passive: true });
 window.addEventListener("blur", () => {
   setDocLinkModifierActive(false);
 });
@@ -27483,13 +27495,17 @@ document.addEventListener("scroll", hideContextRoomReviewContextMenu, { capture:
 window.addEventListener("blur", hideContextRoomReviewContextMenu);
 el("reviewQueue")?.addEventListener("click", (event) => {
   if (state.sharedContextBusy) return;
+  const groupAction = event.target.closest("[data-review-project], [data-review-expand], [data-review-offset]");
+  if (groupAction) {
+    loadProjectPage().then(page => page?.changeReviewGroup(groupAction));
+    return;
+  }
   const descriptionToggle = event.target.closest("[data-context-room-proposal-description-toggle]");
   if (descriptionToggle) {
     const proposalId = descriptionToggle.dataset.contextRoomProposalDescriptionToggle;
     if (state.contextHubExpandedProposalDescriptions.has(proposalId)) state.contextHubExpandedProposalDescriptions.delete(proposalId);
     else state.contextHubExpandedProposalDescriptions.add(proposalId);
     renderContextRoomGlobalReviewQueue();
-    window.requestAnimationFrame(() => document.querySelector('[data-context-room-proposal-description-toggle="' + CSS.escape(proposalId) + '"]')?.focus({ preventScroll: true }));
     return;
   }
   const selectionEntry = event.target.closest("[data-context-room-review-entry]");

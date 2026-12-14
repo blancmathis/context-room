@@ -454,7 +454,10 @@ async function assertWorkbenchGutters(page, data, width) {
 
   await expectHorizontalPadding(page, ".workspace-dock", width <= breakpoints.drawerMax ? { left: 48, right: spacing.mobileWorkbench } : spacing.mobileWorkbench);
   await expectHorizontalPadding(page, "#reviewQueuePanel > header", gutter);
-  await expectHorizontalPadding(page, ".review-queue-tools > summary", gutter);
+  await expectHorizontalPadding(page, "#reviewQueueTools > summary", gutter);
+  if (await page.locator("#reviewHistoryPanel").isVisible()) {
+    await expectHorizontalPadding(page, "#reviewHistoryPanel > summary", gutter);
+  }
   await page.locator("#reviewQueueTools").evaluate((node) => { node.open = true; });
   await expectHorizontalPadding(page, ".context-room-review-toolbar", gutter);
   await expectHorizontalPadding(page, "#reviewQueue :is(.context-room-proposal-row, .context-hub-review-item, .review-item)", gutter, { first: true });

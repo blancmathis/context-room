@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { NOTEBOOK_WEB_ASSETS } from "../src/notebook_web_assets.mjs";
+import { homeReviewGroups } from "../src/ui/app.mjs";
 import { prepareAndroidWeb } from "../scripts/prepare-android-web.mjs";
 
 test("Android incremental web packaging removes obsolete bundles and retains sibling assets", () => {
@@ -406,6 +407,30 @@ test("global document relations group registered worktrees and only connect expl
   assert.deepEqual(graph.edges.map((edge) => edge.type), ["shared-origin"]);
 });
 
+test("home review previews keep every active project, both kinds and the complete review order", () => {
+  const large = { projectKey: "a" }, small = { projectKey: "b" };
+  const shared = { type: "shared", project: large, fileCount: 6 };
+  const file = { type: "local", project: large };
+  const local = { type: "local-proposal", project: small, fileCount: 3 };
+  const attachment = { type: "local-asset", project: small };
+  const long = [shared, { type: "shared", project: large }, ...Array.from({ length: 83 }, () => file)];
+  const items = Object.freeze([...long, attachment, { type: "local", project: small }, local]);
+  const groups = (pages = new Map()) => homeReviewGroups(items, item => item.project, pages, 80);
+  const overview = groups();
+  assert.deepEqual(overview.map(g => [g.key, g.items.length, g.proposals]), [["a", 85, 2], ["b", 3, 1]]);
+  assert.deepEqual(overview.map(g => g.rows), [[shared, file], [attachment, local]]);
+  const first = groups(new Map([["a", 0]]));
+  const last = groups(new Map([["a", 80]]));
+  assert.deepEqual([...first[0].rows, ...last[0].rows], long);
+  assert.deepEqual(last[1].rows, overview[1].rows);
+  assert.equal(groups(new Map([["a", 160]]))[0].offset, 80);
+  assert.deepEqual(homeReviewGroups([], () => null, new Map(), 80), []);
+  const many = Array.from({ length: 95 }, (_, n) => ({ projectKey: String(n), type: "local" }));
+  const index = homeReviewGroups(many, item => item, new Map([["94", 0]]), 80);
+  assert.equal(index.length, 95);
+  assert.deepEqual(index.flatMap(g => g.rows), [many[94]]);
+});
+
 test("app presents a compact review-first workspace", () => {
   const html = renderAppHtml();
   const asideEnd = html.indexOf("</aside>");
@@ -438,9 +463,9 @@ test("app presents a compact review-first workspace", () => {
   assert.doesNotMatch(html, /@keyframes workbenchGridDrift/);
   assert.match(html, /QUIET NATIVE WORKBENCH/);
   assert.match(html, /--explorer-width:\s*272px/);
-  assert.match(html, /\.context-room-proposal-description-toggle \{[^}]*width: 28px;[^}]*min-width: 28px;[^}]*height: 28px;[^}]*border: 0;[^}]*background: transparent;[^}]*font: 650 var\(--fs\)\/1/);
-  assert.match(html, /@media \(max-width: 639px\) \{[\s\S]*\.context-room-proposal-description-toggle \{ width: 40px; min-width: 40px; height: 40px;/);
-  assert.match(html, /\.context-room-proposal-description-toggle:hover \{[^}]*background: var\(--native-hover\);[^}]*opacity: 1;/);
+  assert.match(html, /\.context-room-proposal-description-toggle \{[^}]*width: 44px;[^}]*min-height: 44px;[^}]*background: transparent;[^}]*border: 0;/);
+  assert.match(html, /\.context-room-proposal-description-toggle:hover \{[^}]*background: var\(--native-hover\);/);
+  assert.match(html, /data-review-expand=[^\n]*aria-expanded=/);
   assert.match(html, /\.settings-snoozed-search \{[^}]*display: grid;[^}]*gap: 6px;/);
   assert.equal(
     renderReviewSummary({ changedDocs: 9, needsReview: 2 }),

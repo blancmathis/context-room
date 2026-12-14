@@ -386,17 +386,20 @@ test("@layout To review groups the files per project and Open project leads to t
   await waitForBoot(page);
   const header = page.locator("#reviewQueue > .pp-group").first();
   await expect(header).toBeVisible();
-  await expect(header.locator("strong")).toHaveText(/ · \d+$/);
-  // One header per project, and its count is the project's whole review.
+  await expect(header.locator("strong")).toBeVisible();
+  // A group counts the active rows actually assigned to it, each proposal once.
   const groups = await page.evaluate(() => [...document.querySelectorAll("#reviewQueue > .pp-group")].map((node) => {
-    const project = state.contextHub.projects.find((item) => item.projectKey === node.dataset.ppGroup);
-    const own = contextHubReviewItems().filter((item) => (item.type === "local-proposal" || item.type === "local-asset") && contextHubProjectForItem(item)?.projectKey === project.projectKey).length;
-    return { key: node.dataset.ppGroup, shown: Number(node.querySelector("strong").textContent.split(" · ").pop()), total: Number(project.localReviewCount || 0) + Number(project.sharedProposalCount || 0) + own };
+    const key = node.dataset.ppGroup;
+    const items = contextHubHomeReviewItems().filter(item => contextHubProjectForItem(item)?.projectKey === key);
+    const proposals = items.filter(item => ["shared", "local-proposal"].includes(item.type)).length;
+    const files = items.length - proposals;
+    const expected = [files && files + (files === 1 ? " file" : " files"), proposals && proposals + (proposals === 1 ? " proposal" : " proposals")].filter(Boolean).join(" · ");
+    return { key, shown: node.querySelector("h3 span").textContent, expected };
   }));
-  expect(new Set(groups.map((group) => group.key)).size, JSON.stringify(groups)).toBe(groups.length);
-  for (const group of groups) expect(group.shown, JSON.stringify(group)).toBe(group.total);
-  const title = (await header.locator("strong").textContent()).replace(/ · \d+$/, "");
-  await header.getByRole("button", { name: "Open project ›" }).click();
+  expect(new Set(groups.map(group => group.key)).size).toBe(groups.length);
+  for (const group of groups) expect(group.shown, group.key).toBe(group.expected);
+  const title = await header.locator("strong").textContent();
+  await header.getByRole("button", { name: "Open project " + title, exact: true }).click();
   await expect(page.locator("#projectPageHead h2")).toHaveText(title);
 });
 

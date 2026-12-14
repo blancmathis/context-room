@@ -271,6 +271,8 @@ test("@daily a deep link by alias has the exact project id in the URL as soon as
   // Boot leaves the URL alone; the exact id must be written when boot ends, not by a later timer.
   await page.waitForFunction(() => !document.body.classList.contains("app-booting") && state.activeProjectLocationId === "shared:offline-repository:orphan", null, { polling: "raf", timeout: 30_000 });
   expect(await page.evaluate(() => new URL(window.location.href).searchParams.get("project"))).toBe(sharedOnly.id);
+  // A background catalogue read can still own the intercepted response at teardown.
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("@smoke a shared-only deep link boots without a local target and labels an offline cache honestly", async ({ page }) => {
@@ -787,6 +789,107 @@ test("@smoke expanded project folders stay isolated between worktrees", async ({
   await switchedDocsFolder.click();
   await expect(switchedDocsFolder).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator('[data-global-project-file="docs/operations.md"]').first()).toBeVisible();
+});
+
+test("@daily home previews show files alongside proposals, including local proposals in the same filter", async ({ page }) => {
+  const { origin } = fixture();
+  await page.goto(origin + "/?hub=1&view=hub");
+  await waitForBoot(page);
+  await replaceHubProposals(page, [
+    { id: "shared:preview-1", branch: "proposal/demo/first", title: "First proposal", reviewStatus: "updated", description: "Check the changes together.", files: ["docs/one.md", "docs/two.md"] },
+    { id: "shared:preview-2", branch: "proposal/demo/second", title: "Second proposal", reviewStatus: "ready" },
+  ]);
+  await page.evaluate(() => {
+    const [main, other] = contextHubPrioritizedProjects(state.contextHub.projects).filter(project => project.root);
+    const files = (project, names) => ({
+      type: "local", id: "files-" + project.id, projectKey: project.projectKey, projectId: project.id,
+      reviews: names.map(path => ({ path, label: path, reviewReason: "changed" })), reviewStatus: "local_changes",
+    });
+    const proposals = state.contextHub.items.map(item => ({ ...item, projectKey: main.projectKey, projectKeys: [main.projectKey] }));
+    applyContextHubMutationCatalog({
+      ...state.contextHub,
+      projects: [{ ...main, sharedProposalCount: 2, localReviewCount: 2 }, { ...other, sharedProposalCount: 0, localReviewCount: 1 }],
+      items: [...proposals, files(main, ["README.md", "NOTES.md"]), files(other, ["PLAN.md"]),
+        { type: "local-proposal", projectKey: other.projectKey, projectId: other.id, id: "local-change", reviewStatus: "submitted",
+          title: "Local update", files: ["one.md"], fileCount: 1, description: "A local draft ready to read." }],
+    });
+    renderContextRoomGlobalReviewQueue();
+  });
+  const queue = page.locator("#reviewQueue");
+  await expect(queue.locator(".pp-group h3 span")).toHaveText(["2 files · 2 proposals", "1 file · 1 proposal"]);
+  await expect(queue.locator(".review-title")).toHaveText(["First proposal", "README.md", "PLAN.md", "Local update"]);
+  const details = queue.getByRole("button", { name: "Show details for First proposal" });
+  await details.press("Enter");
+  await expect(queue).toContainText("Check the changes together.");
+  await expect(queue).toContainText("docs/two.md");
+  const collapse = queue.getByRole("button", { name: "Hide details for First proposal" });
+  await expect(collapse).toBeFocused();
+  await collapse.press("Space");
+  await expect(details).toBeFocused();
+  // A change elsewhere must keep keyboard focus on the same disclosure.
+  await page.evaluate(() => {
+    state.contextHub.items.find(item => item.id === "local-change").title = "Local update revised";
+    renderContextRoomGlobalReviewQueue();
+  });
+  await expect(details).toBeFocused();
+  await expect(page.locator("#proposalReviewPage")).toBeHidden();
+  await expect(page.locator("#reviewSummary")).toContainText("6to reviewincluding3proposals");
+  await page.locator("#reviewQueueTools > summary").click();
+  const filter = page.locator("#contextRoomReviewSourceFilter");
+  await filter.selectOption({ label: "Proposals" });
+  await expect(queue.locator(".review-title")).toHaveText(["First proposal", "Second proposal", "Local update revised"]);
+  await expect(queue.locator(".pp-group h3 span")).toHaveText(["2 proposals", "1 proposal"]);
+  await expect(page.locator("#reviewSummary")).toHaveText("3proposals to review");
+  await filter.selectOption({ label: "Files" });
+  await expect(queue.locator(".review-title")).toHaveText(["README.md", "NOTES.md", "PLAN.md"]);
+  await expect(queue.locator(".pp-group h3 span")).toHaveText(["2 files", "1 file"]);
+  await expect(page.locator("#reviewSummary")).toHaveText("3files to review");
+  await page.evaluate(() => {
+    const project = state.contextHub.projects[0];
+    const label = "feature/a-long-checkout-name-".repeat(4);
+    project.worktrees = [{ id: "main" }, { id: "other" }];
+    state.contextHub.items.find(item => item.type === "local").reviews[0].worktreeLabel = label;
+    renderContextRoomGlobalReviewQueue();
+  });
+  await expect(queue.locator(".review-path").first()).toContainText("feature/a-long-checkout-name");
+  for (const width of [1024, 390, 320]) {
+    await page.setViewportSize({ width, height: 760 });
+    expect(await queue.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    expect((await queue.locator(".review-title").first().boundingBox()).height).toBeLessThan(56);
+  }
+});
+
+test("@daily the last project can be opened and folded when Home lists only project totals", async ({ page }) => {
+  const { origin } = fixture();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto(origin + "/?hub=1&view=hub");
+  await waitForBoot(page);
+  await replaceHubProposals(page, []);
+  await page.evaluate(() => {
+    const owner = state.contextHub.projects.find(project => project.root);
+    const projects = Array.from({ length: 41 }, (_, i) => ({
+      ...owner, projectKey: "local:p" + i, title: "Group " + i, id: "p" + i, priorityRank: i, localReviewCount: 1, sharedProposalCount: 0,
+    }));
+    const items = projects.map(project => ({
+      id: project.id, projectKey: project.projectKey, projectId: project.id, type: "local", reviewStatus: "local_changes", files: ["README.md"],
+    }));
+    applyContextHubMutationCatalog({ ...state.contextHub, projects, items });
+    renderContextRoomGlobalReviewQueue();
+  });
+  const groups = page.locator("#reviewQueue > .pp-group");
+  const rows = page.locator("#reviewQueue > [data-context-room-review-entry]");
+  await expect(groups).toHaveCount(41);
+  await expect(rows).toHaveCount(0);
+  const toggle = groups.last().locator("[data-review-expand]");
+  await toggle.press("Enter");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toBeInViewport();
+  await toggle.press("Enter");
+  await expect(rows).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toBeInViewport();
+  expect(errors).toEqual([]);
 });
 
 test("@smoke review filters and stale snapshots never masquerade as an all-clear queue", async ({ page }) => {
@@ -2539,9 +2642,12 @@ test("@smoke verified terminal acceptance with a pending Hub refresh keeps succe
 test("@smoke terminal acceptance without a valid returnTo falls back to the root Hub and preserves review scope", async ({ page }) => {
   const { origin, projects } = fixture();
   const projectId = projects.beacon.id;
+  trackRequests(page);
   await page.goto(origin + "/?hub=1");
   await waitForBoot(page);
   await expect.poll(async () => page.evaluate(() => Boolean(state.bootMilestones.initialDataReady))).toBe(true);
+  // Finish restoring the actual Hub before replacing its URL with the synthetic review.
+  await waitForQuiet(page);
 
   const reviewUrl = new URL(origin + "/reviews/authority-demo/");
   reviewUrl.searchParams.set("hub", "1");

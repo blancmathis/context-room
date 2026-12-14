@@ -502,9 +502,40 @@ test("@daily a large project pages every review, and Select visible follows the 
     await actions.locator("[data-context-room-clear-selection]").click();
     await expect(actions).toBeHidden();
     await page.locator("[data-pp-home]").click();
-    await expect(pager).toContainText("1–80 of 85");
-    await pager.getByRole("button", { name: "Next" }).click();
-    await expect(page.locator("#reviewQueue .pp-group strong")).toHaveText(["Field Notes · 84", "Old Trial · 1"]);
+    await expect(pager).toBeHidden();
+    const groups = page.locator("#reviewQueue > .pp-group");
+    await expect(groups.locator("h3 strong")).toHaveText(["Field Notes", "Old Trial"]);
+    await expect(groups.locator("h3 span")).toHaveText(["84 files", "1 file"]);
+    await expect(groups.last()).toBeInViewport();
+    await expect(rows).toHaveCount(3);
+    const previews = await visible();
+    expect(await selectable()).toEqual(previews);
+    expect(await page.evaluate(() => reviewFlowCandidates().length)).toBe(85);
+    await page.evaluate(() => toggleContextRoomReviewSelection(contextRoomVisibleSelectableReviews()[0]));
+    await select.click();
+    await expect(actions).toContainText("3 selected");
+    await actions.locator("[data-context-room-clear-selection]").click();
+
+    const expand = groups.first().getByRole("button", { name: "Show all for Field Notes" });
+    await expand.press("Enter");
+    const pages = page.locator("#reviewQueue [data-review-pages]");
+    await expect(pages).toContainText("1–80 of 84");
+    await expect(rows).toHaveCount(81);
+    expect((await visible()).slice(0, -1)).toEqual(first);
+    await pages.getByRole("button", { name: "Next" }).press("Enter");
+    await expect(pages).toContainText("81–84 of 84");
+    await expect(rows).toHaveCount(5);
+    await expect(rows.first().locator("button")).toBeFocused();
+    await expect(rows.first()).toBeInViewport();
+    await expect(groups.first()).toBeInViewport();
+    expect(await selectable()).toEqual(await visible());
+    await pages.getByRole("button", { name: "Previous" }).click();
+    await expect(rows.first().locator("button")).toBeFocused();
+    const collapse = groups.first().getByRole("button", { name: "Show less for Field Notes" });
+    await collapse.click();
+    await expect(expand).toBeFocused();
+    expect(await visible()).toEqual(previews);
+    await expect(groups.last()).toBeInViewport();
   } finally { await hub.close(); }
 });
 
