@@ -34,7 +34,8 @@ function failAll(reason) {
 function startWorker() {
   if (worker) return worker;
   spawns += 1;
-  const created = new Worker(workerUrl);
+  // A file-backed worker cannot inherit input flags from a Hub launched via stdin or eval.
+  const created = new Worker(workerUrl, { execArgv: [] });
   created.on("message", ({ id, result, error, progress }) => {
     // A worker that reports progress is busy, not hung: the silence timer starts again.
     if (progress) { if (worker === created) for (const [pendingId, entry] of pending) { clearTimeout(entry.timer); entry.timer = armTimeout(pendingId); } return; }
@@ -97,6 +98,11 @@ export async function searchGoto(projects, query, { limit = 40 } = {}) {
   const reply = await request({ type: "search", projects: wire(projects), query, limit });
   if (reply.failed) return { terms: [], files: [], text: [], truncated: true, building: false, failed: true, searchedProjects: 0, filesTotal: 0, textTotal: 0 };
   return reply.result;
+}
+
+// Load the worker module only. Indexing still begins with the first Go to request.
+export function prepareGotoSearch() {
+  if (!worker && Date.now() >= backoffUntil) startWorker();
 }
 
 export function warmGotoSearch(projects) {

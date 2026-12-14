@@ -2189,13 +2189,18 @@ function normalizedRegistry(raw = {}, { refreshGit = false, prefetchedGit = null
     try {
       const root = path.resolve(String(entry.root || ""));
       const storedRootIdentity = normalizedProjectRootIdentity(entry.rootIdentity);
+      const title = cleanTitle(entry.title, "");
+      // Normalizing a stored entry uses the live directory only for Git or a missing title.
+      // Availability is checked against the selected location in listContextHubProjects.
       let rootAvailable = false;
-      try {
-        rootAvailable = Boolean(storedRootIdentity) && (entry.rootDurableIdentity
-          ? storedRootIdentity.ino === entry.rootDurableIdentity.ino
-            && compareFilesystemIdentity(entry.rootDurableIdentity, readFilesystemIdentity(root).identity).status === "same"
-          : contextHubProjectRootMatchesIdentity(root, storedRootIdentity));
-      } catch {}
+      if (refreshGit || !title) {
+        try {
+          rootAvailable = Boolean(storedRootIdentity) && (entry.rootDurableIdentity
+            ? storedRootIdentity.ino === entry.rootDurableIdentity.ino
+              && compareFilesystemIdentity(entry.rootDurableIdentity, readFilesystemIdentity(root).identity).status === "same"
+            : contextHubProjectRootMatchesIdentity(root, storedRootIdentity));
+        } catch {}
+      }
       const rootIdentity = storedRootIdentity;
       let identity = {
         logicalProjectId: String(entry.logicalProjectId || stableStoredProjectId(root)),
@@ -2218,8 +2223,7 @@ function normalizedRegistry(raw = {}, { refreshGit = false, prefetchedGit = null
         root,
         rootIdentity,
         rootDurableIdentity: normalizedDurableIdentity(entry.rootDurableIdentity),
-        title: cleanTitle(entry.title, "")
-          || (rootAvailable && contextHubProjectControlFilesAreSafe(root) ? projectTitle(root) : path.basename(root) || "Local project"),
+        title: title || (rootAvailable && contextHubProjectControlFilesAreSafe(root) ? projectTitle(root) : path.basename(root) || "Local project"),
         registeredAt,
         lastOpenedAt: String(entry.lastOpenedAt || registeredAt),
         worktree: identity.worktree,
@@ -2777,7 +2781,7 @@ export function withContextHubProjectSharedDisconnection(root, operation) {
   }
 }
 
-export function listContextHubProjects({ refreshGit = false, readOnly = false } = {}) {
+export function listContextHubProjects({ refreshGit = false, readOnly = false, projectId = "" } = {}) {
   const prefetchedGit = refreshGit && registryLockDepth === 0 ? prefetchGitWorktreeIdentities() : null;
   const readProjects = () => {
     const registry = readContextHubRegistryRaw({ refreshGit, readOnly, prefetchedGit });
@@ -2815,7 +2819,10 @@ export function listContextHubProjects({ refreshGit = false, readOnly = false } 
       revision: unknownRecovery.revision,
     } : null;
     let refreshed = false;
-    const projects = registry.projects.map((entry) => {
+    // A targeted read checks the requested worktree just as a full listing does,
+    // without probing every other disk or network folder in the registry.
+    const entries = readOnly && projectId ? registry.projects.filter((entry) => entry.id === projectId) : registry.projects;
+    const projects = entries.map((entry) => {
       let available = false;
       let unavailableReason = "";
       try {

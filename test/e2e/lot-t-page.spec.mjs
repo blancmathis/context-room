@@ -129,6 +129,74 @@ test("@daily « All docs » lists HTML pages, finds them, and shows a doc writte
   }
 });
 
+test("@daily the HTML preview loads its modules alongside the first HTML file", async ({ page }) => {
+  const hub = await lotHub();
+  let release, annotate, finish;
+  const held = new Promise((resolve) => { release = resolve; });
+  const notes = new Promise((resolve) => { annotate = resolve; });
+  const updates = new Promise((resolve) => { finish = resolve; });
+  try {
+    const modules = new Set();
+    const needed = ["html-interactions.mjs", "visual-document-styles.mjs"];
+    page.on("request", (request) => {
+      const name = new URL(request.url()).pathname.split("/").pop();
+      if (needed.includes(name)) modules.add(name);
+    });
+    const file = "docs/site/index.html";
+    const source = '<!doctype html><h1>Launch</h1><input type="search" data-cr-search><button data-cr-filter="live">Live</button>'
+      + '<p data-cr-item="live">April</p><p data-cr-item="live">May</p><p data-cr-item="draft">April draft</p>';
+    fs.writeFileSync(path.join(hub.notes.folder, file), source);
+    fs.writeFileSync(path.join(hub.notes.folder, "docs/site/other.html"), source);
+    await openNotes(page, hub);
+    const row = page.locator('[data-pd-open="' + file + '"]');
+    await expect(row).toBeVisible();
+    expect(modules.size).toBe(0);
+    let waiting = false;
+    await page.route((url) => url.pathname === "/api/file" && url.searchParams.get("path") === file, async (route) => {
+      waiting = true;
+      await held;
+      await route.continue();
+    });
+    await page.route("**/api/file/diff?*", async (route) => {
+      await updates;
+      await route.continue();
+    });
+    await page.route((url) => url.pathname === "/api/agent/annotations" && url.searchParams.get("path") === file, async (route) => {
+      await notes;
+      await route.fulfill({ json: { annotations: [{ id: "html-note", note: "Check the launch date" }] } });
+    });
+    await row.click();
+    await expect.poll(() => waiting && [...modules].sort()).toEqual(needed);
+    release();
+    const frame = page.frameLocator("iframe.html-preview-frame");
+    const heading = frame.locator("h1");
+    await expect(heading).toHaveText("Launch");
+    await frame.getByRole("searchbox").fill("apr");
+    await frame.getByRole("button", { name: "Live" }).click();
+    await expect(frame.locator("[data-cr-item]:visible")).toHaveText(["April"]);
+    await heading.evaluate((node) => node.dataset.reading = "yes");
+    annotate();
+    await expect(page.locator(".agent-annotations")).toContainText("Check the launch date");
+    await expect(heading).toHaveAttribute("data-reading", "yes");
+    // The real review replaces the preview with a comparison of the same version.
+    finish();
+    await expect(page.locator("[data-crh-note]")).toHaveText("New page");
+    await expect(frame.getByRole("searchbox")).toHaveValue("apr");
+    await expect(frame.locator("[data-cr-item]:visible")).toHaveText(["April"]);
+    await page.locator("[data-crumb-project]").click();
+    await page.locator('[data-pd-open="docs/site/other.html"]').click();
+    await expect(page.locator("[data-crh-note]")).toHaveText("New page");
+    await expect(frame.getByRole("searchbox")).toHaveValue("");
+    await expect(frame.locator("[data-cr-item]:visible")).toHaveCount(3);
+  } finally {
+    release();
+    annotate();
+    finish();
+    await page.unrouteAll({ behavior: "wait" });
+    await hub.close();
+  }
+});
+
 test("@daily a hidden project stays out of the Projects list of the home page when the Explorer is closed", async ({ page }) => {
   const hub = await lotHub();
   try {

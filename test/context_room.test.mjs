@@ -8444,9 +8444,9 @@ test("file opening shows content before secondary dependencies and keeps actions
   const selectFileFn = html.match(/async function selectFile\(path, options = \{\}\) \{[\s\S]*?\n\}\n\nasync function selectStartupContextFile/)?.[0] || "";
 
   assert.match(selectFileFn, /const fileRequest = readFileForOpen\(path, \{ force: options\.forceReload \}\);/);
-  assert.match(selectFileFn, /const annotationsRequest = settleUiRequest\(loadAnnotationsForPath\(path\)\);/);
+  assert.match(selectFileFn, /const annotationsRequest = settleUiRequest\(loadAnnotationsForPath\(path, state\.fileReads\.signal\)\);/);
   assert.match(selectFileFn, /const diffRequest = settleUiRequest\(readDiffForOpen\(path, \{ force: options\.forceReload \}\)\);/);
-  assert.match(selectFileFn, /const reviewBaseRequest = options\.reviewMode[\s\S]*settleUiRequest\(readSelectedReviewBase\(path\)\)/);
+  assert.match(selectFileFn, /const reviewBaseRequest = options\.reviewMode[\s\S]*settleUiRequest\(readSelectedReviewBase\(path, state\.fileReads\.signal\)\)/);
   assert.match(selectFileFn, /const data = await fileRequest;[\s\S]*state\.fileContentReadyPath = path;[\s\S]*renderViewer\(\);[\s\S]*void annotationsRequest\.then/);
   assert.doesNotMatch(selectFileFn, /await annotationsRequest/);
   assert.match(selectFileFn, /state\.fileContentReadyPath = path;[\s\S]*renderViewer\(\);\s*restorePersistedViewState\(options\.restoreViewState\);/);

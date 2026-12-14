@@ -1158,12 +1158,18 @@ export function listMemoryFiles(root = process.cwd(), {
     }
   }
 
+  // During a single metadata scan the root is fixed. Resolve it once, while
+  // still resolving every candidate separately (including symbolic links).
+  let canonicalRoot;
+  if (metadataOnly && settings.projectOnly) {
+    try { canonicalRoot = fs.realpathSync(root); } catch { /* containment below fails closed */ }
+  }
   return [...byPath.values()]
     .filter((file) => {
       if (!isAllowedMemoryPath(file.path, settings)) return false;
-      if (resolveExternalPath(file.path)) return true;
+      if (!settings.projectOnly || resolveExternalPath(file.path)) return true;
       const abs = path.join(root, file.path);
-      return !settings.projectOnly || !pathEntryExists(abs) || projectPathIsContained(root, abs);
+      return !pathEntryExists(abs) || projectPathIsContained(root, abs, { canonicalRoot, exists: true });
     })
     .map((file) => {
       if (file._cronSnapshot) {
@@ -1328,6 +1334,42 @@ function projectExplorerFileMetadata(root, relPath, settings, stats = null) {
   };
 }
 
+function explorerEntryVisible(name, relPath, showHiddenFiles) {
+  if (PROJECT_EXPLORER_SKIP_DIRS.has(name) || (!showHiddenFiles && name.startsWith("."))) return false;
+  if (!relPath || relPath.startsWith("../") || relPath.includes("/../") || /^\.context-room(\/|$)/.test(relPath)) return false;
+  return !isBlockedPath(relPath) || isSensitiveProjectFile(relPath) || isSafeEnvSamplePath(relPath);
+}
+
+function explorerFileLimit(relPath) {
+  if (isProjectNotebookFile(relPath)) return NOTEBOOK_LIMITS.bytes;
+  if (isProjectVisualAssetFile(relPath)) return MAX_VISUAL_ASSET_BYTES;
+  return isProjectTextFile(relPath) ? MAX_FILE_BYTES : 0;
+}
+
+// A shortcut can be stale. Check each component locally without sending the
+// browser every sibling and page of every enclosing folder before it can read.
+function explorerListsFile(root, relPath, showHiddenFiles) {
+  if (!relPath || normalizeRelPath(relPath) !== relPath || path.isAbsolute(relPath) || relPath.startsWith("~")) return false;
+  const parts = relPath.split("/");
+  let current = "";
+  try {
+    for (const name of parts) {
+      if (!name || name === "." || name === "..") return false;
+      current = current ? current + "/" + name : name;
+      if (!explorerEntryVisible(name, current, showHiddenFiles)) return false;
+      const stats = fs.lstatSync(path.join(root, current));
+      if (current === relPath) {
+        const limit = explorerFileLimit(current);
+        return stats.isFile() && limit > 0 && stats.size <= limit;
+      }
+      if (!stats.isDirectory()) return false;
+    }
+  } catch (error) {
+    if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ENAMETOOLONG", "ERR_INVALID_ARG_VALUE"].includes(error.code)) throw error;
+  }
+  return false;
+}
+
 export function listProjectExplorerPage(root = process.cwd(), {
   directory = "",
   query = "",
@@ -1354,11 +1396,8 @@ export function listProjectExplorerPage(root = process.cwd(), {
     const resolved = resolveProjectExplorerDirectory(root, normalizedDirectory);
     const children = fs.readdirSync(resolved.absolute, { withFileTypes: true });
     entries = children.flatMap((entry) => {
-      if (PROJECT_EXPLORER_SKIP_DIRS.has(entry.name)) return [];
-      if (!showHiddenFiles && entry.name.startsWith(".")) return [];
       const relPath = normalizeRelPath(path.relative(resolved.resolvedRoot, path.join(resolved.absolute, entry.name)));
-      if (!relPath || relPath.startsWith("../") || relPath.includes("/../")) return [];
-      if (isBlockedPath(relPath) && !isSensitiveProjectFile(relPath) && !isSafeEnvSamplePath(relPath)) return [];
+      if (!explorerEntryVisible(entry.name, relPath, showHiddenFiles)) return [];
       if (entry.isDirectory()) {
         let hasChildren = false;
         try { hasChildren = fs.readdirSync(path.join(resolved.absolute, entry.name)).length > 0; } catch {}
@@ -1376,7 +1415,7 @@ export function listProjectExplorerPage(root = process.cwd(), {
           hasChildren,
         }];
       }
-      if (!entry.isFile() || (!isProjectTextFile(relPath) && !isProjectVisualAssetFile(relPath) && !isProjectNotebookFile(relPath))) return [];
+      if (!entry.isFile() || !explorerFileLimit(relPath)) return [];
       return [{ path: relPath, name: entry.name, type: "file-candidate" }];
     }).sort((left, right) => Number(left.type !== "directory") - Number(right.type !== "directory") || left.name.localeCompare(right.name, "en"));
     // Folders, links and files that exist but are not listed (skipped, blocked, symbolic links): a doc link into them is not "missing".
@@ -1391,8 +1430,7 @@ export function listProjectExplorerPage(root = process.cwd(), {
     const relPath = typeof entry === "string" ? entry : entry.path;
     try {
       const metadata = projectExplorerFileMetadata(root, relPath, settings);
-      const maxBytes = isProjectNotebookFile(relPath) ? NOTEBOOK_LIMITS.bytes : isProjectVisualAssetFile(relPath) ? MAX_VISUAL_ASSET_BYTES : MAX_FILE_BYTES;
-      return metadata.bytes <= maxBytes ? [metadata] : [];
+      return metadata.bytes <= explorerFileLimit(relPath) ? [metadata] : [];
     } catch {
       return [];
     }
@@ -2889,17 +2927,16 @@ function nearestExistingPath(value) {
   return current;
 }
 
-function projectPathIsContained(root, candidate, { allowMissing = false } = {}) {
+function projectPathIsContained(root, candidate, { allowMissing = false, canonicalRoot, exists = false } = {}) {
   const resolvedRoot = path.resolve(root);
   const resolvedCandidate = path.resolve(candidate);
   if (resolvedCandidate !== resolvedRoot && !resolvedCandidate.startsWith(`${resolvedRoot}${path.sep}`)) return false;
-  let canonicalRoot;
   try {
-    canonicalRoot = fs.realpathSync(resolvedRoot);
+    canonicalRoot ||= fs.realpathSync(resolvedRoot);
   } catch {
     return false;
   }
-  const anchor = pathEntryExists(resolvedCandidate)
+  const anchor = exists || pathEntryExists(resolvedCandidate)
     ? resolvedCandidate
     : allowMissing
       ? nearestExistingPath(resolvedCandidate)
@@ -18993,7 +19030,8 @@ function contextHubLocalWorktree(projects = [], requestedId = "") {
 // A per-request lookup: read the atomically written registry without the registry lock,
 // which a background refresh may hold for seconds while the event loop waits.
 function registeredContextHubWorktree(requestedId = "") {
-  const project = listContextHubProjects({ readOnly: true }).find((entry) => entry.id === requestedId);
+  if (!requestedId) return null;
+  const [project] = listContextHubProjects({ readOnly: true, projectId: requestedId });
   if (!project) return null;
   return {
     ...project,
@@ -19462,8 +19500,12 @@ export function contextHubAttentionItems(root, requestedId = "") {
       freshness = (buildAgentReviewQueue(worktreeRoot, { readOnly: true }).queue || []).filter((item) => item.reviewReason === "dependency-changed");
     }
   }
-  const decisions = (state.proposals || []).filter((proposal) => (
-    (!selection.project || contextHubProposalMatchesProject(proposal, selection.project))
+  return projectAttentionItems(selection.project, state.proposals, { reviews, healthIssues, freshness });
+}
+
+function projectAttentionItems(project, proposals = [], { reviews = [], healthIssues = [], freshness = [] }) {
+  const decisions = proposals.filter((proposal) => (
+    (!project || contextHubProposalMatchesProject(proposal, project))
     && (proposal.authorityViolation || proposal.hasConflict || proposal.reviewStatus === "conflict")
   )).map((proposal) => ({
     id: `proposal-decision:${proposal.id}`,
@@ -19474,7 +19516,7 @@ export function contextHubAttentionItems(root, requestedId = "") {
     resourceId: proposal.id,
     severity: proposal.authorityViolation ? "critical" : "high",
   }));
-  return buildAttentionItems({ reviews, freshness, decisions, healthIssues, project: selection.project });
+  return buildAttentionItems({ reviews, freshness, decisions, healthIssues, project });
 }
 
 function minimalContextHubState(root, navigation) {
@@ -22138,6 +22180,11 @@ export function createMemoryServer({
   if (persistentDocumentGraphLayout) warmDocumentRelationsGraphLayout();
   if (!remoteAccess) {
     ensureBackgroundWorker(root, "files");
+    // Prepare the Hub's readers, without opening a project or scanning its files.
+    if (root === contextHubHostRoot()) {
+      ensureBackgroundWorker(root, "docs");
+      void import("./goto_search.mjs").then(({ prepareGotoSearch }) => prepareGotoSearch()).catch(() => {});
+    }
     void readBackgroundReports(root, { expectedRootIdentity: serverRootIdentity }).catch(() => {});
     const lastSelectedPath = normalizeRelPath(readCollaborationSessionState(root).selectedPath || "");
     if (lastSelectedPath) void readBackgroundFileTask("file-diff", root, { path: lastSelectedPath }).catch(() => {});
@@ -24492,6 +24539,23 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     // P1-18 (T-c1): a project whose folder is gone answers like the other project routes, not with a 500.
     if (asked && asked.mode !== "shared" && asked.root && !pathEntryExists(asked.root)) throw sharedRequestError(`Local project is unavailable: ${asked.root}`, 409, "context_hub_project_unavailable");
     const settings = readContextHubAttention();
+    // The local panel excludes reviews. It can reuse the open project's exact
+    // report instead of starting another Git scan and walking the entire Hub.
+    if (url.searchParams.get("panel") === "1" && asked?.available && asked.root
+      && backgroundWorkerRootOwners.has(path.resolve(asked.root))) {
+      const [reports, snapshot] = await Promise.all([
+        readBackgroundReports(asked.root, { expectedRootIdentity: asked.rootIdentity }),
+        readContextHubSnapshotAsync(),
+      ]);
+      if (res.destroyed) return;
+      assertManagedProjectRootIdentity(asked.root, asked.rootIdentity);
+      const items = projectAttentionItems(asked, snapshot?.state?.proposals, {
+        healthIssues: reports.doctor?.issues,
+        freshness: agentReviewQueueItems(reports.docqa?.queue || []).filter((item) => item.reviewReason === "dependency-changed"),
+      });
+      sendJson(res, 200, { ...settings, items });
+      return;
+    }
     sendJson(res, 200, {
       ...settings,
       items: await runContextHubProcessTask(root, { projectId: url.searchParams.get("projectId") || "" }, "attention"),
@@ -25178,6 +25242,13 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     if (!project.available) throw sharedRequestError(`Local project is unavailable: ${project.root}`, 409, "context_hub_project_unavailable");
     const appearance = readGlobalContextRoomPreferences(globalPreferencesPath).appearance;
     const showHiddenFiles = appearance.showHiddenFiles !== false;
+    if (url.searchParams.has("file")) {
+      assertManagedProjectRootIdentity(project.root, project.rootIdentity);
+      const listed = explorerListsFile(project.root, url.searchParams.get("file"), showHiddenFiles);
+      assertManagedProjectRootIdentity(project.root, project.rootIdentity);
+      sendJson(res, 200, { listed });
+      return;
+    }
     const startedAt = performance.now();
     const page = listProjectExplorerPage(project.root, {
       directory: url.searchParams.get("path") || "",
@@ -25271,9 +25342,16 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       // the <title> of an HTML page, read from its first 2 KB and only for the first 2 000 (a huge project still answers fast).
       // The docs on disk that the review scope leaves out come too, marked « watched: false »: a project whose scope
       // only holds outside paths (goalong.ai) still shows its CONTEXT.md and docs/.
-      // T-c1 L11: the walk and the 2 KB reads run in the project's docs worker, never on the Hub loop.
+      // Only this read-only walk shares a worker across projects. The server owns its
+      // lifetime. Every request names the exact registered root and its identity.
       const showHiddenFiles = readGlobalContextRoomPreferences(globalPreferencesPath).appearance.showHiddenFiles !== false;
-      const files = await runBackgroundTask("project-docs", project.root, { root: project.root, rootIdentity: project.rootIdentity, showHiddenFiles });
+      // The worker is shared. Skip queued reads and stop opening headings as
+      // soon as this client has moved to another project.
+      const cancelled = new Int32Array(new SharedArrayBuffer(4));
+      res.once("close", () => Atomics.store(cancelled, 0, 1));
+      const files = await runBackgroundTask("project-docs", root, { root: project.root, rootIdentity: project.rootIdentity, showHiddenFiles, cancelled });
+      if (res.destroyed) return;
+      assertManagedProjectRootIdentity(project.root, project.rootIdentity);
       sendJson(res, 200, { files });
       return;
     }
@@ -27373,35 +27451,40 @@ function walkProjectExplorerTextFiles(root, { showHiddenFiles = true, skipConfig
 /** The docs (Markdown, text, HTML) of a project that its review scope leaves out, for « All docs »: at most 2 000,
  *  a doc-only walk that skips build and dependency folders, and never a blocked or sensitive path. */
 // Every doc of one project for « All docs » (see the /project-docs route).
-export async function buildProjectDocsList({ root, rootIdentity = null, showHiddenFiles = true } = {}) {
+export async function buildProjectDocsList({ root, rootIdentity = null, showHiddenFiles = true, cancelled } = {}) {
+  const stopped = () => cancelled && Atomics.load(cancelled, 0);
+  if (stopped()) return [];
   let titled = 0;
+  const head = Buffer.alloc(2048);
   const { decodeHtmlEntities } = await import("./documentation.mjs");
-  const watched = listMemoryFiles(root, { readOnly: true, metadataOnly: true, expectedRootIdentity: rootIdentity })
+  const settings = effectiveMemoryWebappSettings(root, { readOnly: true, expectedRootIdentity: rootIdentity });
+  const watched = listMemoryFiles(root, { settings, readOnly: true, metadataOnly: true, expectedRootIdentity: rootIdentity })
     .filter((file) => file.exists && !file.path.startsWith("~") && !file.path.startsWith(".context-room/") && !resolveExternalPath(file.path));
+  if (stopped()) return [];
   const known = new Set(watched.map((file) => file.path));
   const unwatched = listUnwatchedProjectDocs(root, known, { showHiddenFiles });
   // T-c1 L10: a doc of the scope whose watch is off (an agent ran « watch set <path> --mode off ») is « Not watched »
   // here too, by the rule the tree uses. A change still waiting holds the doc in To review; the watch itself is off.
-  let watchSettings = null;
-  try { watchSettings = { ...effectiveMemoryWebappSettings(root, { readOnly: true, expectedRootIdentity: rootIdentity }), reviewHolds: [] }; } catch {}
-  const files = [...watched, ...unwatched]
-    .map((file) => {
-      const off = file.watched === false || (watchSettings && !isWatchedPath(file.path, watchSettings));
-      const doc = { path: file.path, updatedAt: file.updatedAt || "", ...(off ? { watched: false } : {}) };
-      const page = /\.html?$/i.test(file.path);
-      if ((page || /\.(md|mdx|markdown)$/i.test(file.path)) && titled++ < 2000) {
-        try {
-          const handle = fs.openSync(path.join(root, file.path), "r");
-          const head = Buffer.alloc(2048);
-          const read = fs.readSync(handle, head, 0, head.length, 0);
-          fs.closeSync(handle);
-          const text = head.subarray(0, read).toString("utf8");
-          const title = page ? decodeHtmlEntities(text.match(/<title[^>]*>([^<]+)</i)?.[1] || "").replace(/\s+/g, " ").trim() : text.match(/^#[ \t]+(.+)$/m)?.[1]?.replace(/[#*_`]+/g, "").trim();
-          if (title) doc.title = title.slice(0, 120);
-        } catch {}
-      }
-      return doc;
-    });
+  const watchSettings = { ...settings, reviewHolds: [] };
+  const files = [];
+  for (const file of [...watched, ...unwatched]) {
+    if (stopped()) return [];
+    const off = file.watched === false || !isWatchedPath(file.path, watchSettings);
+    const doc = { path: file.path, updatedAt: file.updatedAt || "", ...(off ? { watched: false } : {}) };
+    const page = /\.html?$/i.test(file.path);
+    if ((page || /\.(md|mdx|markdown)$/i.test(file.path)) && titled++ < 2000) {
+      try {
+        const handle = fs.openSync(path.join(root, file.path), "r");
+        let read;
+        try { read = fs.readSync(handle, head, 0, head.length, 0); }
+        finally { fs.closeSync(handle); }
+        const text = head.subarray(0, read).toString("utf8");
+        const title = page ? decodeHtmlEntities(text.match(/<title[^>]*>([^<]+)</i)?.[1] || "").replace(/\s+/g, " ").trim() : text.match(/^#[ \t]+(.+)$/m)?.[1]?.replace(/[#*_`]+/g, "").trim();
+        if (title) doc.title = title.slice(0, 120);
+      } catch {}
+    }
+    files.push(doc);
+  }
   return files;
 }
 

@@ -393,6 +393,7 @@ test("@daily lot V V3.4: « All docs » opens a doc listed after the first 250 e
     await docs.locator("[data-pd-filter]").press("Enter");
     await expect.poll(() => new URL(page.url()).searchParams.get("file"), { timeout: 30_000 }).toBe("docs/zz-last.md");
     await expect(page.locator("#docReader")).toContainText("Last of many");
+    await expect(page.locator('[data-global-project-file="docs/zz-last.md"]')).toHaveAttribute("aria-current", "page");
   } finally {
     await hub.close();
   }

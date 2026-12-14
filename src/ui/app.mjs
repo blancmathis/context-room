@@ -4098,8 +4098,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
 		state.globalProjectSelectionGeneration = 0;
 		state.projectSwitchMetrics = null;
 		state.apiTrace = [];
-		state.globalProjectSettingsPrefetchTimer = null;
-		state.globalProjectSettingsPrefetching = new Set();
 		state.globalProjectExpandedFolders = new Set();
 		state.globalProjectWatchFilters = new Map();
 		state.explorerDocumentView = "location";
@@ -4925,7 +4923,7 @@ async function api(path, options) {
   state.apiTrace.push({ path: String(path).split("?")[0], at: Date.now() });
   if (state.apiTrace.length > 40) state.apiTrace.splice(0, state.apiTrace.length - 40);
   document.body.dataset.apiTrace = JSON.stringify(state.apiTrace);
-  const attempts = options ? 1 : 3;
+  const attempts = !options || (options.signal && method === "GET") ? 3 : 1;
   const requestOptions = options ? { cache: "no-store", ...options } : { cache: "no-store" };
   const headers = new Headers(requestOptions.headers || {});
   if (state.projectId) headers.set("x-context-room-project", state.projectId);
@@ -4989,7 +4987,7 @@ async function api(path, options) {
     } catch (error) {
       lastError = error;
       const transient = error instanceof TypeError && /fetch/i.test(error.message || "");
-      if (!transient || attempt === attempts) break;
+      if (!transient || attempt === attempts || requestOptions.signal?.aborted) break;
       await new Promise((resolve) => setTimeout(resolve, 180 * attempt));
     }
   }
@@ -4998,10 +4996,10 @@ async function api(path, options) {
 
 // A read must not surface a transient registry lock held by another writer:
 // retry quietly, and fail only if the lock persists. Returns null once stale.
-async function apiReadRetryingRegistryBusy(path, isStale = () => false) {
+async function apiReadRetryingRegistryBusy(path, isStale = () => false, signal) {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await api(path);
+      return await api(path, signal && { signal });
     } catch (error) {
       if (error?.code !== "context_hub_registry_busy" || attempt >= 4) throw error;
       await new Promise((resolve) => setTimeout(resolve, 1_000 * attempt));
@@ -6678,15 +6676,8 @@ async function revealSelectedDocumentLocation(project) {
   if (!filePath) return;
   state.explorerDocumentView = "location";
   state.globalProjectSearch = "";
-  const parts = filePath.split("/").filter(Boolean);
-  parts.pop();
-  let directory = "";
-  await loadGlobalProjectExplorerPage(project);
-  for (const part of parts) {
-    directory = directory ? directory + "/" + part : part;
-    state.globalProjectExpandedFolders.add(globalProjectExpandedFolderKey(project, directory));
-    await loadGlobalProjectExplorerPage(project, { directory });
-  }
+  const page = await loadProjectPage();
+  if (!page || explorerDocumentPathForProject(project) !== filePath || !await page.revealPath(project, filePath, true)) return;
   renderGlobalProjectExplorer();
   syncWorkspaceUrl();
   persistNavigationState();
@@ -6772,6 +6763,17 @@ function reloadMissingGlobalProjectExplorerPage(project, cacheKey, query) {
   });
 }
 
+// Leaving a project frees connections for the next one. Never cancel writes.
+function resetProjectReads() {
+  state.projectReads?.abort();
+  state.projectReads = new AbortController();
+  state.projectDocsRequest = null;
+  state.contextAttentionItems = [];
+  state.contextAttentionLoading = false;
+  contextAttentionInFlight.clear();
+  state.agentAnnotations = {};
+}
+
 async function openGlobalProjectExplorer(project) {
   if (state.page === "settings" && state.settingsDirtyGroups.size && state.globalExplorerProjectKey !== project.projectKey) {
     setStatus("save or revert the current project settings before selecting another project");
@@ -6788,21 +6790,14 @@ async function openGlobalProjectExplorer(project) {
   state.sharedProposalProject = project.projectKey;
   state.contextHubSelection = "";
   if (switchingSelection) {
+    resetProjectReads();
+    if (IS_LOCAL && state.page === "hub" && project.mode !== "shared" && nextLocationId && !contextHubProjectUnreadable(project)) {
+      state.projectDocsRequest = { id: nextLocationId, result: readProjectDocs(nextLocationId) };
+    }
     state.projectAgentsOpen = false;
     state.globalProjectSearch = "";
     state.globalInspectionView = "";
-    state.globalProjectSelectionGeneration += 1;
-    state.explorerRelatedRequest += 1;
-    state.explorerRelatedController?.abort();
-    state.explorerRelatedController = null;
-    state.globalProjectSettingsController?.abort();
-    state.globalProjectExplorerController?.abort();
-    state.sharedSkillLocationsController?.abort();
-    state.globalInspectionController?.abort();
-    state.globalProjectSettingsController = null;
-    state.globalProjectExplorerController = null;
-    state.sharedSkillLocationsController = null;
-    state.globalInspectionController = null;
+    abortExplorerReads();
     state.globalProjectSettingsValidated.delete(globalProjectExplorerCacheKey(project));
   }
   state.globalProjectSettingsController ||= new AbortController();
@@ -6831,24 +6826,27 @@ async function openGlobalProjectExplorer(project) {
     if (state.globalExplorerProjectKey !== project.projectKey || state.activeProjectLocationId !== attentionLocationId) return;
     void loadContextAttention(project).catch((error) => setStatus(error.message));
   };
-  if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(loadAttentionWhenIdle, { timeout: 800 });
-  else window.setTimeout(loadAttentionWhenIdle, 150);
+  // Do not start a full Git and health scan while the first rows are being read.
+  window.setTimeout(loadAttentionWhenIdle, 180);
   scheduleSessionStatePush();
   if (project.mode === "shared" || !globalProjectSelectedWorktree(project)?.root) return;
   await loadGlobalProjectExplorerPage(project);
 }
 
-async function loadGlobalProjectExplorerPage(project, { directory = "", query = "", cursor = "", force = false } = {}) {
+async function loadGlobalProjectExplorerPage(project, { directory = "", query = "", cursor = "", force = false, quiet = false } = {}) {
   const worktree = globalProjectSelectedWorktree(project);
   if (!worktree?.root || contextHubProjectUnreadable(project, worktree)) return null;
   const normalizedQuery = String(query || "").trim().toLowerCase();
   const cacheKey = globalProjectExplorerPageKey(project, { directory, query: normalizedQuery });
   if (!force && state.globalProjectExplorerDetails.has(cacheKey)) return state.globalProjectExplorerDetails.get(cacheKey);
   const generation = state.globalProjectSelectionGeneration;
-  if (state.globalProjectExplorerLoading.get(cacheKey) === generation) return null;
-  state.globalProjectExplorerLoading.set(cacheKey, generation);
+  const pending = state.globalProjectExplorerLoading.get(cacheKey);
+  if (pending?.generation === generation) return pending.result;
+  let finish;
+  const result = new Promise((resolve) => { finish = resolve; });
+  state.globalProjectExplorerLoading.set(cacheKey, { generation, result });
   state.globalProjectExplorerErrors.delete(cacheKey);
-  renderGlobalProjectExplorer();
+  if (!quiet) renderGlobalProjectExplorer();
   try {
     const params = new URLSearchParams({ projectId: worktree.id, limit: "250" });
     if (directory) params.set("path", directory);
@@ -6873,8 +6871,9 @@ async function loadGlobalProjectExplorerPage(project, { directory = "", query = 
     state.globalProjectExplorerErrors.set(cacheKey, error.message || "Could not load this project folder.");
     return null;
   } finally {
-    if (state.globalProjectExplorerLoading.get(cacheKey) === generation) state.globalProjectExplorerLoading.delete(cacheKey);
-    if (generation === state.globalProjectSelectionGeneration) renderGlobalProjectExplorer();
+    finish(generation === state.globalProjectSelectionGeneration ? state.globalProjectExplorerDetails.get(cacheKey) : null);
+    if (state.globalProjectExplorerLoading.get(cacheKey)?.result === result) state.globalProjectExplorerLoading.delete(cacheKey);
+    if (!quiet && generation === state.globalProjectSelectionGeneration) renderGlobalProjectExplorer();
   }
 }
 
@@ -8488,8 +8487,9 @@ function dropProjectFromReviewFlow(projectId, path = "") {
 
 // F1 (T-c1): a project opened from the Hub home reads its own review queue, so the card offers Accept at once.
 function loadOpenedProjectReviewQueue(projectId) {
-  return state.openedProjectQueue = api("/api/docqa").then((docqa) => {
-    if (state.activeProjectLocationId !== projectId) return;
+  const signal = state.projectReads?.signal;
+  return state.openedProjectQueue = api("/api/docqa", { signal, targetProjectId: projectId }).then((docqa) => {
+    if (signal?.aborted || state.activeProjectLocationId !== projectId) return;
     state.docqa = docqa;
     renderReviewFlowBar();
     refreshDocReviewBanner();
@@ -8767,6 +8767,7 @@ function renderGlobalProjectExplorer() {
 }
 
 function clearHubProject() {
+  resetProjectReads();
   window.clearTimeout(state.contextHubSnapshotPollTimer);
   state.contextHubSnapshotPollTimer = null;
   state.activeProjectLocationId = "";
@@ -8780,6 +8781,7 @@ function clearHubProject() {
 }
 
 async function returnToGlobalContextHubHome() {
+  if (state.page === "file") return goHub({ allProjects: true });
   const generation = ++state.contextHubPendingOpenGeneration;
   clearHubProject();
   renderGlobalProjectExplorer();
@@ -8965,7 +8967,7 @@ function scheduleGotoSearch(retry = 0) {
     if (mayRetry) {
       goto.attempts += 1;
       // The worker waits 5 s, 10 s, ... before it restarts: after a failure, search again when that wait is over.
-      goto.timer = window.setTimeout(() => scheduleGotoSearch(1), failedNow ? Math.min(60000, 5500 * 2 ** Math.min(goto.attempts - 1, 4)) : 700);
+      goto.timer = window.setTimeout(() => scheduleGotoSearch(1), failedNow ? Math.min(60000, 5500 * 2 ** Math.min(goto.attempts - 1, 4)) : Math.min(800, 100 * goto.attempts));
     }
     renderContextHubProjectPicker();
     if (!building && goto.pendingEnter) {
@@ -8973,7 +8975,7 @@ function scheduleGotoSearch(retry = 0) {
       const first = contextHubProjectPickerChoices().choices[0];
       if (first && !failedNow) activateContextHubProjectPickerIndex(0);
     }
-  }, retry ? 0 : 150);
+  }, retry ? 0 : 75);
 }
 
 function warmGotoSearch() {
@@ -10761,15 +10763,21 @@ function refreshContextHubSharedCatalogInBackground(projectId, generation) {
   return refresh;
 }
 
+function closeFileDrawer() {
+  if (isExplorerDesktopViewport() || isExplorerCollapsed()) return;
+  setExplorerCollapsedFromUser(true);
+  state.explorerReturnFocus = null;
+  const viewer = el("viewer");
+  viewer.tabIndex = -1;
+  requestAnimationFrame(() => viewer.focus({ preventScroll: true }));
+}
+
 async function openContextHubProject(projectId, options = {}, requestedGeneration = 0) {
   if (IS_HOSTED_REVIEW) throw new Error("Project navigation is unavailable inside an exact hosted review.");
   if (!projectId) return;
   const generation = requestedGeneration || ++state.contextHubPendingOpenGeneration;
-  // A plain project switch never waits for the previous open's POST /project
-  // (it may wait up to 750 ms for a Shared sync, 1.5 s under load: crit4).
-  // The superseded open ends quietly at its next generation check. Opens with
-  // a file or review target still wait, as they act on the opened project.
-  if (state.contextHubBusy && (options.filePath || options.reviewTarget)) {
+  // A file read already names its exact worktree. Only review handoffs wait for Shared sync.
+  if (state.contextHubBusy && options.reviewTarget) {
     setStatus("finishing the current project update…");
     await new Promise((resolve) => state.contextHubBusyWaiters.push(resolve));
     if (generation !== state.contextHubPendingOpenGeneration) return;
@@ -10794,6 +10802,7 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
       mode: state.globalExplorerMode,
       projectKey: state.globalExplorerProjectKey,
       activeProjectLocationId: state.activeProjectLocationId,
+      docqa: state.docqa,
       search: state.globalProjectSearch,
       inspectionView: state.globalInspectionView,
       reviewProjectKey: state.sharedProposalProject,
@@ -10815,11 +10824,13 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
       let sharedStatus = project.sharedStatus || null;
       if (project.mode !== "shared" && !gone && !unreadable) {
         setStatus(project.shared ? "refreshing shared snapshot…" : "opening project…");
-        const opened = await api("/api/context-hub/project", {
+        const update = api("/api/context-hub/project", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ projectId: targetProjectId }),
         });
+        loadOpenedProjectReviewQueue(targetProjectId);
+        const opened = await update;
         if (generation !== state.contextHubPendingOpenGeneration) return;
         state.contextHubInitialProjectOpenedId = targetProjectId;
         sharedStatus = opened.sharedStatus || sharedStatus;
@@ -10830,7 +10841,6 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
         : null;
       await explorerOpen;
       if (generation !== state.contextHubPendingOpenGeneration) return;
-      if (project.mode !== "shared" && !gone && !unreadable) loadOpenedProjectReviewQueue(targetProjectId);
       if (sharedRefresh) setStatus("project selected · refreshing Shared catalogue…");
       else if (gone) setStatus("Folder not found · " + (project.title || project.id));
       else if (unreadable) setStatus("Project unavailable · " + (worktree.unavailableReason || project.title || project.id));
@@ -10848,10 +10858,8 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
         state.globalProjectSearch = previousExplorerState.search;
         state.globalInspectionView = previousExplorerState.inspectionView;
       } else {
-        state.globalProjectSelectionGeneration += 1;
-        state.explorerRelatedRequest += 1;
-        state.globalProjectExplorerController?.abort();
-        state.explorerRelatedController?.abort();
+        resetProjectReads();
+        abortExplorerReads();
         state.globalProjectExplorerController = new AbortController();
         state.explorerRelatedController = null;
         state.globalExplorerMode = previousExplorerState.mode;
@@ -10860,6 +10868,8 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
         state.globalProjectSearch = previousExplorerState.search;
         state.globalInspectionView = previousExplorerState.inspectionView;
       }
+      if (generation !== state.contextHubPendingOpenGeneration) return;
+      state.docqa = previousExplorerState.docqa;
       state.sharedProposalProject = previousExplorerState.reviewProjectKey;
       state.contextHubSource = previousExplorerState.reviewSource;
       state.contextHubSelection = previousExplorerState.reviewSelection;
@@ -10897,15 +10907,12 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
   target.searchParams.set("explorer", (isExplorerDrawerViewport() || isExplorerCollapsed()) ? "collapsed" : "expanded");
   if (options.filePath && IS_GLOBAL_CONTEXT_ROOM && state.workspaceIdentityReady) {
     if (targetProjectId === state.activeProjectLocationId) {
-      if (state.page === "file" && state.selected === options.filePath) return;
+      if (state.page === "file" && state.selectedProjectId === targetProjectId && state.selected === options.filePath && !state.fileLoadError) return closeFileDrawer();
       await selectFile(options.filePath, {
         reviewMode: true,
+        pushUrl: true,
         preserveViewer: state.page === "file" && Boolean(state.selected),
       });
-      if (state.page === "file" && state.selected === options.filePath) {
-        syncWorkspaceUrl({ push: true });
-        recordWorkspaceDiagnostic("ready", "project-file-in-place");
-      }
       return;
     }
     window.history.pushState(window.history.state, "", target);
@@ -11406,15 +11413,9 @@ function recordWorkspaceDiagnostic(phase = state.workspaceBootPhase, reason = st
   });
 }
 
-function abortObsoleteWorkspaceRequests() {
-  state.selectionRequest += 1;
-  state.contextRoomProposalRequest += 1;
-  state.contextEngineRequest += 1;
-  state.singleStartupEffectiveRequest += 1;
+function abortExplorerReads() {
   state.globalProjectSelectionGeneration += 1;
   state.explorerRelatedRequest += 1;
-  cancelBackgroundRefresh();
-  state.backgroundRefreshController?.abort();
   for (const key of [
     "globalProjectSettingsController",
     "globalProjectExplorerController",
@@ -11425,6 +11426,17 @@ function abortObsoleteWorkspaceRequests() {
     state[key]?.abort?.();
     state[key] = null;
   }
+}
+
+function abortObsoleteWorkspaceRequests() {
+  state.selectionRequest += 1;
+  state.fileReads?.abort();
+  state.contextRoomProposalRequest += 1;
+  state.contextEngineRequest += 1;
+  state.singleStartupEffectiveRequest += 1;
+  abortExplorerReads();
+  cancelBackgroundRefresh();
+  state.backgroundRefreshController?.abort();
   cancelContextRoomProposalOpening({ invalidateRequest: false });
 }
 
@@ -11500,8 +11512,7 @@ function handleContextRoomProjectChange({ responseProjectId = "", reason = "proj
 }
 
 function prefetchFile(path) {
-  if (!path || state.filePrefetches.has(path)) return;
-  if (IS_HOSTED_HUB) return;
+  if (!path || state.filePrefetches.has(path) || IS_HOSTED_HUB || (IS_GLOBAL_CONTEXT_ROOM && !IS_HOSTED_REVIEW)) return;
   if (IS_HOSTED_REVIEW) {
     if (!hostedReviewManifestEntry(path)) return;
     void readHostedReviewFile(path).catch(() => {});
@@ -11567,7 +11578,7 @@ function readFileForOpen(path, { force = false } = {}) {
   const entry = state.filePrefetches.get(path);
   if (!force && entry && entry.expiresAt > Date.now()) return entry.filePromise;
   if (entry) state.filePrefetches.delete(path);
-  return api("/api/file?path=" + encodeURIComponent(path));
+  return api("/api/file?path=" + encodeURIComponent(path), { signal: state.fileReads.signal, priority: "high" });
 }
 
 function readDiffForOpen(path, { force = false } = {}) {
@@ -11575,7 +11586,7 @@ function readDiffForOpen(path, { force = false } = {}) {
   if (isImageDocumentPath(path)) return Promise.resolve(null);
   const entry = state.filePrefetches.get(path);
   if (!force && entry && entry.expiresAt > Date.now()) return entry.diffPromise;
-  return readSelectedDiff(path);
+  return readSelectedDiff(path, state.fileReads.signal);
 }
 
 function settleUiRequest(promise) {
@@ -11977,6 +11988,8 @@ async function applyWorkspaceUrlState({ reason = "history", force = false } = {}
     const projectChanged = IS_GLOBAL_CONTEXT_ROOM && requestedLocationId !== state.activeProjectLocationId;
     state.explorerDocumentView = target.explorerDocumentView;
     if (projectChanged) {
+      resetProjectReads();
+      state.docqa = null;
       state.activeProjectLocationId = requestedLocationId;
       state.root = null;
       state.navigationRestoreAttempted = true;
@@ -13290,9 +13303,10 @@ function pulseAgentFocus(target) {
   window.setTimeout(() => target.classList.remove("agent-focus-pulse"), 1600);
 }
 
-async function loadAnnotationsForPath(path) {
+async function loadAnnotationsForPath(path, signal) {
   if (!path) return;
-  const data = await api("/api/agent/annotations?path=" + encodeURIComponent(path));
+  const data = await api("/api/agent/annotations?path=" + encodeURIComponent(path), signal && { signal });
+  if (signal?.aborted) return;
   state.agentAnnotations[path] = data.annotations || [];
 }
 
@@ -15185,8 +15199,6 @@ function quiesceWorkspaceBackgroundActivity() {
   state.conflictCheckTimer = null;
   window.clearTimeout(state.globalProjectSearchTimer);
   state.globalProjectSearchTimer = null;
-  window.clearTimeout(state.globalProjectSettingsPrefetchTimer);
-  state.globalProjectSettingsPrefetchTimer = null;
   window.clearTimeout(state.runtimeContextHubRefreshTimer);
   state.runtimeContextHubRefreshTimer = null;
   window.clearTimeout(state.hostedReviewRefreshTimer);
@@ -15580,6 +15592,9 @@ async function selectFile(path, options = {}) {
   if (state.dirty && !options.forceReload && !confirm("You have unsaved changes. Change file?")) return;
 
   const requestId = ++state.selectionRequest;
+  revealedTreePath = "";
+  state.fileReads?.abort();
+  state.fileReads = new AbortController();
   const fileOpenStartedAt = performance.now();
   state.htmlAnchor = isHtmlDocumentPath(path) ? options.docAnchor : "";
   const profilingBoot = document.body.classList.contains("app-booting");
@@ -15588,6 +15603,8 @@ async function selectFile(path, options = {}) {
   const preserveViewer = Boolean(options.preserveViewer && state.page === "file" && previousSelected && previousSelected !== path && el("viewer")?.children.length);
   state.selected = path;
   state.selectedProjectId = state.activeProjectLocationId || "";
+  const fileRequest = readFileForOpen(path, { force: options.forceReload });
+  if (isHtmlDocumentPath(path) && !visualDocumentStyles) void settleUiRequest(loadVisualDocumentStyles());
   state.selectedReadOnly = Boolean(state.files.find((item) => item.path === path)?.readOnly);
   state.openingFilePath = path;
   state.fileContentReadyPath = null;
@@ -15642,11 +15659,10 @@ async function selectFile(path, options = {}) {
   if (!preserveViewer) renderViewer();
   setStatus("opening...");
 
-  const fileRequest = readFileForOpen(path, { force: options.forceReload });
-  const annotationsRequest = settleUiRequest(loadAnnotationsForPath(path));
+  const annotationsRequest = settleUiRequest(loadAnnotationsForPath(path, state.fileReads.signal));
   const diffRequest = settleUiRequest(readDiffForOpen(path, { force: options.forceReload }));
   const reviewBaseRequest = options.reviewMode
-    ? settleUiRequest(readSelectedReviewBase(path))
+    ? settleUiRequest(readSelectedReviewBase(path, state.fileReads.signal))
     : Promise.resolve({ value: null, error: null });
 
   try {
@@ -15665,6 +15681,11 @@ async function selectFile(path, options = {}) {
     rememberGotoRecent(path);
     // The file is on screen: ‹ must already count it, before its Git diff arrives.
     if (options.pushHistory !== false) pushHistory(path);
+    if (options.pushUrl) {
+      closeFileDrawer();
+      syncWorkspaceUrl({ push: true });
+      recordWorkspaceDiagnostic("ready", "project-file-in-place");
+    }
     if (preserveViewer) {
       updateHeader();
       updateHistoryButtons();
@@ -15675,6 +15696,7 @@ async function selectFile(path, options = {}) {
     setStatus("open · loading Git diff...");
     void annotationsRequest.then((annotationsResult) => {
       if (annotationsResult.error || !isCurrentSelection(requestId, path)) return;
+      if (htmlInteractions?.refreshPreview(data.content, true)) return;
       const contentViewState = captureEditorViewState();
       renderViewer();
       restoreEditorViewState(contentViewState);
@@ -15702,7 +15724,7 @@ async function selectFile(path, options = {}) {
       updateHistoryButtons();
       updatePreview();
       if (profilingBoot) state.bootMilestones.beforeFileRender = Date.now() - state.bootStartedAt;
-      renderViewer();
+      if (!htmlInteractions?.refreshPreview(data.content)) renderViewer();
       if (profilingBoot) state.bootMilestones.fileRendered = Date.now() - state.bootStartedAt;
       document.body.dataset.lastFileOpenPath = path;
       document.body.dataset.lastFileOpenMs = String(Math.max(0, Math.round(performance.now() - fileOpenStartedAt)));
@@ -17325,6 +17347,7 @@ function loadContextAttention(project) {
 async function readContextAttention(project) {
   const worktree = globalProjectSelectedWorktree(project);
   if (!worktree?.id || contextHubProjectUnreadable(project, worktree)) return null;
+  const signal = state.projectReads?.signal;
   state.contextAttentionLoading = true;
   state.contextAttentionError = "";
   state.contextAttentionProjectKey = project.projectKey;
@@ -17332,18 +17355,21 @@ async function readContextAttention(project) {
   try {
     // The panel keeps "Checking…" while a registry lock is retried.
     const payload = await apiReadRetryingRegistryBusy(
-      "/api/context-hub/attention?projectId=" + encodeURIComponent(worktree.id),
-      () => state.globalExplorerProjectKey !== project.projectKey,
+      "/api/context-hub/attention?projectId=" + encodeURIComponent(worktree.id) + "&panel=1",
+      () => signal?.aborted || state.globalExplorerProjectKey !== project.projectKey, signal,
     );
-    if (!payload || state.globalExplorerProjectKey !== project.projectKey) return null;
+    if (!payload || signal?.aborted || state.globalExplorerProjectKey !== project.projectKey) return null;
     state.contextAttentionItems = (payload.items || []).filter((item) => item.kind !== "review");
     return payload;
   } catch (error) {
+    if (signal?.aborted) return null;
     state.contextAttentionError = error.message || "Could not load project attention.";
     throw error;
   } finally {
-    state.contextAttentionLoading = false;
-    renderContextRoomOtherAttention();
+    if (!signal?.aborted) {
+      state.contextAttentionLoading = false;
+      renderContextRoomOtherAttention();
+    }
   }
 }
 
@@ -18172,21 +18198,10 @@ async function loadGlobalProjectSettings(project, { force = false } = {}) {
   }
 }
 
-async function prefetchGlobalProjectSettings(project) {
-  if (!project || project.mode === "shared" || state.globalProjectSettingsPrefetching.size >= 2) return;
-  const worktree = globalProjectSelectedWorktree(project);
-  if (!worktree?.id) return;
-  const key = globalProjectExplorerCacheKey(project);
-  if (state.globalProjectSettings.has(key) || state.globalProjectSettingsPrefetching.has(key)) return;
-  state.globalProjectSettingsPrefetching.add(key);
-  try {
-    const payload = await api("/api/context-hub/project-settings?projectId=" + encodeURIComponent(worktree.id));
-    state.globalProjectSettings.set(key, payload);
-  } catch {
-    // Prefetch is opportunistic and must never affect project navigation.
-  } finally {
-    state.globalProjectSettingsPrefetching.delete(key);
-  }
+function readProjectDocs(id) {
+  return api("/api/context-hub/project-docs?projectId=" + encodeURIComponent(id), {
+    signal: state.projectReads?.signal, priority: "high",
+  }).catch((error) => ({ error: error.message }));
 }
 
 function globalSettingsReviewCounts() {
@@ -22303,7 +22318,7 @@ function refreshDocReviewBanner(refreshActions = false) {
   if (!docAwaitingReview(path) && /^(no changed lines|last_verified synced ·)/.test(el("status")?.textContent || "")) setStatus("");
   const mark = document.querySelector("[data-doc-review-banner]");
   const pending = docAwaitingReview(path);
-  const reader = el("docReader");
+  const reader = document.querySelector("#docReader, .html-preview-shell");
   if (reader && !state.selectedStartupContext) {
     if (pending && !mark) reader.insertAdjacentHTML("beforebegin", docReviewBannerMarkup(path));
     if (!pending) mark?.remove();
@@ -22873,11 +22888,12 @@ async function loadDocNavigation({ force = false } = {}) {
   navigation.loading = true;
   navigation.error = "";
   try {
-    const value = await api("/api/docs/navigation");
+    const value = await api("/api/docs/navigation", { signal: state.projectReads?.signal });
     if (request !== navigation.request) return null;
     navigation.value = value;
   } catch (error) {
     if (request !== navigation.request) return null;
+    if (error.name === "AbortError") { navigation.key = ""; return null; }
     navigation.error = error.message || "The documentation map is unavailable.";
   } finally {
     if (request === navigation.request) navigation.loading = false;
@@ -23244,8 +23260,7 @@ function wireHtmlPreviewNavigation(redraw) {
     frame.__contextRoomNavigationDocument = frameDocument;
     applyHtmlPreviewZoom();
     htmlInteractions.mount(frameDocument, [state.activeProjectLocationId || state.projectId, state.selected], redraw);
-    // The first page, annotations, linked CSS and the Git diff can each replace the frame.
-    // Follow the requested section until the reader takes over.
+    // Follow the requested section across stylesheet loads until the reader takes over.
     if (state.htmlAnchor) scrollToDocumentAnchor(state.selected, state.htmlAnchor);
     for (const type of ["pointerdown", "keydown", "wheel"]) {
       frameDocument.addEventListener(type, () => { state.htmlAnchor = ""; }, { passive: true });
@@ -25789,13 +25804,13 @@ async function readSelectedDiskFile(path = state.selected) {
   return api("/api/file?path=" + encodeURIComponent(path));
 }
 
-async function readSelectedDiff(path = state.selected) {
+async function readSelectedDiff(path = state.selected, signal) {
   if (IS_HOSTED_REVIEW) return readHostedReviewFile(path).then((file) => hostedReviewDiff(file, path));
   if (state.selectedStartupContext || state.selectedReadOnly) return { path, available: false, changed: false, additions: 0, deletions: 0, patch: "" };
-  return api("/api/file/diff?path=" + encodeURIComponent(path));
+  return api("/api/file/diff?path=" + encodeURIComponent(path), signal && { signal });
 }
 
-async function readSelectedReviewBase(path = state.selected) {
+async function readSelectedReviewBase(path = state.selected, signal) {
   if (IS_HOSTED_REVIEW) return readHostedReviewFile(path).then((file) => ({
     available: true,
     path,
@@ -25806,7 +25821,7 @@ async function readSelectedReviewBase(path = state.selected) {
   const startupReviewPath = selectedStartupContextReviewPath(path);
   if (startupReviewPath) return api("/api/file/review-base?path=" + encodeURIComponent(startupReviewPath));
   if (state.selectedStartupContext || state.selectedReadOnly) return null;
-  return api("/api/file/review-base?path=" + encodeURIComponent(path));
+  return api("/api/file/review-base?path=" + encodeURIComponent(path), signal && { signal });
 }
 
 // expectedContentHash: the version the human decided on. A newer write is refused (409).
@@ -27038,18 +27053,6 @@ el("globalProjectList")?.addEventListener("click", (event) => {
     if (!project) return;
     const worktree = globalProjectSelectedWorktree(project);
     openContextHubProject(worktree?.id || project.id, { filePath: fileButton.dataset.globalProjectFile })
-      .then(() => {
-        // The Explorer drawer (every non-desktop width) hides the document it just opened; close it once the open succeeds.
-        if (!isExplorerDesktopViewport() && !isExplorerCollapsed()) {
-          setExplorerCollapsedFromUser(true);
-          state.explorerReturnFocus = null;
-          const viewer = el("viewer");
-          if (viewer) {
-            if (!viewer.hasAttribute("tabindex")) viewer.setAttribute("tabindex", "-1");
-            window.requestAnimationFrame(() => window.setTimeout(() => viewer.focus({ preventScroll: true }), 0));
-          }
-        }
-      })
       .catch((error) => setStatus(error.message));
     return;
   }
@@ -27117,19 +27120,10 @@ el("globalProjectList")?.addEventListener("keydown", (event) => {
   next?.click();
 });
 el("globalProjectList")?.addEventListener("pointerover", (event) => {
-  const row = event.target.closest("[data-global-project-key]");
-  if (!row || state.globalExplorerMode !== "projects") return;
-  clearTimeout(state.globalProjectSettingsPrefetchTimer);
-  state.globalProjectSettingsPrefetchTimer = setTimeout(() => {
-    state.globalProjectSettingsPrefetchTimer = null;
-    if (state.workspaceRuntimeStopped || state.workspaceUnloadPending) return;
-    const project = (state.contextHub?.projects || []).find((item) => item.projectKey === row.dataset.globalProjectKey);
-    void prefetchGlobalProjectSettings(project);
-  }, 120);
-});
-el("globalProjectList")?.addEventListener("pointerout", (event) => {
-  if (event.target.closest("[data-global-project-key]") === event.relatedTarget?.closest?.("[data-global-project-key]")) return;
-  clearTimeout(state.globalProjectSettingsPrefetchTimer);
+  if (IS_LOCAL && state.globalExplorerMode === "projects" && event.target.closest("a.global-project-row")) {
+    // Preload only the interface on hover. No project is read until selected.
+    void import("/assets/ui/project-docs.mjs").catch(() => {});
+  }
 });
 el("refreshDocQa")?.addEventListener("click", () => loadFiles({ waitForBackground: true }).catch((error) => setStatus(error.message)));
 el("documentsMap")?.addEventListener("click", (event) => {
@@ -27274,6 +27268,8 @@ el("contextHubProjectPickerSearch")?.addEventListener("keydown", (event) => {
   if (state.gotoSearch.loading && !state.gotoSearch.navigated && !choice?.gotoKind && searchFold(choice?.title || "") !== searchFold(query)) {
     state.gotoSearch.pendingEnter = true;
     state.gotoSearch.pendingEnterQuery = query;
+    // Enter ends the typing pause. Never duplicate a running search or skip failure backoff.
+    if (state.gotoSearch.timer && !state.gotoSearch.attempts) scheduleGotoSearch(1);
   } else if (choices.length) activateContextHubProjectPickerIndex(state.contextHubProjectPickerIndex);
 });
 el("contextHubProjectPicker")?.addEventListener("keydown", (event) => {

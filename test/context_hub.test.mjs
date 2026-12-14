@@ -47,8 +47,10 @@ import {
 } from "../src/context_hub.mjs";
 import { createFilesystemLockWorkerOwner } from "../src/filesystem_lock.mjs";
 import {
+  backgroundWorkerGroupsForRoot,
   contextRoomWebAssetBundle,
   createMemoryServer,
+  writeGlobalContextRoomPreferences,
   contextHubRepositoryId,
   contextHubUiState,
   refreshContextHubSnapshot,
@@ -5172,6 +5174,55 @@ exec '${realGit}' "$@"
   }
 });
 
+test("the Hub shares one docs reader, keeps identical paths isolated and checks shortcuts without a folder walk", async (t) => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "context-hub-open-")));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  withHubHome(t, path.join(base, "hub"));
+  withSharedHome(t, path.join(base, "shared"));
+  const root = contextHubHostRoot();
+  fs.mkdirSync(root, { recursive: true });
+  initializeContextRoomProject(root, { title: "Context Room Hub", allowedPaths: [], watchAllow: [] });
+  const a = registerContextHubProject(makeProject(base, "Field notes"));
+  const b = registerContextHubProject(makeProject(base, "Old trial"));
+  const globalPreferencesPath = path.join(base, "appearance.json");
+  const room = createMemoryServer({ root, registerInHub: false, globalPreferencesPath });
+  await new Promise((resolve) => room.server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    await new Promise((resolve) => room.server.close(resolve));
+    await room.waitForShutdown();
+  });
+  const origin = `http://127.0.0.1:${room.server.address().port}/api/context-hub`;
+  const docs = (id) => fetch(origin + "/project-docs?" + new URLSearchParams({ projectId: id }));
+  const title = async (id) => (await (await docs(id)).json()).files.find((file) => file.path === "docs/README.md")?.title;
+  assert.ok(backgroundWorkerGroupsForRoot(root).includes("docs"));
+  assert.deepEqual(await Promise.all([title(a.id), title(b.id)]), ["Field notes", "Old trial"]);
+  fs.writeFileSync(path.join(a.root, "docs/README.md"), "# Rewritten\n");
+  assert.equal(await title(a.id), "Rewritten");
+  assert.equal(await title(b.id), "Old trial");
+  for (const project of [a, b]) assert.ok(!backgroundWorkerGroupsForRoot(project.root).includes("docs"));
+
+  const listed = async (file) => {
+    const response = await fetch(origin + "/project-explorer?" + new URLSearchParams({ projectId: a.id, file }));
+    assert.equal(response.status, 200);
+    return (await response.json()).listed;
+  };
+  fs.mkdirSync(path.join(a.root, "docs/archive/.draft"), { recursive: true });
+  fs.writeFileSync(path.join(a.root, "docs/archive/.draft/plan.md"), "# Draft");
+  fs.symlinkSync(path.join(b.root, "docs"), path.join(a.root, "docs/link"), "dir");
+  fs.symlinkSync(path.join(b.root, "docs/README.md"), path.join(a.root, "docs/alias.md"));
+  assert.equal(await listed("docs/README.md"), true);
+  assert.equal(await listed("docs/archive/.draft/plan.md"), true);
+  writeGlobalContextRoomPreferences({ appearance: { showHiddenFiles: false } }, globalPreferencesPath);
+  for (const file of ["docs/archive/.draft/plan.md", "docs/link/README.md", "docs/alias.md", "docs/absent.md",
+    "docs/archive", "../Old trial/docs/README.md", ".context-room/config.json", "/docs/README.md"]) {
+    assert.equal(await listed(file), false, file);
+  }
+  fs.renameSync(a.root, a.root + "-old");
+  fs.mkdirSync(a.root);
+  assert.equal((await docs(a.id)).status, 409);
+  assert.equal(await title(b.id), "Old trial");
+});
+
 test("the Sillage page reads do not hold the Hub: « What agents load » and the project checks share one inventory run off the loop; « All docs » reads in a worker (T-c1 L11)", async (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-hub-l11-"));
   withHubHome(t, path.join(base, "hub"));
@@ -5218,7 +5269,8 @@ exec '${realGit}' "$@"
   t.after(() => { process.env.PATH = previousPath; });
 
   const started = Date.now();
-  const agents = fetch(`${origin}/api/context-hub/project-agents?${query}`);
+  const docqa = fetch(origin + "/api/docqa", { headers: { "x-context-room-target-project": target.id } });
+  const agents = fetch(origin + "/api/context-hub/project-agents?" + query);
   const inspection = fetch(`${origin}/api/context-hub/project-inspection?${query}`);
   while (!fs.existsSync(statusLog) && Date.now() - started < 10_000) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.ok(fs.existsSync(statusLog), "the agents run reads git status");
@@ -5226,7 +5278,13 @@ exec '${realGit}' "$@"
   const health = await fetch(`${origin}/api/health`);
   const healthMs = Date.now() - healthStarted;
   assert.equal(health.status, 200);
-  const [agentsAnswer, inspectionAnswer] = await Promise.all([agents, inspection]);
+  // The secondary attention panel consumes the same project's report, without
+  // launching another scan for the reviews already shown by the page.
+  const panel = fetch(origin + "/api/context-hub/attention?panel=1&" + query);
+  const [agentsAnswer, inspectionAnswer, docqaAnswer, panelAnswer] = await Promise.all([agents, inspection, docqa, panel]);
+  assert.equal(docqaAnswer.status, 200);
+  assert.equal(panelAnswer.status, 200);
+  assert.ok((await panelAnswer.json()).items.every((item) => item.kind !== "review"));
   assert.ok(healthMs < 1_500, `/api/health answered in ${healthMs} ms while the agents run waited for Git`);
   assert.equal(agentsAnswer.status, 200);
   assert.equal(inspectionAnswer.status, 200);
@@ -5234,7 +5292,7 @@ exec '${realGit}' "$@"
   const inspectionBody = await inspectionAnswer.json();
   assert.ok(agentsBody.levels?.length, "« What agents load » has its levels");
   assert.ok(inspectionBody.effectiveContext, inspectionBody.effectiveContextError || "the project checks have the effective context");
-  // Both routes waited for one shared run: one whole-project status of the target.
+  // One whole-project status of the target for all four reads.
   const wholeRuns = fs.readFileSync(statusLog, "utf8").split("\n").filter((line) => line && !line.includes(" -- "));
   assert.equal(wholeRuns.length, 1, wholeRuns.join("\n"));
 });

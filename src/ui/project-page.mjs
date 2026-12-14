@@ -243,48 +243,37 @@ export function createProjectPage() {
     return run;
   }
 
-  // Wait for an in-flight listing.
-  async function listing(project, directory) {
-    for (let tries = 0; tries < 50; tries += 1) {
-      const details = await loadGlobalProjectExplorerPage(project, { directory });
-      if (details || !state.globalProjectExplorerLoading.has(globalProjectExplorerPageKey(project, { directory, query: '' }))) return details;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    return null;
-  }
-
-  // A path is asked for only once its parent listing shows it: a gone path never costs a 404.
-  async function listedInProject(project, path, type) {
-    const parts = path.split('/');
-    for (let index = 0; index < parts.length; index += 1) {
-      const child = parts.slice(0, index + 1).join('/');
-      const directory = parts.slice(0, index).join('/');
-      const wanted = index === parts.length - 1 ? type : 'directory';
-      const has = (page) => (page?.entries || []).some((entry) => entry.type === wanted && entry.path === child);
-      // Lot V: a folder lists 250 entries a page; the path may sit on a later page.
-      let details = await listing(project, directory);
-      for (let more = 0; details?.nextCursor != null && !has(details) && more < 20; more += 1) {
-        details = await loadGlobalProjectExplorerPage(project, { directory, cursor: details.nextCursor, force: true });
+  // The reader is already visible. Locate its row even on a later page,
+  // stopping as soon as the user moves to another document or project.
+  async function revealPath(project, path, file = false) {
+    const generation = state.globalProjectSelectionGeneration;
+    const selection = state.selectionRequest;
+    const stale = () => generation !== state.globalProjectSelectionGeneration || selection !== state.selectionRequest
+      || (file && (state.globalProjectSearch || state.explorerDocumentView === 'related'));
+    let directory = '';
+    for (const part of path.split('/')) {
+      const child = directory ? directory + '/' + part : part;
+      const last = file && child === path;
+      const has = (page) => page?.entries?.some((entry) => entry.path === child && entry.type === (last ? 'file' : 'directory'));
+      let page = await loadGlobalProjectExplorerPage(project, { directory, quiet: true });
+      for (let more = 0; !stale() && page?.nextCursor != null && !has(page) && more < 20; more += 1) {
+        page = await loadGlobalProjectExplorerPage(project, { directory, quiet: true, force: true, cursor: page.nextCursor });
       }
-      if (!has(details)) return false;
+      if (stale()) return;
+      if (!has(page)) {
+        if (!file) setStatus(path + ' is not in this project any more');
+        return;
+      }
+      if (last) return true;
+      state.globalProjectExpandedFolders.add(globalProjectExpandedFolderKey(project, child));
+      directory = child;
     }
-    return true;
+    await loadGlobalProjectExplorerPage(project, { directory });
+    return !stale();
   }
 
   async function revealFolder(project, folder) {
-    const parts = folder.split('/');
-    for (let index = 0; index < parts.length; index += 1) {
-      const parent = parts.slice(0, index).join('/');
-      const child = parts.slice(0, index + 1).join('/');
-      const details = await listing(project, parent);
-      // Only a folder seen in its parent's listing is asked for: a gone folder never costs a 404.
-      if (!(details?.entries || []).some((entry) => entry.type === 'directory' && entry.path === child)) {
-        setStatus(folder + ' is not in this project any more');
-        return;
-      }
-      state.globalProjectExpandedFolders.add(globalProjectExpandedFolderKey(project, child));
-    }
-    await loadGlobalProjectExplorerPage(project, { directory: folder });
+    if (!await revealPath(project, folder)) return;
     showTree();
     window.requestAnimationFrame(() => {
       const row = [...document.querySelectorAll('#globalProjectList [data-global-project-folder]')].find((node) => node.dataset.globalProjectFolder === folder);
@@ -302,14 +291,15 @@ export function createProjectPage() {
   function openFile(project, filePath) {
     const request = ++opening;
     const worktree = globalProjectSelectedWorktree(project);
-    listedInProject(project, filePath, 'file').then((found) => {
+    const params = new URLSearchParams({ projectId: worktree?.id || project.id, file: filePath });
+    api('/api/context-hub/project-explorer?' + params, { signal: state.projectReads?.signal, priority: 'high' }).then(({ listed }) => {
       const now = currentProject();
       if (request !== opening || head.closest('[hidden]') || now?.projectKey !== project.projectKey
         || globalProjectSelectedWorktree(now)?.id !== worktree?.id) return;
-      if (!found) return setStatus(filePath + (/(^|\/)\./.test(filePath) ? ' is not in the tree: hidden files may be off in Settings' : ' is not in this project any more'));
+      if (!listed) return setStatus(filePath + (/(^|\/)\./.test(filePath) ? ' is not in the tree: hidden files may be off in Settings' : ' is not in this project any more'));
       if (!isExplorerDesktopViewport()) setExplorerCollapsedFromUser(true);
       return openContextHubProject(worktree?.id || project.id, { filePath });
-    }).catch((error) => setStatus(error.message));
+    }).catch((error) => { if (request === opening && error.name !== 'AbortError') setStatus(error.message); });
   }
 
   function toggleRecent(project) {
@@ -618,7 +608,7 @@ export function createProjectPage() {
   el('contextHealthPanel')?.querySelector('h2')?.after(close);
 
   return {
-    sync,
+    sync, revealPath,
     /** Pins a file or a folder of the tree (⋯ › Pin to project page). */
     async pin(project, target) {
       // A pin never replaces shortcuts that were not read: it reads them again first.

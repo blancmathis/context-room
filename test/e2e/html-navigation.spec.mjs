@@ -31,8 +31,16 @@ test('accepted HTML runs on demand in an isolated view and rechecks the version 
     await expect(demo.locator('#checks')).toHaveText('isolated offline');
     await demo.getByRole('button').click();
     await expect(demo.locator('output')).toHaveText('200');
-    // A report arriving after the reader must preserve the sandbox and its state.
-    await page.evaluate(() => renderAfterBackgroundReportPayload());
+    // A late report can change the provisional mark. Reconcile it without
+    // destroying either the reader or the running, isolated view.
+    const reconciled = await page.evaluate(() => {
+      const mark = document.querySelector('[data-doc-review-banner]');
+      if (mark) mark.remove();
+      else document.querySelector('.html-preview-shell').insertAdjacentHTML('beforebegin', docReviewBannerMarkup(state.selected));
+      renderAfterBackgroundReportPayload();
+      return Boolean(document.querySelector('[data-doc-review-banner]')) === docAwaitingReview(state.selected);
+    });
+    expect(reconciled).toBe(true);
     await expect(dialog).toBeVisible();
     await expect(demo.locator('output')).toHaveText('200');
     await expect(preview.locator('output')).toHaveText('100');
@@ -42,9 +50,18 @@ test('accepted HTML runs on demand in an isolated view and rechecks the version 
     await expect(dialog).toHaveCount(0);
     await run.click();
     await expect(demo.locator('#checks')).toHaveText('isolated offline');
-    fs.writeFileSync(path.join(f.root, file), source.replace('+ 100', '+ 999'));
+    // Change the file as Restart checks it. An earlier write can let the
+    // filesystem watcher close the dialog before the click reaches the app.
+    let rechecked = false;
+    await page.route(url => url.pathname === '/api/file' && url.searchParams.get('interactive') === '1'
+      && url.searchParams.get('path') === file, async route => {
+      fs.writeFileSync(path.join(f.root, file), source.replace('+ 100', '+ 999'));
+      rechecked = true;
+      await route.continue();
+    }, { times: 1 });
     await dialog.getByRole('button', { name: 'Restart' }).click();
     await expect(dialog).toHaveCount(0);
+    expect(rechecked).toBe(true);
     await expect(run).toHaveCount(0);
   } finally {
     try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); }
@@ -57,6 +74,9 @@ test('HTML relative file links navigate through Context Room while executable li
   fs.writeFileSync(path.join(project.root, 'docs/link-probe.html'), '<!doctype html><html><body><a href="README.md">Open sibling document</a><a href="javascript:alert(1)">Unsafe link</a><script>parent.__unsafeHtmlExecuted=true</script></body></html>');
   await page.goto(`${data.origin}/?hub=1&project=${encodeURIComponent(project.id)}&view=file&file=docs%2Flink-probe.html`);
   const preview = page.frameLocator('iframe.html-preview-frame');
+  // This untracked page opens in review. Exercise the final frame's policy
+  // after Git has turned the initial preview into the page comparison.
+  await page.waitForFunction(() => state.selected === 'docs/link-probe.html' && !state.openingFilePath);
   await expect(preview.getByRole('link', { name: 'Open sibling document' })).toBeVisible();
   await expect(preview.locator('a', { hasText: 'Unsafe link' })).not.toHaveAttribute('href', /./);
   expect(await page.evaluate(() => Boolean(globalThis.__unsafeHtmlExecuted))).toBe(false);

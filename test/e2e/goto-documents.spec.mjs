@@ -125,6 +125,24 @@ test("Go to keeps the input at the same place while results change, and counts o
   expect(start).toBeLessThan(200);
 });
 
+test("Go to sends the final query on Enter without waiting for typing to stop", async ({ page }) => {
+  const search = await openGoto(page);
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1_000));
+  const requests = [];
+  await page.route(/document-search\\?.*query=runbook/, async (route) => {
+    requests.push(new URL(route.request().url()).searchParams.get("query"));
+    await route.continue();
+  });
+  await search.fill("runbook");
+  await search.press("Enter");
+  await page.clock.runFor(1);
+  await expect.poll(() => requests).toEqual(["runbook"]);
+  await page.clock.resume();
+  await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe("docs/runbook.md");
+  expect(requests).toEqual(["runbook"]);
+});
+
 test("Go to does not open a result when Enter was pressed for an earlier query", async ({ page }) => {
   const search = await openGoto(page);
   let release;

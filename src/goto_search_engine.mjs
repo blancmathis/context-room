@@ -19,10 +19,10 @@ export function foldSearchText(value = "") {
   return String(value).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
-function insideRoot(root, absolutePath) {
+function insideRoot(root, absolutePath, canonicalRoot) {
   try {
     const real = fs.realpathSync(absolutePath);
-    const realRoot = fs.realpathSync(root);
+    const realRoot = canonicalRoot || fs.realpathSync(root);
     return real === realRoot || real.startsWith(realRoot + path.sep) ? real : "";
   } catch { return ""; }
 }
@@ -71,10 +71,10 @@ export function createGotoEngine({ listFiles, resolveFile, ...overrides }) {
   }
 
   // Reads one file through the access check. Returns null when the file must not be served.
-  function readEntry(root, rel, meta, budgetLeft) {
+  function readEntry(root, rel, meta, budgetLeft, canonicalRoot) {
     const abs = resolveFile(root, rel);
     if (!abs) return null;
-    const real = insideRoot(root, abs);
+    const real = insideRoot(root, abs, canonicalRoot);
     if (!real) return null;
     let text = "";
     let read = false;
@@ -94,6 +94,8 @@ export function createGotoEngine({ listFiles, resolveFile, ...overrides }) {
     const previous = index.builtAt ? { entries: index.entries } : null;
     progress();
     const files = listFiles(root);
+    // Share only the root during this build. verify() always resolves both paths afresh.
+    const canonicalRoot = files.length ? fs.realpathSync(root) : "";
     progress();
     const entries = new Map();
     // Make room first: drop the least recently used other projects until this one fits (or none is left to drop).
@@ -118,7 +120,7 @@ export function createGotoEngine({ listFiles, resolveFile, ...overrides }) {
         }
         entries.set(rel, prior); bytes += prior.fold.length; continue;
       }
-      const entry = readEntry(root, rel, file, limits.maxTotalBytes - others - bytes);
+      const entry = readEntry(root, rel, file, limits.maxTotalBytes - others - bytes, canonicalRoot);
       if (!entry) continue;
       if (!entry.read && file.bytes <= limits.maxFileBytes) skipped = true;
       entries.set(rel, entry);

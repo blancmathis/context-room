@@ -1,6 +1,30 @@
 // Runs in the reader, never in the document. Attribute values name tags or IDs in this frame only.
-/* global searchFold, setStatus */
+/* global searchFold, setStatus, state, IS_HOSTED_CONTEXT_ROOM, activeFileConflict, activeExternalChange, isHtmlDocumentPath,
+   renderAgentAnnotations, wireAgentAnnotationButtons, refreshDocReviewBanner, updateActionBanner */
+
+// The preview starts alongside the file, ahead of Git. Updating the panel with
+// innerHTML later would reload the frame, losing scroll, filters and running demos.
+export function refreshPreview(content, annotations = false) {
+  if (!isHtmlDocumentPath(state.selected) || state.saved !== content || state.mode !== "view"
+    || IS_HOSTED_CONTEXT_ROOM || state.selectedReadOnly || activeFileConflict()) return false;
+  const preview = document.querySelector(".file-panel > :is(.html-preview-shell, [data-html-review])");
+  if (!preview) return false;
+  if (annotations) {
+    const panel = preview.parentElement;
+    panel.querySelector(".agent-annotations")?.remove();
+    preview.insertAdjacentHTML("beforebegin", renderAgentAnnotations(state.selected));
+    wireAgentAnnotationButtons(panel);
+  } else {
+    // A real comparison needs its own controls, including for a new page.
+    if (activeExternalChange() || !state.diffCollapsed) return false;
+    refreshDocReviewBanner(true);
+    updateActionBanner();
+  }
+  return true;
+}
+
 const revealers = new WeakMap();
+const readingLists = new WeakMap();
 
 export function reveal(target) {
   for (let node = target; node; node = node.parentElement) {
@@ -9,7 +33,7 @@ export function reveal(target) {
   }
 }
 
-function wireList(root, redraw) {
+function wireList(root, redraw, saved) {
   const own = (selector) => [...root.querySelectorAll(selector)].filter((el) => (el.closest("[data-cr-list]") || el.ownerDocument) === root);
   const search = own('input[data-cr-search]')[0];
   const filters = own("button[data-cr-filter]");
@@ -18,8 +42,12 @@ function wireList(root, redraw) {
     el, text: searchFold(el.textContent), tags: new Set(searchFold(el.dataset.crItem).split(/\s+/)),
   }));
   const empty = own("[data-cr-empty]")[0];
-  const active = new Set();
+  const rememberQuery = search && ["text", "search"].includes(search.type);
+  if (rememberQuery && saved.query != null) search.value = saved.query;
+  const active = new Set(filters.filter((_, i) => saved.pressed?.[i]));
   function update() {
+    if (rememberQuery) saved.query = search.value;
+    saved.pressed = filters.map((button) => active.has(button));
     const query = searchFold(search?.value).trim();
     const tags = [...active].map((button) => searchFold(button.dataset.crFilter));
     for (const button of filters) button.setAttribute("aria-pressed", String(active.has(button)));
@@ -121,7 +149,16 @@ export function mount(doc, page, redraw = () => {}) {
       border-color: var(--cr-accent); background: var(--cr-surface-strong); box-shadow: inset 0 -3px var(--cr-accent); font-weight: bold
     }`;
   doc.head.append(style);
-  for (const root of [doc, ...doc.querySelectorAll("[data-cr-list]")]) wireList(root, redraw);
+  // The comparison can replace this frame while someone is filtering it.
+  // Only restore filters for this file opening and this exact version.
+  const read = state.fileReads;
+  const hash = activeExternalChange()?.diskHash || state.savedHash;
+  let lists = readingLists.get(read);
+  if (!lists || lists.hash !== hash || !hash) {
+    lists = { hash, values: [] };
+    if (read && hash) readingLists.set(read, lists);
+  }
+  [doc, ...doc.querySelectorAll("[data-cr-list]")].forEach((root, i) => wireList(root, redraw, lists.values[i] ||= {}));
   doc.querySelectorAll("[data-cr-tabs]").forEach((list, i) => wireTabs(list, JSON.stringify([...page, list.id || i]), redraw));
   for (const button of doc.querySelectorAll("button[data-cr-copy]")) button.addEventListener("click", copyCode);
 }

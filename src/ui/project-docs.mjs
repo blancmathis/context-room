@@ -1,6 +1,6 @@
 // All docs, loaded with the project page.
 
-/* global state, escapeHtml, api, globalProjectSelectedWorktree, contextRoomReviewsForExplorerPath, deferExplorerRender */
+/* global state, escapeHtml, readProjectDocs, globalProjectSelectedWorktree, contextRoomReviewsForExplorerPath, deferExplorerRender */
 
 import { mountDocList } from './project-doc-list.mjs';
 
@@ -84,10 +84,12 @@ export function createProjectDocs(box, open, changed) {
   let reads = 0;
   let away = false;
 
+  const day = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short' });
+  const full = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short', year: 'numeric' });
   const when = (value) => {
     if (!value) return '';
     const date = new Date(value);
-    return date.toLocaleDateString([], date.getFullYear() === new Date().getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+    return Number.isNaN(+date) ? '' : (date.getFullYear() === new Date().getFullYear() ? day : full).format(date);
   };
   const row = (doc, review, folder, label = escapeHtml) => {
     const name = nameOf(doc.path);
@@ -130,7 +132,7 @@ export function createProjectDocs(box, open, changed) {
     const warning = data.error ? '<p class="pd-empty" role="status">' + (data.files ? 'Showing the last list. ' : '')
       + escapeHtml(data.error) + ' <button type="button" class="pd-more" data-pd-retry>Retry</button></p>' : '';
     if (!data.files) return void (list.innerHTML = warning);
-    const { docs, others } = splitDocs(data.files);
+    const { docs, others } = data;
     const off = docs.filter((doc) => doc.watched === false).length;
     heading.textContent = 'All docs · ' + docs.length + (off ? ' · ' + off + ' not watched' : '');
     const query = input.value.trim();
@@ -172,8 +174,10 @@ export function createProjectDocs(box, open, changed) {
   let current = null;
   const panel = {
     count(folder) {
-      const files = cache.get(id)?.files;
-      return files ? splitDocs(files).docs.filter((doc) => doc.path.startsWith(folder + '/')).length : null;
+      const data = cache.get(id);
+      if (!data?.docs) return null;
+      if (!data.counts.has(folder)) data.counts.set(folder, data.docs.filter((doc) => doc.path.startsWith(folder + '/')).length);
+      return data.counts.get(folder);
     },
     show(project) {
       const worktree = project && globalProjectSelectedWorktree(project);
@@ -181,11 +185,13 @@ export function createProjectDocs(box, open, changed) {
       box.hidden = !next;
       current = project;
       if (!next) return void (id = '');
+      // Jumping directly to a file (Go to, Back) needs no walk of the hidden project page.
+      if (box.closest('[hidden]')) { away = true; return; }
       const reviews = contextRoomReviewsForExplorerPath(next, '').filter((item) => item.type === 'local');
       pending = new Set(reviews.map((item) => item.localFile));
       const version = JSON.stringify(reviews.map((item) => item.revisionToken || item.localFile));
-      const back = away && box.offsetParent;
-      away = !box.offsetParent;
+      const back = away;
+      away = false;
       if (next !== id) {
         input.value = '';
         more.clear();
@@ -195,12 +201,19 @@ export function createProjectDocs(box, open, changed) {
         revision = version;
         id = next;
         const read = reads += 1;
-        api('/api/context-hub/project-docs?projectId=' + encodeURIComponent(next))
-          .catch((error) => ({ error: error.message }))
+        const signal = state.projectReads?.signal;
+        const early = state.projectDocsRequest;
+        state.projectDocsRequest = null;
+        (early?.id === next ? early.result : readProjectDocs(next))
           .then((data) => {
-            if (read !== reads || id !== next) return;
+            if (read !== reads || id !== next || signal?.aborted) return;
+            const last = cache.get(next);
+            // A fresh read on return need not replace a list the user is already navigating.
+            if (data.files && last?.files && !last.error && JSON.stringify(last.files) === JSON.stringify(data.files)) return;
             const retrying = list.querySelector('[data-pd-retry][aria-disabled]') === document.activeElement;
-            cache.set(next, { ...data, read, files: data.files || cache.get(next)?.files });
+            cache.set(next, data.files
+              ? { ...data, read, ...splitDocs(data.files), counts: new Map() }
+              : { ...last, ...data, read });
             draw(current);
             if (retrying) (list.querySelector('[data-pd-retry]') || input).focus();
             changed?.();

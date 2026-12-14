@@ -8,7 +8,7 @@ import test from "node:test";
 import { registerContextHubProject } from "../src/context_hub.mjs";
 import { createMemoryServer, initializeContextRoomProject } from "../src/context_room.mjs";
 import { createGotoEngine } from "../src/goto_search_engine.mjs";
-import { gotoSearchProjects, gotoSearchStatsForTests, gotoWorkerSpawnsForTests, resetGotoSearchIndexForTests, searchGoto, setGotoTimingsForTests, setGotoWorkerUrlForTests, stopGotoSearchWorkerForTests } from "../src/goto_search.mjs";
+import { gotoSearchProjects, gotoSearchStatsForTests, gotoWorkerSpawnsForTests, prepareGotoSearch, resetGotoSearchIndexForTests, searchGoto, setGotoTimingsForTests, setGotoWorkerUrlForTests, stopGotoSearchWorkerForTests } from "../src/goto_search.mjs";
 
 function makeProject(base, name, files) {
   const root = path.join(base, name);
@@ -21,6 +21,21 @@ function makeProject(base, name, files) {
   initializeContextRoomProject(root, { allowedPaths: ["AGENTS.md", "docs/"], watchAllow: ["docs/"] });
   return registerContextHubProject(root);
 }
+
+test("Go to starts a single idle worker without indexing a project or inheriting stdin-only flags", async (t) => {
+  await stopGotoSearchWorkerForTests();
+  t.after(() => stopGotoSearchWorkerForTests());
+  const original = process.execArgv;
+  try {
+    process.execArgv = [...original, "--input-type=module"];
+    prepareGotoSearch();
+    prepareGotoSearch();
+    assert.equal(gotoWorkerSpawnsForTests(), 1);
+    const stats = await gotoSearchStatsForTests();
+    assert.equal(stats.projects, 0);
+    assert.equal(stats.bytes, 0);
+  } finally { process.execArgv = original; }
+});
 
 test("Go to search finds file names and file text across projects, folds accents and case, and respects the limit", async (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-room-goto-"));

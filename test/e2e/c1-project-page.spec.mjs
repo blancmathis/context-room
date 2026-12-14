@@ -296,6 +296,73 @@ test("@daily the Explorer count takes one press to reach reviews even when docs 
   } finally { await hub.close(); }
 });
 
+test("@daily a deep document and its URL are ready while the project update, tree and Git are still pending", async ({ page }) => {
+  const hub = await lotHub();
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  try {
+    const file = "docs/team/archive/notes/brief.md";
+    fs.mkdirSync(path.dirname(path.join(hub.notes.folder, file)), { recursive: true });
+    fs.writeFileSync(path.join(hub.notes.folder, file), "# A very deep brief");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(hub.origin + "/?hub=1&view=hub&explorer=expanded");
+    const waiting = new Set();
+    const folders = [];
+    await page.route((url) => ["/api/context-hub/project", "/api/context-hub/project-explorer",
+      "/api/file/diff", "/api/file/review-base"].includes(url.pathname), async (route) => {
+      const url = new URL(route.request().url());
+      if (url.searchParams.has("file")) return route.continue();
+      if (url.pathname.endsWith("/project-explorer")) folders.push(url.searchParams.get("path"));
+      waiting.add(url.pathname.split("/").pop());
+      await held;
+      await route.continue();
+    });
+    await page.locator("a.global-project-row", { hasText: "Field Notes" }).first().click();
+    await page.locator('[data-pd-open="' + file + '"]').click();
+    await expect(page.locator("#docReader")).toContainText("A very deep brief");
+    await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe(file);
+    await expect.poll(() => [...waiting].sort()).toEqual(["diff", "project", "project-explorer", "review-base"]);
+    expect(folders).toEqual([null]);
+    await page.locator("[data-crumb-project]").click();
+    await expect(page.locator('[data-pd-open="' + file + '"]')).toBeFocused();
+    expect(await page.evaluate(() => state.fileReads.signal.aborted)).toBe(true);
+    release();
+    await expect.poll(() => page.evaluate(() => state.contextHubBusy)).toBe(false);
+    await expect(page.locator("#projectPageHead h2")).toHaveText("Field Notes");
+    expect(new URL(page.url()).searchParams.has("file")).toBe(false);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+    await hub.close();
+  }
+});
+
+test("@daily switching in Explorer and using history reads the right project even for identical paths", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    fs.writeFileSync(path.join(hub.trial.folder, "docs/guide.md"), "# The trial guide");
+    await openNotes(page, hub);
+    const open = async (text) => {
+      const folder = page.locator('[data-global-project-folder="docs"]');
+      if (await folder.getAttribute("aria-expanded") !== "true") await folder.click();
+      await page.locator('[data-global-project-file="docs/guide.md"]').click();
+      await expect(page.locator("#viewer:visible")).toContainText(text);
+    };
+    await open("How the team works");
+    await page.locator('[data-global-explorer-mode="projects"]').click();
+    await page.locator("a.global-project-row", { hasText: "Old Trial" }).first().click();
+    await expect(page.locator("#projectPageHead h2")).toHaveText("Old Trial");
+    await expect(page.locator("#viewer")).toBeHidden();
+    await open("The trial guide");
+    await page.locator("#back").click();
+    await expect(page.locator("#viewer:visible")).toContainText("How the team works");
+    await expect(page.locator("#globalExplorerScope strong")).toHaveText("Field Notes");
+    await page.locator("#forward").click();
+    await expect(page.locator("#viewer:visible")).toContainText("The trial guide");
+    await expect(page.locator("#globalExplorerScope strong")).toHaveText("Old Trial");
+  } finally { await hub.close(); }
+});
+
 test("@daily a desktop project keeps the filter in view, distinguishes namesakes and navigates by keyboard", async ({ page }) => {
   const hub = await lotHub();
   try {
