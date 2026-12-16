@@ -1,131 +1,146 @@
-# Quality: gates, tests, blind reader
+# Quality: gates, tests, readers, upkeep
 
 ## Gates
 
-All six must pass before `changes submit`.
+G1 to G7 and G9 pass before `changes submit`. G8 runs once per new set and once per new area.
 
 | Gate | Pass when |
 |---|---|
-| G1. Checker | `check-set.mjs` reports 0 errors, and you have read each warning. |
-| G2. Complete when static | With every `<details>` closed, scripts off and no hover, each page still answers its question. |
-| G3. One truth | No exact list, limit or contract is copied from an owner. Illustrative values carry "Example:". |
+| G1. Checker | `check-set.mjs --write-nav` then `check-set.mjs` report 0 errors, and you read each warning. |
+| G2. Complete when static | With every `<details>` closed, scripts off and no hover, each page answers its question. |
+| G3. One truth | Every exact row sits in a page that declares `canonical_for`, or has a Source cell. Every other mention of a value names its ID. Illustrative values carry "Example:". |
 | G4. Facts | Each fact comes from an owner, the code or a test that you read. The rest carries "Not verified". |
-| G5. Blind reader | The blind reader test below passes. |
-| G6. Render | `render-set.mjs` made the images at 1280 px, 480 px, in grey levels and in the dark theme, and you looked at each image. Exit 2 means "not rendered": say so at delivery, never "passed". |
+| G5. Agent reader | The agent reader test below passes. |
+| G6. Render | `render-set.mjs` made the images and you looked at them. In short shows on the first 480-px screen. Exit 2 means "not rendered": say so, never "passed". |
+| G7. Navigation | The checker is clean on paths, hubs, Find, IDs, addresses and the frame. Each page is 2 clicks from home at most. |
+| G8. Human round | The human trial below, Mathis at least. |
+| G9. Fact audit | Another agent with code access checks every exact row (rules, transitions, fields, thresholds, case values) against its Source. |
+
+**G9 in detail.** The auditor reports per area: rows checked, wrong, not verifiable. Fix wrong rows. Give unverifiable rows "Not verified". The delivery lists the 10 riskiest rows (money, rights, deletion, rows with no test) for Mathis to spot-check. G4 stays the writer's own check.
 
 ## Page tests
 
 Answer yes or no. Repair each no.
 
-1. **10 seconds.** Do the title, the question and "In short" alone give a true and useful model?
-2. **One question.** Does everything on the page serve the question under the title?
-3. **Example first.** Does a real case with names and values come before the rule?
-4. **Visuals.** Does each visual have its question before and one Rule note after? Is it inside its limit (flow: 5 nodes; track and steps: 6; fork: 3 branches; guide diagram: 12 nodes)? Does each arrow have a verb? Is there one level of zoom?
-5. **Terms.** Is each new term defined at first use and linked, interface words, commands and code names included? Is there no synonym?
-6. **Wrong idea.** Does the page name at least one likely wrong idea and correct it with a reason?
-7. **Prediction.** Do the checks ask to predict a new case, not to recite?
-8. **Headings.** Do the headings alone give the outline of the answer?
-9. **Way on.** Do the stepper or the breadcrumb, the link cards and the pager lead somewhere true? Does each card title ask a question of the reader?
-10. **Sources and gestures.** Can the human name, from the page, the document and the section to change? Does each thing the page tells them to do have its screen label or its complete command?
-11. **Budgets.** Is the main content inside the word budget of its page type ([writing.md](writing.md))? Are visuals, new terms and time inside the limits? Did no fact disappear for the count?
-12. **Events.** On a concept or mechanism page: does the page say what happens for each thing that can be done to its object (create, change, delete, leave waiting)?
-13. **Arrows.** Read each arrow aloud, "source, verb, target". Is each sentence true? Do the numbers in the diagram match the steps next to it?
-14. **Channels.** Does each hue say who acts (`you`, `agent`, `system`) and nothing else? Does each mark sit on the fact that has this state? Is no value in effect marked ✕?
-15. **One value.** Does the page follow one quantity? Do the bands and `.set-val` show it only where it appears and where it changes?
-16. **Text only.** Remove the tags and read. Are the actors, the numbers, the marks, the values and "Rule" still there, in reading order?
-17. **No empty block.** Is each block there because it says something true? A status row that says "nothing" is removed.
+1. **10 seconds.** Do the title, the question and In short alone give a true, useful model?
+2. **One question.** Does everything on the page serve the question?
+3. **Case first.** Does a real case with names and values come before the rule? Is it the project case or a zoom on one of its steps?
+4. **Visuals.** Does each visual have a question before and one Rule after? One zoom level? A verb on each arrow?
+5. **Terms.** Is each new term defined at first use and linked? No synonym?
+6. **Wrong idea.** If the page has a myth block, is it an error seen or a pair named in the outline?
+7. **Prediction.** Do the checks ask to predict a new case? Does each answer link to its section?
+8. **Exact layer.** Are "Only when", "Not when" and thresholds visible with `<details>` closed?
+9. **Headings.** Do the headings alone give the outline? Does no heading hold a value?
+10. **Change this.** Can the human name, from the page, the owner#section to change, and copy one request in the grammar?
+11. **Rows.** Does each rule have a Why and a Source? Is each cell a full fact with its key?
+12. **Events.** For a concept, mechanism or component: what happens when the object is created, changed, deleted and left waiting?
+13. **Arrows.** Read each arrow aloud: "source, verb, target". Is each sentence true?
+14. **Channels.** Does each hue say a kind of actor, and nothing else? Is each mark on the fact that has the state? Are domain states neutral labels?
+15. **One value.** Does the page follow one quantity, shown only where it appears and changes?
+16. **Text only.** Remove the tags and read. Are actors, numbers, marks, values, table keys and "Rule" still there, in order?
+17. **No empty block.** Is each block there because it says something true?
 
-## What the checker sees, and what it does not
+## What the checker does not see
 
-`check-set.mjs` reads the markup. For the visual language it gives:
-
-| Level | Case |
-|---|---|
-| Error | A `data-role` that is not `you`, `agent` or `system`; a `data-state` that is not `ok`, `waiting` or `stopped` |
-| Error | In a `.set-flow`: two nodes with no `.set-verb` between them, or an empty one |
-| Error | A required block that is missing; an `h2` without `id`; a link to a page that is absent from the set; no `set.css` |
-| Warning | Main content above the word budget of the page type; a case or an entry above its budget |
-| Warning | An empty status row; the same `.set-val` on more than 2 steps in a row |
-| Warning | Previous and Up to the same page; a time, a type or a place that does not match the table |
-
-It does not see: a state on the wrong fact, a hue used as decoration, a sentence that repeats a visual, a Rule that is false, contrast, order on the screen. The page tests, the render and the blind reader cover these.
+`check-set.mjs` reads markup, `outline.md` and addresses; its messages say what to fix. It does not see: a state on the wrong fact, a hue used as decoration, a sentence that repeats a visual, a false Rule, a copied value without its ID, contrast, order on the screen. The page tests, the render, G9 and the readers cover these.
 
 ## Set tests
 
-1. A new reader who reads only the spine can follow a conversation about the project.
-2. The map of the home page names every part, and the list under it links each part to the page that explains it.
-3. The same case runs through the tour and the notion pages.
-4. The same thing has the same word, the same role, the same state word and the same place everywhere. The stepper has the same short names on every page.
-5. No page is an orphan. No page is more than 2 clicks from home.
-6. Each reader question of the workflow has a page that answers it, linked from the home page.
-7. Every term that a page uses without a definition in place has a glossary entry, and a page uses every entry.
+1. A new reader who reads only the Start path can follow a conversation about the project, and ends at the Project review.
+2. The home map names every area; the area cards link each one to its hub.
+3. Each area has a hub, a path of 7 pages at most and a Check this area section.
+4. Each core flow has one mechanism page, linked from the home map and the tour.
+5. Each threshold notion is on the Start path.
+6. The project case runs through the tour; each area case zooms on one of its steps.
+7. The same thing has the same word, role, state word and place everywhere.
+8. Find lists every page, ID, term and symptom. Every page is 2 clicks from home, through a hub or Find.
+9. Every term a page uses without a definition in place has a glossary entry, and a page uses every entry.
 
-## The blind reader test
+A small set (no areas) skips tests 2 to 4 and Find.
 
-It is the strongest test. It measures what the pages teach, not what you know.
+## The agent reader test (G5)
 
-1. Produce the text of the set as an agent receives it: `node <this skill folder>/scripts/check-set.mjs <set folder> --text <output folder>`. Each link shows its target, as `link text [-> target]`, so the reader can follow the links as a human does.
-2. Give a fresh agent that text and nothing else: no code, no other document, no part of your conversation. If you cannot start a fresh agent, ask the human to try questions 1 to 3.
-3. Ask the reader questions of the workflow, and these five:
+It measures what the pages teach, not what you know.
+
+1. Run `check-set.mjs <set> --text <out>`. Each link shows its target as `text [-> target]`.
+2. A separate agent writes the questions from the owners and the code, never from the pages. Never one model as writer, question author and judge.
+3. A fresh agent gets only the text. It answers closed-book first (no pages), then open-book.
+4. Questions: the reader questions of the workflow, at least 2 counterfactual items (a case the pages do not show), and these kinds:
 
 | Kind | Question |
 |---|---|
 | Model | "Explain in 3 sentences how this works, and give the rule that is always true." |
-| Prediction | "Here is a new case: (state and event not shown on the pages). What happens next, step by step?" |
+| Prediction | "State S, event E (not shown on the pages). What happens next?" |
 | Limit | "What does this part not do, and which document owns that?" |
-| Naming | "You want to change (a behaviour). Which document and which section do you ask an agent to change?" |
-| Way | "From the home page, which links lead to the term T and to the failure F?" |
+| Impact | "You change BIL-R03. Which pages and parts move?" |
+| Request | "Write the request for your agent to change X." |
+| Orientation | "From this page: which area, which next page, which way home?" |
+| Row | One per area: "Restate the Otherwise of BIL-R03" from the `--text` output. |
 
-4. Use this instruction:
+5. Instruction:
 
 ```text
 You are a new reader. You have only the pages in this folder.
-Answer each question from these pages alone. For each answer, give the page and the heading that you used.
+Answer each question from these pages alone. For each answer, give page#section.
 When the pages do not say, answer "Not in the pages". Never guess and never use outside knowledge.
-At the end, give four lists: each term that you met before its definition; each place where you had to read twice;
-the 3 things that helped you most; what you would still need to direct an agent on this subject (a command, a screen, a case).
+At the end, list: each term met before its definition; each place you read twice;
+the 3 things that helped most; what you still need to direct an agent here.
 ```
 
-5. Compare each answer with your fact list. A wrong answer, a "Not in the pages" for a covered question, or an answer that needed more than 2 pages is a defect of the pages. Name its cause: a missing fact, a wrong order, a term with no definition, an unclear picture, a missing link. The last two lists guide the repair: keep what helped, and add or link what the reader needs to direct an agent.
-6. Repair the pages. Test again with a new fresh reader: the first one has learned.
+6. Pass: every prediction right open-book; counterfactual items right only open-book; each answer from 2 pages at most, with page#section.
+7. Each miss gets one named cause: missing fact, wrong order, undefined term, unclear picture, missing link, weak label, no address. Fix the page or the skill rule. Retest with a new reader: the first one has learned.
 
-Pass: every prediction is right, no answer is guessed, and each answer comes from 2 pages at most.
+An LLM reader is a filter, never the proof. Never a clarity score: judge by answers.
+
+## The human round (G8)
+
+Minimum: Mathis and agents (two reader agents of different models, a coding agent that receives only a request copied from a page, and the G9 auditor). Newcomers when available.
+
+- **Stage 0**: the outline alone. 12 "where does X live / who owns Y" tasks. Feeds the area cut and the names.
+- **Slices**: root first, then one area per proposal, G9 on each.
+- **Question bank**: written by a separate agent from owners and code; a third agent removes items that paraphrase an in-page check; Mathis checks each item. 24 items plus 12 parallel items for day 7: Map, Where/Owner, Predict (2 counterfactual), States, Impact, Why, Failure; plus Orientation (5 cold pages) and Steer (change requests to the coding agent).
+- **Test items stay outside the Hub**: agents read `<details>`.
+- **Measure**: correct or not, first click, clicks against the minimum, time with success, page#section used. Confidence only for calibration. Humans: named failures, never rates. Agents: rates.
 
 ## Anti-patterns
 
 | Name | Looks like | Repair |
 |---|---|---|
 | Mirror of the code | One page per folder or module | One page per reader question |
-| Inventory | A list of parts with no story | A tour of one real case; the list stays with its owner |
-| Abstract first | Definitions, then maybe an example | Example first, then the rule |
-| Wall of boxes | A diagram of 20 nodes or more | A parent map and child views |
-| Second copy | The complete table of an owner, pasted | The 3 rows the explanation needs, and a link |
-| Empty overview | A summary that restates the title | "In short" that a reader can act on |
-| Decorated dashboard | Metrics and gauges for qualities | Remove them |
-| Hidden core | The answer inside `<details>` or the second tab | The answer visible; only depth is folded |
-| Synonyms | Two words for one notion | One word, in the glossary |
+| Inventory | A list of parts with no story | A tour of one real case |
+| Abstract first | Definitions, then maybe an example | Case first, then the rule |
+| Wall of boxes | A diagram of 20 nodes | A parent map and child views |
+| Copied truth | An owner's value pasted on several pages | The owner row once; elsewhere the ID and a link |
+| Unaddressable rule | A rule only in a table row or a paragraph | An ID heading for each rule |
+| Value without ID | "Refunds within 14 days" on a tour step | "BIL-R03: refund within 14 days" + link |
+| Impact in prose | "This may affect billing" | Depends on, Used by, If you change it |
+| Hidden core | The exact condition inside `<details>` | Conditions visible; only depth folded |
+| Hub of hubs | A hub that lists hubs | One hub level; home lists the hubs |
+| Map as menu | A map whose only job is links | Structure view with facts; cards for links |
+| Recap as review | A check that restates In short | Predictions on new cases |
+| Clarity vote | "Was it clear?" as the test | Delayed task answers |
+| Hand-written navigation | Breadcrumbs, pagers or Used by typed by hand | `--write-nav` |
+| Synonyms | Two words for one notion | One word; aliases in the glossary |
 | Mixed times | What works and what is planned, together | Two blocks; "Planned" marked |
-| Orphan | A page with no parent and no way on | Breadcrumb and pager |
-| Link fog | Ten links in a paragraph | Glossary terms inline; the rest in "Go deeper" |
-| Colour as decoration | A hue on a page type, a heading or an emphasis | A hue only for who acts; a mark and a fill only for a state |
-| State on the wrong fact | "✕ Visitors see 4 EUR" | "✕ Change sent back", then "Visitors see 4 EUR" with no mark |
-| Echo | The same value on each step; a paragraph that repeats the visual | The value where it changes; one Rule note |
-| Drawn link | An SVG line or a border between two blocks | Position: a track for time, side by side for the same moment, a fork for options |
-| Empty block | "Planned: nothing", a "Go deeper" with no page | Remove the block |
+| Colour as decoration | A hue on an area, a type or an emphasis | Hue only for the kind of actor |
+| State on the wrong fact | "✕ Visitors see 4 EUR" | "✕ Change sent back", then "Visitors see 4 EUR" |
+| Echo | The same value on each step | The value where it changes |
+| Drawn link | An SVG line between two blocks | Position: track, side by side, fork |
+| Empty block | "Planned: nothing" | Remove the block |
 
-## Maintenance
+## Upkeep
 
-- A fact changes: change its owner first, then the pages that explain it. `depends_on` tells you which pages.
-- Keep file names, IDs, heading texts and anchors. A changed address breaks links and the words the human uses.
-- Make small changes. The human reviews each one. No cosmetic rewrite.
-- The map changes: update the home page in the same proposal.
-- Update "Checked on" only when you checked the facts of the page again.
-- Run the checker after each change.
+- A fact changes: change its owner first. In the same proposal, fix or re-check every page that the app marks needs-review (`depends_on`) and every page that `check-set.mjs --cites <ID>` lists. Outdated references left for later linger.
+- One rule change that touches more than 8 pages means the set copies too much: turn copies into ID mentions.
+- Drift signals, precise to broad: an owner changed (`depends_on`, the app queue); a cited code path is gone (`--repo`: error); an ID or symbol has no occurrence (`--repo`: warning, exact match misses renames); a cited file or owner changed since the recorded sha (`--stale`: a list to review, not a verdict).
+- Update "Checked <date> at <sha>" only when you checked the facts again.
+- Keep file names, IDs, heading texts and anchors. `--against <ref>` shows breaks. A retired ID goes to the registry with its date and "Replaced by"; never reuse it.
+- Each hub keeps Recent changes (5 lines). One area (8 to 10 pages at most) per proposal. No cosmetic rewrite.
 
 ## The question loop
 
-A question that the human asks in a conversation about the project shows where the set failed. Answer it. Then find the page that should have answered it, name the cause (missing fact, wrong order, term with no definition, page not found), and repair that page in a proposal. With time, the set takes the shape of the human's real questions.
+A question the human asks about the project shows where the set failed. Answer it. Then find the page that should have answered it, name the cause, and repair that page in a proposal.
 
 ## What to say at delivery
 
-In your reply to the human: the outline, the reading path, the facts marked "Not verified", the result of the blind reader test, the result of the render (the folder of the images, or "not rendered" with the reason), and where to review. Never say that the pages are accepted.
+The outline (or its changes), the reading paths, the facts marked "Not verified", the agent reader numbers (open-book and closed-book, per kind), the G9 counts per area and the 10 riskiest rows, the render result (image folder, or "not rendered" with the reason), the files whose only change is generated, the changed exact rows (old → new), and where to review. Never say that the pages are accepted.

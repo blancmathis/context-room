@@ -1,59 +1,131 @@
 #!/usr/bin/env node
 // check-set.mjs: checks a set of .view.html pages against the context-room-html-docs skill.
 // Usage: check-set.mjs <folder> [--json] [--text <out-folder>] [--allow-placeholders]
-// Exit code 1 when there is an error. No dependency.
-// Visual language (references/visuals.md): data-role and data-state values, a verb on each flow arrow,
-// the word budget of each page type, empty status rows, one followed value in the steps.
-import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
-import { join, dirname, resolve, basename, sep } from "node:path";
+//          [--write-nav] [--repo <path>] [--against <git ref>]
+//        check-set.mjs <folder> --cites <ID>          list every page#section that cites an ID
+//        check-set.mjs <folder> --stale <git ref|recorded> [--repo <path>]   list pages whose sources changed
+// Exit code 1 when there is an error, 2 on a usage or setup problem.
+// v3 mode: the folder holds outline.md (paths, areas, IDs, depends_on). --write-nav then writes the frame,
+// pager, hub lists, Coverage, Find and Used by between <!-- nav NAME --> and <!-- /nav --> markers.
+// Without outline.md the v2 rules apply (main path = chain of Next links from the home page).
+// Addresses are resolved with the app's own sectionRecords and findSection (src/documentation.mjs).
+import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, statSync, realpathSync } from "node:fs";
+import { join, dirname, resolve, basename, sep, relative } from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { homedir } from "node:os";
 
+const USAGE = "Usage: check-set.mjs <folder> [--json] [--text <out-folder>] [--allow-placeholders] [--write-nav] [--repo <path>] [--against <git ref>] [--cites <ID>] [--stale <git ref|recorded>]";
 const args = process.argv.slice(2);
+const VALUE_OPTS = ["--text", "--cites", "--stale", "--repo", "--against"];
 const flag = (n) => args.includes(n);
-const textIdx = args.indexOf("--text");
-const textOut = textIdx >= 0 ? args[textIdx + 1] : null;
-const folder = args.find((a, i) => !a.startsWith("--") && (textIdx < 0 || i !== textIdx + 1));
-if (!folder || !existsSync(folder)) { console.error("Usage: check-set.mjs <folder> [--json] [--text <out-folder>] [--allow-placeholders]"); process.exit(2); }
-const JSON_OUT = flag("--json"), ALLOW_PH = flag("--allow-placeholders");
+const opt = (n) => { const i = args.indexOf(n); if (i < 0) return null; const v = args[i + 1]; if (!v || v.startsWith("--")) { console.error(n + " needs a value\n" + USAGE); process.exit(2); } return v; };
+const textOut = opt("--text"), CITES = opt("--cites"), STALE = opt("--stale"), REPO = opt("--repo"), AGAINST = opt("--against");
+const folder = args.find((a, i) => !a.startsWith("--") && !VALUE_OPTS.includes(args[i - 1]));
+if (!folder || !existsSync(folder)) { console.error(USAGE); process.exit(2); }
+if (REPO && !existsSync(REPO)) { console.error("--repo: no such folder: " + REPO); process.exit(2); }
+const JSON_OUT = flag("--json"), ALLOW_PH = flag("--allow-placeholders"), WRITE_NAV = flag("--write-nav");
+const dir = resolve(folder);
+const OUTLINE_FILE = join(dir, "outline.md");
+const V3 = existsSync(OUTLINE_FILE);
+if (WRITE_NAV && !V3) { console.error("--write-nav needs " + OUTLINE_FILE + " (format: references/set-architecture.md, templates/outline.md)"); process.exit(2); }
 
-const TYPES = ["home", "hub", "tour", "concept", "mechanism", "decision", "troubleshooting", "glossary"];
+const TYPES = ["home", "hub", "tour", "concept", "mechanism", "component", "decision", "troubleshooting", "glossary", "find", "review"];
+const NOTION = ["concept", "mechanism", "component", "decision"];
+// labels by <html lang>: the checker reads them, --write-nav writes them
 const LABELS = {
-  en: { home: "Home", inShort: "In short", check: "Check yourself", remember: "Remember", sources: "Sources of truth" },
-  fr: { home: "Accueil", inShort: "En bref", check: "Testez-vous", remember: "À retenir", sources: "Sources de vérité" },
+  en: {
+    home: "Home", inShort: "In short", check: "Check yourself", remember: "Remember", sources: "Sources of truth",
+    find: "Find", glossary: "Glossary", changeThis: "Change this", livesIn: "Lives in", askAgent: "Ask your agent", usedBy: "Used by",
+    checkArea: "Check this area", areas: "Areas", startPath: "Start path", areaPath: (a) => a + " path", pageOf: (k, n) => "page " + k + " of " + n,
+    prev: "Previous", up: "Up", next: "Next", backToHub: "Back to the hub", backHome: "Back to home", pager: "Page sequence", crumb: "Breadcrumb",
+    written: "written", partly: "partly", notYet: "not yet", pagesOf: (k, n) => k + " of " + n + " pages", notCovered: "Not covered", wholeProject: "Whole project",
+    search: "Search a question, a section, an ID, a term", kinds: { question: "Questions", section: "Sections", id: "IDs", term: "Terms", symptom: "Symptoms" },
+    types: { home: "Home", hub: "Hub", tour: "Tour", concept: "Concept", mechanism: "Mechanism", component: "Component", decision: "Decision", troubleshooting: "Troubleshooting", glossary: "Glossary", find: "Find", review: "Review" },
+    should: /\bshould(?:n['’]t)?\b/i, shouldWord: '"should"', ask: /^In \S+#\S+, change [A-Z]{3}-[RSDF]\d{2} ["“][^"”]+["”] from .+ to .+?\.(?: Keep [^.]+\.)?(?: Then update \S+#\S+\.)? Check: .+$/,
+    grammar: 'In <owner>#<section>, change <ID> "<rule name>" from <A> to <B>. Keep <IDs>. Then update <page#section>. Check: <test or command>.',
+  },
+  fr: {
+    home: "Accueil", inShort: "En bref", check: "Testez-vous", remember: "À retenir", sources: "Sources de vérité",
+    find: "Trouver", glossary: "Glossaire", changeThis: "Pour changer ceci", livesIn: "Se trouve dans", askAgent: "Demandez à votre agent", usedBy: "Utilisé par",
+    checkArea: "Testez cette zone", areas: "Zones", startPath: "Parcours de départ", areaPath: (a) => "Parcours " + a, pageOf: (k, n) => "page " + k + " sur " + n,
+    prev: "Précédent", up: "Remonter", next: "Suivant", backToHub: "Retour à la zone", backHome: "Retour à l'accueil", pager: "Suite des pages", crumb: "Fil d'Ariane",
+    written: "écrit", partly: "en partie", notYet: "pas encore", pagesOf: (k, n) => k + " pages sur " + n, notCovered: "Non couvert", wholeProject: "Tout le projet",
+    search: "Chercher une question, une section, un ID, un terme", kinds: { question: "Questions", section: "Sections", id: "ID", term: "Termes", symptom: "Symptômes" },
+    types: { home: "Accueil", hub: "Zone", tour: "Visite", concept: "Concept", mechanism: "Mécanisme", component: "Composant", decision: "Décision", troubleshooting: "Dépannage", glossary: "Glossaire", find: "Trouver", review: "Révision" },
+    should: /\bdevr(?:ait|aient|ais|ions|iez)\b|\bil faudrait\b/i, shouldWord: '"devrait" or "il faudrait"', ask: /^Dans \S+#\S+, change [A-Z]{3}-[RSDF]\d{2} «\s?.+?\s?» de .+ à .+?\.(?: Garde [^.]+\.)?(?: Puis mets à jour \S+#\S+\.)? Vérifie ?: .+$/,
+    grammar: "Dans <owner>#<section>, change <ID> « <règle> » de <A> à <B>. Garde <IDs>. Puis mets à jour <page#section>. Vérifie : <commande>.",
+  },
 };
-// block -> types where it is required ("optional" = not required)
+// block -> types where it is required
 const REQ = {
-  crumb: ["hub", "tour", "concept", "mechanism", "decision", "troubleshooting", "glossary"],
-  guide: ["tour", "concept", "mechanism", "decision", "troubleshooting"],
-  inShort: ["home", "hub", "tour", "concept", "mechanism", "decision", "troubleshooting"],
-  check: ["tour", "concept", "mechanism"],
-  remember: ["tour", "concept", "mechanism", "decision"],
-  sources: ["home", "hub", "tour", "concept", "mechanism", "decision", "troubleshooting"],
+  crumb: ["hub", "tour", "concept", "mechanism", "component", "decision", "troubleshooting", "glossary", "find", "review"],
+  guide: ["tour", "concept", "mechanism", "component", "decision", "troubleshooting"],
+  inShort: ["home", "hub", "tour", "concept", "mechanism", "component", "decision", "troubleshooting"],
+  check: ["tour", "concept", "mechanism", "component"],
+  remember: ["tour", "concept", "mechanism", "component", "decision"],
+  sources: ["home", "hub", "tour", "concept", "mechanism", "component", "decision", "troubleshooting"],
 };
 const BANNED_TITLES = ["overview", "introduction", "details", "architecture", "misc", "aperçu", "apercu", "détails"];
 const BANNED_LINKS = ["here", "click here", "read more", "ici"];
-// visual language: who acts, state of a fact, word budget of the main content (nav, footer and link cards are not counted)
-const ROLES = ["you", "agent", "system"], STATES = ["ok", "waiting", "stopped"];
-const BUDGET = { home: 180, hub: 180, tour: 320, concept: 260, mechanism: 380, decision: 290 };
+// visual language: who acts (you = alias of person), state of a fact, word budget of the main content
+const ROLES = ["person", "agent", "system", "you"], STATES = ["ok", "waiting", "stopped"];
+const BUDGET = V3 ? { home: 180, hub: 220, tour: 320, concept: 260, mechanism: 380, component: 260, decision: 290 } : { home: 180, hub: 180, tour: 320, concept: 260, mechanism: 380, decision: 290 };
 const ENTRY_BUDGET = { glossary: 35, troubleshooting: 55 };
-const TYPE_WORDS = { home: "home", "home page": "home", hub: "hub", tour: "tour", concept: "concept", mechanism: "mechanism", decision: "decision", troubleshooting: "troubleshooting", glossary: "glossary", accueil: "home", visite: "tour", "mécanisme": "mechanism", "décision": "decision", "dépannage": "troubleshooting", glossaire: "glossary" };
+const TYPE_WORDS = { home: "home", "home page": "home", hub: "hub", tour: "tour", concept: "concept", mechanism: "mechanism", component: "component", decision: "decision", troubleshooting: "troubleshooting", glossary: "glossary", find: "find", review: "review", accueil: "home", zone: "hub", visite: "tour", "mécanisme": "mechanism", composant: "component", "décision": "decision", "dépannage": "troubleshooting", glossaire: "glossary", trouver: "find", "révision": "review" };
+const ID_RE = /^[A-Z]{3}-[RSDF][0-9]{2}$/, ID_ANY = /\b[A-Z]{3}-[RSDF][0-9]{2}\b/g, CODE_RE = /^[A-Z]{3}$/;
+const CODE_ADDR = /^([A-Za-z0-9][\w.-]*):((?:[\w.@-]+\/)*[\w.@-]+\.[A-Za-z0-9]+)(?:#([\w$.-]+))?$/;
+const PAGE_ADDR = /(?<![\w./-])([a-z0-9][\w.-]*\.view\.html)(?:#([\w-]+))?/gi;
+// an owner address written as text: docs/billing.md#invoices (resolved with --repo)
+const MD_ADDR = /(?<![\w./:-])((?:[\w.@-]+\/)*[\w.@-]+\.md)#([\w-]+)/g;
+// the Sources line: "Checked 2026-12-16 at 74f21e4" (French: "Vérifié le 2026-12-16 à 74f21e4")
+const CHECKED = /(?:Checked(?:\s+on)?|Vérifié\s+le)\s+(\d{4}-\d{2}-\d{2})\s+(?:at|à)\s+([0-9a-f]{7,40})\b/i;
 const EMPTY_ROW = /^(nothing|none|n\/a|rien|aucun|aucune|—|-)(\s|\.|$)/i;
 const VISUAL_RE = /^cr-(diagram-scroll|metrics|kpi-grid|stat-strip|scorecard|progress-list|bullet-chart|gauge|ring|delta-grid|status-summary|comparison|before-after|pros-cons|decision-matrix|feature-matrix|quadrant|spectrum|ranking|benchmark|distribution|bar-chart|grouped-bars|stacked-bar|diverging-bars|lollipop-chart|dot-plot|histogram|sparkline|heatmap|waterfall|timeline|roadmap|swimlane)$/;
 const KNOWN_CR = new Set("cr-actor-sequence cr-affinity-group cr-affinity-groups cr-analogy-bridge cr-analogy-link cr-analogy-row cr-analogy-side cr-answer cr-architecture-layer cr-architecture-layers cr-argument-branches cr-argument-claim cr-argument-map cr-argument-side cr-badge cr-balance-center cr-balance-side cr-bar-chart cr-bar-fill cr-bar-group cr-bar-track cr-before-after cr-benchmark cr-benchmark-row cr-benchmark-track cr-branching-decision cr-bullet cr-bullet-chart cr-bullet-track cr-callout cr-card cr-causal-chain-map cr-causal-loop cr-cause-effect cr-cause-node cr-change-arrow cr-chart-label cr-chart-row cr-claim cr-claim-evidence cr-cluster cr-cluster-map cr-cluster-tag cr-cluster-tags cr-comparison cr-concept-arrow cr-concept-context cr-concept-core cr-concept-map cr-concept-spotlight cr-correction cr-cycle cr-cycle-step cr-decision-branch cr-decision-branches cr-decision-matrix cr-decision-root cr-decision-row cr-decision-tree cr-definition-anatomy cr-definition-part cr-definition-parts cr-definition-term cr-delta cr-delta-grid cr-dependency-branch cr-dependency-branches cr-dependency-chain cr-dependency-map cr-dependency-node cr-dependency-root cr-diagram cr-diagram-boundary cr-diagram-edge cr-diagram-group cr-diagram-junction cr-diagram-lane cr-diagram-legend cr-diagram-node cr-diagram-note cr-diagram-scroll cr-distribution cr-distribution-range cr-distribution-row cr-distribution-track cr-diverging-bars cr-diverging-fill cr-diverging-row cr-diverging-side cr-dot cr-dot-plot cr-dot-row cr-dot-track cr-ecosystem-core cr-ecosystem-map cr-ecosystem-ring cr-entity cr-evidence cr-evidence-list cr-example-nonexample cr-example-side cr-feature-matrix cr-feedback-loop cr-flow cr-footer cr-funnel cr-funnel-step cr-gauge cr-gauge-head cr-gauge-track cr-grid cr-grid-3 cr-grouped-bars cr-header cr-heatmap cr-heatmap-cell cr-histogram cr-histogram-bar cr-hub cr-hub-spoke cr-hypothesis cr-hypothesis-test cr-index-group cr-influence-map cr-influence-node cr-influence-row cr-influence-sign cr-insight-ladder cr-insight-step cr-ipo cr-ipo-stage cr-kicker cr-knowledge-index cr-kpi cr-kpi-grid cr-layered-model cr-list cr-logic-chain cr-logic-node cr-lollipop-chart cr-lollipop-row cr-lollipop-track cr-loop-node cr-map-node cr-matrix-cell cr-matrix-map cr-metric cr-metrics cr-misconception cr-misconception-correction cr-model-layer cr-nested-scopes cr-option cr-overlap-center cr-overlap-circle cr-overlap-map cr-page cr-principle-stack cr-problem cr-problem-solution cr-progress cr-progress-fill cr-progress-list cr-progress-track cr-pros-cons cr-pyramid cr-pyramid-step cr-quadrant cr-quadrant-cell cr-question cr-question-answer cr-ranking cr-ranking-bar cr-reasoning-map cr-relationship-label cr-relationship-node cr-relationship-pairs cr-relationship-row cr-ring cr-roadmap cr-roadmap-grid cr-roadmap-item cr-roadmap-label cr-roadmap-lane cr-roadmap-period cr-scope cr-score cr-score-grade cr-scorecard cr-section cr-sequence-actor cr-sequence-lifeline cr-sequence-message cr-solution cr-sparkline cr-sparkline-bar cr-spectrum cr-spectrum-labels cr-spectrum-point cr-spectrum-track cr-spoke cr-stacked-bar cr-stacked-segment cr-stat cr-stat-strip cr-status cr-status-board cr-status-column cr-status-item cr-status-summary cr-step cr-swimlane cr-swimlane-item cr-swimlane-row cr-swimlane-track cr-system-core cr-system-landscape cr-system-map cr-system-side cr-table cr-table-wrap cr-taxonomy cr-taxonomy-group cr-test-evidence cr-test-side cr-test-verdict cr-timeline cr-timeline-item cr-topic-item cr-topic-items cr-topic-lane cr-topic-lanes cr-tradeoff-balance cr-tree cr-vis-label cr-vis-note cr-vis-value cr-waterfall cr-waterfall-bar".split(" "));
 for (const c of ["cr-page","cr-header","cr-kicker","cr-badge","cr-section","cr-footer","cr-answer","cr-grid","cr-grid-3","cr-card","cr-option","cr-flow","cr-step","cr-list","cr-callout","cr-table-wrap","cr-table"]) KNOWN_CR.add(c);
 const VOID = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
 const RAW = new Set(["script", "style", "template"]);
-const BLOCK = new Set("address article aside blockquote body dd details div dl dt fieldset figcaption figure footer form header hr li main nav ol p pre section summary table tbody td tfoot th thead tr ul".split(" "));
+// table cells are not blocks: the app joins them with spaces, a row per line
+const BLOCK = new Set("address article aside blockquote body dd details div dl dt fieldset figcaption figure footer form header hr li main nav ol p pre section summary table tbody tfoot thead tr ul".split(" "));
+const NAV_OPEN = /^<!--\s*nav\s+([a-z-]+)\s*-->$/i, NAV_CLOSE = /^<!--\s*\/nav\s*-->$/i;
+const REGION = /<!--\s*nav\s+([a-z-]+)\s*-->([\s\S]*?)<!--\s*\/nav\s*-->/gi;
+const REGION_NAMES = ["frame", "pager", "hub", "areas", "coverage", "find", "used-by"];
+// nav markers pair up: open, close, open, close. No region inside a region, a name once per page.
+function navMarkerProblems(raw) {
+  const probs = [], names = new Set();
+  let open = null;
+  for (const m of raw.matchAll(/<!--[\s\S]*?-->/g)) {
+    const o = m[0].match(NAV_OPEN);
+    if (o) {
+      const n = o[1].toLowerCase();
+      if (open) probs.push("<!-- nav " + n + " --> opens inside the " + open + " region (a <!-- /nav --> is missing)");
+      if (names.has(n)) probs.push("region " + n + " occurs twice");
+      names.add(n); open = n; continue;
+    }
+    if (NAV_CLOSE.test(m[0])) { if (!open) probs.push("a <!-- /nav --> closes no region"); open = null; }
+  }
+  if (open) probs.push("region " + open + " has no <!-- /nav -->");
+  return probs;
+}
+// authored blocks inside a region mean the markers are wrong: --write-nav refuses to replace them
+function unsafeInner(name, inner) {
+  const bad = name === "find" ? /<h1\b|<\/?main\b|<header\b|<footer\b|<!--\s*\/?nav\b/i : /<h[1-6]\b|<\/?main\b|<header\b|<footer\b|<section\b|<!--\s*\/?nav\b/i;
+  const m = inner.match(bad);
+  return m ? "region " + name + " holds " + m[0] + "…: authored content inside nav markers" : null;
+}
 
-// ---- parser: small DOM, enough for well-formed pages
+// ---- parser: small DOM, enough for well-formed pages. Nodes between nav markers get gen = true (generated).
 function parse(html) {
   const root = { tag: "#root", attrs: {}, children: [], parent: null };
-  let cur = root;
+  let cur = root, gen = 0;
   const re = /<!--[\s\S]*?-->|<!doctype[^>]*>|<(\/?)([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>|[^<]+|</gi;
   let m;
   while ((m = re.exec(html))) {
     const s = m[0];
-    if (s.startsWith("<!--") || /^<!doctype/i.test(s)) continue;
-    if (!m[2]) { cur.children.push({ text: s, parent: cur }); continue; }
+    if (s.startsWith("<!--")) { if (NAV_OPEN.test(s)) gen++; else if (NAV_CLOSE.test(s)) gen = Math.max(0, gen - 1); continue; }
+    if (/^<!doctype/i.test(s)) continue;
+    if (!m[2]) { cur.children.push({ text: s, parent: cur, gen: gen > 0 }); continue; }
     const tag = m[2].toLowerCase();
     if (m[1]) {
       let n = cur; while (n && n.tag !== tag) n = n.parent;
@@ -63,7 +135,7 @@ function parse(html) {
     const attrs = {};
     const ar = /([^\s=/"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
     let a; while ((a = ar.exec(m[3]))) attrs[a[1].toLowerCase()] = a[2] ?? a[3] ?? a[4] ?? "";
-    const node = { tag, attrs, children: [], parent: cur };
+    const node = { tag, attrs, children: [], parent: cur, gen: gen > 0 };
     cur.children.push(node);
     if (RAW.has(tag)) { const end = html.toLowerCase().indexOf("</" + tag, re.lastIndex); if (end < 0) break; re.lastIndex = html.indexOf(">", end) + 1 || html.length; continue; }
     if (!VOID.has(tag) && !m[3].trimEnd().endsWith("/")) cur = node;
@@ -71,6 +143,7 @@ function parse(html) {
   return root;
 }
 const decode = (s) => s.replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n));
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const isEl = (n) => !!n.tag;
 const classes = (n) => (n.attrs.class || "").split(/\s+/).filter(Boolean);
 const hasClass = (n, c) => classes(n).includes(c);
@@ -78,9 +151,14 @@ function walk(n, fn) { for (const c of n.children || []) { if (isEl(c)) { fn(c);
 const all = (root, pred) => { const out = []; walk(root, (n) => pred(n) && out.push(n)); return out; };
 const ancestor = (n, pred) => { for (let p = n.parent; p; p = p.parent) if (p.tag && pred(p)) return p; return null; };
 const textOf = (n) => n.text !== undefined ? n.text : n.children.map(textOf).join("");
+const authoredText = (n) => n.gen ? "" : n.text !== undefined ? n.text : n.children.map(authoredText).join("");
 const norm = (s) => decode(s).replace(/\s+/g, " ").trim();
-const slug = (s) => norm(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-function visibleWords(n, inDetailsClosed = false) {
+const slug = (s) => norm(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+const isEmpty = (s) => !s || /^[—–-]$/.test(s.trim());
+const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+// words a reader sees: no nav, no generated block, no closed details body
+function visibleWords(n) {
+  if (n.gen) return 0;
   if (n.text !== undefined) return norm(n.text) ? norm(n.text).split(" ").length : 0;
   if (n.tag === "nav") return 0;
   let total = 0;
@@ -94,15 +172,18 @@ const textNoLinks = (n) => n.text !== undefined ? n.text : n.tag === "a" ? "" : 
 const wordCount = (s) => norm(s) ? norm(s).split(" ").length : 0;
 // a line that only sends the reader to a page ("Explained in: <a>"): route words, not content
 const isRoute = (n) => n.tag === "p" && all(n, (x) => x.tag === "a").length > 0 && wordCount(textNoLinks(n)) <= 3;
-// words of the main content: no nav, no footer, no link cards, no route line, no closed details body
+// words of the main content: no nav, no footer, no link cards, no Change this (section.set-change), no route line, no closed details body, no generated block
 function contentWords(n) {
+  if (n.gen) return 0;
   if (n.text !== undefined) return wordCount(n.text);
-  if (n.tag === "nav" || n.tag === "footer" || hasClass(n, "set-links") || isRoute(n)) return 0;
+  if (n.tag === "nav" || n.tag === "footer" || hasClass(n, "set-links") || hasClass(n, "set-change") || isRoute(n)) return 0;
+  // the key that starts a table cell repeats the column name: not counted
+  if (hasClass(n, "set-key") && n.parent && n.parent.tag === "td") return 0;
   let total = 0;
   for (const c of n.children) { if (n.tag === "details" && isEl(c) && c.tag !== "summary") continue; total += contentWords(c); }
   return total;
 }
-// text as an agent receives it (documentation.mjs searchableHtml)
+// text as an agent receives it (documentation.mjs searchableHtml): cells joined by spaces, a row per line
 function extractText(root) {
   let out = "";
   const go = (n) => {
@@ -120,53 +201,535 @@ function extractText(root) {
   go(root);
   return out.split("\n").map((l) => l.replace(/[ \t]+/g, " ").trim()).filter(Boolean).join("\n") + "\n";
 }
+const git = (cwd, a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
+const gitTry = (cwd, a) => { try { return git(cwd, a); } catch { return null; } };
+
+// ---- outline.md: the one source of structure (v3)
+// ## Pages table: Area | Code | Path order | Page | Type | Question | IDs | depends_on
+// ## ID registry table: ID | Name | Status | Retired | Replaced by
+// ## Moves table (optional): Page | Born | Now | Date
+// ## Not covered (optional): one bullet per topic the set does not cover
+function cells(line) { return line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, "|").trim()); }
+const list = (s) => isEmpty(s) ? [] : s.split(/[,;]/).map((x) => x.replace(/`/g, "").trim()).filter((x) => x && !isEmpty(x));
+function readOutline(text) {
+  const out = { rows: [], registry: [], moves: [], notCovered: [], errors: [], hasPages: false };
+  const lines = text.split(/\r?\n/);
+  let section = "";
+  for (let i = 0; i < lines.length; i++) {
+    const h = lines[i].match(/^#{1,6}\s+(.*)$/);
+    if (h) { section = h[1].trim().toLowerCase(); continue; }
+    if (/^not covered|^non couvert/.test(section) && /^\s*[-*]\s+\S/.test(lines[i])) { out.notCovered.push(lines[i].replace(/^\s*[-*]\s+/, "").trim()); continue; }
+    if (!lines[i].trim().startsWith("|")) continue;
+    const head = cells(lines[i]).map((c) => c.toLowerCase());
+    if (!lines[i + 1] || !/^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) continue;
+    const rows = [];
+    let j = i + 2;
+    for (; j < lines.length && lines[j].trim().startsWith("|"); j++) rows.push({ line: j + 1, c: cells(lines[j]) });
+    const col = (r, name) => { const k = head.indexOf(name); return k >= 0 ? (r.c[k] ?? "") : ""; };
+    const where = (r) => "outline.md line " + r.line + ": ";
+    if (head.includes("path order") && head.includes("page") && head.includes("type")) {
+      out.hasPages = true;
+      for (const need of ["area", "code", "path order", "page", "type", "question", "ids", "depends_on"]) if (!head.includes(need)) out.errors.push("outline.md line " + (i + 1) + ": the Pages table has no " + need + " column");
+      for (const r of rows) {
+        const pageCell = col(r, "page");
+        const fm = pageCell.match(/`([^`]+)`\s*(.*)$/) || pageCell.match(/^(\S+\.view\.html)\s*(.*)$/);
+        const row = { line: r.line, area: isEmpty(col(r, "area")) ? "" : col(r, "area"), code: isEmpty(col(r, "code")) ? "" : col(r, "code"),
+          pathCell: col(r, "path order"), file: fm ? fm[1].trim() : "", short: fm ? fm[2].trim() : "", type: col(r, "type").toLowerCase(),
+          question: col(r, "question"), ids: list(col(r, "ids")), deps: list(col(r, "depends_on")), path: null };
+        if (!row.file || !row.file.endsWith(".view.html")) { out.errors.push(where(r) + 'Page must read "`file.view.html` Short name"'); continue; }
+        if (!row.short) out.errors.push(where(r) + "page " + row.file + " has no short name after the file name");
+        else if (row.short.split(/\s+/).length > 4) out.errors.push(where(r) + 'short name "' + row.short + '" has more than 4 words (it shows in the frame)');
+        if (!TYPES.includes(row.type)) out.errors.push(where(r) + "unknown type " + row.type + " (use " + TYPES.join(", ") + ")");
+        if (row.code && !CODE_RE.test(row.code)) out.errors.push(where(r) + "area code " + row.code + " is not 3 capital letters");
+        if (row.code && !row.area) out.errors.push(where(r) + "area code " + row.code + " has no area name");
+        if (!row.code && row.area) out.errors.push(where(r) + "area " + row.area + " has no code");
+        if (!row.question) out.errors.push(where(r) + "no question for " + row.file);
+        const paths = isEmpty(row.pathCell) ? [] : row.pathCell.split(/[,;]/).map((s) => s.trim()).filter(Boolean);
+        if (paths.length > 1) out.errors.push(where(r) + row.file + " is on " + paths.length + " paths (" + row.pathCell + "): a page sits on one path at most");
+        if (paths.length) {
+          const pm = paths[0].match(/^(start|[A-Z]{3})\s+(\d+)$/i);
+          if (!pm) out.errors.push(where(r) + 'path order "' + paths[0] + '": write "Start <n>" or "<CODE> <n>"');
+          else row.path = { name: /^start$/i.test(pm[1]) ? "Start" : pm[1], k: +pm[2] };
+        }
+        for (const id of row.ids) if (!ID_RE.test(id)) out.errors.push(where(r) + "badly formed ID " + id + " (" + ID_RE.source + ")");
+        out.rows.push(row);
+      }
+    } else if (head.includes("id") && head.includes("status")) {
+      for (const r of rows) {
+        const e = { line: r.line, id: col(r, "id").replace(/`/g, ""), name: col(r, "name"), status: col(r, "status").toLowerCase(), retired: col(r, "retired"), replacedBy: col(r, "replaced by") };
+        if (!ID_RE.test(e.id)) out.errors.push(where(r) + "badly formed ID " + e.id + " (" + ID_RE.source + ")");
+        if (!["active", "retired"].includes(e.status)) out.errors.push(where(r) + "status of " + e.id + " must be active or retired");
+        if (e.status === "retired" && !/^\d{4}-\d{2}-\d{2}$/.test(e.retired)) out.errors.push(where(r) + "retired ID " + e.id + " has no retired date (YYYY-MM-DD)");
+        out.registry.push(e);
+      }
+    } else if (head.includes("born")) {
+      for (const r of rows) out.moves.push({ line: r.line, file: col(r, "page").replace(/`/g, "").trim(), born: col(r, "born"), now: col(r, "now"), date: col(r, "date") });
+    }
+    i = j - 1;
+  }
+  if (!out.hasPages) out.errors.push("outline.md: no Pages table (columns: Area | Code | Path order | Page | Type | Question | IDs | depends_on)");
+  return out;
+}
 
 // ---- load pages
-const dir = resolve(folder);
-const files = readdirSync(dir).filter((f) => f.endsWith(".view.html")).sort();
-const pages = new Map();
-for (const f of files) {
-  const raw = readFileSync(join(dir, f), "utf8");
-  const root = parse(raw);
-  const ids = new Set(); all(root, (n) => n.attrs.id !== undefined || n.attrs.name !== undefined).forEach((n) => { if (n.attrs.id !== undefined) ids.add(n.attrs.id); if (n.tag === "a" && n.attrs.name) ids.add(n.attrs.name); });
-  pages.set(f, { f, raw, root, ids, errors: [], warnings: [], links: [], linkInfo: [] });
+function parseDeps(t) {
+  const m = t.match(/depends_on:\s*\[([^\]]*)\]/);
+  if (m) return m[1].split(",").map((s) => s.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+  const out = [], lines = t.split(/\r?\n/), i = lines.findIndex((l) => /^\s*depends_on:\s*$/.test(l));
+  if (i < 0) return out;
+  for (let j = i + 1; j < lines.length; j++) { const mm = lines[j].match(/^\s*-\s*(\S.*?)\s*$/); if (!mm) break; out.push(mm[1].replace(/^["']|["']$/g, "")); }
+  return out;
 }
+function findVisuals(root) {
+  const v = [];
+  const go = (n) => { for (const c of n.children) { if (!isEl(c)) continue; if (classes(c).some((k) => VISUAL_RE.test(k) || k === "set-wire")) v.push(c); else go(c); } };
+  go(root);
+  return v;
+}
+const ID_HEAD = (h) => { const t = norm(authoredText(h)); const m = t.match(/^([A-Z]{3}-[RSDF][0-9]{2})\b/); return m ? m[1] : null; };
+function loadPages() {
+  const out = new Map();
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".view.html")).sort()) {
+    const raw = readFileSync(join(dir, f), "utf8");
+    const root = parse(raw);
+    const ids = new Set(), authoredIds = new Set();
+    all(root, (n) => n.attrs.id !== undefined || n.attrs.name !== undefined).forEach((n) => {
+      const v = n.attrs.id !== undefined ? n.attrs.id : n.tag === "a" ? n.attrs.name : undefined;
+      if (v === undefined || v === "") return;
+      ids.add(v); if (!n.gen) authoredIds.add(v);
+    });
+    const html = all(root, (n) => n.tag === "html")[0];
+    const lang = ((html && html.attrs.lang) || "").toLowerCase().startsWith("fr") ? "fr" : "en";
+    const main = all(root, (n) => n.tag === "main" && hasClass(n, "cr-page"))[0];
+    const h1s = all(root, (n) => n.tag === "h1");
+    const h1 = h1s[0];
+    let questionEl = null;
+    if (h1 && h1.parent) { const sib = h1.parent.children.filter(isEl); const nx = sib[sib.indexOf(h1) + 1]; if (nx && nx.tag === "p") questionEl = nx; }
+    const meta = raw.match(/^\s*<!doctype html>\s*<!--([\s\S]*?)-->/i);
+    const metaId = meta ? (meta[1].match(/context_room:\s*[\s\S]*?\bid:\s*([^\s#]+)/) || [])[1] || null : null;
+    const visualsList = findVisuals(root);
+    const words = visibleWords(root);
+    const heads = all(root, (n) => /^h[1-6]$/.test(n.tag) && !n.gen);
+    const authoredLinks = all(root, (n) => n.tag === "a" && n.attrs.href !== undefined && !n.gen).map((a) => a.attrs.href.trim());
+    out.set(f, { f, raw, root, ids, authoredIds, lang, L: LABELS[lang], hasLang: !!(html && html.attrs.lang), main, h1s, h1, questionEl,
+      title: h1 ? norm(authoredText(h1)) : f, question: questionEl ? norm(textOf(questionEl)) : "",
+      meta, metaId, deps: meta ? parseDeps(meta[1]) : [], visualsList, visuals: visualsList.length, words,
+      min: Math.max(1, Math.ceil(words / 200 + 0.5 * visualsList.length - 1e-9)), heads, authoredLinks,
+      declaredType: main && main.attrs["data-page-type"], errors: [], warnings: [], links: [], linkInfo: [] });
+  }
+  return out;
+}
+let pages = loadPages();
+const setErrors = [], setWarn = [];
+
+// ---- the outline model (v3)
+let O = null;
+function model() {
+  const o = readOutline(readFileSync(OUTLINE_FILE, "utf8"));
+  const rows = o.rows, rowOf = new Map();
+  for (const r of rows) { if (rowOf.has(r.file)) o.errors.push("outline.md line " + r.line + ": " + r.file + " is listed twice"); else rowOf.set(r.file, r); }
+  const areas = [];
+  for (const r of rows) if (r.code) {
+    let a = areas.find((x) => x.code === r.code);
+    if (!a) areas.push(a = { code: r.code, area: r.area, rows: [] });
+    else if (a.area !== r.area) o.errors.push("outline.md line " + r.line + ": area " + r.code + " is named " + a.area + " above and " + r.area + " here");
+    a.rows.push(r);
+  }
+  for (const a of areas) a.hub = a.rows.find((r) => r.type === "hub") || null;
+  const W = (r) => !!(r && pages.has(r.file));
+  const paths = new Map();
+  for (const r of rows) if (r.path) { if (!paths.has(r.path.name)) paths.set(r.path.name, []); paths.get(r.path.name).push(r); }
+  for (const list of paths.values()) list.sort((a, b) => a.path.k - b.path.k || a.line - b.line);
+  return { ...o, rowOf, areas, W, paths,
+    home: rowOf.get("index.view.html") || null,
+    findRow: rows.find((r) => r.type === "find") || null,
+    glossRow: rows.find((r) => r.type === "glossary" && !r.code) || null,
+    hubOf: (code) => (areas.find((a) => a.code === code) || {}).hub || null,
+    areaName: (code) => (areas.find((a) => a.code === code) || {}).area || code };
+}
+if (V3) O = model();
+const pathRows = (r) => r.path ? O.paths.get(r.path.name).filter(O.W) : null;
+const labelOf = (r) => r.type === "hub" ? r.code + " " + r.area : r.short;
+const pathName = (r, L) => r.path.name === "Start" ? L.startPath : L.areaPath(O.areaName(r.path.name));
+const key = (L, k) => '<span class="set-key">' + esc(k) + (L === LABELS.fr ? " :" : ":") + "</span>";
+const link = (href, text) => '<a href="' + href + '">' + esc(text) + "</a>";
+const fixedHeads = (L) => [L.inShort, L.check, L.remember, L.sources, L.changeThis];
+
+// ---- generated blocks
+function genFrame(p, r) {
+  const L = p.L, crumbs = [], pr = pathRows(r);
+  if (r.file !== "index.view.html") crumbs.push(link("index.view.html", L.home));
+  if (r.code && r.type !== "hub") { const h = O.hubOf(r.code), t = r.code + " " + r.area; crumbs.push(O.W(h) ? link(h.file, t) : esc(t)); }
+  if (!pr) crumbs.push('<span aria-current="page">' + esc(labelOf(r)) + "</span>");
+  const tools = [];
+  if (O.W(O.findRow) && O.findRow !== r) tools.push(link(O.findRow.file, L.find));
+  if (O.W(O.glossRow) && O.glossRow !== r) tools.push(link(O.glossRow.file, L.glossary));
+  const out = [];
+  if (crumbs.length || tools.length) out.push('<nav class="set-crumb" aria-label="' + esc(L.crumb) + '">' + crumbs.join(" › ") + (tools.length ? (crumbs.length ? " " : "") + '<span class="set-tools">' + tools.join(" · ") + "</span>" : "") + "</nav>");
+  const k = pr ? pr.indexOf(r) + 1 : 0;
+  let nav = '<nav class="set-path" aria-label="' + esc(pr ? pathName(r, L) : L.types[r.type]) + '"><p class="set-guide"><span class="set-type">' + esc(L.types[r.type]) + "</span> · " + p.min + " min" + (pr ? " · " + esc(pathName(r, L)) + " " + L.pageOf(k, pr.length) : "") + "</p>";
+  if (pr) nav += "<ol>" + pr.map((x, i) => x === r ? '<li><span aria-current="page"><b>' + (i + 1) + "</b><span>" + esc(labelOf(x)) + "</span></span></li>" : '<li><a href="' + x.file + '" title="' + esc(labelOf(x)) + '"><b>' + (i + 1) + "</b></a></li>").join("") + "</ol>";
+  out.push(nav + "</nav>");
+  return out.join("\n");
+}
+function pagerPlan(r, L) {
+  const home = O.home, hub = r.code ? O.hubOf(r.code) : null;
+  const up = r.file === "index.view.html" ? null : r.code && r.type !== "hub" && O.W(hub) ? hub : home;
+  let prev = null, next = null, end = null;
+  const pr = pathRows(r);
+  if (pr) {
+    const i = pr.indexOf(r); prev = pr[i - 1] || null; next = pr[i + 1] || null;
+    if (!next && r.path.name === "Start" && r.file !== "index.view.html") end = pages.get("index.view.html") && pages.get("index.view.html").authoredIds.has(slug(L.areas)) ? { href: "index.view.html#" + slug(L.areas), label: L.areas } : { href: "index.view.html", label: L.backHome };
+    else if (!next && r.path.name !== "Start") { const h = O.hubOf(r.path.name); if (O.W(h) && h !== r) end = pages.get(h.file).authoredIds.has(slug(L.checkArea)) ? { href: h.file + "#" + slug(L.checkArea), label: L.checkArea } : { href: h.file, label: L.backToHub }; }
+  } else if (r.type === "hub") {
+    next = O.rows.find((x) => O.W(x) && x.code === r.code && x !== r) || null;
+  } else if (r.file !== "index.view.html") {
+    const group = O.rows.filter((x) => O.W(x) && !x.path && x.code === r.code && x.type !== "hub");
+    const i = group.indexOf(r); prev = group[i - 1] || null; next = group[i + 1] || null;
+    if (!next && up) end = { href: up.file, label: up.type === "hub" ? L.backToHub : L.backHome };
+  }
+  if (prev && up && prev.file === up.file) prev = null;
+  return { prev, up, next, end };
+}
+function genPager(p, r) {
+  const L = p.L, { prev, up, next, end } = pagerPlan(r, L);
+  const a = (rel, href, small, label) => '<a rel="' + rel + '" href="' + href + '"><small>' + esc(small) + "</small> " + esc(label) + "</a>";
+  const out = ['<nav class="set-pager" aria-label="' + esc(L.pager) + '">'];
+  if (prev) out.push(a("prev", prev.file, L.prev, pages.get(prev.file).title));
+  if (up) out.push(a("up", up.file, L.up, up.type === "hub" ? up.code + " " + up.area : L.home));
+  if (next) out.push(a("next", next.file, L.next + " · " + L.types[next.type] + " · " + pages.get(next.file).min + " min", pages.get(next.file).title));
+  else if (end) out.push(a("next", end.href, L.next, end.label));
+  out.push("</nav>");
+  return out.join("\n");
+}
+const card = (x, L, from, extra = "") => { const t = pages.get(x.file); return '<a class="set-link" href="' + x.file + '"' + extra + "><strong>" + esc(x.question) + '</strong><span><span class="set-type">' + esc(L.types[x.type]) + "</span> " + t.min + " min · " + esc(t.title) + (x.code && x.code !== from ? " · " + x.code : "") + "</span></a>"; };
+function genHub(p, r) {
+  if (r.type !== "hub") return "";
+  const items = O.rows.filter((x) => O.W(x) && x.code === r.code && x !== r);
+  return items.length ? '<div class="set-links">\n' + items.map((x) => card(x, p.L, r.code)).join("\n") + "\n</div>" : "";
+}
+function genAreas(p) {
+  const items = O.areas.filter((a) => O.W(a.hub));
+  return items.length ? '<div class="set-links">\n' + items.map((a) => card(a.hub, p.L, "", ' data-area="' + a.code + '"')).join("\n") + "\n</div>" : "";
+}
+function genCoverage(p) {
+  const L = p.L;
+  const groups = O.areas.length ? O.areas.map((a) => ({ label: a.code + " " + a.area, hub: a.hub, rows: a.rows })) : [{ label: L.wholeProject, hub: null, rows: O.rows }];
+  const li = groups.map((g) => {
+    const k = g.rows.filter(O.W).length, n = g.rows.length;
+    const st = k === n ? L.written : k ? L.partly : L.notYet;
+    return "<li>" + (O.W(g.hub) ? link(g.hub.file, g.label) : esc(g.label)) + ": " + st + " (" + L.pagesOf(k, n) + ")</li>";
+  });
+  let out = '<ul class="set-coverage">\n' + li.join("\n") + "\n</ul>";
+  if (O.notCovered.length) out += "\n<p>" + key(L, L.notCovered) + " " + O.notCovered.map(esc).join("; ") + "</p>";
+  return out;
+}
+function findEntries(x) {
+  const t = pages.get(x.file), L = t.L, out = [], fixed = fixedHeads(L);
+  out.push({ kind: "question", href: x.file, text: x.question });
+  for (const h of t.heads) {
+    const id = h.attrs.id, text = norm(authoredText(h));
+    if (!id || h.tag === "h1" && !ID_HEAD(h)) continue;
+    const idh = ID_HEAD(h);
+    if (h.tag === "h2" && !idh) { if (!fixed.includes(text)) out.push({ kind: "section", href: x.file + "#" + id, text }); continue; }
+    if (!/^h[1-4]$/.test(h.tag)) continue;
+    if (x.type === "troubleshooting" && h.tag === "h3") out.push({ kind: "symptom", href: x.file + "#" + id, text });
+    else if (idh) out.push({ kind: "id", href: x.file + "#" + id, text });
+    else if (x.type === "glossary" && h.tag === "h3") out.push({ kind: "term", href: x.file + "#" + id, text });
+  }
+  return out;
+}
+function genFind(p, r) {
+  if (r.type !== "find") return "";
+  const L = p.L;
+  const groups = [{ code: "", label: L.wholeProject, rows: O.rows.filter((x) => !x.code) }].concat(O.areas.map((a) => ({ code: a.code, label: a.code + " " + a.area, rows: a.rows })));
+  const kinds = ["question", "section", "id", "term", "symptom"];
+  const out = ["<section data-cr-list>", '<input type="search" data-cr-search aria-label="' + esc(L.find) + '" placeholder="' + esc(L.search) + '">',
+    '<p class="set-filters">' + O.areas.map((a) => '<button data-cr-filter="' + a.code.toLowerCase() + '">' + a.code + "</button>").concat(kinds.map((k) => '<button data-cr-filter="' + k + '">' + esc(L.kinds[k]) + "</button>")).join(" ") + "</p>"];
+  for (const g of groups) {
+    const rows = g.rows.filter((x) => O.W(x) && x.type !== "find");
+    if (!rows.length) continue;
+    const tag = g.code ? g.code.toLowerCase() : "project";
+    out.push('<h2 id="' + slug(g.label) + '">' + esc(g.label) + "</h2>", "<ul>");
+    for (const x of rows) for (const e of findEntries(x)) out.push('<li data-cr-item="' + tag + " " + e.kind + '"><a href="' + e.href + '">' + esc(e.text) + "</a> · " + esc(labelOf(x)) + " <code>" + e.href + "</code></li>");
+    out.push("</ul>");
+  }
+  out.push("</section>");
+  return out.join("\n");
+}
+function usersOf(p) {
+  return O.rows.filter((x) => O.W(x) && x.file !== p.f).map((x) => pages.get(x.file)).filter((q) =>
+    q.authoredLinks.some((h) => { const path = h.split("#")[0]; return path && !/^[a-z][a-z0-9+.-]*:/i.test(path) && resolve(dir, path) === join(dir, p.f); }) || (p.metaId && q.deps.includes(p.metaId)));
+}
+function genUsedBy(p, r) {
+  const users = usersOf(p);
+  return users.length ? "<li>" + key(p.L, p.L.usedBy) + " " + users.map((q) => link(q.f, labelOf(O.rowOf.get(q.f)))).join(", ") + "</li>" : "";
+}
+function generate(name, p, r) {
+  switch (name) {
+    case "frame": return genFrame(p, r);
+    case "pager": return genPager(p, r);
+    case "hub": return genHub(p, r);
+    case "areas": return r.type === "home" ? genAreas(p) : "";
+    case "coverage": return r.type === "home" ? genCoverage(p) : "";
+    case "find": return genFind(p, r);
+    case "used-by": return genUsedBy(p, r);
+    default: return undefined;
+  }
+}
+const regionsOf = (raw) => [...raw.matchAll(REGION)].map((m) => ({ name: m[1].toLowerCase(), inner: m[2] }));
+const fill = (name, c) => "<!-- nav " + name + " -->\n" + (c ? c + "\n" : "") + "<!-- /nav -->";
+
+// ---- --write-nav: fill every region from outline.md, deterministic
+const navWritten = [], navRefused = new Map();
+const WRITE_NAV_BLOCKED = (list) => { for (const p of list) navRefused.set(p.f, "nav markers unbalanced"); return list.length > 0; };
+if (WRITE_NAV) {
+  if (O.errors.length) { for (const e of O.errors) console.error("ERROR   " + e); console.error("--write-nav: fix outline.md first"); process.exit(1); }
+  // a lost or misplaced marker would make a region swallow authored content, and it hides the page from the
+  // blocks of the other pages (Find, hub cards): then --write-nav writes no page at all
+  const unbalanced = [...pages.values()].filter((p) => O.rowOf.get(p.f) && navMarkerProblems(p.raw).length);
+  for (const p of WRITE_NAV_BLOCKED(unbalanced) ? [] : pages.values()) {
+    const r = O.rowOf.get(p.f);
+    if (!r) continue;
+    let refused = null;
+    const next = p.raw.replace(REGION, (whole, name, inner) => {
+      const c = generate(name.toLowerCase(), p, r);
+      if (c === undefined) return whole;
+      const why = unsafeInner(name.toLowerCase(), inner);
+      if (why) { refused = refused || why; return whole; }
+      return fill(name, c);
+    });
+    if (refused) { navRefused.set(p.f, refused + ", nothing written"); continue; }
+    if (next !== p.raw) { writeFileSync(join(dir, p.f), next); navWritten.push(p.f); }
+  }
+  pages = loadPages();
+  O = model();
+}
+
+// ---- --cites <ID>: every page#section that names the ID (generated blocks left out)
+const codeAddrs = (p) => all(p.root, (n) => n.tag === "code" && !n.gen).map((c) => norm(textOf(c))).map((t) => { const m = t.match(CODE_ADDR); return m && !/^(cr|https?|mailto)$/i.test(m[1]) ? { text: t, repo: m[1], path: m[2], symbol: m[3] || null } : null; }).filter(Boolean);
+if (CITES) {
+  if (!ID_RE.test(CITES)) { console.error("--cites needs an ID like BIL-R03 (" + ID_RE.source + ")"); process.exit(2); }
+  const re = new RegExp("\\b" + CITES + "\\b"), hits = [];
+  for (const p of pages.values()) {
+    let at = "";
+    const seen = new Set(), owner = !!(O && O.rowOf.get(p.f) && O.rowOf.get(p.f).ids.includes(CITES));
+    const go = (n) => {
+      if (n.gen) return;
+      if (n.text !== undefined) { if (re.test(decode(n.text)) && !seen.has(at)) { seen.add(at); hits.push({ file: p.f, section: at || null, owner: owner && at === CITES.toLowerCase() }); } return; }
+      if (/^h[1-4]$/.test(n.tag) && n.attrs.id) at = n.attrs.id;
+      n.children.forEach(go);
+    };
+    go(p.root);
+  }
+  if (JSON_OUT) console.log(JSON.stringify({ id: CITES, cites: hits }, null, 2));
+  else { for (const h of hits) console.log(h.file + (h.section ? "#" + h.section : "") + (h.owner ? "  (owner)" : "")); console.log("\n" + new Set(hits.map((h) => h.file)).size + " pages cite " + CITES); }
+  process.exit(0);
+}
+
+// ---- --stale <git ref|recorded>: pages whose cited code, linked file or owner changed since the ref
+if (STALE) {
+  const root = REPO ? resolve(REPO) : (gitTry(dir, ["rev-parse", "--show-toplevel"]) || "").trim();
+  if (!root || gitTry(root, ["rev-parse", "--git-dir"]) === null) { console.error("--stale needs a git repository: give --repo <path>"); process.exit(2); }
+  const cache = new Map(), owners = new Map();
+  const changed = (ref) => {
+    if (!cache.has(ref)) { const out = gitTry(root, ["diff", "--name-only", ref, "--"]); if (out === null) { console.error("--stale: unknown git ref " + ref + " in " + root); process.exit(2); } cache.set(ref, new Set(out.split("\n").filter(Boolean))); }
+    return cache.get(ref);
+  };
+  // a whole "id: <ID>" line, so owner.billing never matches owner.billing-v2
+  const ere = (s) => s.replace(/[.[\]()*+?{}|^$\\]/g, "\\$&");
+  const ownerFiles = (id) => { if (!owners.has(id)) owners.set(id, (gitTry(root, ["grep", "-l", "-E", "-e", "^[[:space:]]*id:[[:space:]]*[\"']?" + ere(id) + "[\"']?[[:space:]]*$"]) || "").split("\n").filter((f) => f && !f.endsWith(".view.html"))); return owners.get(id); };
+  const hits = [];
+  for (const p of pages.values()) {
+    let ref = STALE;
+    if (STALE === "recorded") {
+      // only pages with a Sources of truth block record a sha (Find, glossary and review do not)
+      if (!all(p.root, (n) => n.tag === "h2" && norm(textOf(n)) === p.L.sources).length) continue;
+      const m = textOf(p.root).match(CHECKED);
+      if (!m) { hits.push({ file: p.f, path: null, why: 'no recorded sha ("Checked <date> at <sha>")' }); continue; }
+      ref = m[2];
+      if (gitTry(root, ["rev-parse", "--verify", "--quiet", ref + "^{commit}"]) === null) { hits.push({ file: p.f, path: null, why: "recorded sha " + ref + " is not in " + root }); continue; }
+    }
+    const ch = changed(ref), seen = new Set();
+    const add = (path, why) => { if (path && ch.has(path) && !seen.has(path)) { seen.add(path); hits.push({ file: p.f, path, ref, why }); } };
+    for (const c of codeAddrs(p)) add(c.path, "code " + c.text);
+    for (const h of p.authoredLinks) { const path = h.split("#")[0]; if (!path || /^[a-z][a-z0-9+.-]*:/i.test(path)) continue; const abs = resolve(dir, path); if (dirname(abs) !== dir && existsSync(abs)) add(relative(realpathSync(root), realpathSync(abs)), "link " + h); }
+    const ids = new Set(p.deps.concat(all(p.root, (n) => n.tag === "a" && !n.gen).map((a) => (a.attrs.href || "").startsWith("cr://") ? a.attrs.href.slice(5).split("#")[0] : a.attrs["data-cr-document"]).filter(Boolean)));
+    for (const id of ids) if (!id.includes("{{")) for (const f of ownerFiles(id)) add(f, "owner " + id);
+  }
+  if (JSON_OUT) console.log(JSON.stringify({ ref: STALE, repo: root, stale: hits }, null, 2));
+  else { for (const h of hits) console.log(h.file + ": " + (h.path ? h.path + " changed since " + h.ref + " (" + h.why + ")" : h.why)); console.log("\n" + new Set(hits.map((h) => h.file)).size + " pages to review (a list, not a verdict)"); }
+  process.exit(0);
+}
+
+// ---- the app's own address resolver (never a copy): dev worktree, CONTEXT_ROOM_SRC, or the installed runtime
+async function loadResolver() {
+  const here = dirname(fileURLToPath(import.meta.url)), cands = [], tried = [];
+  if (process.env.CONTEXT_ROOM_SRC) cands.push(join(resolve(process.env.CONTEXT_ROOM_SRC), "documentation.mjs"));
+  // above the script: only a Context Room checkout (package.json name "context-room"), never another project's src/
+  const isCR = (d) => { try { return JSON.parse(readFileSync(join(d, "package.json"), "utf8")).name === "context-room"; } catch { return false; } };
+  for (let d = here; ; d = dirname(d)) { if (isCR(d)) cands.push(join(d, "src", "documentation.mjs")); if (dirname(d) === d) break; }
+  cands.push(join(homedir(), ".local", "share", "context-room", "current", "runtime", "src", "documentation.mjs"));
+  for (const c of cands) {
+    if (!existsSync(c)) continue;
+    try {
+      const m = await import(pathToFileURL(c).href);
+      if (typeof m.sectionRecords === "function" && typeof m.findSection === "function") return { sectionRecords: m.sectionRecords, findSection: m.findSection, from: c };
+      tried.push(c + ": no sectionRecords/findSection export (update Context Room)");
+    } catch (e) { tried.push(c + ": " + String(e.message).split("\n")[0]); }
+  }
+  console.error("check-set: cannot import sectionRecords and findSection from Context Room, so addresses cannot be checked the way docs read reads them.\n" + (tried.length ? "Tried:\n  " + tried.join("\n  ") : "No src/documentation.mjs found above " + here + " nor in ~/.local/share/context-room/current/runtime/src/") + "\nSet CONTEXT_ROOM_SRC=<folder with documentation.mjs> or install Context Room.");
+  process.exit(2);
+}
+const RES = V3 ? await loadResolver() : null;
+const docCache = new Map();
+const docsRead = (t, frag) => {
+  if (!docCache.has(t.f)) docCache.set(t.f, { path: t.f, sections: RES.sectionRecords(t.raw, t.f, "html") });
+  try { return RES.findSection(docCache.get(t.f), frag) ? null : "no section"; } catch (e) { return String(e.message); }
+};
+
+// ---- v3 checks of one page against outline.md
+function frameWords(p) {
+  if (!p.main) return 0;
+  let n = 0, done = false;
+  const go = (x) => {
+    if (done) return;
+    if (x.text !== undefined) { n += (decode(x.text).match(/\S*\p{L}\S*/gu) || []).length; return; }
+    if (x.tag === "h2") { done = true; return; }
+    if (x === p.h1 || x === p.questionEl || RAW.has(x.tag)) return;
+    x.children.forEach(go);
+  };
+  go(p.main);
+  return n;
+}
+function checkV3(p, row, type, h2) {
+  const L = p.L, root = p.root;
+  if (!row) { err(p, "page not in outline.md: add a row (Area | Code | Path order | Page | Type | Question | IDs | depends_on)"); return; }
+  if (type && row.type !== type) err(p, "data-page-type " + type + " but outline.md says " + row.type);
+  if (p.question && !(ALLOW_PH && hasPh(p.question))) {
+    if (p.question !== row.question) err(p, 'page question differs from outline.md ("' + row.question + '")');
+    const k = p.question.toLowerCase();
+    if (seenQuestion.has(k)) err(p, "duplicate page question (also on " + seenQuestion.get(k) + "): it is the Find key");
+    else seenQuestion.set(k, p.f);
+  }
+  // areas: a text code, the same in outline.md, data-area, the home map and the born file name
+  if (O.areas.length && row.code) {
+    const da = p.main && p.main.attrs["data-area"];
+    if (!da) err(p, "data-area missing on main (outline.md: " + row.code + ")");
+    else if (da !== row.code) err(p, "data-area " + da + " but outline.md puts the page in " + row.code);
+    else if (!homeAreas.has(da)) err(p, "data-area " + da + " is absent from the home map (index.view.html)");
+    const born = p.f.split("-")[0].toUpperCase();
+    const codes = new Set(O.areas.map((a) => a.code).concat(O.moves.map((m) => m.born)));
+    if (CODE_RE.test(born) && codes.has(born) && born !== row.code && !O.moves.some((m) => m.file === p.f && m.born === born && m.now === row.code)) err(p, "file born in " + born + " sits in area " + row.code + ": list the move in outline.md (## Moves: Page | Born | Now | Date)");
+  }
+  // generated blocks: present where required, and fresh
+  const markerProblems = navMarkerProblems(p.raw);
+  if (markerProblems.length) err(p, "nav markers unbalanced: " + markerProblems.join("; ") + ". Fix the markers: until then --write-nav writes no page");
+  else if (navRefused.has(p.f)) err(p, navRefused.get(p.f));
+  const regs = markerProblems.length ? [] : regionsOf(p.raw), names = regs.map((r) => r.name);
+  for (const r of regs) if (!REGION_NAMES.includes(r.name)) err(p, "unknown nav region " + r.name + " (use " + REGION_NAMES.join(", ") + ")");
+  const want = ["frame", "pager"].concat(row.type === "hub" ? ["hub"] : [], row.type === "find" ? ["find"] : [], row.type === "home" && O.areas.length ? ["coverage"] : []);
+  if (!markerProblems.length) for (const w of want) if (!names.includes(w)) err(p, "no <!-- nav " + w + " --> ... <!-- /nav --> markers: put them where the " + w + " goes, then run --write-nav");
+  if (names.includes("hub") && row.type !== "hub") err(p, "nav hub region on a page that is not a hub");
+  if (names.includes("find") && row.type !== "find") err(p, "nav find region on a page that is not the Find page");
+  for (const r of regs) {
+    if (!REGION_NAMES.includes(r.name)) continue;
+    const c = generate(r.name, p, row);
+    if (r.inner !== "\n" + (c ? c + "\n" : "")) err(p, r.name === "find" ? "Find is stale or misses an entry: run check-set.mjs --write-nav" : "generated " + r.name + " is stale: run check-set.mjs --write-nav");
+  }
+  p.frameWords = frameWords(p);
+  if (p.frameWords > 15) err(p, "frame has " + p.frameWords + " words before the first h2 (limit 15, h1 and page question not counted): shorten the short name, the area name or the kicker");
+  // Change this, and the request grammar of the page language
+  if (NOTION.includes(type)) {
+    const ch = h2(L.changeThis), txt = ch ? norm(textOf(ch.parent)) : "";
+    if (!ch || !txt.includes(L.livesIn) || !txt.includes(L.askAgent)) err(p, 'notion page without "' + L.changeThis + '" (' + L.livesIn + ", " + L.askAgent + ")");
+  }
+  for (const el of all(root, (n) => (n.tag === "li" || n.tag === "p") && !n.gen && norm(textOf(n)).startsWith(L.askAgent))) {
+    const req = norm(textOf(el)).slice(L.askAgent.length).replace(/^\s*:\s*/, "");
+    if (!L.ask.test(req)) warn(p, 'request outside the grammar: "' + req.slice(0, 90) + '". Write: ' + L.grammar);
+  }
+  const prose = (n) => n.gen || ["code", "pre", "kbd", "nav", "script", "style"].includes(n.tag) ? "" : n.text !== undefined ? n.text : n.children.map(prose).join(" ");
+  if (p.main && L.should.test(decode(prose(p.main)))) warn(p, "main content uses " + L.shouldWord + ": write must, must not or can");
+  // IDs: each has its own heading (text "ID name", id = lower-case ID), no other heading holds its text
+  const idHeads = all(root, (n) => /^h[1-4]$/.test(n.tag) && !n.gen && ID_HEAD(n));
+  for (const id of row.ids) {
+    const own = idHeads.find((h) => ID_HEAD(h) === id);
+    if (!own) err(p, "ID " + id + ' has no heading of its own (h3 or h4 "' + id + ' <name>" with id="' + id.toLowerCase() + '")');
+    else if (own.attrs.id !== id.toLowerCase()) err(p, "ID heading " + id + ' needs id="' + id.toLowerCase() + '"');
+    for (const h of all(root, (n) => /^h[1-6]$/.test(n.tag) && !n.gen && n !== own)) if (norm(textOf(h)).includes(id)) err(p, 'heading "' + norm(textOf(h)).slice(0, 50) + '" contains ' + id + ": only its own heading may (docs read would find two sections)");
+  }
+  for (const h of idHeads) if (!row.ids.includes(ID_HEAD(h))) err(p, "ID heading " + ID_HEAD(h) + " is not listed for this page in outline.md (IDs column)");
+  for (const m of new Set(decode(authoredText(root)).match(ID_ANY) || [])) {
+    if (retired.has(m)) { const e = retired.get(m); err(p, "retired ID " + m + " in use (retired " + e.retired + (isEmpty(e.replacedBy) ? "" : ", replaced by " + e.replacedBy) + ")"); }
+    else if (!registryIds.has(m)) {
+      if (setCodes.has(m.slice(0, 3))) err(p, "ID " + m + " is not in the ID registry of outline.md (a typo, or an ID never born: add it)");
+      else warn(p, "ID " + m + " is not in the ID registry of outline.md (if it belongs to another set, leave it)");
+    }
+  }
+  const slugs = new Set();
+  for (const h of all(root, (n) => /^h[1-6]$/.test(n.tag) && !n.gen)) { const s = slug(textOf(h)); if (!s) continue; if (slugs.has(s)) warn(p, 'duplicate heading slug "' + s + '": docs read names the second one ' + s + "-2"); slugs.add(s); }
+  if (h2(L.sources) && !CHECKED.test(decode(textOf(root)))) warn(p, '"' + L.sources + '" has no line "' + (p.lang === "fr" ? "Vérifié le <date> à <commit sha>" : "Checked <date> at <commit sha>") + '": --stale recorded cannot read it');
+  // owners: every Source or owner link is in depends_on, and depends_on matches outline.md
+  if (row.type !== "find") {
+    if (!p.deps.length) err(p, "depends_on missing in the metadata: list 1-4 owner document IDs");
+    else if (p.deps.length > 4) warn(p, "depends_on lists " + p.deps.length + " owners (1-4)");
+  }
+  const a1 = [...new Set(p.deps)].sort(), a2 = [...new Set(row.deps)].sort();
+  if (a1.join("\n") !== a2.join("\n")) err(p, "depends_on differs from outline.md (page: " + (a1.join(", ") || "none") + "; outline: " + (a2.join(", ") || "none") + ")");
+  const owners = new Set();
+  for (const a of all(root, (n) => n.tag === "a" && !n.gen)) { const h = (a.attrs.href || "").trim(); const id = /^cr:\/\//i.test(h) ? h.slice(5).split("#")[0] : a.attrs["data-cr-document"]; if (id) owners.add(id); }
+  for (const id of owners) if (!setMetaIds.has(id) && !p.deps.includes(id)) err(p, "Source or owner link cr://" + id + " is missing from depends_on");
+  // hub: lists every page of its area, ends in a check
+  if (row.type === "hub") {
+    const targets = new Set(all(root, (n) => n.tag === "a" && n.attrs.href).map((a) => a.attrs.href.split("#")[0]));
+    const miss = O.rows.filter((x) => O.W(x) && x.code === row.code && x !== row && !targets.has(x.file)).map((x) => x.file);
+    if (miss.length) err(p, "hub misses pages of its area: " + miss.join(", "));
+    const ca = h2(L.checkArea);
+    if (!ca) err(p, 'hub without "' + L.checkArea + '" (every area path ends in a check)');
+    else { const q = all(ca.parent, (n) => n.tag === "summary").length; if (q < 8) warn(p, '"' + L.checkArea + '" has ' + q + " questions (8 to 12)"); }
+  }
+  if (REPO) for (const c of codeAddrs(p)) { if (!existsSync(join(resolve(REPO), c.path))) err(p, "cited code path missing in " + REPO + ": " + c.text); else if (c.symbol) repoSymbols.push({ p, c }); }
+}
+const repoSymbols = [];
+
+// ---- per-page checks
 const err = (p, m) => p.errors.push(m);
 const warn = (p, m) => p.warnings.push(m);
 const hasPh = (s) => s.includes("{{");
-const seenMeta = new Map();
+const seenMeta = new Map(), seenQuestion = new Map();
+const homeAreas = new Set();
+if (V3 && pages.get("index.view.html")) all(pages.get("index.view.html").root, (n) => n.attrs["data-area"] !== undefined && n.tag !== "main").forEach((n) => homeAreas.add(n.attrs["data-area"]));
+const retired = new Map(V3 ? O.registry.filter((e) => e.status === "retired").map((e) => [e.id, e]) : []);
+const registryIds = new Set(V3 ? O.registry.map((e) => e.id) : []);
+// codes of this set: areas, moves and the prefixes of registered IDs (a small set has a project code in its IDs only)
+const setCodes = new Set(V3 ? O.areas.map((a) => a.code).concat(O.moves.map((m) => m.born), O.registry.map((e) => e.id.slice(0, 3))) : []);
+const setMetaIds = new Set([...pages.values()].map((p) => p.metaId).filter(Boolean));
 
 for (const p of pages.values()) {
-  const { raw, root } = p;
+  const { raw, root, L, lang } = p;
+  const row = V3 ? O.rowOf.get(p.f) : null;
   const bytes = Buffer.byteLength(raw);
   p.bytes = bytes;
   if (bytes > 750000) err(p, "file over 750 000 bytes (the reader refuses it)");
-  if (bytes > 40000) warn(p, "page over 40 000 bytes");
+  if (bytes > 40000 && !(V3 && row && row.type === "find")) warn(p, "page over 40 000 bytes");
   if (!ALLOW_PH && raw.includes("{{")) err(p, "placeholder {{ left in the page");
 
   // metadata
-  const meta = raw.match(/^\s*<!doctype html>\s*<!--([\s\S]*?)-->/i);
-  const idm = meta && meta[1].match(/context_room:\s*[\s\S]*?\bid:\s*([^\s#]+)/);
-  if (!idm) err(p, "metadata comment with context_room.id missing after the doctype");
-  else if (seenMeta.has(idm[1])) err(p, "duplicate context_room.id " + idm[1] + " (also in " + seenMeta.get(idm[1]) + ")");
-  else seenMeta.set(idm[1], p.f);
+  const meta = p.meta;
+  if (!p.metaId) err(p, "metadata comment with context_room.id missing after the doctype");
+  else if (seenMeta.has(p.metaId)) err(p, "duplicate context_room.id " + p.metaId + " (also in " + seenMeta.get(p.metaId) + ")");
+  else seenMeta.set(p.metaId, p.f);
+  if (!p.hasLang) warn(p, "<html lang> missing: English labels assumed");
 
-  const html = all(root, (n) => n.tag === "html")[0];
-  const lang = ((html && html.attrs.lang) || "").toLowerCase().startsWith("fr") ? "fr" : "en";
-  if (!html || !html.attrs.lang) warn(p, "<html lang> missing: English labels assumed");
-  const L = LABELS[lang];
-
-  const h1s = all(root, (n) => n.tag === "h1");
-  if (h1s.length !== 1) err(p, "expected exactly one h1, found " + h1s.length);
-
-  const main = all(root, (n) => n.tag === "main" && hasClass(n, "cr-page"))[0];
+  if (p.h1s.length !== 1) err(p, "expected exactly one h1, found " + p.h1s.length);
+  const main = p.main;
   let type = null;
   if (!main) err(p, "main.cr-page missing");
   else if (!main.attrs["data-page-type"]) err(p, "data-page-type missing on main");
   else if (!TYPES.includes(main.attrs["data-page-type"])) err(p, "unknown data-page-type " + main.attrs["data-page-type"]);
   else type = main.attrs["data-page-type"];
   p.type = type || "?";
-  if (meta && !/depends_on:\s*(\n\s*-\s*\S|\[\s*\S)/.test(meta[1])) warn(p, "no depends_on owner in the metadata");
+  if (!V3 && meta && !/depends_on:\s*(\n\s*-\s*\S|\[\s*\S)/.test(meta[1])) warn(p, "no depends_on owner in the metadata");
 
   // headings
   const heads = all(root, (n) => /^h[1-3]$/.test(n.tag));
@@ -178,7 +741,8 @@ for (const p of pages.values()) {
     const id = h.attrs.id;
     if (!id) { if (h.tag === "h2") err(p, 'h2 "' + t + '" has no id'); continue; }
     if (idsSeen.has(id)) err(p, "duplicate id " + id); idsSeen.add(id);
-    if (!(hasPh(t) || hasPh(id)) && id !== slug(t)) warn(p, "id " + id + " differs from the slug of its text (" + slug(t) + ")");
+    const idHead = V3 && ID_HEAD(h) && id === ID_HEAD(h).toLowerCase();
+    if (!idHead && !(hasPh(t) || hasPh(id)) && id !== slug(t)) warn(p, "id " + id + " differs from the slug of its text (" + slug(t) + ")");
   }
   const dupOther = new Map();
   all(root, (n) => n.attrs.id).forEach((n) => { if (/^h[1-3]$/.test(n.tag)) return; if (dupOther.has(n.attrs.id) || idsSeen.has(n.attrs.id)) err(p, "duplicate id " + n.attrs.id); dupOther.set(n.attrs.id, 1); });
@@ -187,13 +751,11 @@ for (const p of pages.values()) {
   const h2 = (label) => all(root, (n) => n.tag === "h2" && norm(textOf(n)) === label)[0];
   const need = (block, ok, what) => { if (type && REQ[block].includes(type) && !ok) err(p, "required block missing: " + what); };
   const crumb = all(root, (n) => n.tag === "nav" && hasClass(n, "set-crumb"))[0];
-  need("crumb", crumb && all(crumb, (n) => n.attrs["aria-current"] === "page").length, "breadcrumb (nav.set-crumb with aria-current)");
+  const current = (n) => n && all(n, (x) => x.attrs["aria-current"] === "page").length;
+  const pathNav = all(root, (n) => n.tag === "nav" && hasClass(n, "set-path"))[0];
+  need("crumb", crumb && (current(crumb) || (V3 && current(pathNav))), "breadcrumb (nav.set-crumb with aria-current)");
   if (crumb && p.f !== "index.view.html" && !all(crumb, (n) => n.tag === "a" && /^index\.view\.html/.test(n.attrs.href || "")).length) err(p, "breadcrumb has no link to index.view.html");
-  const header = all(root, (n) => n.tag === "header" && hasClass(n, "cr-header"))[0];
-  const h1 = h1s[0];
-  let question = false;
-  if (h1 && h1.parent) { const sib = h1.parent.children.filter(isEl); const i = sib.indexOf(h1); question = !!(sib[i + 1] && sib[i + 1].tag === "p"); }
-  if (!question) err(p, "no question (p) right under the h1");
+  if (!p.questionEl) err(p, "no question (p) right under the h1");
   need("guide", all(root, (n) => hasClass(n, "set-guide")).length, "guide line (.set-guide)");
   need("inShort", h2(L.inShort), '"' + L.inShort + '"');
   const checkH = h2(L.check);
@@ -208,11 +770,12 @@ for (const p of pages.values()) {
   p.pager = pager; p.guide = all(root, (n) => hasClass(n, "set-guide"))[0];
   if (type) {
     const rels = pager ? all(pager, (n) => n.tag === "a").map((a) => a.attrs.rel) : [];
-    const wantRels = type === "home" || type === "hub" ? ["next"] : type === "glossary" ? ["up"] : ["up", "next"];
+    const wantRels = type === "home" ? ["next"] : type === "hub" ? (V3 ? ["up", "next"] : ["next"]) : type === "glossary" || type === "find" ? ["up"] : ["up", "next"];
     if (!pager) err(p, "pager (nav.set-pager) missing");
     else for (const r of wantRels) if (!rels.includes(r)) err(p, "pager link rel=" + r + " missing");
     const hrefOf = (r) => { const a = pager && all(pager, (n) => n.tag === "a" && n.attrs.rel === r)[0]; return a ? (a.attrs.href || "").split("#")[0] : null; };
     if (hrefOf("prev") && hrefOf("prev") === hrefOf("up")) warn(p, "Previous and Up go to the same page (" + hrefOf("prev") + "): keep Up only");
+    if (V3 && !rels.includes("next") && !all(root, (n) => n.attrs["data-primary"] !== undefined).length) err(p, "dead end: no Next in the pager and no primary card (data-primary)");
   }
 
   // classes
@@ -228,7 +791,17 @@ for (const p of pages.values()) {
   if (!sheets.length) warn(p, 'no <link rel="stylesheet" href="set.css">');
   for (const s of sheets) { const h = (s.attrs.href || "").trim(); if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(h)) err(p, "stylesheet " + h + " is not a relative file"); else if (!h || !existsSync(resolve(dir, h))) err(p, "stylesheet not found: " + h); }
 
-  // links
+  // links (an address must work for the Hub, getElementById, and in v3 for docs read, findSection)
+  const checkedAddr = new Set();
+  const checkAddress = (target, frag, shown) => {
+    if (!frag || !target) return;
+    if (checkedAddr.has(target.f + "#" + frag)) return;
+    checkedAddr.add(target.f + "#" + frag);
+    let id;
+    try { id = decodeURIComponent(frag); } catch { err(p, "address " + shown + ": malformed %-escape in the fragment"); return; }
+    if (!target.ids.has(id)) { err(p, "anchor not found: " + shown); return; }
+    if (V3) { const why = docsRead(target, id); if (why) err(p, "address " + shown + ": docs read cannot resolve it (" + why + ")"); }
+  };
   for (const a of all(root, (n) => n.tag === "a" && n.attrs.href !== undefined)) {
     const href = a.attrs.href.trim();
     const t = norm(textOf(a)).toLowerCase();
@@ -249,15 +822,29 @@ for (const p of pages.values()) {
       }
       target = pages.get(basename(abs)) && dirname(abs) === dir ? pages.get(basename(abs)) : null;
     }
-    if (frag && target && !target.ids.has(decodeURIComponent(frag))) err(p, "anchor not found: " + href);
+    checkAddress(target, frag, href);
+  }
+  // addresses written as text (Ask your agent, Lives in, Source cells, any sentence): the same two readers must resolve them
+  if (V3) {
+    const spaced = (n) => n.gen ? " " : n.text !== undefined ? n.text : RAW.has(n.tag) ? " " : " " + n.children.map(spaced).join("") + " ";
+    const t = decode(spaced(main || root));
+    for (const m of t.matchAll(PAGE_ADDR)) {
+      const target = pages.get(m[1]);
+      if (!target) { if (!O.rowOf.has(m[1])) err(p, "address " + m[0] + ": no such page in the set"); continue; }
+      checkAddress(target, m[2], m[0]);
+    }
+    // owner addresses (docs/billing.md#invoices): with --repo, docs read must find the section in that file
+    if (REPO) for (const m of new Set([...t.matchAll(MD_ADDR)].map((x) => x[0]))) {
+      const [path, frag] = m.split("#"), abs = join(resolve(REPO), path);
+      if (!existsSync(abs)) { err(p, "owner address " + m + ": no file " + path + " in " + REPO); continue; }
+      try { if (!RES.findSection({ path, sections: RES.sectionRecords(readFileSync(abs, "utf8"), path, "markdown") }, frag)) err(p, "owner address " + m + ": docs read cannot resolve it (no section)"); }
+      catch (e) { err(p, "owner address " + m + ": docs read cannot resolve it (" + String(e.message).split("\n")[0] + ")"); }
+    }
   }
   for (const para of all(root, (n) => n.tag === "p")) if (all(para, (n) => n.tag === "a").length > 3) { warn(p, "more than 3 links in one paragraph"); break; }
 
   // visuals
-  const visuals = [];
-  const findVis = (n) => { for (const c of n.children) { if (!isEl(c)) continue; if (classes(c).some((k) => VISUAL_RE.test(k) || k === "set-wire")) visuals.push(c); else findVis(c); } };
-  findVis(root);
-  p.visuals = visuals.length;
+  const visuals = p.visualsList;
   if (visuals.length > 3) warn(p, visuals.length + " visuals (limit 3)");
   for (const v of visuals) {
     const nodes = all(v, (n) => classes(n).includes("cr-diagram-node")).length;
@@ -272,7 +859,7 @@ for (const p of pages.values()) {
   const badRole = new Set(), badState = new Set();
   all(root, (n) => n.attrs["data-role"] !== undefined && !ROLES.includes(n.attrs["data-role"])).forEach((n) => badRole.add(n.attrs["data-role"]));
   all(root, (n) => n.attrs["data-state"] !== undefined && !STATES.includes(n.attrs["data-state"])).forEach((n) => badState.add(n.attrs["data-state"]));
-  for (const v of badRole) err(p, 'unknown data-role "' + v + '" (use ' + ROLES.join(", ") + ")");
+  for (const v of badRole) err(p, 'unknown data-role "' + v + '" (use person, agent, system; you = person)');
   for (const v of badState) err(p, 'unknown data-state "' + v + '" (use ' + STATES.join(", ") + ")");
   for (const fl of all(root, (n) => hasClass(n, "set-flow"))) {
     const kids = fl.children.filter(isEl);
@@ -297,20 +884,46 @@ for (const p of pages.values()) {
     }
   }
 
+  // tables: each cell starts with its key (span.set-key), so an agent reading cells joined by spaces keeps the meaning
+  if (V3 || textOut) for (const tb of all(main || root, (n) => n.tag === "table")) {
+    const trs = all(tb, (n) => n.tag === "tr");
+    const cellsOf = (tr) => tr.children.filter((c) => isEl(c) && (c.tag === "td" || c.tag === "th"));
+    const width = (tr) => cellsOf(tr).reduce((s, c) => s + (Math.max(1, +c.attrs.colspan || 1)), 0);
+    const headRow = trs.find((tr) => cellsOf(tr).length && cellsOf(tr).every((c) => c.tag === "th"));
+    if (!headRow) {
+      if (trs.length && Math.max(0, ...trs.map(width)) > 1) warn(p, "table without a header row of th cells (" + norm(textOf(trs[0])).slice(0, 40) + "): --text loses the column names");
+      continue;
+    }
+    const cols = cellsOf(headRow).map((c) => norm(textOf(c)));
+    if (cols.length > 5) warn(p, "table " + cols.join(" · ") + ": " + cols.length + " columns (limit 5)");
+    trs.filter((tr) => tr !== headRow).forEach((tr, ri) => {
+      const w = width(tr);
+      if (w !== cols.length) err(p, "table " + cols.join(" · ") + ", row " + (ri + 1) + ": " + w + " cells for " + cols.length + " columns (a cell without its column loses its key)");
+      cellsOf(tr).forEach((td, ci) => {
+        if (td.tag !== "td" || !cols[ci]) return;
+        const first = td.children.find((c) => isEl(c) || norm(c.text || ""));
+        const k = first && isEl(first) && hasClass(first, "set-key") ? norm(textOf(first)).replace(/\s*:$/, "") : null;
+        if (!k || k.toLowerCase() !== cols[ci].toLowerCase()) err(p, "table " + cols.join(" · ") + ", row " + (ri + 1) + ": cell " + (ci + 1) + ' does not start with its key <span class="set-key">' + cols[ci] + (lang === "fr" ? " :" : ":") + "</span> (--text joins cells with spaces)");
+      });
+    });
+  }
+
   // words
-  p.words = visibleWords(root);
   p.content = contentWords(main || root);
-  if (type && BUDGET[type] && p.content > BUDGET[type]) warn(p, "main content " + p.content + " words (budget for " + type + ": " + BUDGET[type] + "): move a fact to another page or into details, do not delete it");
-  if (type && ENTRY_BUDGET[type]) for (const it of all(root, (n) => n.attrs["data-cr-item"] !== undefined)) {
+  const budget = type && BUDGET[type] ? Math.round((BUDGET[type] + (V3 && type === "hub" ? 30 * all(root, (n) => n.tag === "summary").length : 0)) * (V3 && lang === "fr" ? 1.2 : 1)) : 0;
+  if (budget && p.content > budget) warn(p, "main content " + p.content + " words (budget for " + type + ": " + budget + "): move a fact to another page or into details, do not delete it");
+  if (type && ENTRY_BUDGET[type]) for (const it of all(root, (n) => n.attrs["data-cr-item"] !== undefined && !n.gen)) {
     const w = contentWords(it);
     if (w > ENTRY_BUDGET[type]) warn(p, 'entry "' + norm(textOf(all(it, (n) => /^h[2-4]$/.test(n.tag))[0] || it)).slice(0, 40) + '" has ' + w + " words (budget per " + type + " entry: " + ENTRY_BUDGET[type] + ")");
   }
   // lookup pages are not read from top to bottom: entries are limited, not words
   if (type === "glossary" || type === "troubleshooting") { const items = all(root, (n) => n.attrs["data-cr-item"] !== undefined).length || all(root, (n) => n.tag === "h3").length; if (items > 40) warn(p, items + " entries (limit 40): split by area"); }
+  else if (type === "find") { if (bytes > 600000) err(p, "Find is " + bytes + " bytes (error above 600 000)"); else if (bytes > 300000) warn(p, "Find is " + bytes + " bytes (keep it under 300 000)"); }
   else if (p.words > 1200) err(p, "visible words " + p.words + " (error above 1 200)");
   else if (p.words > 900) warn(p, "visible words " + p.words + " (warning above 900)");
-}
 
+  if (V3) checkV3(p, row, type, h2);
+}
 // ---- set-level checks: reading time, main path, announced time and type, pager symmetry, diagrams, glossary
 const setPage = (p, href) => {
   const path = href.split("#")[0];
@@ -319,7 +932,6 @@ const setPage = (p, href) => {
   return dirname(abs) === dir ? pages.get(basename(abs)) || null : null;
 };
 const relLink = (p, rel) => p.pager ? all(p.pager, (n) => n.tag === "a" && n.attrs.rel === rel)[0] : undefined;
-for (const p of pages.values()) p.min = Math.max(1, Math.ceil(p.words / 200 + 0.5 * p.visuals - 1e-9));
 // main path: the chain of rel=next from the home page (the glossary is not counted)
 const chain = [];
 {
@@ -328,10 +940,11 @@ const chain = [];
   while (cur && !seen.has(cur.f)) { seen.add(cur.f); chain.push(cur); const nx = relLink(cur, "next"); cur = nx ? setPage(cur, nx.attrs.href || "") : null; }
 }
 const counted = chain.filter((c) => c.type !== "glossary");
-counted.forEach((c, i) => { c.path = (i + 1) + "/" + counted.length; });
+if (!V3) counted.forEach((c, i) => { c.path = (i + 1) + "/" + counted.length; });
+if (V3) for (const p of pages.values()) { const r = O.rowOf.get(p.f); const pr = r && pathRows(r); if (pr) p.path = r.path.name + " " + (pr.indexOf(r) + 1) + "/" + pr.length; }
 for (const p of pages.values()) {
   const g = p.guide;
-  if (!g || p.type === "glossary") continue;
+  if (V3 || !g || p.type === "glossary") continue;
   const own = norm(textNoLinks(g));
   if (ALLOW_PH && hasPh(own)) continue;
   const m = own.match(/(\d+)\s*min\b/i);
@@ -368,7 +981,7 @@ for (const p of pages.values()) {
   }
   const nx = relLink(p, "next");
   const b = nx && setPage(p, nx.attrs.href || "");
-  if (b && b.f !== "index.view.html" && b.type !== "home" && b.type !== "glossary") {
+  if (b && b.f !== "index.view.html" && b.type !== "home" && b.type !== "glossary" && !(V3 && b.type === "hub")) {
     const pv = relLink(b, "prev"), upB = relLink(b, "up");
     if (!(pv && hasPh(pv.attrs.href || ""))) {
       // a page with no Previous goes back through Up (Previous = Up gives one link only)
@@ -380,7 +993,7 @@ for (const p of pages.values()) {
     for (const h of all(p.root, (n) => n.tag === "h3" && n.attrs.id)) {
       const id = h.attrs.id;
       if (ALLOW_PH && hasPh(id)) continue;
-      const linked = [...pages.values()].some((q) => q !== p && q.linkInfo.some((l) => setPage(q, l.href) === p && l.href.includes("#") && decodeURIComponent(l.href.split("#")[1]) === id));
+      const linked = [...pages.values()].some((q) => q !== p && q.linkInfo.some((l) => setPage(q, l.href) === p && l.href.includes("#") && safeDecode(l.href.split("#")[1]) === id));
       if (!linked) warn(p, "glossary entry " + id + " has no link from another page");
     }
   }
@@ -416,6 +1029,80 @@ for (const p of pages.values()) {
   }
 }
 
+
+// ---- v3 set checks: paths, areas, questions, IDs
+if (V3) {
+  setErrors.push(...O.errors);
+  for (const [name, list] of O.paths) {
+    const label = name === "Start" ? "Start path" : name + " path";
+    const ks = list.map((r) => r.path.k);
+    if (ks.join(",") !== ks.map((_, i) => i + 1).join(",")) setErrors.push("outline.md: broken path chain: " + label + " has positions " + ks.join(", ") + " (want 1 to " + ks.length + ")");
+    if (name === "Start") {
+      if (list[0].file !== "index.view.html") setErrors.push("outline.md: Start 1 must be index.view.html");
+      if (list.length > 8) setWarn.push("Start path has " + list.length + " pages (limit 8)");
+      if (O.areas.length && list.at(-1).type !== "review") setWarn.push("Start path ends at " + list.at(-1).file + ": end it with the Project review");
+    } else {
+      const a = O.areas.find((x) => x.code === name);
+      if (!a) { setErrors.push("outline.md: path " + name + " has no area with that code"); continue; }
+      if (list[0].type !== "hub" || list[0].code !== name) setErrors.push("outline.md: " + name + " 1 must be the hub of area " + name);
+      for (const r of list) if (r.code !== name) setErrors.push("outline.md line " + r.line + ": " + r.file + " is on the " + label + " but in area " + (r.code || "none"));
+      if (list.length > 7) setWarn.push(label + " has " + list.length + " pages (the hub and 6 more at most)");
+    }
+  }
+  if (O.hasPages && !O.paths.has("Start")) setErrors.push("outline.md: no Start path (index.view.html is Start 1)");
+  const unwritten = O.rows.filter((r) => !O.W(r)).map((r) => r.file);
+  if (unwritten.length) setWarn.push("outline.md lists " + unwritten.length + " page(s) not written yet: " + unwritten.join(", ") + " (Coverage shows them; the frame skips them)");
+  for (const a of O.areas) {
+    if (!a.hub) setErrors.push("outline.md: area " + a.code + " has no hub");
+    else if (!O.W(a.hub) && a.rows.some(O.W)) setErrors.push("area " + a.code + ": its hub " + a.hub.file + " is not written, so its pages have no Up and no end of path: write the hub first");
+    if (a.rows.length > 15) setWarn.push("area " + a.code + " has " + a.rows.length + " pages (limit 15): split the area");
+  }
+  const qs = new Map();
+  for (const r of O.rows) { const k = r.question.toLowerCase(); if (k && qs.has(k)) setErrors.push("outline.md line " + r.line + ": duplicate page question (also line " + qs.get(k) + ")"); else if (k) qs.set(k, r.line); }
+  const idRow = new Map(), reg = new Map();
+  for (const r of O.rows) for (const id of r.ids) { if (idRow.has(id)) setErrors.push("outline.md line " + r.line + ": duplicate ID " + id + " (also line " + idRow.get(id).line + ")"); else idRow.set(id, r); }
+  for (const e of O.registry) { if (reg.has(e.id)) setErrors.push("outline.md line " + e.line + ": duplicate ID " + e.id + " in the ID registry"); else reg.set(e.id, e); }
+  if (idRow.size && !O.registry.length) setErrors.push("outline.md: pages list IDs but there is no ID registry (ID | Name | Status | Retired | Replaced by)");
+  else for (const [id, r] of idRow) { const e = reg.get(id); if (!e) setErrors.push("outline.md line " + r.line + ": ID " + id + " is not in the ID registry"); else if (e.status === "retired") setErrors.push("outline.md line " + r.line + ": retired ID " + id + " in use"); }
+  // --repo: IDs and symbols must occur in the code (exact match, so a rename hides them: warning only)
+  if (REPO) {
+    const root = realpathSync(resolve(REPO)), rel = relative(root, realpathSync(dir)), inside = rel && !rel.startsWith("..");
+    const isGit = gitTry(root, ["rev-parse", "--git-dir"]) !== null;
+    const found = (words) => {
+      if (!words.length) return new Set();
+      const e = words.flatMap((w) => ["-e", w]);
+      let out = "";
+      try { out = isGit ? git(root, ["grep", "-h", "-o", "-w", "-F", ...e, "--", ".", ...(inside ? [":(exclude)" + rel.split(sep).join("/")] : [])]) : execFileSync("grep", ["-r", "-h", "-o", "-w", "-F", ...(inside ? ["--exclude-dir=" + basename(dir)] : []), ...e, root], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }); }
+      catch (x) { out = x.stdout ? String(x.stdout) : ""; }
+      return new Set(out.split("\n").map((s) => s.trim()).filter(Boolean));
+    };
+    const ids = [...new Set([...idRow.keys(), ...O.registry.filter((e) => e.status === "active").map((e) => e.id)])];
+    const hitIds = found(ids);
+    for (const id of ids) if (!hitIds.has(id)) setWarn.push("ID " + id + " has no occurrence in " + REPO + " (exact match: a rename hides it)");
+    const hitSym = found([...new Set(repoSymbols.map((s) => s.c.symbol))]);
+    for (const { p, c } of repoSymbols) if (!hitSym.has(c.symbol)) warn(p, "symbol " + c.symbol + " of " + c.text + " has no occurrence in " + REPO);
+  }
+}
+// ---- --against <git ref>: renamed or removed files, headings and IDs break addresses
+if (AGAINST) {
+  const root = (gitTry(dir, ["rev-parse", "--show-toplevel"]) || "").trim();
+  if (!root) { console.error("--against needs the set inside a git repository"); process.exit(2); }
+  if (gitTry(root, ["rev-parse", "--verify", "--quiet", AGAINST + "^{commit}"]) === null) { console.error("--against: unknown git ref " + AGAINST); process.exit(2); }
+  const rel = relative(realpathSync(root), realpathSync(dir)).split(sep).join("/"), prefix = rel ? rel + "/" : "";
+  const old = (gitTry(root, ["ls-tree", "--name-only", AGAINST, "--", prefix || "."]) || "").split("\n").filter(Boolean).map((f) => f.slice(prefix.length));
+  for (const f of old.filter((f) => f.endsWith(".view.html"))) {
+    if (!pages.has(f)) { setWarn.push(f + " existed at " + AGAINST + ": renamed or removed (address break)"); continue; }
+    const raw = gitTry(root, ["show", AGAINST + ":" + prefix + f]);
+    if (raw === null) continue;
+    const now = pages.get(f);
+    for (const h of all(parse(raw), (n) => /^h[1-4]$/.test(n.tag) && n.attrs.id && !n.gen)) if (!now.ids.has(h.attrs.id)) warn(now, "heading #" + h.attrs.id + " existed at " + AGAINST + " and is gone (address break)");
+  }
+  if (V3) {
+    const oo = gitTry(root, ["show", AGAINST + ":" + prefix + "outline.md"]);
+    if (oo) { const nowIds = new Set(O.rows.flatMap((r) => r.ids)); for (const id of new Set(readOutline(oo).rows.flatMap((r) => r.ids))) if (!nowIds.has(id) && !retired.has(id)) setWarn.push("ID " + id + " existed at " + AGAINST + " and is gone: retire it in the ID registry (address break)"); }
+  }
+}
+
 // ---- reachability and clicks from the home page
 const home = pages.get("index.view.html");
 const dist = new Map();
@@ -447,17 +1134,17 @@ if (textOut) {
 
 // ---- report
 const totalBytes = [...pages.values()].reduce((s, p) => s + p.bytes, 0);
-const setWarn = [];
-if (pages.size > 25) setWarn.push("set has " + pages.size + " pages (limit 25)");
-if (totalBytes > 500000) setWarn.push("set is " + totalBytes + " bytes (limit 500 000)");
-const errorCount = [...pages.values()].reduce((s, p) => s + p.errors.length, 0);
+if (!V3 && totalBytes > 500000) setWarn.push("set is " + totalBytes + " bytes (limit 500 000)");
+const errorCount = [...pages.values()].reduce((s, p) => s + p.errors.length, 0) + setErrors.length;
 if (JSON_OUT) {
-  console.log(JSON.stringify({ folder: dir, pages: [...pages.values()].map((p) => ({ file: p.f, type: p.type, words: p.words, content: p.content, min: p.min, path: p.path ?? null, visuals: p.visuals, clicks: p.clicks ?? null, bytes: p.bytes, errors: p.errors, warnings: p.warnings })), setWarnings: setWarn, errors: errorCount }, null, 2));
+  console.log(JSON.stringify({ folder: dir, pages: [...pages.values()].map((p) => ({ file: p.f, type: p.type, words: p.words, content: p.content, min: p.min, path: p.path ?? null, visuals: p.visuals, clicks: p.clicks ?? null, frameWords: p.frameWords ?? null, bytes: p.bytes, errors: p.errors, warnings: p.warnings })), setErrors, setWarnings: setWarn, outline: V3, navWritten, errors: errorCount }, null, 2));
 } else {
   const pad = (s, n) => String(s).padEnd(n);
-  console.log(pad("page", 30) + pad("type", 16) + pad("words", 7) + pad("min", 5) + pad("visuals", 9) + pad("clicks", 8) + pad("path", 7) + pad("errors", 8) + "warnings");
-  for (const p of pages.values()) console.log(pad(p.f, 30) + pad(p.type, 16) + pad(p.words, 7) + pad(p.min, 5) + pad(p.visuals, 9) + pad(p.clicks ?? "-", 8) + pad(p.path ?? "-", 7) + pad(p.errors.length, 8) + p.warnings.length);
+  if (WRITE_NAV) console.log("nav written: " + (navWritten.length ? navWritten.join(", ") : "no change") + "\n");
+  console.log(pad("page", 30) + pad("type", 16) + pad("words", 7) + pad("min", 5) + pad("visuals", 9) + pad("clicks", 8) + pad("path", V3 ? 11 : 7) + pad("errors", 8) + "warnings");
+  for (const p of pages.values()) console.log(pad(p.f, 30) + pad(p.type, 16) + pad(p.words, 7) + pad(p.min, 5) + pad(p.visuals, 9) + pad(p.clicks ?? "-", 8) + pad(p.path ?? "-", V3 ? 11 : 7) + pad(p.errors.length, 8) + p.warnings.length);
   for (const p of pages.values()) { for (const e of p.errors) console.log("ERROR   " + p.f + ": " + e); for (const w of p.warnings) console.log("warning " + p.f + ": " + w); }
+  for (const e of setErrors) console.log("ERROR   set: " + e);
   for (const w of setWarn) console.log("warning set: " + w);
   console.log("\nSet: " + pages.size + " pages, " + totalBytes + " bytes, " + errorCount + " errors, " + ([...pages.values()].reduce((s, p) => s + p.warnings.length, 0) + setWarn.length) + " warnings");
 }

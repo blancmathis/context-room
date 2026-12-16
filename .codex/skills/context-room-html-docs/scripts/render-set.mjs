@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Render each page of a set as images, in the real Context Room reader.
-// Usage: node render-set.mjs <set folder> [--out <folder>] [--runtime <folder>] [--only <page name>]
+// Usage: node render-set.mjs <set folder> [--out <folder>] [--runtime <folder>] [--only <page name>] [--sample]
+// --sample: home, Find, every hub and one page per other type (the first by file name): the pages to look at first.
 // Images per page: <name>-1280.png, <name>-480.png, <name>-grey.png (1280 px, no colour), <name>-dark.png (1280 px, dark theme).
 // render.json holds, for each image: width, height, horizontal overflow, clipped labels, background.
 // Two needs, both on this machine:
@@ -20,10 +21,21 @@ import { pathToFileURL } from "node:url";
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : null; };
 const outArg = opt("--out"), rtArg = opt("--runtime"), only = opt("--only");
+const sample = args.includes("--sample");
+if (sample) args.splice(args.indexOf("--sample"), 1);
 const skip = (msg) => { console.log("NOT RENDERED (skipped, not passed): " + msg); process.exit(2); };
 const setDir = args[0] ? path.resolve(args[0]) : null;
-if (!setDir || !fs.existsSync(setDir)) { console.log("Usage: node render-set.mjs <set folder> [--out <folder>] [--runtime <folder>] [--only <page name>]"); process.exit(2); }
-const pages = fs.readdirSync(setDir).filter((f) => f.endsWith(".view.html") && (!only || f === only || f === only + ".view.html")).sort();
+if (!setDir || !fs.existsSync(setDir)) { console.log("Usage: node render-set.mjs <set folder> [--out <folder>] [--runtime <folder>] [--only <page name>] [--sample]"); process.exit(2); }
+let pages = fs.readdirSync(setDir).filter((f) => f.endsWith(".view.html") && (!only || f === only || f === only + ".view.html")).sort();
+if (sample) {
+  const typeOf = (f) => (fs.readFileSync(path.join(setDir, f), "utf8").match(/<main\b[^>]*\bdata-page-type="([a-z]+)"/) || [])[1] || "?";
+  const seen = new Set(), pick = [];
+  for (const f of pages) {
+    const t = typeOf(f);
+    if (f === "index.view.html" || t === "home" || t === "find" || t === "hub" || !seen.has(t)) { pick.push(f); seen.add(t); }
+  }
+  pages = pick;
+}
 if (!pages.length) skip("no .view.html page in " + setDir);
 
 const runtime = path.resolve(rtArg || process.env.CONTEXT_ROOM_RUNTIME || path.join(os.homedir(), ".local/share/context-room/current/runtime"));

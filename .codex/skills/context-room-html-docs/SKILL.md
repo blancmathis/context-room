@@ -1,107 +1,121 @@
 ---
 name: context-room-html-docs
-description: Design and write multi-page HTML documentation in Context Room that a human understands fast, even for complex systems and notions. Covers the page set (home map, tour, concept, mechanism, decision, troubleshooting, glossary), navigation between pages, the method to explain a hard notion, visuals, self-checks, and a set checker. Use when asked to explain a project, a site, a feature or a notion to a human in Context Room, to create or improve `.view.html` pages or a documentation set, or when a human says the documentation is hard to follow.
+description: Design and write multi-page HTML documentation in Context Room that a human understands fast, from one topic to a whole project. Covers the set structure (outline.md, Start path, areas with hubs, Find, Project review), the page types (home, hub, tour, concept, mechanism, component, decision, troubleshooting, glossary, find, review), the generated navigation frame, the method to explain a hard notion, visuals, item IDs and "Change this" requests for agents, reader tests and a set checker. Use when asked to explain a project, a site, a feature or a notion to a human in Context Room, to create or improve `.view.html` pages or a documentation set, or when a human says the documentation is hard to follow.
 ---
 
 # Context Room HTML documentation
 
-The human directs the agents, and can direct only what they understand. An agent can read anything. The human's attention and working memory are the scarce resource. So write these pages for the human. Pages that are clear for the human stay exact and cheap for agents, because both use the same words and the same addresses.
+The human directs the agents, and can direct only what they understand. Their attention is the scarce resource. So write these pages for the human. The same words and addresses then serve the agents.
 
-**The rule above all.** Teach the model, not the inventory. Each page answers one question that a human really asks. It shows one real example before the rule. It uses a picture only where relations need space. It links to the exact truth and does not copy it. A page is done when a reader who knew nothing can **predict** what the system does in a new case and can **name** the thing they want to change.
+## Choose the path first
+
+| Set | Path |
+|---|---|
+| One topic, up to about 15 pages (example: 6 pages) | A small set: `outline.md` with one row per page, Code `—`, one Start path. No areas, no hubs, no Find, no Project review. Same tools, same frame. IDs use a 3-letter project code ([set-architecture.md](references/set-architecture.md), "Small set"). |
+| A whole project, 2 areas or more, or more than about 15 pages | Areas with a 3-letter code, one hub per area, a Start path, area paths, Find, root glossary, Project review. Build it in slices: root first, then one area per proposal. `templates/` is such a set, with one area. |
+| One notion or one mechanism | If the project has a set, add the page to it as one row of its `outline.md`: it gets the frame. Otherwise a lone page next to its owner: no `outline.md`, no frame, no pager; delete the `<!-- nav … -->` markers. `check-set.mjs` checks sets only, so a lone page passes the page tests and G5 ([quality.md](references/quality.md)). |
+
+Markdown stays the default for exact facts, lists, contracts and procedures. Make HTML pages when a human must build a mental model: parts, flows, states, reasons. Never create an empty page or an empty area.
+
+**The rule above all.** Teach the model, not the inventory. Each page answers one question that a human really asks. It shows one real case before the rule. It uses a picture only where relations need space. A page is done when a reader who knew nothing can **predict** what the system does in a new case and can **name** the thing to change.
 
 This skill adds to `context-room-documentation`, which owns document IDs, dependencies, proposals and review. Follow both.
 
-## Choose the size first
-
-Markdown stays the default for exact facts, lists, contracts and procedures. Make HTML pages when a human must build a mental model: parts, flows, states, reasons.
-
-| Need | Make |
-|---|---|
-| One notion or one mechanism | One page next to its owner. Same frame, no set. |
-| A feature or a small project | 3 to 5 pages: home, tour, 1 to 3 notions. The glossary is a section of the home page. |
-| A product or a large system | A full set: home, tour, glossary, the 3 or 4 notions that everything else needs, then depth. 25 pages at most; beyond that, make a second set. |
-
-Never create an empty page or an empty area.
-
 ## Workflow
 
-1. **Reader and questions.** Write who reads, what they know, and what they must predict or decide after reading. List 5 to 10 questions in the reader's words. Deduce them from the request and the project. Ask the human only what you cannot deduce: 3 questions at most, once.
-2. **Truth.** Read the accepted owners with `context-room docs search` and `docs read`, then the code and the tests where the documents are silent. Keep a fact list with its sources. For each object, note what happens when it is created, changed, deleted and left waiting: the reader will ask. Mark an unknown "Not verified". Never guess.
-3. **Outline.** One line per page: question, type, parent, prerequisites, main visual, sources. Show the outline in your reply. Continue unless the scope is unclear. Format: [set-architecture.md](references/set-architecture.md).
-4. **Proposal.** Start `context-room changes begin --scope local|shared` and edit only its `editRoot`. If an exact fact has no owner, write its Markdown owner first.
-5. **Write.** Copy `templates/set.css` and one template per page. Write the spine first (home, tour, glossary), then the pages in reading order. For each notion, climb the ladder in [method.md](references/method.md). Read in full each template that you use, and delete a block that has nothing true to say. Take the set blocks (facts, flow, track, steps, fork, notes) from the templates. Take a guide pattern from `context-room docs visual-guide --pattern <id>`: it is the string `data.example.html` of the JSON ([visuals.md](references/visuals.md)). Never write a block or a pattern from memory.
-6. **Wire and check.** Run `node <this skill folder>/scripts/check-set.mjs <set folder>`. Fix every error. Read every warning. Take the reading times and "page k of N" from its table (columns `min` and `path`). Then render the set: `node <this skill folder>/scripts/render-set.mjs <set folder> --out <image folder>`. Look at each image (1280 px, 480 px, grey levels, dark theme). Exit 2 means "not rendered": say so at delivery.
-7. **Blind test.** A fresh reader with only the pages answers the reader questions. Fix the pages, not the reader. Procedure: [quality.md](references/quality.md).
-8. **Submit.** Run `context-room changes submit`. Point the human to the review. Never accept, reject, verify or trust for them.
+1. **Readers and questions.** Write who reads, what they know, and their language. List questions per job: learn, find, change. For a project: choose the areas (5 to 9, codes like `BIL`), the project case, and the 3 to 5 threshold notions. Ask the human only what you cannot deduce: 3 questions at most, once.
+2. **Truth.** Read the accepted owners with `context-room docs search` and `docs read`, then the code and tests. Keep a fact list with sources. For each object, note what happens when it is created, changed, deleted and left waiting. Mark an unknown "Not verified". Never guess.
+3. **Outline.** Write `outline.md` in the set folder, by area: one row per page, the ID registry, Not covered. Format: [set-architecture.md](references/set-architecture.md). For a whole project or a new area, stop here: this is stage 0. Show the outline and ask the human for the stage-0 tasks ([quality.md](references/quality.md)). For a small set, show it and continue unless the scope is unclear.
+4. **Proposal.** Start `context-room changes begin --scope local|shared` and edit only its `editRoot`. If an exact fact has no owner, write its Markdown owner first, or declare the page its owner (rule 16).
+5. **Write.** Copy `templates/set.css` and one template per page. Write the Start path first, then one area at a time. For each notion, follow [method.md](references/method.md). Read each template in full; delete a block that has nothing true to say. Take set blocks from the templates and guide patterns from `context-room docs visual-guide --pattern <id>` ([visuals.md](references/visuals.md)). Never write a block or a pattern from memory. Write content only: keep the `<!-- nav … -->` markers in pairs and write nothing between them. In a copied template they hold the Slipway frame; `--write-nav` replaces it.
+6. **Generate and check.** Run `check-set.mjs <set> --write-nav`, then `check-set.mjs <set>`. Fix every error; read every warning. Render with `render-set.mjs` and look at the images. Then G9: another agent audits every exact row against its Source ([quality.md](references/quality.md)).
+7. **Reader test.** A fresh agent reads the `--text` output closed-book, then open-book. A separate agent writes the questions from owners and code. Fix the pages, not the reader. G8, the human round, runs once per new set and once per new area: ask the human to run it. It does not block a slice; the delivery says whether it ran.
+8. **Submit.** Run `context-room changes submit`. List the files whose only change is generated, and the changed exact rows (old → new). Point the human to the review. Never accept, reject, verify or trust for them.
 
-Later: when the human asks a question that the set should have answered, answer it, then repair the page that failed. When a fact changes, change its owner first, then the page that explains it.
+Later: when the human asks a question that the set should have answered, answer it, then repair the page that failed. When a fact changes, change its owner first, then every page that `--cites` its ID, in the same proposal.
 
 ## Rules that hold on every page
 
-1. **One question.** It is written under the title. Two questions make two pages.
-2. **Answer first.** "In short" gives the true coarse model in 2 or 3 sentences. An expert can stop there.
-3. **Example before rule.** One real case of the project, with real names and values. The same running case serves the whole set.
-4. **One picture, one question.** No visual under 3 relations. The heading or the sentence before asks the question. One Rule note after says what to conclude. A flow has 5 nodes at most, a track 6 steps, a fork 3 branches, a guide diagram 12 nodes. One level of zoom.
-5. **One word per notion.** Define it at first use and link it to the glossary. No synonym anywhere in the set. Interface words, commands and code names count as terms.
-6. **Say what is easy to get wrong.** "You may think A. In fact B, because C."
-7. **Make the reader predict.** 2 or 3 "what happens if" questions, with each answer in `<details>`.
-8. **Depth is optional.** The page is complete with every `<details>` closed and scripts off. Tabs show alternatives, never steps, never essentials.
-9. **Link the truth.** Exact lists, limits and contracts stay with their owner. Quote only what the explanation needs. Mark illustrative values "Example:", future behaviour "Planned", unsure facts "Not verified".
-10. **Never a dead end.** Every page shows where it is, what to read before, and where to go next. No page is more than 2 clicks from home.
-11. **Stay small.** Each page type has a word budget for its main content (table "Visual language and budgets"). 2 main visuals, 4 new terms. Larger: split, and keep the summary. Never add words to reach a number, and never delete a fact to reach one: move it.
-12. **Keep the addresses.** File names, IDs, heading texts and anchors do not change. The human and the agent use them to say what to change.
-13. **Give the gesture.** When the reader must act or direct an agent, the page gives the screen label or the complete command, and the document and section to change.
+1. **One question.** It is written under the title, in the reader's words, unique in the set. Two questions make two pages.
+2. **Answer first.** "In short" gives the true coarse model in 2 or 3 sentences, on the first 480-px screen.
+3. **Example before rule.** One real case with real names and values. One project case runs through the tour; each area case zooms on one of its steps, with the same names, IDs and values.
+4. **One picture, one question.** No visual under 3 relations. A question before it, one Rule note after it. One level of zoom.
+5. **One word per notion.** Define it at first use and link it to the glossary. No synonym in the set. Interface words, commands and code names are terms.
+6. **Name the wrong idea when it is real.** "You may think A. In fact B, because C." Only for an error seen, or for a confusable pair named in the outline.
+7. **Make the reader predict.** 2 or 3 "what happens if" questions. Each answer in `<details>` gives the result, the reason and a link to its section.
+8. **Exact conditions stay visible.** "Only when", "Not when", thresholds and the rule table are in the main text. Only depth goes in `<details>`. Tabs show alternatives, never steps.
+9. **Mark the status of a fact.** "Example:" for an illustrative value, "Planned" for future behaviour, "Not verified" for a fact with no checked source.
+10. **Never a dead end.** `check-set.mjs --write-nav` writes the top line, the guide line, the compact stepper and the pager from `outline.md`. A page sits on one path at most. Every page has Up and Next, or one primary card. Any page is 2 clicks from home, through a hub or Find.
+11. **Stay small.** Budgets are ceilings (table below). Larger: split, keep the summary. Never add words to reach a number; never delete a fact to reach one: move it.
+12. **Keep the addresses.** File names, IDs, heading texts and anchors do not change after acceptance.
+13. **Change this.** A concept, mechanism, component or decision page ends with "Change this": Lives in, Ask your agent (one request in the fixed grammar), the generated Used by, and Depends on or If you change it when they say something true ([navigation.md](references/navigation.md)).
+14. **Items people change carry an ID.** Rules, states, decisions and failures get `BIL-R03`, born in their owner, never changed, never reused. Each ID has its own heading.
+15. **Every path ends in a check.** An area path ends at its hub's "Check this area". The Start path ends at the Project review. A small set has no review: its path ends on its last page, which holds "Check yourself".
+16. **A value has one owner.** The page declares `canonical_for` and owns the row, or each row names its Source. Every other mention names the ID.
+17. **Write in the readers' language.** One language per set (`<html lang>`). Code names stay verbatim in `<code>`. Codes, IDs, file names and anchors stay ASCII.
 
 ## Visual language and budgets
 
-`templates/set.css` gives three channels. Each one has one meaning. The full rules are in [visuals.md](references/visuals.md).
+`templates/set.css` gives three channels, one meaning each ([visuals.md](references/visuals.md)).
 
 | Channel | Means | Values |
 |---|---|---|
-| Hue | Who acts | `data-role`: `you`, `agent`, `system` (the tag text is the product name) |
-| Mark and fill | The state of a thing | `data-state`: `ok` ✓ in effect, `waiting` … not decided, `stopped` ✕ |
-| Form | The kind of block | answer, facts, flow, track, steps, fork, note, myth, status, remember |
+| Hue | Kind of actor | `data-role`: `person` (alias `you`), `agent`, `system`. The tag names the actor: "Parent", "Coding agent", "Stripe". |
+| Mark and fill | State of a thing | `data-state`: `ok` ✓ in effect, `waiting` … not decided, `stopped` ✕ |
+| Form | Kind of block | answer, facts, flow, track, steps, fork, note, myth, status, remember, tables |
 
-- Actor names, step numbers, marks, values and "Rule" are real text. An agent that reads without CSS gets them.
-- Put a state on the fact that has it. Follow one value on each page, and show it only where it changes.
-- No line between two blocks: position says the relation. An empty block is a removed block.
+An area is a text code, never a hue. A domain state (paid, refunded) is a neutral label, not a mark. All meaning is real text.
 
 | Page type | Words of main content |
 |---|---|
 | Home | 100 to 180 |
+| Hub | 120 to 220, plus 10 to 30 per check question |
 | Tour | 180 to 320 |
-| Concept | 140 to 260 |
+| Concept, component | 140 to 260 |
 | Mechanism | 200 to 380 |
 | Decision | 150 to 290 |
-| Troubleshooting | 30 to 55 for each case |
-| Glossary | 15 to 35 for each entry |
+| Troubleshooting | 30 to 55 per entry |
+| Glossary | 15 to 35 per entry |
+| Review | 10 to 30 per question |
+| Find | none (generated) |
 
-The checker warns above a maximum ([writing.md](references/writing.md)).
+French: budgets × 1.2.
 
 ## Page types
 
 | The reader asks | Type | Template |
 |---|---|---|
-| What is this? Where do I start? | Home (map) | `templates/index.view.html` |
-| What happens from start to end in one real case? | Tour | `templates/tour.view.html` |
-| What is X? | Concept | `templates/concept.view.html` |
-| How does X work? What happens when…? | Mechanism | `templates/mechanism.view.html` |
-| Why is it this way? Which option? | Decision | `templates/decision.view.html` |
-| What can go wrong? What do I do then? | Troubleshooting | `templates/troubleshooting.view.html` |
-| What does this word mean? | Glossary | `templates/glossary.view.html` |
+| What is the project? Where do I start? | Home | `index.view.html` |
+| What does this area do? Where do I start in it? | Hub | `hub.view.html` |
+| What happens in one real case? | Tour | `tour.view.html` |
+| What is X? When is X allowed? | Concept | `concept.view.html` |
+| How does X work? What happens when…? | Mechanism | `mechanism.view.html` |
+| What is part X, what does it own, what touches it? | Component | `component.view.html` |
+| Why this way? When do we revisit? | Decision | `decision.view.html` |
+| It failed: why, and what do I do? | Troubleshooting | `troubleshooting.view.html` |
+| What does this word mean? | Glossary | `glossary.view.html` |
+| Which page answers my question? | Find (generated) | `find.view.html` (markers only) |
+| Can I answer without the pages? | Review | `review.view.html` |
 
-Procedures and exact reference stay in Markdown. The set links to them.
+Contents of each type: [set-architecture.md](references/set-architecture.md). Procedures and exact reference stay in Markdown; the set links to them.
 
-Write the pages in the language of the project's documentation. The fixed labels exist in English and French in [navigation.md](references/navigation.md).
+## Tools
+
+All in this skill folder. Exit 1 = errors, exit 2 = usage or setup problem.
+
+- `node scripts/check-set.mjs <set>`: checks markup, structure, budgets, addresses and `outline.md`. Prints a table (words, minutes, path, clicks). `--write-nav` writes every `<!-- nav … -->` region; a second run says "no change". `--text <out>` writes the text an agent gets. `--json`. `--repo <path>` checks cited code paths and symbols. `--against <git ref>` warns about renamed files, headings and IDs. `--cites <ID>` lists the pages that cite an ID. `--stale <git ref|recorded>` lists pages whose cited code or owner changed. `--allow-placeholders` accepts `{{…}}` (templates only).
+- The checker imports `sectionRecords` and `findSection` from Context Room (`$CONTEXT_ROOM_SRC`, the Context Room checkout above the script, or `~/.local/share/context-room/current/runtime/src/`). Without them it stops with exit 2. Until an installed release exports them, run it from another project with `CONTEXT_ROOM_SRC=<Context Room checkout>/src`.
+- `node scripts/render-set.mjs <set> --out <images>`: 4 images per page ([visuals.md](references/visuals.md)). `--sample` renders home, Find, every hub and one page per type: look at those first. `--only <page>` renders one page.
+- What a tool enforces is not repeated in the references. Read its message and fix the page.
 
 ## References
 
-Load them in two calls: `set-architecture.md`, `navigation.md` and `method.md` before the outline; `visuals.md`, `writing.md` and `quality.md` before writing. `medium.md` once.
+Load `set-architecture.md`, `navigation.md` and `method.md` before the outline; `visuals.md`, `writing.md` and `quality.md` before writing; `medium.md` once.
 
-- [method.md](references/method.md): the ladder to explain a hard notion, and the learning rules with their reasons. Read before the first concept or mechanism page.
-- [set-architecture.md](references/set-architecture.md): what each page type contains, zoom levels, the spine, budgets, files and IDs, the outline format. Read before the outline.
-- [navigation.md](references/navigation.md): the frame of every page, the navigation blocks, link rules, labels. Read before writing HTML.
-- [visuals.md](references/visuals.md): the visual language (roles, states, blocks), which block answers which question, guide patterns, wireframes, simulations, how to render the set as images. Read before each visual.
-- [writing.md](references/writing.md): sentences, headings, numbers, examples, word budgets, marks, labels in visuals.
-- [quality.md](references/quality.md): the gates (checker, render, blind reader), the page tests, what the checker sees, the anti-patterns, maintenance. Read before submitting.
-- [medium.md](references/medium.md): what the Context Room reader renders, removes and gives for free, and what an agent receives. Read once.
+- [method.md](references/method.md): how to explain a hard notion; the pattern per kind of notion; checks.
+- [set-architecture.md](references/set-architecture.md): levels, paths, areas, contents of each type, budgets, files, IDs, `outline.md`, owners.
+- [navigation.md](references/navigation.md): the generated frame, blocks per type, Change this, links, labels EN/FR.
+- [visuals.md](references/visuals.md): roles, states, blocks, tables, guide patterns, grid rules, render.
+- [writing.md](references/writing.md): two layers, sentences, words, rules and requests, language.
+- [quality.md](references/quality.md): gates G1 to G9, page and set tests, reader tests, anti-patterns, upkeep.
+- [medium.md](references/medium.md): what the Context Room reader renders, removes and gives, and what an agent receives.

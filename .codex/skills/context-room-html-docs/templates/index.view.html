@@ -13,73 +13,60 @@ context_room:
 </head>
 <body>
 <main class="cr-page" data-page-type="home">
-  <nav class="set-crumb set-path" aria-label="Main path">
-    <p class="set-guide"><span class="set-type">Home</span> 2 min · Main path: page 1 of 6</p>
-    <ol>
-      <li><span aria-current="page"><b>1</b><span>Home</span></span></li>
-      <li><a href="tour.view.html"><b>2</b><span>Tour</span></a></li>
-      <li><a href="concept.view.html"><b>3</b><span>Two versions</span></a></li>
-      <li><a href="mechanism.view.html"><b>4</b><span>Going live</span></a></li>
-      <li><a href="decision.view.html"><b>5</b><span>Approval</span></a></li>
-      <li><a href="troubleshooting.view.html"><b>6</b><span>Stuck change</span></a></li>
-    </ol>
-  </nav>
+  <!-- nav frame -->
+<nav class="set-crumb" aria-label="Breadcrumb"><span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
+<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Home</span> · 2 min · Start path page 1 of 4</p><ol><li><span aria-current="page"><b>1</b><span>Home</span></span></li><li><a href="tour.view.html" title="Tour"><b>2</b></a></li><li><a href="concept.view.html" title="Two versions"><b>3</b></a></li><li><a href="review.view.html" title="Project review"><b>4</b></a></li></ol></nav>
+<!-- /nav -->
   <header class="cr-header"><div>
-    <p class="cr-kicker">Slipway</p>
     <h1>Slipway: what visitors see and who puts it there</h1>
     <p>Who decides what your visitors see?</p>
   </div></header>
   <section class="set-answer">
     <h2 id="in-short">In short</h2>
-    <p>Visitors see only the <a href="glossary.view.html#live-version">live version</a>: the last change you approved. A change from an agent waits in a <a href="glossary.view.html#preview">preview</a> until you decide.</p>
+    <p>Visitors see only the <a href="glossary.view.html#live-version">live version</a>: the last change you approved. A change from an agent waits in a <a href="glossary.view.html#preview">preview</a> until you decide. Slipway does not host your shop or take payments.</p>
   </section>
 
   <section>
-    <h2 id="who-does-what">Who does what</h2>
-    <div class="set-facts">
-      <article data-role="you"><span class="set-who">You</span><strong>approve</strong><p>Approve or Send back, on the preview.</p></article>
-      <article data-role="agent"><span class="set-who">Agent</span><strong>proposes</strong><p>Edits the site and pushes. Never releases.</p></article>
-      <article data-role="system"><span class="set-who">Slipway</span><strong>keeps the gate</strong><p>Gives visitors approved changes only.</p></article>
-    </div>
-    <p class="set-legend"><span class="set-key">A change has one state:</span> <span class="set-key"><span class="set-state" data-state="ok">✓ live</span> visitors see it</span> <span class="set-key"><span class="set-state" data-state="waiting">… waiting</span> in a preview</span> <span class="set-key"><span class="set-state" data-state="stopped">✕ stopped</span> failed or sent back</span></p>
-  </section>
-
-  <section>
-    <h2 id="the-system-on-one-screen">The system on one screen</h2>
-    <div class="set-flow">
-      <div class="set-node" data-role="agent"><span class="set-who">Agent</span><strong>Edits the site</strong><span>On its own branch</span></div>
-      <span class="set-verb">pushes</span>
-      <div class="set-node" data-role="system"><span class="set-who">Slipway</span><strong>Builds and checks</strong><span>Two checks</span></div>
-      <span class="set-verb">opens</span>
-      <div class="set-node" data-state="waiting"><span class="set-state" data-state="waiting">… waiting</span><strong>Preview</strong><span>A private copy</span></div>
-      <span class="set-verb">shown to</span>
-      <div class="set-node" data-role="you"><span class="set-who">You</span><strong>Decide</strong></div>
-      <span class="set-verb">Approve</span>
-      <div class="set-node" data-state="ok"><span class="set-state" data-state="ok">✓ live</span><strong>Live version</strong></div>
-    </div>
-    <p class="set-note" data-kind="rule"><b>Rule</b> Your approval is the only way into the live version.</p>
-  </section>
-
-  <section>
-    <h2 id="start-here">Start here</h2>
+    <h2 id="learn-the-project">Learn the project</h2>
+    <p>Four pages, about 10 minutes. They end with a short review.</p>
     <div class="set-links">
       <a class="set-link" data-primary href="tour.view.html"><strong>See one change go from an edit to your visitors</strong><span><span class="set-type">Tour</span> 2 min · From an edit of the delivery fee to what visitors see</span></a>
-      <a class="set-link" href="concept.view.html"><strong>Why do visitors not see a change that is already built?</strong><span><span class="set-type">Concept</span> 2 min · Live version and preview</span></a>
-      <a class="set-link" href="mechanism.view.html"><strong>How does a change go live?</strong><span><span class="set-type">Mechanism</span> 3 min · How a change goes live</span></a>
-      <a class="set-link" href="decision.view.html"><strong>Can my agent release on its own?</strong><span><span class="set-type">Decision</span> 2 min · Why only you approve a release</span></a>
-      <a class="set-link" href="troubleshooting.view.html"><strong>A change is stuck. What now?</strong><span><span class="set-type">Troubleshooting</span> 2 min · When a change does not go live</span></a>
-      <a class="set-link" href="glossary.view.html"><strong>What does a word mean?</strong><span><span class="set-type">Glossary</span> 2 min · Glossary</span></a>
+    </div>
+  </section>
+
+  <!-- Small set (no areas): keep the Learn door with "Start here" cards, and delete the Find-and-change door, the Areas section and the Coverage section. -->
+  <section>
+    <h2 id="find-and-change">Find and change</h2>
+    <div class="set-links">
+      <a class="set-link" href="concept.view.html#rel-r02"><strong>Who can open a preview?</strong><span><span class="set-type">Concept</span> 2 min · Live version and preview · REL</span></a>
+      <a class="set-link" href="mechanism.view.html#your-two-buttons"><strong>What do Approve and Send back do?</strong><span><span class="set-type">Mechanism</span> 3 min · How a change goes live · REL</span></a>
+      <a class="set-link" href="troubleshooting.view.html#rel-f01"><strong>A check stopped my change. What now?</strong><span><span class="set-type">Troubleshooting</span> 2 min · When a change does not go live · REL</span></a>
+      <a class="set-link" href="find.view.html"><strong>Another question? Search every question, section, ID and term</strong><span><span class="set-type">Find</span> 1 min · Find</span></a>
     </div>
   </section>
 
   <section>
-    <h2 id="state-today">State today</h2>
-    <ul class="set-status">
-      <li><b>✓ Works</b><span>Push, preview, two checks, approval and <a href="glossary.view.html#roll-back">Roll back</a>.</span></li>
-      <li><b>○ Planned</b><span>Approval from a phone notification.</span></li>
-      <li><b>? Not verified</b><span>How long Slipway keeps a closed preview.</span></li>
-    </ul>
-    <details><summary>How these pages work</summary><p>Colour says who acts: blue for you, amber for an agent, grey for Slipway. A mark says the state of a change: ✓ live, … waiting, ✕ stopped. All pages use one example: the delivery fee on the checkout page goes from 4 EUR to 5 EUR. "Example" marks a value that only illustrates. "Not verified" marks a fact with no checked source.</p></details>
+    <h2 id="areas">Areas</h2>
+    <div class="set-facts">
+      <article data-area="REL"><span class="set-label">REL</span><strong>Releases</strong><p>From a push to the live version: preview, checks, approval.</p></article>
+    </div>
+    <p class="set-note" data-kind="rule"><b>Rule</b> Each area owns its own facts. A page names the owner of each rule.</p>
+    <!-- nav areas -->
+<div class="set-links">
+<a class="set-link" href="hub.view.html" data-area="REL"><strong>What does the release area do, and where do I start?</strong><span><span class="set-type">Hub</span> 2 min · Releases · REL</span></a>
+</div>
+<!-- /nav -->
+  </section>
+
+  <section>
+    <h2 id="coverage">Coverage</h2>
+    <!-- nav coverage -->
+<ul class="set-coverage">
+<li><a href="hub.view.html">REL Releases</a>: written (6 of 6 pages)</li>
+</ul>
+<p><span class="set-key">Not covered:</span> Billing of the Slipway service</p>
+<!-- /nav -->
+    <details id="how-these-pages-work"><summary>How these pages work</summary><p>Colour says who acts: blue for you, amber for an agent, grey for Slipway. A mark says the state of a change: ✓ live, … waiting, ✕ stopped. An address names a place: a page (<code>concept.view.html</code>), a section (<code>#rel-r02</code>), an ID (<code>REL-R02</code>) or a term of the glossary. Give it to your agent as it is. Ctrl-click or Cmd-click opens a page in a new tab.</p></details>
   </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
@@ -87,11 +74,12 @@ context_room:
       <li><a href="cr://{{owner.id}}">Release flow</a> owns the order of the steps, the two checks and the release.</li>
       <li><a href="cr://{{owner.id}}">Approval rule</a> owns who approves and what one approval covers.</li>
     </ul>
-    <p>Checked on 2026-12-16.</p>
-    <details><summary>Where it lives</summary><p>Commands: <code>slipway push</code>, <code>slipway status</code>. Screen: the preview page (Approve, Send back).</p></details>
-    <nav class="set-pager" aria-label="Page sequence">
-      <a rel="next" href="tour.view.html"><small>Next · Tour · 2 min</small> From an edit of the delivery fee to what visitors see</a>
-    </nav>
+    <p>Checked 2026-12-16 at 74f21e4.</p>
+    <!-- nav pager -->
+<nav class="set-pager" aria-label="Page sequence">
+<a rel="next" href="tour.view.html"><small>Next · Tour · 2 min</small> From an edit of the delivery fee to what visitors see</a>
+</nav>
+<!-- /nav -->
   </footer>
 </main>
 </body>

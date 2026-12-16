@@ -1,108 +1,130 @@
 # Writing
 
+## Two layers per notion
+
+- **Plain layer**: the question, In short, the case. "You", 20 words a sentence at most.
+- **Exact layer**: "Only when", "Not when", thresholds, the owner. Visible, never only in `<details>`.
+
+Shorten sentences, not reasoning. Keep the connectives: because, so, only if, unless, before, after. Fragments only in labels and table cells.
+
 ## Sentences
 
-- One idea per sentence. 20 words at most.
-- Active voice, present tense, "you". "The checker rejects a changed text", not "A changed text is rejected".
-- The condition first: "When the text changes, the file waits for you." A reader outside the condition skips at once.
+- One idea per sentence. 20 words at most, in French too.
+- Active voice, present tense. "The checker rejects a changed text", not "A changed text is rejected".
+- Condition first, one condition per sentence: "When the text changes, the file waits for you."
+- Three rules or more: a table ([visuals.md](visuals.md)).
 - Simple words. No "leverage", "robust", "seamless", "simply".
 - A paragraph has 4 sentences at most.
 
-## Titles and headings
+## Modal and status words
 
-- The page title names the answer or the notion: "How a change becomes accepted", "Accepted version".
-- A content heading states or asks something: "Why the check uses the text, not the file name".
-- The fixed headings keep their text (see [navigation.md](navigation.md)).
-- Test: read only the headings. They must give the outline of the answer.
+- Rules: must, must not, can. Never "should". French: doit, ne doit pas, peut; never "devrait", "il faudrait".
+- Status: Works, Planned, Not verified, Simplified.
+
+## Titles, headings, page questions
+
+- The page title names the answer or the notion: "How a change goes live", "Refund rule".
+- The page question: the reader's words, 12 words at most (French 14), unique in the set. It is the Find key.
+- A content heading states a claim and holds no value: "Why a refund needs the original card". A value in a heading moves its address.
+- An ID heading: the ID, then a name without values: "BIL-R03 Refund window".
+- Fixed headings keep their text ([navigation.md](navigation.md)).
+- Test: read only the headings. They give the outline of the answer.
 
 ## Words
 
-- One word per notion in the whole set. Never "proposal" on one page and "change set" on the next.
-- Use the word of the interface when one exists. The human sees it on the screen.
-- Plain name first, name in the code second, once: "the exact-text check (`verifyHash`)".
-- Define a term at first use on each page, in 3 to 6 words, and link it to the glossary.
-- A word of the interface, a command and a code name are terms too, also inside `<details>`, a table or a diagram: "Hub", "nonce", `docs read`. Define each in place, or remove it. A name that only an agent needs goes under "Where it lives".
+- One page term per thing, set-wide and in requests. Never "proposal" on one page and "change set" on the next.
+- Use the word of the interface when one exists.
+- At its first use on a page, the code name follows, verbatim in `<code>`: "the exact-text check (`verifyHash`)".
+- Define a term at first use on each page in 3 to 6 words and link it to the glossary.
+- Interface words, commands and code names are terms too, also inside `<details>`, tables and diagrams.
+- The glossary holds aliases: Name in the code · Name in the UI · Also called.
 - 4 new terms per page. A fifth means the page needs a prerequisite.
+
+## Rules and their rows
+
+- Every rule has a Why (law, client, decision ID) and a Source: `owner#section` or a code address.
+- Each table cell is a full fact: "Order total is above 100 EUR". Never "yes", "same", "see above".
+- Key-value rows read "Key: value". French: "Clé : valeur" (space before the colon).
+- An exact value lives in one place: the owner, or the page that declares `canonical_for`. Elsewhere it appears with its ID: "BIL-R03: refund within 14 days".
+- The gist may repeat across levels: map line, hub line, In short. Exact conditions do not.
+
+## Addresses as text
+
+Where a human must tell an agent where to act, write the address as text in `<code>`:
+
+- page and section: `bil-refunds.view.html#bil-r03`;
+- owner and section: `docs/billing.md#refunds`;
+- code: `hicharlie:src/billing/refund.ts#canRefund` (repo, path, symbol).
+
+## Ask your agent
+
+One request, 1 to 3 lines, in `<code>` under "Ask your agent:". Every noun is a term or an address. The rule name lets an agent search when the ID is missing from the code.
+
+```text
+In <owner>#<section>, change <ID> "<rule name>" from <A> to <B>. Keep <IDs>. Then update <page#section>. Check: <test or command>.
+Dans <owner>#<section>, change <ID> « <règle> » de <A> à <B>. Garde <IDs>. Puis mets à jour <page#section>. Vérifie : <commande>.
+```
+
+"Keep" and "Then update" are optional. The checker warns about a request outside the grammar of the page language.
 
 ## Gestures and commands
 
-- When the page tells the human to do something, give the gesture: where on the screen, the exact label, the key. Form: "On (screen), press "(label)" (key X)."
-- When the human or an agent must run something, write the complete command with its arguments in `<code>`, once. The complete reference stays with its owner, linked.
-- A page about an object says what happens for each thing that can be done to it: create, change, delete, leave waiting. Name a case that has no source and mark it "Not verified". Do not pass over it: the reader will meet it.
+- When the human must act, give the gesture: "On (screen), press "(label)" (key X)."
+- When someone must run something, give the complete command in `<code>`, once. The reference stays with its owner.
+- A page about an object says what happens when it is created, changed, deleted and left waiting. Mark a case with no source "Not verified".
 
 ## Numbers
 
 - A number has a unit and a scale: "3 400 tokens, about 2 % of the window".
 - Never "fast", "many", "often" when a number exists.
 - "Example:" before a value that only illustrates.
-- An exact limit names its owner: "30 seconds (owner: Review limits)".
 
 ## Examples
 
-- Real names and values of the project. The anchor case of the set.
-- One normal case and one case at the limit.
-- An example that shows a wrong way says so in its first words: "Wrong:".
-- Mark the example once, with an Example note: `<p class="set-note" data-kind="example"><b>Example</b> …</p>`. The same example serves the whole set.
+- Real names and values of the project case ([set-architecture.md](set-architecture.md)).
+- One Allowed and one Rejected case, with the exact result.
+- An example of a wrong way says so in its first word: "Wrong:".
+- Mark the example once with an Example note.
 
 ## Word budgets
 
-Each page type has a budget for its main content. The visual language carries a part of the meaning, so a page needs fewer words than prose.
+The budget per page type is in SKILL.md ("Visual language and budgets"); `check-set.mjs` warns above it.
 
-| Page type | Main content |
-|---|---|
-| Home | 100 to 180 words |
-| Tour | 180 to 320 words |
-| Concept | 140 to 260 words |
-| Mechanism | 200 to 380 words |
-| Decision | 150 to 290 words |
-| Troubleshooting | 30 to 55 words for each case |
-| Glossary | 15 to 35 words for each entry |
+- Main content is what the reader sees with every `<details>` closed: title, question, In short, sections, Remember. Tags, step numbers and chips count.
+- Generated regions, the footer, link cards, Change this, the keys of table cells and closed `<details>` do not count.
+- French: budgets × 1.2 (heuristic).
+- Under the minimum: check that the case and the Rule are there. Never add words to reach a number. Never delete a fact for a count: move it.
 
-- Main content is what the reader sees with each `<details>` closed: title, question, In short, sections, Remember. Tags, step numbers and chips count as words.
-- The count leaves out the stepper and the pager (`nav`), the footer, the link cards, a line that only sends to a page ("Explained in: …"), and the body of a closed `<details>`.
-- The checker prints the count in its table and warns above the maximum. It does not check the minimum: under it, make sure that the example and the Rule are there.
-- Never delete a fact for a count. Move it: into `<details>`, to another page, or to its owner with a link.
-- Never add words to reach a number.
-- Troubleshooting and glossary are lookup pages. Nobody reads them from top to bottom, so the budget is for each entry, not for the page.
-- 4 new terms for each page (see "Words").
+## Do not say it twice on a page
 
-## Do not say it twice
-
-- Do not write in a paragraph what a visual shows. Keep a sentence near a visual only if it adds a fact.
-- The actor tag replaces the subject. Write `<span class="set-who">Agent</span> pushes`, not "The agent pushes" after an Agent tag.
-- One Rule note after a visual replaces the paragraph of conclusion.
-- Exceptions and rare cases go into `<details>`.
+- Do not write in a paragraph what a visual shows.
+- The actor tag replaces the subject: `<span class="set-who">Agent</span> pushes`.
+- One Rule note after a visual replaces a paragraph of conclusion.
 
 ## Marks
 
 | Mark | Form | Use |
 |---|---|---|
-| Rule | `p.set-note[data-kind=rule]` | The one thing that a visual proves. One sentence. |
-| Example | `p.set-note[data-kind=example]` | A value or a case that illustrates and is not the specification |
-| Watch | `p.set-note[data-kind=watch]` | A trap that the reader must know before they act |
-| Not verified | `p.set-note[data-kind=unverified]` | A fact with no source that you could check |
-| Simplified: | first word of the sentence | A layer that leaves something out on purpose; say what, and link the full rule |
-| ✓ Works · ○ Planned · ? Not verified | rows of `ul.set-status` | What the product does today, on the home page |
-| ✓ · … · ✕ | `span.set-state` | The state of a thing: in effect, not decided, stopped ([visuals.md](visuals.md)) |
+| Rule | `p.set-note[data-kind=rule]` | The one thing a visual proves |
+| Example | `p.set-note[data-kind=example]` | A value or case that illustrates |
+| Watch | `p.set-note[data-kind=watch]` | A trap to know before acting |
+| Not verified | `p.set-note[data-kind=unverified]` | A fact with no checked source |
+| Simplified: | first word of a sentence | A layer that leaves something out; say what, link the full rule |
+| ✓ Works · ○ Planned · ? Not verified | rows of `ul.set-status` | What the product does today |
+| ✓ · … · ✕ | `span.set-state` | State of a thing ([visuals.md](visuals.md)) |
 
-- The first word of a note is real text in `<b>`: a reader without CSS gets it.
-- Never mix what works today and what is planned in the same paragraph or the same visual.
-- Put a state mark only on the fact that has this state ([visuals.md](visuals.md)).
+Never mix what works today and what is planned in one paragraph or one visual.
 
 ## Labels in visuals
 
-- A node where an actor acts: a verb first, 3 words at most ("Edits the fee"). The actor is in the tag.
-- A node that is a thing: its name, 3 words at most, with its state chip ("… waiting", "Preview").
-- An arrow of a flow: a verb, 1 to 3 words ("pushes", "shown to").
-- A step heading: the number, the actor tag, the verb. Use the verb of the track node.
-- A fact card: a verb, then 8 words at most.
-- A fork branch: "If …", one chip, one sentence.
-- A stepper name: 1 or 2 words. A link card title: the question of the reader.
-- A guide diagram (`cr-diagram`): a node is a noun of 4 words at most; an arrow is a verb of 4 words at most.
-- A table header: one or two words. The unit sits in the header.
+- An actor node: a verb first, 3 words at most ("Edits the fee"). A thing node: its name and state chip.
+- A flow arrow: a verb, 1 to 3 words. A fork branch: "If …", one chip, one sentence.
+- A step heading: number, actor tag, verb of the track node.
+- A short name in `outline.md`: 4 words at most. A link card title: the reader's question.
+- A table header: one or two words, with the unit.
 
-## Tone
+## Language and tone
 
-- Say what the system does. Do not describe the code. "The Hub keeps the accepted text", not "The `acceptedStore` module persists a blob".
+- The readers' language, one per set, set in `<html lang>`. Code names stay verbatim; codes, IDs, file names and anchors stay ASCII.
+- Say what the system does, not how the code is built. "The Hub keeps the accepted text", not "The `acceptedStore` module persists a blob".
 - No history of how the page was written. No praise of the system.
-- Write in the language of the project's documentation. Keep code names and interface words in their own language.

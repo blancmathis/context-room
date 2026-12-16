@@ -145,14 +145,15 @@
 .cr-page :is(.set-remember,section:has(>#remember)) li::before{content:"✓";display:inline-block;width:1.5em;text-indent:0}
 
 /* lookup list (glossary): term on the left, facts on the right */
-.cr-page [data-cr-item]{display:grid;grid-template-columns:11em minmax(0,1fr);column-gap:1.2em;row-gap:.2em;margin-top:0;padding:.7em 0;border-top:1px solid var(--set-rule)}
-.cr-page [data-cr-item]>h3{grid-row:1/span 4;margin:0}
-.cr-page [data-cr-item]>p{grid-column:2;max-width:60ch}
-.cr-page [data-cr-item]>p:not(:first-of-type){color:var(--set-soft);font-size:.88em}
+.cr-page article[data-cr-item]{display:grid;grid-template-columns:11em minmax(0,1fr);column-gap:1.2em;row-gap:.2em;margin-top:0;padding:.7em 0;border-top:1px solid var(--set-rule)}
+.cr-page article[data-cr-item]>h3{grid-row:1/span 4;margin:0}
+.cr-page article[data-cr-item]>p{grid-column:2;max-width:60ch}
+.cr-page article[data-cr-item]>p:not(:first-of-type){color:var(--set-soft);font-size:.88em}
 .cr-page [data-cr-list]>button{margin:0 .3em .9em 0}
 
 /* place in the set: path of pages, with the current page marked */
-.set-crumb{margin:0 0 1em;color:var(--set-soft);font-size:.85em}
+.set-crumb{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:.4em;margin:0 0 1em;color:var(--set-soft);font-size:.85em}
+.set-tools{margin-left:auto;padding-left:.8em}
 .set-crumb [aria-current]{color:var(--cr-text);font-weight:650}
 .set-guide{margin:.7em 0 0;color:var(--set-soft);font-size:.85em}
 .set-path{display:grid;gap:.5em;margin:0 0 1.4em;font-size:.82em}
@@ -173,6 +174,30 @@
 .set-link>span{color:var(--set-soft);font-size:.84em;line-height:1.4}
 .set-link[data-primary]{grid-column:1/-1;border:2px solid var(--cr-text)}
 .set-link[data-primary]>strong{font-size:1.15em}
+
+/* keyed tables (rule, transition, field): the key is for agents and narrow screens; wide screens show the header */
+.cr-page td>.set-key{display:none}
+
+/* relation strip: a verb, then a link */
+.set-rel{display:flex;flex-wrap:wrap;gap:6px 8px;margin:0;padding:0;list-style:none;max-width:none!important}
+.set-rel>li{padding:.2em .7em;border:1.5px solid var(--set-rule);border-radius:99px;font-size:.88em}
+.set-rel b{margin-right:.35em;color:var(--set-soft);font-size:.78em;letter-spacing:.05em;text-transform:uppercase}
+
+/* Change this: key rows, the request in full */
+.cr-page .set-change{padding-top:.9em;border-top:2px solid var(--cr-text)}
+.set-change>ul{margin:0;padding:0;list-style:none;max-width:none!important}
+.set-change li{display:block;padding:.45em 0;border-top:1px solid var(--set-rule)}
+.set-change li:first-child{border-top:0}
+.set-change li>.set-key{display:inline;margin:0 .4em 0 0;font-weight:700}
+.set-change code{overflow-wrap:anywhere}
+
+/* home Coverage, Find filters and Find rows */
+.set-coverage{margin:0;padding:0;list-style:none}
+.set-coverage>li{padding:.3em 0;border-top:1px solid var(--set-rule)}
+.set-filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:1.2em}
+.cr-page [data-cr-list]>ul{margin:0 0 1.4em;padding:0;list-style:none;max-width:none}
+.cr-page li[data-cr-item]{padding:.35em 0;border-top:1px solid var(--set-rule);overflow-wrap:anywhere}
+.cr-page li[data-cr-item] code{color:var(--set-soft);font-size:.76em}
 
 /* footer and pager */
 .set-foot{padding-top:1em;border-top:1px solid var(--set-rule);font-size:.9em}
@@ -200,11 +225,11 @@
 .set-label{display:block;color:var(--set-soft);font-size:.7rem;font-weight:750;letter-spacing:.07em;text-transform:uppercase}
 .set-state+.set-label{margin-top:.3rem}
 .cr-page .set-case>p:not(:first-of-type){color:var(--cr-text);font-size:.94em}
-.set-case>p:has(>b:first-child){padding-left:3.7rem;text-indent:-3.7rem}
-.set-case>p>b:first-child{display:inline-block;width:3.7rem;margin-right:-.28rem;text-indent:0;font-size:.7rem;letter-spacing:.07em;text-transform:uppercase}
+.set-case>p:has(>b:first-child){padding-left:4.7rem;text-indent:-4.7rem}
+.set-case>p>b:first-child{display:inline-block;width:4.7rem;margin-right:-.28rem;text-indent:0;font-size:.7rem;letter-spacing:.07em;text-transform:uppercase}
 
-/* narrow reader (tablet, 480 px): every row becomes a column, arrows turn down */
-@media (max-width:700px){
+/* narrow reader (under 760 px, as the reader grids): every row becomes a column, arrows turn down, keyed table rows become cards */
+@media (max-width:760px){
   .set-facts,.set-branches{grid-auto-flow:row}
   .set-links,.set-myth{grid-template-columns:minmax(0,1fr)}
   .set-facts>*{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;column-gap:.6em;border-top-width:1.5px;border-left:5px var(--who-line,solid) var(--edge,var(--cr-text))}
@@ -236,8 +261,8 @@
   .set-myth{gap:22px}
   .set-myth>:last-child::before{left:1.2em;top:-16px;margin:0;border:6px solid transparent;border-top:9px solid var(--set-soft);border-bottom:0}
   .set-status>li{grid-template-columns:minmax(0,1fr);gap:0}
-  .cr-page [data-cr-item]{grid-template-columns:minmax(0,1fr)}
-  .cr-page [data-cr-item]>:is(h3,p){grid-column:1;grid-row:auto}
+  .cr-page article[data-cr-item]{grid-template-columns:minmax(0,1fr)}
+  .cr-page article[data-cr-item]>:is(h3,p){grid-column:1;grid-row:auto}
   .set-path li{flex:0 0 44px}
   .set-path li:has([aria-current]){flex:1 1 0}
   .set-path li>:not([aria-current])>span{display:none}
@@ -246,4 +271,9 @@
   .set-pager a{min-width:36%}
   .set-pager a[rel=next]{flex-basis:100%}
   .set-wire{max-width:none}
+  .cr-page table:has(td>.set-key),.cr-page table:has(td>.set-key) :is(tbody,tr,td){display:block;width:auto}
+  .cr-page table:has(td>.set-key) thead{display:none}
+  .cr-page table:has(td>.set-key) tr{margin-top:.6em;padding:.4em .75em;border:1.5px solid var(--set-rule);border-radius:8px}
+  .cr-page table:has(td>.set-key) td{padding:.2em 0;border:0}
+  .cr-page td>.set-key{display:inline;margin:0 .35em 0 0;font-weight:700;white-space:normal}
 }

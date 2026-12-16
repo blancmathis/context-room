@@ -12,20 +12,12 @@ context_room:
 <link rel="stylesheet" href="set.css">
 </head>
 <body>
-<main class="cr-page" data-page-type="troubleshooting">
-  <nav class="set-crumb set-path" aria-label="Main path">
-    <p class="set-guide"><span class="set-type">Troubleshooting</span> 2 min · Main path: page 6 of 6</p>
-    <ol>
-      <li><a href="index.view.html"><b>1</b><span>Home</span></a></li>
-      <li><a href="tour.view.html"><b>2</b><span>Tour</span></a></li>
-      <li><a href="concept.view.html"><b>3</b><span>Two versions</span></a></li>
-      <li><a href="mechanism.view.html"><b>4</b><span>Going live</span></a></li>
-      <li><a href="decision.view.html"><b>5</b><span>Approval</span></a></li>
-      <li><span aria-current="page"><b>6</b><span>Stuck change</span></span></li>
-    </ol>
-  </nav>
+<main class="cr-page" data-page-type="troubleshooting" data-area="REL">
+  <!-- nav frame -->
+<nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <a href="hub.view.html">REL Releases</a> › <span aria-current="page">Stuck change</span> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
+<nav class="set-path" aria-label="Troubleshooting"><p class="set-guide"><span class="set-type">Troubleshooting</span> · 2 min</p></nav>
+<!-- /nav -->
   <header class="cr-header"><div>
-    <p class="cr-kicker">Slipway</p>
     <h1>When a change does not go live</h1>
     <p>A change is stuck. What do you check first?</p>
   </div></header>
@@ -41,22 +33,26 @@ context_room:
     <button data-cr-filter="waiting">… waiting</button>
     <button data-cr-filter="live">✓ live</button>
       <article class="set-case" data-cr-item="stopped">
-        <h3 id="the-change-page-says-stopped">The change page says "stopped"</h3>
-        <p><b>Cause</b> One of the two checks failed. Slipway stopped the change before your review.</p>
+        <h3 id="rel-f01">REL-F01 Change stopped by a check</h3>
+        <p><b>Message</b> <code>c-118 stopped: check 2 failed</code></p>
+        <p><b>Cause</b> A check failed at step 3. Slipway stopped the change before your review.</p>
         <p><b>Do</b> Open the report on the change page. Ask your agent to fix the cause and push again.</p>
       </article>
       <article class="set-case" data-cr-item="waiting">
-        <h3 id="the-preview-waits-and-nothing-happens">The preview waits and nothing happens</h3>
+        <h3 id="rel-f02">REL-F02 Preview waits</h3>
+        <p><b>Message</b> <code>c-118 waiting for approval</code></p>
         <p><b>Cause</b> Slipway waits for your decision. It never releases on a timer.</p>
         <p><b>Do</b> Open the preview. Press Approve or Send back.</p>
       </article>
       <article class="set-case" data-cr-item="live">
-        <h3 id="you-approved-and-visitors-see-the-old-fee">You approved, and visitors see the old fee</h3>
+        <h3 id="rel-f03">REL-F03 Old fee after approval</h3>
+        <p><b>Message</b> <code>c-118 live</code>, and the page still says 4 EUR.</p>
         <p><b>Cause</b> A browser keeps the old page for up to 5 minutes.</p>
         <p><b>Do</b> Reload the checkout page after 5 minutes. The change page must say "live".</p>
       </article>
       <article class="set-case" data-cr-item="live">
-        <h3 id="the-live-version-is-wrong">The live version is wrong</h3>
+        <h3 id="rel-f04">REL-F04 Wrong live version</h3>
+        <p><b>Message</b> None: the checks pass and the price is wrong.</p>
         <p><b>Cause</b> You approved a build with an error that the checks do not see, for example a wrong price.</p>
         <p><b>Do</b> Press <a href="glossary.view.html#roll-back">Roll back</a> on the change page. Visitors get the previous live version at once.</p>
       </article>
@@ -68,19 +64,25 @@ context_room:
     <pre id="ask-stopped">Change c-118 is stopped. Run "slipway report c-118" and tell me which check failed and why. Fix the cause and push again. Do not change the checks.</pre>
     <button data-cr-copy="ask-stopped">Copy</button>
   </section>
+  <section class="set-change">
+    <h2 id="change-this">Change this</h2>
+    <ul class="cr-list">
+      <li><span class="set-key">Lives in:</span> Commands <code>slipway status</code>, <code>slipway report c-118</code>. Screen: the change page (Roll back).</li>
+    </ul>
+  </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
     <ul>
       <li><a href="cr://{{owner.id}}">Release flow</a> owns the checks and their reports.</li>
       <li><a href="cr://{{owner.id}}">Approval rule</a> owns Roll back.</li>
     </ul>
-    <p>Checked on 2026-12-16.</p>
-    <details><summary>Where it lives</summary><p>Commands: <code>slipway status</code>, <code>slipway report c-118</code>. Screen: the change page (Roll back).</p></details>
-    <nav class="set-pager" aria-label="Page sequence">
-      <a rel="prev" href="decision.view.html"><small>Previous</small> Why only you approve a release</a>
-      <a rel="up" href="index.view.html"><small>Up</small> Home</a>
-      <a rel="next" href="index.view.html"><small>Next · Home · 2 min</small> Back to the start</a>
-    </nav>
+    <p>Checked 2026-12-16 at 74f21e4.</p>
+    <!-- nav pager -->
+<nav class="set-pager" aria-label="Page sequence">
+<a rel="up" href="hub.view.html"><small>Up</small> REL Releases</a>
+<a rel="next" href="hub.view.html"><small>Next</small> Back to the hub</a>
+</nav>
+<!-- /nav -->
   </footer>
 </main>
 </body>

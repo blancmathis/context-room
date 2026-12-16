@@ -4,7 +4,15 @@ context_room:
   id: guide.concept
   depends_on:
     - {{owner.id}}
+  kind: canonical
+  scope: {{project scope}}
+  status: current
+  canonical_for: {{one key, e.g. slipway.preview-access}}
+  last_verified: 2026-12-16
+  sources:
+    - {{owner document path, e.g. docs/release-flow.md}}
 -->
+<!-- Owner page: this page owns the rows of REL-R02, so its metadata uses the app's legacy contract: kind canonical, scope, status current, canonical_for (one key, on one page of the project only), last_verified, sources (document paths only: code stays in Source cells). A page that owns no row keeps id and depends_on only, like the other templates. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -12,20 +20,12 @@ context_room:
 <link rel="stylesheet" href="set.css">
 </head>
 <body>
-<main class="cr-page" data-page-type="concept">
-  <nav class="set-crumb set-path" aria-label="Main path">
-    <p class="set-guide"><span class="set-type">Concept</span> 2 min · Main path: page 3 of 6</p>
-    <ol>
-      <li><a href="index.view.html"><b>1</b><span>Home</span></a></li>
-      <li><a href="tour.view.html"><b>2</b><span>Tour</span></a></li>
-      <li><span aria-current="page"><b>3</b><span>Two versions</span></span></li>
-      <li><a href="mechanism.view.html"><b>4</b><span>Going live</span></a></li>
-      <li><a href="decision.view.html"><b>5</b><span>Approval</span></a></li>
-      <li><a href="troubleshooting.view.html"><b>6</b><span>Stuck change</span></a></li>
-    </ol>
-  </nav>
+<main class="cr-page" data-page-type="concept" data-area="REL">
+  <!-- nav frame -->
+<nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
+<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Concept</span> · 2 min · Start path page 3 of 4</p><ol><li><a href="index.view.html" title="Home"><b>1</b></a></li><li><a href="tour.view.html" title="Tour"><b>2</b></a></li><li><span aria-current="page"><b>3</b><span>Two versions</span></span></li><li><a href="review.view.html" title="Project review"><b>4</b></a></li></ol></nav>
+<!-- /nav -->
   <header class="cr-header"><div>
-    <p class="cr-kicker">Slipway</p>
     <h1>Live version and preview</h1>
     <p>Why do visitors not see a change that is already built?</p>
   </div></header>
@@ -45,11 +45,18 @@ context_room:
   </section>
 
   <section>
-    <h2 id="how-to-tell-which-one-you-look-at">How to tell which one you look at</h2>
-    <ul>
-      <li>The preview has its own address: <code>c-118.preview.shop.example</code>. The live version is at <code>shop.example</code>.</li>
-      <li>The preview shows a grey banner at the top: "Preview c-118, not public".</li>
-    </ul>
+    <h2 id="only-you-can-open-a-preview">Only you can open a preview</h2>
+    <h3 id="rel-r02">REL-R02 Preview stays private</h3>
+    <table class="cr-table">
+      <thead><tr><th>If</th><th>Then</th><th>Otherwise</th><th>Why</th><th>Source</th></tr></thead>
+      <tbody><tr>
+        <td><span class="set-key">If:</span> You open <code>c-118.preview.shop.example</code> while signed in.</td>
+        <td><span class="set-key">Then:</span> Slipway shows the preview, with a grey banner "Preview c-118, not public".</td>
+        <td><span class="set-key">Otherwise:</span> Slipway answers "Not found".</td>
+        <td><span class="set-key">Why:</span> A preview can hold a wrong price. Only you judge it (REL-D01).</td>
+        <td><span class="set-key">Source:</span> <code>slipway:src/preview/access.ts#canOpen</code></td>
+      </tr></tbody>
+    </table>
   </section>
 
   <section>
@@ -77,19 +84,31 @@ context_room:
     <h2 id="remember">Remember</h2>
     <ul><li>Built is not public.</li><li>Visitors get the live version only.</li><li>Only your approval turns a preview into the live version.</li></ul>
   </section>
+  <section class="set-change">
+    <h2 id="change-this">Change this</h2>
+    <ul class="cr-list">
+      <li><span class="set-key">Lives in:</span> This page owns REL-R02: <code>concept.view.html#rel-r02</code>. Code: <code>slipway:src/preview/access.ts#canOpen</code>.</li>
+      <li><span class="set-key">Ask your agent:</span> <code>In concept.view.html#rel-r02, change REL-R02 &quot;Preview stays private&quot; from only you to you and one teammate. Then update tour.view.html#3-slipway-builds-a-preview. Check: slipway test preview.</code></li>
+      <li><span class="set-key">If you change it:</span> A teammate sees a price before visitors do. REL-D01 still keeps the release yours.</li>
+      <!-- nav used-by -->
+<li><span class="set-key">Used by:</span> <a href="index.view.html">Home</a>, <a href="review.view.html">Project review</a>, <a href="glossary.view.html">Glossary</a>, <a href="hub.view.html">REL Releases</a></li>
+<!-- /nav -->
+    </ul>
+  </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
     <ul>
       <li><a href="cr://{{owner.id}}">Release flow</a> owns what a preview is and when Slipway builds one.</li>
       <li><a href="cr://{{owner.id}}">Approval rule</a> owns what replaces the live version.</li>
     </ul>
-    <p>Checked on 2026-12-16.</p>
-    <details><summary>Where it lives</summary><p>Addresses: <code>shop.example</code> (live), <code>c-118.preview.shop.example</code> (preview). Command: <code>slipway status</code>.</p></details>
-    <nav class="set-pager" aria-label="Page sequence">
-      <a rel="prev" href="tour.view.html"><small>Previous</small> From an edit of the delivery fee to what visitors see</a>
-      <a rel="up" href="index.view.html"><small>Up</small> Home</a>
-      <a rel="next" href="mechanism.view.html"><small>Next · Mechanism · 3 min</small> How a change goes live</a>
-    </nav>
+    <p>Checked 2026-12-16 at 74f21e4.</p>
+    <!-- nav pager -->
+<nav class="set-pager" aria-label="Page sequence">
+<a rel="prev" href="tour.view.html"><small>Previous</small> From an edit of the delivery fee to what visitors see</a>
+<a rel="up" href="hub.view.html"><small>Up</small> REL Releases</a>
+<a rel="next" href="review.view.html"><small>Next · Review · 1 min</small> Project review</a>
+</nav>
+<!-- /nav -->
   </footer>
 </main>
 </body>

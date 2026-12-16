@@ -126,7 +126,8 @@ function withoutFrontmatter(content = "") {
   return { text: lines.slice(end + 2).join("\n"), lineOffset: end + 2 };
 }
 
-function sectionRecords(content, relPath, kind) {
+// Exported for the HTML docs skill checker (check-set.mjs): it resolves addresses exactly as `docs read` does.
+export function sectionRecords(content, relPath, kind) {
   const prepared = kind === "html" ? searchableHtml(content) : withoutFrontmatter(content).text;
   const lineOffset = kind === "html" ? 0 : withoutFrontmatter(content).lineOffset;
   const lines = prepared.split(/\r?\n/);
@@ -932,7 +933,7 @@ function findDocument(corpus, requestedPath) {
   throw new Error(`Documentation path not found: ${requestedPath}`);
 }
 
-function findSection(document, requestedSection) {
+export function findSection(document, requestedSection) {
   if (!requestedSection) return null;
   const normalized = slugifyHeading(requestedSection);
   const exact = document.sections.find((section) => section.slug === requestedSection || section.slug === normalized

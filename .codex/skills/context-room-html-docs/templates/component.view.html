@@ -1,0 +1,94 @@
+<!doctype html>
+<!--
+context_room:
+  id: guide.rel.component
+  depends_on:
+    - {{owner.id}}
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The release gate</title>
+<link rel="stylesheet" href="set.css">
+</head>
+<body>
+<main class="cr-page" data-page-type="component" data-area="REL">
+  <!-- nav frame -->
+<nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
+<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Component</span> · 2 min · Releases path page 3 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b></a></li><li><a href="mechanism.view.html" title="Going live"><b>2</b></a></li><li><span aria-current="page"><b>3</b><span>Release gate</span></span></li><li><a href="decision.view.html" title="Approval"><b>4</b></a></li></ol></nav>
+<!-- /nav -->
+  <header class="cr-header"><div>
+    <h1>The release gate</h1>
+    <p>What does the release gate hold, and what touches it?</p>
+  </div></header>
+  <section class="set-answer">
+    <h2 id="in-short">In short</h2>
+    <p>The release gate is the part of Slipway that holds the live version. It swaps it only for a build you approved, and it keeps the version before for Roll back.</p>
+  </section>
+
+  <section>
+    <h2 id="what-it-holds">What it holds</h2>
+    <div class="set-facts">
+      <article><span class="set-label">Does</span><strong>Swaps the live version</strong><p>For the approved build, in one step.</p></article>
+      <article><span class="set-label">Owns the truth for</span><strong>Which build is live</strong><p>And which one was live before.</p></article>
+      <article><span class="set-label">Does not do</span><strong>Build or check</strong><p>The preview step does both.</p></article>
+    </div>
+    <p class="set-note" data-kind="rule"><b>Rule</b> REL-R01: the gate releases only the build that carries your approval.</p>
+    <ul class="set-rel">
+      <li><b>starts when</b> you press Approve on a preview</li>
+      <li><b>called by</b> <a href="mechanism.view.html#5-slipway-releases">step 5 of Going live</a></li>
+      <li><b>decided in</b> <a href="decision.view.html#rel-d01">REL-D01 Only you approve a release</a></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2 id="one-release-record">One release record</h2>
+    <p>Each release writes one record. Nothing changes it later.</p>
+    <table class="cr-table">
+      <thead><tr><th>Field</th><th>Means</th><th>Written by</th><th>Read by</th><th>Source</th></tr></thead>
+      <tbody>
+        <tr><td><span class="set-key">Field:</span> <code>build_id</code></td><td><span class="set-key">Means:</span> The build that went live, for example c-118.</td><td><span class="set-key">Written by:</span> The gate, at the release.</td><td><span class="set-key">Read by:</span> Roll back and <code>slipway status</code>.</td><td><span class="set-key">Source:</span> <code>slipway:src/gate/record.ts#ReleaseRecord</code></td></tr>
+        <tr><td><span class="set-key">Field:</span> <code>approved_by</code></td><td><span class="set-key">Means:</span> The person who pressed Approve.</td><td><span class="set-key">Written by:</span> The preview page, at the approval.</td><td><span class="set-key">Read by:</span> The gate, before the swap.</td><td><span class="set-key">Source:</span> <code>slipway:src/gate/record.ts#ReleaseRecord</code></td></tr>
+        <tr><td><span class="set-key">Field:</span> <code>previous_id</code></td><td><span class="set-key">Means:</span> The build that was live before.</td><td><span class="set-key">Written by:</span> The gate, at the release.</td><td><span class="set-key">Read by:</span> Roll back.</td><td><span class="set-key">Source:</span> <code>slipway:src/gate/record.ts#ReleaseRecord</code></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2 id="check-yourself">Check yourself</h2>
+    <details><summary>You press Roll back twice in a row. Which build is live?</summary><p>The one before the last release. The gate keeps one previous build only. <a href="#one-release-record">One release record</a>.</p></details>
+    <details><summary>A teammate may approve now. Which field shows who did?</summary><p><code>approved_by</code>. <a href="#one-release-record">One release record</a>.</p></details>
+  </section>
+
+  <section class="set-remember">
+    <h2 id="remember">Remember</h2>
+    <ul><li>The gate is the only part that changes what visitors see.</li><li>It keeps one previous build for Roll back.</li><li>A release record never changes.</li></ul>
+  </section>
+  <section class="set-change">
+    <h2 id="change-this">Change this</h2>
+    <ul class="cr-list">
+      <li><span class="set-key">Lives in:</span> <code>slipway:src/gate/release.ts#swapLive</code> and <code>slipway:src/gate/record.ts#ReleaseRecord</code>.</li>
+      <li><span class="set-key">Ask your agent:</span> <code>In docs/approval-rule.md#one-approval-one-build, change REL-R01 &quot;One approval, one build&quot; from one build to one build and its hotfix. Keep REL-D01. Then update component.view.html#what-it-holds. Check: slipway test gate.</code></li>
+      <li><span class="set-key">Depends on:</span> <a href="decision.view.html#rel-d01">REL-D01</a>: only a person approves.</li>
+      <!-- nav used-by -->
+<li><span class="set-key">Used by:</span> <a href="hub.view.html">REL Releases</a></li>
+<!-- /nav -->
+    </ul>
+  </section>
+  <footer class="set-foot">
+    <h2 id="sources-of-truth">Sources of truth</h2>
+    <ul>
+      <li><a href="cr://{{owner.id}}">Release flow</a> owns the swap and the release record.</li>
+    </ul>
+    <p>Checked 2026-12-16 at 74f21e4.</p>
+    <!-- nav pager -->
+<nav class="set-pager" aria-label="Page sequence">
+<a rel="prev" href="mechanism.view.html"><small>Previous</small> How a change goes live</a>
+<a rel="up" href="hub.view.html"><small>Up</small> REL Releases</a>
+<a rel="next" href="decision.view.html"><small>Next · Decision · 2 min</small> REL-D01 Why only you approve a release</a>
+</nav>
+<!-- /nav -->
+  </footer>
+</main>
+</body>
+</html>

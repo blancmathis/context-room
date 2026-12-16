@@ -1,0 +1,43 @@
+<!doctype html>
+<!--
+context_room:
+  id: guide.review
+  depends_on:
+    - {{owner.id}}
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Project review</title>
+<link rel="stylesheet" href="set.css">
+</head>
+<body>
+<main class="cr-page" data-page-type="review">
+  <!-- nav frame -->
+<nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
+<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Review</span> · 1 min · Start path page 4 of 4</p><ol><li><a href="index.view.html" title="Home"><b>1</b></a></li><li><a href="tour.view.html" title="Tour"><b>2</b></a></li><li><a href="concept.view.html" title="Two versions"><b>3</b></a></li><li><span aria-current="page"><b>4</b><span>Project review</span></span></li></ol></nav>
+<!-- /nav -->
+  <header class="cr-header"><div>
+    <h1>Project review</h1>
+    <p>Can you answer without the pages?</p>
+  </div></header>
+  <section>
+    <h2 id="answer-first-then-open">Answer first, then open</h2>
+    <p>Answer each question in your head, then open it. Answer again in 1 day and in 1 week. A real set has 12 to 20 questions, mixed across the Start path.</p>
+    <details><summary>An agent pushed a new fee 10 minutes ago and both checks passed. What do visitors pay?</summary><p>The old fee. The change waits in a preview for you. <a href="concept.view.html#two-versions-at-the-same-moment">Two versions</a>.</p></details>
+    <details><summary>Who can open the preview of a change?</summary><p>Only you. REL-R02. <a href="concept.view.html#rel-r02">REL-R02 Preview stays private</a>.</p></details>
+    <details><summary>Your agent asks you to approve a build you did not open. What do you approve if you agree?</summary><p>That exact build, and nothing pushed after it. REL-R01. <a href="mechanism.view.html#your-two-buttons">Your two buttons</a>.</p></details>
+    <details><summary>A wrong price is live. Which button fixes it fastest?</summary><p>Roll back. <a href="troubleshooting.view.html#rel-f04">REL-F04 Wrong live version</a>.</p></details>
+  </section>
+  <footer class="set-foot">
+    <!-- nav pager -->
+<nav class="set-pager" aria-label="Page sequence">
+<a rel="prev" href="concept.view.html"><small>Previous</small> Live version and preview</a>
+<a rel="up" href="index.view.html"><small>Up</small> Home</a>
+<a rel="next" href="index.view.html#areas"><small>Next</small> Areas</a>
+</nav>
+<!-- /nav -->
+  </footer>
+</main>
+</body>
+</html>

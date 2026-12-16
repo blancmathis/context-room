@@ -13,19 +13,11 @@ context_room:
 </head>
 <body>
 <main class="cr-page" data-page-type="tour">
-  <nav class="set-crumb set-path" aria-label="Main path">
-    <p class="set-guide"><span class="set-type">Tour</span> 2 min · Main path: page 2 of 6</p>
-    <ol>
-      <li><a href="index.view.html"><b>1</b><span>Home</span></a></li>
-      <li><span aria-current="page"><b>2</b><span>Tour</span></span></li>
-      <li><a href="concept.view.html"><b>3</b><span>Two versions</span></a></li>
-      <li><a href="mechanism.view.html"><b>4</b><span>Going live</span></a></li>
-      <li><a href="decision.view.html"><b>5</b><span>Approval</span></a></li>
-      <li><a href="troubleshooting.view.html"><b>6</b><span>Stuck change</span></a></li>
-    </ol>
-  </nav>
+  <!-- nav frame -->
+<nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
+<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Tour</span> · 2 min · Start path page 2 of 4</p><ol><li><a href="index.view.html" title="Home"><b>1</b></a></li><li><span aria-current="page"><b>2</b><span>Tour</span></span></li><li><a href="concept.view.html" title="Two versions"><b>3</b></a></li><li><a href="review.view.html" title="Project review"><b>4</b></a></li></ol></nav>
+<!-- /nav -->
   <header class="cr-header"><div>
-    <p class="cr-kicker">Slipway</p>
     <h1>From an edit of the delivery fee to what visitors see</h1>
     <p>What happens, step by step, when an agent changes a price?</p>
   </div></header>
@@ -63,7 +55,7 @@ context_room:
       <li data-role="system"><h3 id="4-slipway-runs-the-checks"><b class="set-n">4</b> <span class="set-who">Slipway</span> runs the checks</h3>
         <p>Two <a href="glossary.view.html#check">checks</a> run: every page loads, and the order total adds up. Both pass.</p></li>
       <li data-role="you"><h3 id="5-you-approve"><b class="set-n">5</b> <span class="set-who">You</span> approve</h3>
-        <p>You open the preview and read "Delivery: 5 EUR". You press Approve.</p></li>
+        <p>You open the preview and read "Delivery: 5 EUR". You press Approve. <a href="decision.view.html#rel-d01">Why: REL-D01</a>.</p></li>
       <li data-role="system"><h3 id="6-slipway-releases"><b class="set-n">6</b> <span class="set-who">Slipway</span> releases</h3>
         <p>The approved build becomes the live version. A later edit starts the same path again.</p>
         <span class="set-val" data-new>visitors see 5 EUR</span></li>
@@ -88,17 +80,24 @@ context_room:
     <h2 id="remember">Remember</h2>
     <ul><li>A change reaches visitors only after you approve it.</li><li>Until then, visitors get the previous live version.</li><li>Step 5 is never an agent's.</li></ul>
   </section>
+  <section class="set-change">
+    <h2 id="change-this">Change this</h2>
+    <ul class="cr-list">
+      <li><span class="set-key">Lives in:</span> Commands <code>slipway push</code>, <code>slipway status c-118</code>. Screen: the preview page.</li>
+    </ul>
+  </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
     <ul>
       <li><a href="cr://{{owner.id}}">Release flow</a> owns the six steps and their order.</li>
     </ul>
-    <p>Checked on 2026-12-16.</p>
-    <details><summary>Where it lives</summary><p>Commands: <code>slipway push</code>, <code>slipway status c-118</code>. Screen: the preview page.</p></details>
-    <nav class="set-pager" aria-label="Page sequence">
-      <a rel="up" href="index.view.html"><small>Up</small> Home</a>
-      <a rel="next" href="concept.view.html"><small>Next · Concept · 2 min</small> Live version and preview</a>
-    </nav>
+    <p>Checked 2026-12-16 at 74f21e4.</p>
+    <!-- nav pager -->
+<nav class="set-pager" aria-label="Page sequence">
+<a rel="up" href="index.view.html"><small>Up</small> Home</a>
+<a rel="next" href="concept.view.html"><small>Next · Concept · 2 min</small> Live version and preview</a>
+</nav>
+<!-- /nav -->
   </footer>
 </main>
 </body>

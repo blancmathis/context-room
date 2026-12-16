@@ -12,20 +12,12 @@ context_room:
 <link rel="stylesheet" href="set.css">
 </head>
 <body>
-<main class="cr-page" data-page-type="mechanism">
-  <nav class="set-crumb set-path" aria-label="Main path">
-    <p class="set-guide"><span class="set-type">Mechanism</span> 3 min · Main path: page 4 of 6</p>
-    <ol>
-      <li><a href="index.view.html"><b>1</b><span>Home</span></a></li>
-      <li><a href="tour.view.html"><b>2</b><span>Tour</span></a></li>
-      <li><a href="concept.view.html"><b>3</b><span>Two versions</span></a></li>
-      <li><span aria-current="page"><b>4</b><span>Going live</span></span></li>
-      <li><a href="decision.view.html"><b>5</b><span>Approval</span></a></li>
-      <li><a href="troubleshooting.view.html"><b>6</b><span>Stuck change</span></a></li>
-    </ol>
-  </nav>
+<main class="cr-page" data-page-type="mechanism" data-area="REL">
+  <!-- nav frame -->
+<nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
+<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Mechanism</span> · 3 min · Releases path page 2 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b></a></li><li><span aria-current="page"><b>2</b><span>Going live</span></span></li><li><a href="component.view.html" title="Release gate"><b>3</b></a></li><li><a href="decision.view.html" title="Approval"><b>4</b></a></li></ol></nav>
+<!-- /nav -->
   <header class="cr-header"><div>
-    <p class="cr-kicker">Slipway</p>
     <h1>How a change goes live</h1>
     <p>What happens between an agent's push and a new live version?</p>
   </div></header>
@@ -49,7 +41,7 @@ context_room:
       <li data-role="system"><h3 id="5-slipway-releases"><b class="set-n">5</b> <span class="set-who">Slipway</span> releases</h3>
         <p>It swaps the live version for the approved build. It keeps the old one for Roll back.</p><span class="set-val" data-new>visitors see 5 EUR</span></li>
     </ol>
-    <p class="set-note" data-kind="rule"><b>Rule</b> One approval covers one build. A new push needs a new approval.</p>
+    <p class="set-note" data-kind="rule"><b>Rule</b> REL-R01: one approval covers one build. A new push needs a new approval.</p>
     <p>What if a check fails at step 3?</p>
   </section>
 
@@ -96,19 +88,29 @@ context_room:
     <h2 id="remember">Remember</h2>
     <ul><li>One approval, one exact build.</li><li>A failed check stops the change before you.</li><li>Only Approve changes what visitors see.</li></ul>
   </section>
+  <section class="set-change">
+    <h2 id="change-this">Change this</h2>
+    <ul class="cr-list">
+      <li><span class="set-key">Lives in:</span> Commands <code>slipway push</code>, <code>slipway report c-118</code>. Screen: the preview page (Approve A, Send back S). Rule: <code>docs/approval-rule.md#one-approval-one-build</code>.</li>
+      <li><span class="set-key">Ask your agent:</span> <code>In docs/approval-rule.md#one-approval-one-build, change REL-R01 &quot;One approval, one build&quot; from one build to every build of one day. Then update mechanism.view.html#your-two-buttons. Check: slipway test approval.</code></li>
+      <!-- nav used-by -->
+<li><span class="set-key">Used by:</span> <a href="index.view.html">Home</a>, <a href="tour.view.html">Tour</a>, <a href="concept.view.html">Two versions</a>, <a href="review.view.html">Project review</a>, <a href="glossary.view.html">Glossary</a>, <a href="hub.view.html">REL Releases</a>, <a href="component.view.html">Release gate</a></li>
+<!-- /nav -->
+    </ul>
+  </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
     <ul>
       <li><a href="cr://{{owner.id}}">Release flow</a> owns the build, the two checks and the swap.</li>
       <li><a href="cr://{{owner.id}}">Approval rule</a> owns what one approval covers, and Roll back.</li>
     </ul>
-    <p>Checked on 2026-12-16.</p>
-    <details><summary>Where it lives</summary><p>Commands: <code>slipway push</code>, <code>slipway report c-118</code>. Screen: the preview page (Approve A, Send back S).</p></details>
-    <nav class="set-pager" aria-label="Page sequence">
-      <a rel="prev" href="concept.view.html"><small>Previous</small> Live version and preview</a>
-      <a rel="up" href="index.view.html"><small>Up</small> Home</a>
-      <a rel="next" href="decision.view.html"><small>Next · Decision · 2 min</small> Why only you approve a release</a>
-    </nav>
+    <p>Checked 2026-12-16 at 74f21e4.</p>
+    <!-- nav pager -->
+<nav class="set-pager" aria-label="Page sequence">
+<a rel="up" href="hub.view.html"><small>Up</small> REL Releases</a>
+<a rel="next" href="component.view.html"><small>Next · Component · 2 min</small> The release gate</a>
+</nav>
+<!-- /nav -->
   </footer>
 </main>
 </body>

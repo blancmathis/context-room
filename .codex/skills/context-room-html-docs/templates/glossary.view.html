@@ -13,12 +13,11 @@ context_room:
 </head>
 <body>
 <main class="cr-page" data-page-type="glossary">
-  <nav class="set-crumb" aria-label="Breadcrumb">
-    <a href="index.view.html">Home</a> ›
-    <span aria-current="page">Glossary</span>
-  </nav>
+  <!-- nav frame -->
+<nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <span aria-current="page">Glossary</span> <span class="set-tools"><a href="find.view.html">Find</a></span></nav>
+<nav class="set-path" aria-label="Glossary"><p class="set-guide"><span class="set-type">Glossary</span> · 2 min</p></nav>
+<!-- /nav -->
   <header class="cr-header"><div>
-    <p class="cr-kicker">Slipway</p>
     <h1>Glossary</h1>
     <p>What does a word of these pages mean?</p>
   </div></header>
@@ -66,9 +65,12 @@ context_room:
     <p data-cr-empty hidden>No results</p>
   </section>
   <footer class="set-foot">
-    <nav class="set-pager" aria-label="Page sequence">
-      <a rel="up" href="index.view.html"><small>Up</small> Home</a>
-    </nav>
+    <!-- nav pager -->
+<nav class="set-pager" aria-label="Page sequence">
+<a rel="up" href="index.view.html"><small>Up</small> Home</a>
+<a rel="next" href="find.view.html"><small>Next · Find · 1 min</small> Find</a>
+</nav>
+<!-- /nav -->
   </footer>
 </main>
 </body>

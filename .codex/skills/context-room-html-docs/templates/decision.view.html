@@ -12,21 +12,13 @@ context_room:
 <link rel="stylesheet" href="set.css">
 </head>
 <body>
-<main class="cr-page" data-page-type="decision">
-  <nav class="set-crumb set-path" aria-label="Main path">
-    <p class="set-guide"><span class="set-type">Decision</span> 2 min · Main path: page 5 of 6</p>
-    <ol>
-      <li><a href="index.view.html"><b>1</b><span>Home</span></a></li>
-      <li><a href="tour.view.html"><b>2</b><span>Tour</span></a></li>
-      <li><a href="concept.view.html"><b>3</b><span>Two versions</span></a></li>
-      <li><a href="mechanism.view.html"><b>4</b><span>Going live</span></a></li>
-      <li><span aria-current="page"><b>5</b><span>Approval</span></span></li>
-      <li><a href="troubleshooting.view.html"><b>6</b><span>Stuck change</span></a></li>
-    </ol>
-  </nav>
+<main class="cr-page" data-page-type="decision" data-area="REL">
+  <!-- nav frame -->
+<nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
+<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Decision</span> · 2 min · Releases path page 4 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b></a></li><li><a href="mechanism.view.html" title="Going live"><b>2</b></a></li><li><a href="component.view.html" title="Release gate"><b>3</b></a></li><li><span aria-current="page"><b>4</b><span>Approval</span></span></li></ol></nav>
+<!-- /nav -->
   <header class="cr-header"><div>
-    <p class="cr-kicker">Slipway</p>
-    <h1>Why only you approve a release</h1>
+    <h1 id="rel-d01">REL-D01 Why only you approve a release</h1>
     <p>Why can an agent not release its own change?</p>
   </div></header>
   <section class="set-answer">
@@ -77,18 +69,29 @@ context_room:
     <h2 id="remember">Remember</h2>
     <ul><li>Agents prepare. You release.</li><li>Checks do not judge a price.</li><li>The cost is one gesture per release.</li></ul>
   </section>
+  <section class="set-change">
+    <h2 id="change-this">Change this</h2>
+    <ul class="cr-list">
+      <li><span class="set-key">Lives in:</span> This page, <code>decision.view.html#rel-d01</code>. Command list: <code>slipway help</code> shows no release command.</li>
+      <li><span class="set-key">Ask your agent:</span> <code>In decision.view.html#rel-d01, change REL-D01 &quot;Only you approve a release&quot; from you only to you or a second reviewer. Keep REL-R01. Then update mechanism.view.html#your-two-buttons. Check: slipway help.</code></li>
+      <!-- nav used-by -->
+<li><span class="set-key">Used by:</span> <a href="tour.view.html">Tour</a>, <a href="hub.view.html">REL Releases</a>, <a href="component.view.html">Release gate</a></li>
+<!-- /nav -->
+    </ul>
+  </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
     <ul>
       <li><a href="cr://{{owner.id}}">Approval rule</a> owns who approves, and why agents have no release command.</li>
     </ul>
-    <p>Checked on 2026-12-16.</p>
-    <details><summary>Where it lives</summary><p>Document: the Approval rule, section "Who releases". Command list: <code>slipway help</code> shows no release command.</p></details>
-    <nav class="set-pager" aria-label="Page sequence">
-      <a rel="prev" href="mechanism.view.html"><small>Previous</small> How a change goes live</a>
-      <a rel="up" href="index.view.html"><small>Up</small> Home</a>
-      <a rel="next" href="troubleshooting.view.html"><small>Next · Troubleshooting · 2 min</small> When a change does not go live</a>
-    </nav>
+    <p>Checked 2026-12-16 at 74f21e4.</p>
+    <!-- nav pager -->
+<nav class="set-pager" aria-label="Page sequence">
+<a rel="prev" href="component.view.html"><small>Previous</small> The release gate</a>
+<a rel="up" href="hub.view.html"><small>Up</small> REL Releases</a>
+<a rel="next" href="hub.view.html#check-this-area"><small>Next</small> Check this area</a>
+</nav>
+<!-- /nav -->
   </footer>
 </main>
 </body>
