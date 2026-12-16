@@ -1,0 +1,91 @@
+<!doctype html>
+<!--
+context_room:
+  id: guide.mechanism
+  depends_on:
+    - {{owner.id}}
+-->
+<!-- Template: mechanism. Replace every {{…}}. Keep the frame. Rules: references/navigation.md. Limits: 900 visible words, 2 or 3 content sections, 3 visuals at most. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{Page title}}</title>
+<link rel="stylesheet" href="set.css">
+</head>
+<body>
+<main class="cr-page" data-page-type="mechanism">
+  <nav class="set-crumb" aria-label="Breadcrumb">
+    <a href="index.view.html">Home</a> ›
+    <span aria-current="page">{{Page title}}</span>
+  </nav>
+  <header class="cr-header"><div>
+    <p class="cr-kicker">{{Area}}</p>
+    <h1>{{Page title}}</h1>
+    <p>{{The one question this page answers, ending with a question mark.}}</p>
+    <p class="set-guide">Mechanism · {{n}} min · Main path: page {{k}} of {{N}} · Before this page: <a href="{{prerequisite-file.view.html}}">{{Prerequisite title}} ({{type}}, {{n}} min)</a></p>
+    <!-- Guide line: type · time · "Main path: page k of N" only when the page is on the spine · "Before this page:" with 0 to 2 links (drop it when there is none). -->
+  </div></header>
+  <section class="cr-callout">
+    <h2 id="in-short">In short</h2>
+    <!-- What happens, and the invariant. -->
+    <p>{{Two or three sentences. The last one is the rule or the invariant.}}</p>
+  </section>
+  <section>
+    <h2 id="{{section-1-slug}}">{{One case, followed from start to end}}</h2>
+    <!-- Ladder with a trace: parts, the normal path as a trace table, the rule. -->
+    <!-- First use of a term: <a href="glossary.view.html#{{term-slug}}">{{term}}</a>, then a 3 to 6 word gloss in the same sentence. Once per page. -->
+    <p>{{Which values go in, and what comes out?}}</p>
+    <div class="cr-table-wrap"><table class="cr-table">
+      <thead><tr><th>Step</th><th>Who acts</th><th>What changes</th><th>Example value</th></tr></thead>
+      <tbody><tr><td>1</td><td>{{Who acts}}</td><td>{{What changes.}}</td><td>{{Example value}}</td></tr></tbody>
+    </table></div>
+    <p>{{What to conclude from the trace.}}</p>
+  </section>
+
+  <section>
+    <h2 id="{{section-2-slug}}">{{Section 2: a statement or a question}}</h2>
+    <!-- One picture of the same path. Pick: actor-sequence, data-swimlane, data-cycle or branching-decision. -->
+    <p>{{Who talks to whom, in which order?}}</p>
+    <!-- pattern: actor-sequence — context-room docs visual-guide --pattern actor-sequence. Markup: data.example.html. Columns 1 to 12 only; grid rules: references/visuals.md. -->
+    <p>{{What to conclude.}}</p>
+  </section>
+
+  <section>
+    <h2 id="{{section-3-slug}}">{{What happens when it fails?}}</h2>
+    <!-- One failure branch only. Edge cases go in the details below. -->
+    <p>{{The failure branch and its visible result.}}</p>
+    <details><summary>{{Edge case}}</summary><p>{{Depth: edge cases, proofs.}}</p></details>
+    <!-- Ask your agent: one sentence to copy. It names the owner, the section, and this page. -->
+    <p>Ask your agent:</p>
+    <pre id="ask-1">In {{owner path}}, section "{{Section}}", change {{the behaviour}}. Then update "{{This page title}}" ({{this-file.view.html}}#in-short).</pre>
+    <button data-cr-copy="ask-1">Copy</button>
+  </section>
+
+  <section>
+    <h2 id="check-yourself">Check yourself</h2>
+    <!-- 2 or 3 questions: a prediction about a NEW case, not a recall. Answer = result, then reason. -->
+    <details><summary>{{Prediction question 1?}}</summary><p>{{Result, then the reason.}}</p></details>
+    <details><summary>{{Prediction question 2?}}</summary><p>{{Result, then the reason.}}</p></details>
+  </section>
+  <section class="cr-callout" data-tone="positive">
+    <h2 id="remember">Remember</h2>
+    <!-- 3 lines at most. -->
+    <ul><li>{{Takeaway 1.}}</li><li>{{Takeaway 2.}}</li><li>{{Takeaway 3.}}</li></ul>
+  </section>
+  <footer class="set-foot">
+    <h2 id="sources-of-truth">Sources of truth</h2>
+    <!-- One line per owner: link, then what it owns. An outside source is plain text. -->
+    <ul>
+      <li><a href="{{owner-path.md}}" data-cr-document="{{owner.id}}">{{Owner name}}</a> owns {{what it owns}}.</li>
+    </ul>
+    <p>Checked on {{YYYY-MM-DD}} against {{the accepted documents, or commit abc1234}}.</p>
+    <details><summary>Where it lives</summary><p>{{Code paths, names in the code, commands.}}</p></details>
+    <nav class="set-pager" aria-label="Page sequence">
+      <a rel="prev" href="concept.view.html">Previous: {{Concept title}} (concept, {{n}} min)</a>
+      <a rel="up" href="index.view.html">Up: Home</a>
+      <a rel="next" href="decision.view.html">Next: {{Decision title}} (decision, {{n}} min)</a>
+    </nav>
+  </footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,23 @@
+/* Shared style of one page set. Theme variables only. Rules: references/navigation.md, section "set.css". */
+.cr-page a{color:var(--cr-accent)}
+.cr-page .cr-diagram a{color:inherit}
+.cr-page>section,.cr-page>footer{margin-top:calc(var(--cr-gap,12px)*2.5)}
+.cr-page section>:is(p,ul,ol),.cr-page details>p,.cr-page [data-cr-item]>p{max-width:72ch}
+.cr-page section>p,.cr-page section>:is(ul,ol)>li,.cr-page [data-cr-item]>p:first-of-type{color:var(--cr-text)}
+.cr-page section>:is(p,ul,ol,details,pre,div,table,article)+:is(p,ul,ol,details,pre,div,table,article){margin-top:.8em}
+.cr-page section>*+h3{margin-top:1.5em}
+.cr-page section>:last-child{margin-bottom:0}
+.cr-page section>pre{box-sizing:border-box;max-width:72ch;margin-bottom:0;padding:.6em .8em;border:1px solid var(--cr-line);border-radius:var(--cr-radius,8px);color:var(--cr-text);font-size:.9em;white-space:pre-wrap;overflow-wrap:anywhere}
+.set-crumb{margin:0 0 var(--cr-gap,12px);font-size:.9em;color:var(--cr-muted)}
+.set-crumb [aria-current]{color:var(--cr-text);font-weight:600}
+.set-guide{margin:.6em 0 0;padding-left:.7em;border-left:3px solid var(--cr-accent);font-size:.9em;color:var(--cr-muted)}
+.set-foot{padding-top:var(--cr-gap,12px);border-top:1px solid var(--cr-line);font-size:.9em}
+.set-foot>*+*{margin-top:.8em}
+.set-foot>h2{font-size:1.15em;margin-bottom:0}
+.set-pager{display:flex;flex-wrap:wrap;gap:var(--cr-gap,12px)}
+.set-pager a{flex:1 1 12em;box-sizing:border-box;min-height:44px;display:flex;align-items:center;padding:.5em .8em;border:1px solid var(--cr-line);border-radius:var(--cr-radius,8px);color:var(--cr-text);text-decoration:underline}
+.set-pager a[rel=next]{justify-content:flex-end;text-align:right;border-width:2px}
+.set-wire{max-width:34em;margin:var(--cr-gap,12px) 0;padding:.6em .9em;border:2px solid var(--cr-text);border-radius:var(--cr-radius,8px)}
+.set-wire p{margin:.35em 0}
+.set-wire>:first-child{margin-top:0}
+@media (max-width:480px){.set-pager a{flex-basis:100%}.set-wire{max-width:none}}

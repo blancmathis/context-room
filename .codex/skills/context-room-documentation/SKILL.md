@@ -18,7 +18,7 @@ Create durable documentation that agents can resolve deterministically and human
 7. Use `context-room changes list` and `changes status` to find existing work. Start an isolated local or Shared proposal with `changes begin --scope local|shared`, edit only its returned `editRoot`, then run `changes submit`. Accepted files remain unchanged until human acceptance. Direct filesystem changes remain detectable for compatibility. Never write directly to Shared main.
 8. Leave every review decision to the human. Never accept, reject, verify, trust, or finalize a file, a batch, or a proposal, even when the user says yes. Point the user to the review in the Context Room UI.
 
-Read [documentation-model.md](references/documentation-model.md) for the metadata contract and [formats-and-diagrams.md](references/formats-and-diagrams.md) for links, HTML, Mermaid, images, and schema files.
+Read [documentation-model.md](references/documentation-model.md) for the metadata contract and [formats-and-diagrams.md](references/formats-and-diagrams.md) for links, HTML, Mermaid, images, and schema files. For a set of several HTML pages that explains a system or a notion to a human, also follow the `context-room-html-docs` skill.
 
 ## Boundaries
 

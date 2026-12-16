@@ -14,6 +14,7 @@
   },
   "files": [
     ".codex/skills/context-room-documentation/",
+    ".codex/skills/context-room-html-docs/",
     "bin/",
     "scripts/",
     "src/",

@@ -1,0 +1,90 @@
+<!doctype html>
+<!--
+context_room:
+  id: guide.home
+  depends_on:
+    - {{owner.id}}
+-->
+<!-- Template: home page. Replace every {{…}}. Keep the frame. Rules: references/navigation.md. Limits: 900 visible words, 2 or 3 content sections, 3 visuals at most. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{Page title}}</title>
+<link rel="stylesheet" href="set.css">
+</head>
+<body>
+<main class="cr-page" data-page-type="home">
+  <header class="cr-header"><div>
+    <p class="cr-kicker">{{Area}}</p>
+    <h1>{{Page title}}</h1>
+    <p>{{The one question this page answers, ending with a question mark.}}</p>
+  </div></header>
+  <section class="cr-callout">
+    <h2 id="in-short">In short</h2>
+    <!-- What the system is, for whom, and what it refuses to do. -->
+    <p>{{Two or three sentences. The last one is the rule or the invariant.}}</p>
+  </section>
+  <section>
+    <h2 id="the-system-on-one-screen">The system on one screen</h2>
+    <!-- Map: 5 to 9 nodes, one level of zoom, columns 1 to 12 only. A node is a part of the system; it may link to the page that explains it. Read each arrow aloud: source, verb, target. Grid rules: references/visuals.md. -->
+    <p>{{Which parts exist, and how do they relate?}}</p>
+    <div class="cr-diagram-scroll" tabindex="0">
+      <div class="cr-diagram cr-system-landscape">
+        <div class="cr-diagram-boundary" style="--col:5;--row:1;--span:8;--rows:5">{{The system}}</div>
+        <article class="cr-diagram-node" data-kind="external" style="--col:1;--row:2;--span:3"><strong>{{Actor 1}}</strong><span>{{What they do, 3 to 6 words}}</span></article>
+        <article class="cr-diagram-node" data-kind="external" style="--col:1;--row:5;--span:3"><strong>{{Actor 2}}</strong><span>{{What they do}}</span></article>
+        <article class="cr-diagram-node" style="--col:6;--row:2;--span:3"><strong><a href="concept.view.html">{{Part A}}</a></strong><span>{{Role of this part}}</span></article>
+        <article class="cr-diagram-node" data-kind="store" style="--col:10;--row:2;--span:2"><strong>{{Store}}</strong><span>{{What it keeps}}</span></article>
+        <article class="cr-diagram-node" style="--col:6;--row:5;--span:3"><strong><a href="mechanism.view.html">{{Part B}}</a></strong><span>{{Role of this part}}</span></article>
+        <article class="cr-diagram-node" data-tone="positive" style="--col:10;--row:5;--span:2"><strong><a href="decision.view.html">{{Part C}}</a></strong><span>{{Role of this part}}</span></article>
+        <div class="cr-diagram-edge" data-dir="h" style="--col:4;--row:2;--span:2"><span>{{verb}}</span></div>
+        <div class="cr-diagram-edge" data-dir="h" style="--col:4;--row:5;--span:2"><span>{{verb}}</span></div>
+        <div class="cr-diagram-edge" data-dir="v" style="--col:7;--row:3;--rows:2"><span>{{verb}}</span></div>
+        <div class="cr-diagram-edge" data-dir="h" style="--col:9;--row:2;--span:1"><span>{{verb}}</span></div>
+        <div class="cr-diagram-edge" data-dir="h" style="--col:9;--row:5;--span:1"><span>{{verb}}</span></div>
+      </div>
+    </div>
+    <p>{{What to conclude from the map.}}</p>
+    <!-- The same parts, in the same order: name, one line, the page that explains it. Two parts may share a page. -->
+    <ul>
+      <li><strong>{{Part A}}</strong>: {{what it does, one line}}. Explained in: <a href="concept.view.html">{{Exact page title}} (concept, {{n}} min)</a></li>
+      <li><strong>{{Part B}}</strong>: {{what it does, one line}}. Explained in: <a href="mechanism.view.html">{{Exact page title}} (mechanism, {{n}} min)</a></li>
+      <li><strong>{{Part C}}</strong>: {{what it does, one line}}. Explained in: <a href="decision.view.html">{{Exact page title}} (decision, {{n}} min)</a></li>
+      <li><strong>{{Store}}</strong>: {{what it keeps, one line}}. When it fails: <a href="troubleshooting.view.html">{{Exact page title}} (troubleshooting, {{n}} min)</a></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2 id="start-here">Start here</h2>
+    <p>New here? Read <a href="tour.view.html">{{Tour title}} (tour, {{n}} min)</a> first. A word is not clear? <a href="glossary.view.html">{{Glossary title}} (glossary, {{n}} min)</a></p>
+    <h3 id="by-question">By question</h3>
+    <!-- The reader questions of the workflow, in the reader's words, each with the page that answers it. -->
+    <ul>
+      <li>{{Question?}} <a href="concept.view.html">{{Page title}} (concept, {{n}} min)</a></li>
+      <li>{{Question?}} <a href="mechanism.view.html">{{Page title}} (mechanism, {{n}} min)</a></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2 id="state-today">State today</h2>
+    <!-- What works now. Keep the "Planned" line only when a source says what is planned. If not, delete it. -->
+    <ul><li>{{What works now.}}</li></ul>
+    <p>Planned: {{what a source says is not built yet}}.</p>
+    <details><summary>How these pages work</summary><p>{{The fixed blocks, what the accent tone means, the status marks.}}</p></details>
+  </section>
+
+  <footer class="set-foot">
+    <h2 id="sources-of-truth">Sources of truth</h2>
+    <!-- One line per owner: link, then what it owns. An outside source is plain text. -->
+    <ul>
+      <li><a href="{{owner-path.md}}" data-cr-document="{{owner.id}}">{{Owner name}}</a> owns {{what it owns}}.</li>
+    </ul>
+    <p>Checked on {{YYYY-MM-DD}} against {{the accepted documents, or commit abc1234}}.</p>
+    <details><summary>Where it lives</summary><p>{{Code paths, names in the code, commands.}}</p></details>
+    <nav class="set-pager" aria-label="Page sequence">
+      <a rel="next" href="tour.view.html">Next: {{Title}} (tour, {{n}} min)</a>
+    </nav>
+  </footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,79 @@
+<!doctype html>
+<!--
+context_room:
+  id: guide.decision
+  depends_on:
+    - {{owner.id}}
+-->
+<!-- Template: decision. Replace every {{…}}. Keep the frame. Rules: references/navigation.md. Limits: 900 visible words, 2 or 3 content sections, 3 visuals at most. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{Page title}}</title>
+<link rel="stylesheet" href="set.css">
+</head>
+<body>
+<main class="cr-page" data-page-type="decision">
+  <nav class="set-crumb" aria-label="Breadcrumb">
+    <a href="index.view.html">Home</a> ›
+    <span aria-current="page">{{Page title}}</span>
+  </nav>
+  <header class="cr-header"><div>
+    <p class="cr-kicker">{{Area}}</p>
+    <h1>{{Page title}}</h1>
+    <p>{{The one question this page answers, ending with a question mark.}}</p>
+    <p class="set-guide">Decision · {{n}} min · Before this page: <a href="{{prerequisite-file.view.html}}">{{Prerequisite title}} ({{type}}, {{n}} min)</a></p>
+    <!-- Guide line: type · time · "Main path: page k of N" only when the page is on the spine · "Before this page:" with 0 to 2 links (drop it when there is none). -->
+  </div></header>
+  <section class="cr-callout">
+    <h2 id="in-short">In short</h2>
+    <!-- The choice and its reason. -->
+    <p>{{Two or three sentences. The last one is the rule or the invariant.}}</p>
+  </section>
+  <section>
+    <h2 id="what-had-to-be-decided">What had to be decided</h2>
+    <p>{{The question, and the constraints that made it hard.}}</p>
+  </section>
+
+  <section>
+    <h2 id="{{section-2-slug}}">{{Section 2: a statement or a question}}</h2>
+    <!-- 2 to 4 real options, each with the case where it wins. -->
+    <p>{{Which option wins in which case?}}</p>
+    <!-- pattern: data-decision-matrix — context-room docs visual-guide --pattern data-decision-matrix. Markup: data.example.html. Columns 1 to 12 only; grid rules: references/visuals.md. -->
+    <p>{{Which option was chosen, and why.}}</p>
+  </section>
+
+  <section>
+    <h2 id="the-choice-and-what-it-costs">The choice and what it costs</h2>
+    <p>{{The choice, its reason, what it costs.}}</p>
+    <!-- Keep the next line only when a source names that fact. If not, delete it. -->
+    <p>Decide again when {{the fact that would change the choice}}.</p>
+    <!-- Ask your agent: one sentence to copy. It names the owner, the section, and this page. -->
+    <p>Ask your agent:</p>
+    <pre id="ask-1">In {{owner path}}, section "{{Section}}", change {{the choice}}. Then update "{{This page title}}" ({{this-file.view.html}}#in-short).</pre>
+    <button data-cr-copy="ask-1">Copy</button>
+  </section>
+
+  <!-- "Check yourself" is optional on a decision page. -->
+  <section class="cr-callout" data-tone="positive">
+    <h2 id="remember">Remember</h2>
+    <!-- 3 lines at most. -->
+    <ul><li>{{Takeaway 1.}}</li><li>{{Takeaway 2.}}</li><li>{{Takeaway 3.}}</li></ul>
+  </section>
+  <footer class="set-foot">
+    <h2 id="sources-of-truth">Sources of truth</h2>
+    <!-- One line per owner: link, then what it owns. An outside source is plain text. -->
+    <ul>
+      <li><a href="{{owner-path.md}}" data-cr-document="{{owner.id}}">{{Owner name}}</a> owns {{what it owns}}.</li>
+    </ul>
+    <p>Checked on {{YYYY-MM-DD}} against {{the accepted documents, or commit abc1234}}.</p>
+    <details><summary>Where it lives</summary><p>{{Code paths, names in the code, commands.}}</p></details>
+    <nav class="set-pager" aria-label="Page sequence">
+      <a rel="prev" href="mechanism.view.html">Previous: {{Mechanism title}} (mechanism, {{n}} min)</a>
+      <a rel="up" href="index.view.html">Up: Home</a>
+      <a rel="next" href="troubleshooting.view.html">Next: {{Troubleshooting title}} (troubleshooting, {{n}} min)</a>
+    </nav>
+  </footer>
+</main>
+</body>
+</html>
