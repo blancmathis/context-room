@@ -5,76 +5,90 @@ context_room:
   depends_on:
     - {{owner.id}}
 -->
-<!-- Template: concept. Replace every {{…}}. Keep the frame. Rules: references/navigation.md. Limits: 900 visible words, 2 or 3 content sections, 3 visuals at most. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>{{Page title}}</title>
+<title>Live version and preview</title>
 <link rel="stylesheet" href="set.css">
 </head>
 <body>
 <main class="cr-page" data-page-type="concept">
-  <nav class="set-crumb" aria-label="Breadcrumb">
-    <a href="index.view.html">Home</a> ›
-    <span aria-current="page">{{Page title}}</span>
+  <nav class="set-crumb set-path" aria-label="Main path">
+    <p class="set-guide"><span class="set-type">Concept</span> 2 min · Main path: page 3 of 6</p>
+    <ol>
+      <li><a href="index.view.html"><b>1</b><span>Home</span></a></li>
+      <li><a href="tour.view.html"><b>2</b><span>Tour</span></a></li>
+      <li><span aria-current="page"><b>3</b><span>Two versions</span></span></li>
+      <li><a href="mechanism.view.html"><b>4</b><span>Going live</span></a></li>
+      <li><a href="decision.view.html"><b>5</b><span>Approval</span></a></li>
+      <li><a href="troubleshooting.view.html"><b>6</b><span>Stuck change</span></a></li>
+    </ol>
   </nav>
   <header class="cr-header"><div>
-    <p class="cr-kicker">{{Area}}</p>
-    <h1>{{Page title}}</h1>
-    <p>{{The one question this page answers, ending with a question mark.}}</p>
-    <p class="set-guide">Concept · {{n}} min · Main path: page {{k}} of {{N}} · Before this page: <a href="{{prerequisite-file.view.html}}">{{Prerequisite title}} ({{type}}, {{n}} min)</a></p>
-    <!-- Guide line: type · time · "Main path: page k of N" only when the page is on the spine · "Before this page:" with 0 to 2 links (drop it when there is none). -->
+    <p class="cr-kicker">Slipway</p>
+    <h1>Live version and preview</h1>
+    <p>Why do visitors not see a change that is already built?</p>
   </div></header>
-  <section class="cr-callout">
+  <section class="set-answer">
     <h2 id="in-short">In short</h2>
-    <!-- What X is, in plain words, and the rule that always holds. -->
-    <p>{{Two or three sentences. The last one is the rule or the invariant.}}</p>
-  </section>
-  <section>
-    <h2 id="{{section-1-slug}}">{{What is X, in its parts?}}</h2>
-    <!-- Ladder: parts, then one example with real values, then a picture only if 3 relations or more. -->
-    <!-- First use of a term: <a href="glossary.view.html#{{term-slug}}">{{term}}</a>, then a 3 to 6 word gloss in the same sentence. Once per page. -->
-    <p>{{Parts of X, each in one sentence.}}</p>
-    <p>Example: {{one case with real values.}}</p>
+    <p>A built change is not a public change. The preview holds the new page and waits. The live version is what visitors get, and only your approval replaces it.</p>
   </section>
 
   <section>
-    <h2 id="{{section-2-slug}}">{{Section 2: a statement or a question}}</h2>
-    <!-- Optional: only if 3 relations or more must be seen together. Else delete this section. -->
-    <p>{{Which two states differ?}}</p>
-    <!-- pattern: data-before-after — context-room docs visual-guide --pattern data-before-after. Markup: data.example.html. Columns 1 to 12 only; grid rules: references/visuals.md. -->
-    <p>{{What to conclude.}}</p>
+    <h2 id="two-versions-at-the-same-moment">Two versions at the same moment</h2>
+    <p class="set-note" data-kind="example"><b>Example</b> At 09:20, after the agent pushed the 5 EUR delivery fee.</p>
+    <div class="set-facts">
+      <article data-state="waiting"><span class="set-state" data-state="waiting">… waiting</span><span class="set-label">Preview c-118</span><strong>Delivery: 5 EUR</strong><p>Built at 09:12. Only you can open it.</p></article>
+      <article data-state="ok"><span class="set-state" data-state="ok">✓ live</span><span class="set-label">Live version</span><strong>Delivery: 4 EUR</strong><p>Approved last Friday. Every visitor gets it.</p></article>
+    </div>
+    <p class="set-note" data-kind="rule"><b>Rule</b> A preview never reaches visitors by itself.</p>
+  </section>
+
+  <section>
+    <h2 id="how-to-tell-which-one-you-look-at">How to tell which one you look at</h2>
+    <ul>
+      <li>The preview has its own address: <code>c-118.preview.shop.example</code>. The live version is at <code>shop.example</code>.</li>
+      <li>The preview shows a grey banner at the top: "Preview c-118, not public".</li>
+    </ul>
   </section>
 
   <section>
     <h2 id="what-is-easy-to-get-wrong">What is easy to get wrong</h2>
-    <!-- Correction: You may think… In fact… because… -->
-    <p>You may think {{wrong idea}}. In fact {{right idea}}, because {{reason}}.</p>
+    <div class="set-myth">
+      <p><b>You may think</b> The checks passed, so visitors pay the new fee.</p>
+      <p><b>In fact</b> Passed checks only make the preview ready for you. Visitors pay the new fee after you approve.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2 id="go-deeper">Go deeper</h2>
+    <div class="set-links">
+      <a class="set-link" href="mechanism.view.html"><strong>How does a preview become the live version?</strong><span><span class="set-type">Mechanism</span> 3 min · How a change goes live</span></a>
+    </div>
   </section>
 
   <section>
     <h2 id="check-yourself">Check yourself</h2>
-    <!-- 2 or 3 questions: a prediction about a NEW case, not a recall. Answer = result, then reason. -->
-    <details><summary>{{Prediction question 1?}}</summary><p>{{Result, then the reason.}}</p></details>
-    <details><summary>{{Prediction question 2?}}</summary><p>{{Result, then the reason.}}</p></details>
+    <details><summary>A friend opens shop.example at 09:20. Which delivery fee do they see?</summary><p>4 EUR. They get the live version. The 5 EUR page exists only in preview c-118.</p></details>
+    <details><summary>You see a grey banner at the top of the checkout page. Is this page public?</summary><p>No. The banner marks a preview. Only you can open that address.</p></details>
   </section>
-  <section class="cr-callout" data-tone="positive">
+
+  <section class="set-remember">
     <h2 id="remember">Remember</h2>
-    <!-- 3 lines at most. -->
-    <ul><li>{{Takeaway 1.}}</li><li>{{Takeaway 2.}}</li><li>{{Takeaway 3.}}</li></ul>
+    <ul><li>Built is not public.</li><li>Visitors get the live version only.</li><li>Only your approval turns a preview into the live version.</li></ul>
   </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
-    <!-- One line per owner: link, then what it owns. An outside source is plain text. -->
     <ul>
-      <li><a href="{{owner-path.md}}" data-cr-document="{{owner.id}}">{{Owner name}}</a> owns {{what it owns}}.</li>
+      <li><a href="cr://{{owner.id}}">Release flow</a> owns what a preview is and when Slipway builds one.</li>
+      <li><a href="cr://{{owner.id}}">Approval rule</a> owns what replaces the live version.</li>
     </ul>
-    <p>Checked on {{YYYY-MM-DD}} against {{the accepted documents, or commit abc1234}}.</p>
-    <details><summary>Where it lives</summary><p>{{Code paths, names in the code, commands.}}</p></details>
+    <p>Checked on 2026-12-16.</p>
+    <details><summary>Where it lives</summary><p>Addresses: <code>shop.example</code> (live), <code>c-118.preview.shop.example</code> (preview). Command: <code>slipway status</code>.</p></details>
     <nav class="set-pager" aria-label="Page sequence">
-      <a rel="prev" href="tour.view.html">Previous: {{Tour title}} (tour, {{n}} min)</a>
-      <a rel="up" href="index.view.html">Up: Home</a>
-      <a rel="next" href="mechanism.view.html">Next: {{Mechanism title}} (mechanism, {{n}} min)</a>
+      <a rel="prev" href="tour.view.html"><small>Previous</small> From an edit of the delivery fee to what visitors see</a>
+      <a rel="up" href="index.view.html"><small>Up</small> Home</a>
+      <a rel="next" href="mechanism.view.html"><small>Next · Mechanism · 3 min</small> How a change goes live</a>
     </nav>
   </footer>
 </main>

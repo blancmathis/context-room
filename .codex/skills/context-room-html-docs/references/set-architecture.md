@@ -46,7 +46,7 @@ A template shows every block that its type may hold. **A block with nothing true
 - The map: one `system-landscape` or `data-tree`, 5 to 9 nodes, each a part of the system. Under it, the same parts in the same order: one line each, and a link to the page that explains the part. Two parts may share a page.
 - Start here: one line that sends a new reader to the tour, then "By question": the reader questions of the workflow, each linked to the page that answers it. The parts are already under the map.
 - State today: what works now. Add what is "Planned", kept apart, only when a source says it.
-- In `<details>`: how these pages work (the fixed blocks, what the accent tone means, the status marks).
+- In `<details>`: how these pages work (the fixed blocks, what the hues and the marks mean, the status marks).
 
 **Area hub**: a small home for one area. "In short", the map of the area, its pages.
 
@@ -82,7 +82,7 @@ A template shows every block that its type may hold. **A block with nothing true
 | Item | Target | Limit |
 |---|---|---|
 | Questions per page | 1 | 1 |
-| Visible words, every `<details>` closed | 900 or fewer | 1 200 |
+| Words of main content | inside the budget of the page type ([writing.md](writing.md)) | its maximum |
 | Content sections (`h2` outside the fixed blocks) | 2 or 3 | 4 |
 | Main visuals | 1 or 2 | 3 |
 | Nodes in a diagram | 5 to 9 | 12 |
@@ -95,7 +95,7 @@ A template shows every block that its type may hold. **A block with nothing true
 | Pages in a set | — | 25 |
 | Size of a page | 10 to 20 KB | 40 KB |
 
-The targets are ceilings, not goals. A page of 350 words that answers its question is right: never add words to reach a number.
+The targets are ceilings, not goals. A short page that answers its question is right: never add words to reach a number, and never delete a fact to reach one.
 
 Split when:
 - the question needs "and";

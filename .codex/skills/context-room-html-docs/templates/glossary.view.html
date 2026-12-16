@@ -5,43 +5,69 @@ context_room:
   depends_on:
     - {{owner.id}}
 -->
-<!-- Template: glossary. Replace every {{…}}. Keep the frame. Rules: references/navigation.md. Lookup page: no word limit. 40 terms at most; beyond that, one glossary per area. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>{{Page title}}</title>
+<title>Glossary</title>
 <link rel="stylesheet" href="set.css">
 </head>
 <body>
 <main class="cr-page" data-page-type="glossary">
   <nav class="set-crumb" aria-label="Breadcrumb">
     <a href="index.view.html">Home</a> ›
-    <span aria-current="page">{{Page title}}</span>
+    <span aria-current="page">Glossary</span>
   </nav>
   <header class="cr-header"><div>
-    <p class="cr-kicker">{{Area}}</p>
-    <h1>{{Glossary title}}</h1>
-    <p>What does this word mean?</p>
+    <p class="cr-kicker">Slipway</p>
+    <h1>Glossary</h1>
+    <p>What does a word of these pages mean?</p>
   </div></header>
-
   <section data-cr-list>
     <h2 id="terms">Terms</h2>
-    <!-- 40 terms at most, alphabetical. One filter per area. -->
-    <input type="search" data-cr-search aria-label="Search">
-    <button data-cr-filter="{{area}}">{{Area}}</button>
-    <article data-cr-item="{{area}}">
-      <h3 id="{{term-1-slug}}">{{Term}}</h3>
-      <p>{{What it is, in 1 or 2 sentences.}}</p>
-      <!-- Keep the next line only when it is true: a near term that readers confuse with this one; a name in the code that differs. If not, delete it. -->
-      <p>Not the same as: {{nearest term}}. Name in the code: {{name}}.</p>
-      <p>Explained in: <a href="concept.view.html">{{Page title}} (concept, {{n}} min)</a></p>
+    <input type="search" data-cr-search aria-label="Search" placeholder="Search a term">
+    <button data-cr-filter="versions">Versions</button>
+    <button data-cr-filter="review">Review</button>
+    <article data-cr-item="review">
+      <h3 id="approve">Approve</h3>
+      <p>Your button on the preview page. It releases exactly the build you saw.</p>
+      <p>Not the same as: a passed check. Name in the tool: Approve (A).</p>
+      <p>Explained in: <a href="mechanism.view.html">How a change goes live (mechanism, 3 min)</a></p>
+    </article>
+    <article data-cr-item="review">
+      <h3 id="check">Check</h3>
+      <p>A test that Slipway runs on each preview. A failed check stops the change.</p>
+      <p>Not the same as: your approval. Name in the tool: check 1, check 2.</p>
+      <p>Explained in: <a href="mechanism.view.html">How a change goes live (mechanism, 3 min)</a></p>
+    </article>
+    <article data-cr-item="versions">
+      <h3 id="live-version">Live version</h3>
+      <p>The site that visitors get: the last build you approved.</p>
+      <p>Not the same as: the preview. Name in the tool: live.</p>
+      <p>Explained in: <a href="concept.view.html">Live version and preview (concept, 2 min)</a></p>
+    </article>
+    <article data-cr-item="versions">
+      <h3 id="preview">Preview</h3>
+      <p>A private copy of the site with one pushed change. Only you can open it.</p>
+      <p>Not the same as: the live version. Name in the tool: preview, change c-118.</p>
+      <p>Explained in: <a href="concept.view.html">Live version and preview (concept, 2 min)</a></p>
+    </article>
+    <article data-cr-item="versions">
+      <h3 id="roll-back">Roll back</h3>
+      <p>Your button on the change page. It returns visitors to the previous live version.</p>
+      <p>Not the same as: Send back. Name in the tool: Roll back.</p>
+      <p>Explained in: <a href="mechanism.view.html">How a change goes live (mechanism, 3 min)</a></p>
+    </article>
+    <article data-cr-item="review">
+      <h3 id="send-back">Send back</h3>
+      <p>Your button on the preview page. It closes the preview, and the agent keeps its branch.</p>
+      <p>Not the same as: Roll back. Name in the tool: Send back (S).</p>
+      <p>Explained in: <a href="mechanism.view.html">How a change goes live (mechanism, 3 min)</a></p>
     </article>
     <p data-cr-empty hidden>No results</p>
   </section>
-
   <footer class="set-foot">
     <nav class="set-pager" aria-label="Page sequence">
-      <a rel="up" href="index.view.html">Up: Home</a>
+      <a rel="up" href="index.view.html"><small>Up</small> Home</a>
     </nav>
   </footer>
 </main>

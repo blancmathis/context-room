@@ -5,67 +5,81 @@ context_room:
   depends_on:
     - {{owner.id}}
 -->
-<!-- Template: troubleshooting. Replace every {{…}}. Keep the frame. Rules: references/navigation.md. Lookup page: no word limit. 40 symptoms at most. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>{{Page title}}</title>
+<title>When a change does not go live</title>
 <link rel="stylesheet" href="set.css">
 </head>
 <body>
 <main class="cr-page" data-page-type="troubleshooting">
-  <nav class="set-crumb" aria-label="Breadcrumb">
-    <a href="index.view.html">Home</a> ›
-    <span aria-current="page">{{Page title}}</span>
+  <nav class="set-crumb set-path" aria-label="Main path">
+    <p class="set-guide"><span class="set-type">Troubleshooting</span> 2 min · Main path: page 6 of 6</p>
+    <ol>
+      <li><a href="index.view.html"><b>1</b><span>Home</span></a></li>
+      <li><a href="tour.view.html"><b>2</b><span>Tour</span></a></li>
+      <li><a href="concept.view.html"><b>3</b><span>Two versions</span></a></li>
+      <li><a href="mechanism.view.html"><b>4</b><span>Going live</span></a></li>
+      <li><a href="decision.view.html"><b>5</b><span>Approval</span></a></li>
+      <li><span aria-current="page"><b>6</b><span>Stuck change</span></span></li>
+    </ol>
   </nav>
   <header class="cr-header"><div>
-    <p class="cr-kicker">{{Area}}</p>
-    <h1>{{Page title}}</h1>
-    <p>{{The one question this page answers, ending with a question mark.}}</p>
-    <p class="set-guide">Troubleshooting · {{n}} min · Before this page: <a href="{{prerequisite-file.view.html}}">{{Prerequisite title}} ({{type}}, {{n}} min)</a></p>
-    <!-- Guide line: type · time · "Main path: page k of N" only when the page is on the spine · "Before this page:" with 0 to 2 links (drop it when there is none). -->
+    <p class="cr-kicker">Slipway</p>
+    <h1>When a change does not go live</h1>
+    <p>A change is stuck. What do you check first?</p>
   </div></header>
-  <section class="cr-callout">
+  <section class="set-answer">
     <h2 id="in-short">In short</h2>
-    <!-- The most common symptom and its first check. -->
-    <p>{{Two or three sentences. The last one is the rule or the invariant.}}</p>
+    <p>Read the mark on the change page. ✕ means stopped: read the report. … means it waits for you: open the preview.</p>
   </section>
-  <section>
-    <h2 id="symptoms">Symptoms</h2>
-    <!-- Exact text of each message. For each: cause, how to check, what to do, who owns the fix. -->
-    <p>{{Which symptoms can the human see?}}</p>
-    <section data-cr-list>
-      <input type="search" data-cr-search aria-label="Search">
-      <button data-cr-filter="{{tag}}">{{Tag}}</button>
-      <article data-cr-item="{{tag}}">
-        <h3 id="{{symptom-1-slug}}">{{Exact message as shown}}</h3>
-        <p>Cause: {{cause}}. Check: {{how}}. Do: {{what}}. Owner: <a href="{{owner-path.md}}" data-cr-document="{{owner.id}}">{{Owner name}}</a>.</p>
+
+  <section data-cr-list>
+    <h2 id="find-your-case">Find your case</h2>
+    <input type="search" data-cr-search aria-label="Search" placeholder="Search a case">
+    <button data-cr-filter="stopped">✕ stopped</button>
+    <button data-cr-filter="waiting">… waiting</button>
+    <button data-cr-filter="live">✓ live</button>
+      <article class="set-case" data-cr-item="stopped">
+        <h3 id="the-change-page-says-stopped">The change page says "stopped"</h3>
+        <p><b>Cause</b> One of the two checks failed. Slipway stopped the change before your review.</p>
+        <p><b>Do</b> Open the report on the change page. Ask your agent to fix the cause and push again.</p>
       </article>
-      <p data-cr-empty hidden>No results</p>
-    </section>
-    <!-- With fewer than 8 symptoms, drop the search and the filter. -->
+      <article class="set-case" data-cr-item="waiting">
+        <h3 id="the-preview-waits-and-nothing-happens">The preview waits and nothing happens</h3>
+        <p><b>Cause</b> Slipway waits for your decision. It never releases on a timer.</p>
+        <p><b>Do</b> Open the preview. Press Approve or Send back.</p>
+      </article>
+      <article class="set-case" data-cr-item="live">
+        <h3 id="you-approved-and-visitors-see-the-old-fee">You approved, and visitors see the old fee</h3>
+        <p><b>Cause</b> A browser keeps the old page for up to 5 minutes.</p>
+        <p><b>Do</b> Reload the checkout page after 5 minutes. The change page must say "live".</p>
+      </article>
+      <article class="set-case" data-cr-item="live">
+        <h3 id="the-live-version-is-wrong">The live version is wrong</h3>
+        <p><b>Cause</b> You approved a build with an error that the checks do not see, for example a wrong price.</p>
+        <p><b>Do</b> Press <a href="glossary.view.html#roll-back">Roll back</a> on the change page. Visitors get the previous live version at once.</p>
+      </article>
+    <p data-cr-empty hidden>No results</p>
   </section>
 
   <section>
-    <h2 id="{{section-2-slug}}">{{Section 2: a statement or a question}}</h2>
-    <!-- Optional. Delete it if it adds nothing. -->
-    <p>{{Which cause leads to which symptom?}}</p>
-    <!-- pattern: causal-chain — context-room docs visual-guide --pattern causal-chain. Markup: data.example.html. Columns 1 to 12 only; grid rules: references/visuals.md. -->
-    <p>{{What to check first.}}</p>
+    <h2 id="ask-your-agent">Ask your agent</h2>
+    <pre id="ask-stopped">Change c-118 is stopped. Run "slipway report c-118" and tell me which check failed and why. Fix the cause and push again. Do not change the checks.</pre>
+    <button data-cr-copy="ask-stopped">Copy</button>
   </section>
-
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
-    <!-- One line per owner: link, then what it owns. An outside source is plain text. -->
     <ul>
-      <li><a href="{{owner-path.md}}" data-cr-document="{{owner.id}}">{{Owner name}}</a> owns {{what it owns}}.</li>
+      <li><a href="cr://{{owner.id}}">Release flow</a> owns the checks and their reports.</li>
+      <li><a href="cr://{{owner.id}}">Approval rule</a> owns Roll back.</li>
     </ul>
-    <p>Checked on {{YYYY-MM-DD}} against {{the accepted documents, or commit abc1234}}.</p>
-    <details><summary>Where it lives</summary><p>{{Code paths, names in the code, commands.}}</p></details>
+    <p>Checked on 2026-12-16.</p>
+    <details><summary>Where it lives</summary><p>Commands: <code>slipway status</code>, <code>slipway report c-118</code>. Screen: the change page (Roll back).</p></details>
     <nav class="set-pager" aria-label="Page sequence">
-      <a rel="prev" href="decision.view.html">Previous: {{Decision title}} (decision, {{n}} min)</a>
-      <a rel="up" href="index.view.html">Up: Home</a>
-      <a rel="next" href="glossary.view.html">Next: {{Glossary title}} (glossary, {{n}} min)</a>
+      <a rel="prev" href="decision.view.html"><small>Previous</small> Why only you approve a release</a>
+      <a rel="up" href="index.view.html"><small>Up</small> Home</a>
+      <a rel="next" href="index.view.html"><small>Next · Home · 2 min</small> Back to the start</a>
     </nav>
   </footer>
 </main>

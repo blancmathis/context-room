@@ -2,6 +2,8 @@
 // check-set.mjs: checks a set of .view.html pages against the context-room-html-docs skill.
 // Usage: check-set.mjs <folder> [--json] [--text <out-folder>] [--allow-placeholders]
 // Exit code 1 when there is an error. No dependency.
+// Visual language (references/visuals.md): data-role and data-state values, a verb on each flow arrow,
+// the word budget of each page type, empty status rows, one followed value in the steps.
 import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { join, dirname, resolve, basename, sep } from "node:path";
 
@@ -29,6 +31,12 @@ const REQ = {
 };
 const BANNED_TITLES = ["overview", "introduction", "details", "architecture", "misc", "aperçu", "apercu", "détails"];
 const BANNED_LINKS = ["here", "click here", "read more", "ici"];
+// visual language: who acts, state of a fact, word budget of the main content (nav, footer and link cards are not counted)
+const ROLES = ["you", "agent", "system"], STATES = ["ok", "waiting", "stopped"];
+const BUDGET = { home: 180, hub: 180, tour: 320, concept: 260, mechanism: 380, decision: 290 };
+const ENTRY_BUDGET = { glossary: 35, troubleshooting: 55 };
+const TYPE_WORDS = { home: "home", "home page": "home", hub: "hub", tour: "tour", concept: "concept", mechanism: "mechanism", decision: "decision", troubleshooting: "troubleshooting", glossary: "glossary", accueil: "home", visite: "tour", "mécanisme": "mechanism", "décision": "decision", "dépannage": "troubleshooting", glossaire: "glossary" };
+const EMPTY_ROW = /^(nothing|none|n\/a|rien|aucun|aucune|—|-)(\s|\.|$)/i;
 const VISUAL_RE = /^cr-(diagram-scroll|metrics|kpi-grid|stat-strip|scorecard|progress-list|bullet-chart|gauge|ring|delta-grid|status-summary|comparison|before-after|pros-cons|decision-matrix|feature-matrix|quadrant|spectrum|ranking|benchmark|distribution|bar-chart|grouped-bars|stacked-bar|diverging-bars|lollipop-chart|dot-plot|histogram|sparkline|heatmap|waterfall|timeline|roadmap|swimlane)$/;
 const KNOWN_CR = new Set("cr-actor-sequence cr-affinity-group cr-affinity-groups cr-analogy-bridge cr-analogy-link cr-analogy-row cr-analogy-side cr-answer cr-architecture-layer cr-architecture-layers cr-argument-branches cr-argument-claim cr-argument-map cr-argument-side cr-badge cr-balance-center cr-balance-side cr-bar-chart cr-bar-fill cr-bar-group cr-bar-track cr-before-after cr-benchmark cr-benchmark-row cr-benchmark-track cr-branching-decision cr-bullet cr-bullet-chart cr-bullet-track cr-callout cr-card cr-causal-chain-map cr-causal-loop cr-cause-effect cr-cause-node cr-change-arrow cr-chart-label cr-chart-row cr-claim cr-claim-evidence cr-cluster cr-cluster-map cr-cluster-tag cr-cluster-tags cr-comparison cr-concept-arrow cr-concept-context cr-concept-core cr-concept-map cr-concept-spotlight cr-correction cr-cycle cr-cycle-step cr-decision-branch cr-decision-branches cr-decision-matrix cr-decision-root cr-decision-row cr-decision-tree cr-definition-anatomy cr-definition-part cr-definition-parts cr-definition-term cr-delta cr-delta-grid cr-dependency-branch cr-dependency-branches cr-dependency-chain cr-dependency-map cr-dependency-node cr-dependency-root cr-diagram cr-diagram-boundary cr-diagram-edge cr-diagram-group cr-diagram-junction cr-diagram-lane cr-diagram-legend cr-diagram-node cr-diagram-note cr-diagram-scroll cr-distribution cr-distribution-range cr-distribution-row cr-distribution-track cr-diverging-bars cr-diverging-fill cr-diverging-row cr-diverging-side cr-dot cr-dot-plot cr-dot-row cr-dot-track cr-ecosystem-core cr-ecosystem-map cr-ecosystem-ring cr-entity cr-evidence cr-evidence-list cr-example-nonexample cr-example-side cr-feature-matrix cr-feedback-loop cr-flow cr-footer cr-funnel cr-funnel-step cr-gauge cr-gauge-head cr-gauge-track cr-grid cr-grid-3 cr-grouped-bars cr-header cr-heatmap cr-heatmap-cell cr-histogram cr-histogram-bar cr-hub cr-hub-spoke cr-hypothesis cr-hypothesis-test cr-index-group cr-influence-map cr-influence-node cr-influence-row cr-influence-sign cr-insight-ladder cr-insight-step cr-ipo cr-ipo-stage cr-kicker cr-knowledge-index cr-kpi cr-kpi-grid cr-layered-model cr-list cr-logic-chain cr-logic-node cr-lollipop-chart cr-lollipop-row cr-lollipop-track cr-loop-node cr-map-node cr-matrix-cell cr-matrix-map cr-metric cr-metrics cr-misconception cr-misconception-correction cr-model-layer cr-nested-scopes cr-option cr-overlap-center cr-overlap-circle cr-overlap-map cr-page cr-principle-stack cr-problem cr-problem-solution cr-progress cr-progress-fill cr-progress-list cr-progress-track cr-pros-cons cr-pyramid cr-pyramid-step cr-quadrant cr-quadrant-cell cr-question cr-question-answer cr-ranking cr-ranking-bar cr-reasoning-map cr-relationship-label cr-relationship-node cr-relationship-pairs cr-relationship-row cr-ring cr-roadmap cr-roadmap-grid cr-roadmap-item cr-roadmap-label cr-roadmap-lane cr-roadmap-period cr-scope cr-score cr-score-grade cr-scorecard cr-section cr-sequence-actor cr-sequence-lifeline cr-sequence-message cr-solution cr-sparkline cr-sparkline-bar cr-spectrum cr-spectrum-labels cr-spectrum-point cr-spectrum-track cr-spoke cr-stacked-bar cr-stacked-segment cr-stat cr-stat-strip cr-status cr-status-board cr-status-column cr-status-item cr-status-summary cr-step cr-swimlane cr-swimlane-item cr-swimlane-row cr-swimlane-track cr-system-core cr-system-landscape cr-system-map cr-system-side cr-table cr-table-wrap cr-taxonomy cr-taxonomy-group cr-test-evidence cr-test-side cr-test-verdict cr-timeline cr-timeline-item cr-topic-item cr-topic-items cr-topic-lane cr-topic-lanes cr-tradeoff-balance cr-tree cr-vis-label cr-vis-note cr-vis-value cr-waterfall cr-waterfall-bar".split(" "));
 for (const c of ["cr-page","cr-header","cr-kicker","cr-badge","cr-section","cr-footer","cr-answer","cr-grid","cr-grid-3","cr-card","cr-option","cr-flow","cr-step","cr-list","cr-callout","cr-table-wrap","cr-table"]) KNOWN_CR.add(c);
@@ -80,6 +88,18 @@ function visibleWords(n, inDetailsClosed = false) {
     if (n.tag === "details" && isEl(c) && c.tag !== "summary") continue;
     total += visibleWords(c);
   }
+  return total;
+}
+const textNoLinks = (n) => n.text !== undefined ? n.text : n.tag === "a" ? "" : n.children.map(textNoLinks).join("");
+const wordCount = (s) => norm(s) ? norm(s).split(" ").length : 0;
+// a line that only sends the reader to a page ("Explained in: <a>"): route words, not content
+const isRoute = (n) => n.tag === "p" && all(n, (x) => x.tag === "a").length > 0 && wordCount(textNoLinks(n)) <= 3;
+// words of the main content: no nav, no footer, no link cards, no route line, no closed details body
+function contentWords(n) {
+  if (n.text !== undefined) return wordCount(n.text);
+  if (n.tag === "nav" || n.tag === "footer" || hasClass(n, "set-links") || isRoute(n)) return 0;
+  let total = 0;
+  for (const c of n.children) { if (n.tag === "details" && isEl(c) && c.tag !== "summary") continue; total += contentWords(c); }
   return total;
 }
 // text as an agent receives it (documentation.mjs searchableHtml)
@@ -191,7 +211,8 @@ for (const p of pages.values()) {
     const wantRels = type === "home" || type === "hub" ? ["next"] : type === "glossary" ? ["up"] : ["up", "next"];
     if (!pager) err(p, "pager (nav.set-pager) missing");
     else for (const r of wantRels) if (!rels.includes(r)) err(p, "pager link rel=" + r + " missing");
-    if (pager && type !== "home" && type !== "hub" && type !== "glossary" && !rels.includes("prev")) warn(p, "pager has no rel=prev");
+    const hrefOf = (r) => { const a = pager && all(pager, (n) => n.tag === "a" && n.attrs.rel === r)[0]; return a ? (a.attrs.href || "").split("#")[0] : null; };
+    if (hrefOf("prev") && hrefOf("prev") === hrefOf("up")) warn(p, "Previous and Up go to the same page (" + hrefOf("prev") + "): keep Up only");
   }
 
   // classes
@@ -213,7 +234,7 @@ for (const p of pages.values()) {
     const t = norm(textOf(a)).toLowerCase();
     if (BANNED_LINKS.includes(t)) warn(p, 'link text "' + t + '"');
     p.links.push(href);
-    p.linkInfo.push({ href, text: norm(textOf(a)) });
+    p.linkInfo.push({ href, text: norm(textOf(a)), a });
     if (ALLOW_PH && hasPh(href)) continue;
     if (/^(https?:|mailto:)/i.test(href)) { err(p, "external link " + href + " (name the source in text)"); continue; }
     if (/^cr:\/\//i.test(href) || /^[a-z][a-z0-9+.-]*:/i.test(href)) continue;
@@ -246,8 +267,44 @@ for (const p of pages.values()) {
     if (!(sib[i - 1] && sib[i - 1].tag === "p") || !(sib[i + 1] && sib[i + 1].tag === "p")) warn(p, "visual without a <p> before and after");
   }
 
+  // visual language: roles, states, flow verbs, status rows, followed value
+  const label = (n) => norm(textOf(all(n, (x) => x.tag === "strong")[0] || n)).slice(0, 30);
+  const badRole = new Set(), badState = new Set();
+  all(root, (n) => n.attrs["data-role"] !== undefined && !ROLES.includes(n.attrs["data-role"])).forEach((n) => badRole.add(n.attrs["data-role"]));
+  all(root, (n) => n.attrs["data-state"] !== undefined && !STATES.includes(n.attrs["data-state"])).forEach((n) => badState.add(n.attrs["data-state"]));
+  for (const v of badRole) err(p, 'unknown data-role "' + v + '" (use ' + ROLES.join(", ") + ")");
+  for (const v of badState) err(p, 'unknown data-state "' + v + '" (use ' + STATES.join(", ") + ")");
+  for (const fl of all(root, (n) => hasClass(n, "set-flow"))) {
+    const kids = fl.children.filter(isEl);
+    kids.forEach((k, i) => {
+      if (hasClass(k, "set-node") && kids[i + 1] && hasClass(kids[i + 1], "set-node")) err(p, 'flow: no verb (.set-verb) between "' + label(k) + '" and "' + label(kids[i + 1]) + '"');
+      if (hasClass(k, "set-verb") && !norm(textOf(k))) err(p, "flow: an arrow (.set-verb) has no verb");
+    });
+  }
+  for (const li of all(root, (n) => n.tag === "li" && n.parent && hasClass(n.parent, "set-status"))) {
+    const head = li.children.filter(isEl)[0];
+    const name = head && head.tag === "b" ? norm(textOf(head)) : "";
+    const rest = norm(textOf(li)).slice(name.length).trim();
+    if (!rest || EMPTY_ROW.test(rest)) warn(p, "empty status row (" + (name || "no word") + "): remove the row");
+  }
+  for (const ol of all(root, (n) => hasClass(n, "set-steps"))) {
+    let last = null, run = 0, told = false;
+    for (const li of ol.children.filter((c) => isEl(c) && c.tag === "li")) {
+      const v = all(li, (n) => hasClass(n, "set-val"))[0];
+      const t = v ? norm(textOf(v)) : null;
+      run = t && t === last ? run + 1 : t ? 1 : 0; last = t;
+      if (run > 2 && !told) { warn(p, 'value "' + t + '" repeated on more than 2 steps in a row: show a value only where it changes'); told = true; }
+    }
+  }
+
   // words
   p.words = visibleWords(root);
+  p.content = contentWords(main || root);
+  if (type && BUDGET[type] && p.content > BUDGET[type]) warn(p, "main content " + p.content + " words (budget for " + type + ": " + BUDGET[type] + "): move a fact to another page or into details, do not delete it");
+  if (type && ENTRY_BUDGET[type]) for (const it of all(root, (n) => n.attrs["data-cr-item"] !== undefined)) {
+    const w = contentWords(it);
+    if (w > ENTRY_BUDGET[type]) warn(p, 'entry "' + norm(textOf(all(it, (n) => /^h[2-4]$/.test(n.tag))[0] || it)).slice(0, 40) + '" has ' + w + " words (budget per " + type + " entry: " + ENTRY_BUDGET[type] + ")");
+  }
   // lookup pages are not read from top to bottom: entries are limited, not words
   if (type === "glossary" || type === "troubleshooting") { const items = all(root, (n) => n.attrs["data-cr-item"] !== undefined).length || all(root, (n) => n.tag === "h3").length; if (items > 40) warn(p, items + " entries (limit 40): split by area"); }
   else if (p.words > 1200) err(p, "visible words " + p.words + " (error above 1 200)");
@@ -261,7 +318,6 @@ const setPage = (p, href) => {
   const abs = resolve(dir, path);
   return dirname(abs) === dir ? pages.get(basename(abs)) || null : null;
 };
-const textNoLinks = (n) => n.text !== undefined ? n.text : n.tag === "a" ? "" : n.children.map(textNoLinks).join("");
 const relLink = (p, rel) => p.pager ? all(p.pager, (n) => n.tag === "a" && n.attrs.rel === rel)[0] : undefined;
 for (const p of pages.values()) p.min = Math.max(1, Math.ceil(p.words / 200 + 0.5 * p.visuals - 1e-9));
 // main path: the chain of rel=next from the home page (the glossary is not counted)
@@ -275,7 +331,7 @@ const counted = chain.filter((c) => c.type !== "glossary");
 counted.forEach((c, i) => { c.path = (i + 1) + "/" + counted.length; });
 for (const p of pages.values()) {
   const g = p.guide;
-  if (!g || p.f === "index.view.html" || p.type === "glossary") continue;
+  if (!g || p.type === "glossary") continue;
   const own = norm(textNoLinks(g));
   if (ALLOW_PH && hasPh(own)) continue;
   const m = own.match(/(\d+)\s*min\b/i);
@@ -289,23 +345,35 @@ for (const p of pages.values()) {
   } else if (label) warn(p, "guide line has a Main path label, but the page is not on the chain of Next links from index.view.html");
 }
 for (const p of pages.values()) {
-  for (const { href, text } of p.linkInfo) {
+  for (const { href, text, a } of p.linkInfo) {
     const t = setPage(p, href);
     if (!t || (ALLOW_PH && hasPh(text))) continue;
-    const m = text.match(/\(([a-z ]+?),\s*(\d+)\s*min\)\s*$/i);
-    if (!m) continue;
-    const ty = m[1].toLowerCase() === "home page" ? "home" : m[1].toLowerCase();
-    if (!TYPES.includes(ty)) continue;
+    // three forms: "Name (type, N min)", a link card (.set-type badge, then "N min"), a pager line ("Next · Type · N min")
+    let saidType = null, saidMin = null;
+    const m = text.match(/\(([a-zà-ÿ ]+?),\s*(\d+)\s*min\)\s*$/i);
+    const badge = all(a, (n) => hasClass(n, "set-type"))[0], small = all(a, (n) => n.tag === "small")[0];
+    if (m) { saidType = m[1]; saidMin = m[2]; }
+    else if (hasClass(a, "set-link") && badge) { saidType = norm(textOf(badge)); const mm = norm(textOf(badge.parent)).match(/(\d+)\s*min\b/i); saidMin = mm && mm[1]; }
+    else if (small) { const parts = norm(textOf(small)).split("·").map((s) => s.trim()); saidType = parts.find((s) => TYPE_WORDS[s.toLowerCase()]) || null; const mm = parts.find((s) => /^\d+\s*min$/i.test(s)); saidMin = mm ? mm.match(/\d+/)[0] : null; }
+    const ty = saidType && TYPE_WORDS[saidType.toLowerCase()];
+    if (!ty) continue;
     if (ty !== t.type) warn(p, "link to " + t.f + " says type " + ty + ", the page is " + t.type);
-    if (+m[2] !== t.min) warn(p, "link to " + t.f + " says " + m[2] + " min, computed " + t.min + " min");
+    if (saidMin && +saidMin !== t.min) warn(p, "link to " + t.f + " says " + saidMin + " min, computed " + t.min + " min");
+  }
+  // Previous: needed when the page before on the main path is not the Up target
+  if (p.pager && p.path && !relLink(p, "prev")) {
+    const before = chain[chain.indexOf(p) - 1], upL = relLink(p, "up");
+    const upT = upL && setPage(p, upL.attrs.href || "");
+    if (before && before !== upT) warn(p, "pager has no rel=prev (the page before on the main path is " + before.f + ")");
   }
   const nx = relLink(p, "next");
   const b = nx && setPage(p, nx.attrs.href || "");
   if (b && b.f !== "index.view.html" && b.type !== "home" && b.type !== "glossary") {
-    const pv = relLink(b, "prev");
+    const pv = relLink(b, "prev"), upB = relLink(b, "up");
     if (!(pv && hasPh(pv.attrs.href || ""))) {
-      const back = pv && setPage(b, pv.attrs.href || "");
-      if (!back || back.f !== p.f) warn(p, "Next goes to " + b.f + ", whose Previous goes to " + (back ? back.f : "nothing") + " (expected " + p.f + ")");
+      // a page with no Previous goes back through Up (Previous = Up gives one link only)
+      const back = pv ? setPage(b, pv.attrs.href || "") : upB ? setPage(b, upB.attrs.href || "") : null;
+      if (!back || back.f !== p.f) warn(p, "Next goes to " + b.f + ", whose " + (pv ? "Previous" : "only link back (Up)") + " goes to " + (back ? back.f : "nothing") + " (expected " + p.f + ")");
     }
   }
   if (p.type === "glossary") {
@@ -384,7 +452,7 @@ if (pages.size > 25) setWarn.push("set has " + pages.size + " pages (limit 25)")
 if (totalBytes > 500000) setWarn.push("set is " + totalBytes + " bytes (limit 500 000)");
 const errorCount = [...pages.values()].reduce((s, p) => s + p.errors.length, 0);
 if (JSON_OUT) {
-  console.log(JSON.stringify({ folder: dir, pages: [...pages.values()].map((p) => ({ file: p.f, type: p.type, words: p.words, min: p.min, path: p.path ?? null, visuals: p.visuals, clicks: p.clicks ?? null, bytes: p.bytes, errors: p.errors, warnings: p.warnings })), setWarnings: setWarn, errors: errorCount }, null, 2));
+  console.log(JSON.stringify({ folder: dir, pages: [...pages.values()].map((p) => ({ file: p.f, type: p.type, words: p.words, content: p.content, min: p.min, path: p.path ?? null, visuals: p.visuals, clicks: p.clicks ?? null, bytes: p.bytes, errors: p.errors, warnings: p.warnings })), setWarnings: setWarn, errors: errorCount }, null, 2));
 } else {
   const pad = (s, n) => String(s).padEnd(n);
   console.log(pad("page", 30) + pad("type", 16) + pad("words", 7) + pad("min", 5) + pad("visuals", 9) + pad("clicks", 8) + pad("path", 7) + pad("errors", 8) + "warnings");

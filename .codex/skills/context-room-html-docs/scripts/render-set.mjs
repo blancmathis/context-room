@@ -1,0 +1,117 @@
+#!/usr/bin/env node
+// Render each page of a set as images, in the real Context Room reader.
+// Usage: node render-set.mjs <set folder> [--out <folder>] [--runtime <folder>] [--only <page name>]
+// Images per page: <name>-1280.png, <name>-480.png, <name>-grey.png (1280 px, no colour), <name>-dark.png (1280 px, dark theme).
+// render.json holds, for each image: width, height, horizontal overflow, clipped labels, background.
+// Two needs, both on this machine:
+//   1. a Context Room runtime: --runtime, or CONTEXT_ROOM_RUNTIME, or ~/.local/share/context-room/current/runtime;
+//   2. playwright-core with its Chromium. The runtime does not ship it. The script looks in PLAYWRIGHT_CORE,
+//      then in node_modules/playwright-core from the current folder upward, then in the runtime, then in the global npm root.
+// The script installs nothing. Exit code: 0 rendered, 1 a page failed or overflows, 2 not rendered (a need is missing).
+// Exit 2 means "skipped". It never means "passed".
+// The reader starts on a free local port with a temporary home. Your Hub is not touched. Placeholders {{x}} show as x.
+// A render proves that nothing overflows. It does not judge order, contrast or sense: look at each image.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+
+const args = process.argv.slice(2);
+const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : null; };
+const outArg = opt("--out"), rtArg = opt("--runtime"), only = opt("--only");
+const skip = (msg) => { console.log("NOT RENDERED (skipped, not passed): " + msg); process.exit(2); };
+const setDir = args[0] ? path.resolve(args[0]) : null;
+if (!setDir || !fs.existsSync(setDir)) { console.log("Usage: node render-set.mjs <set folder> [--out <folder>] [--runtime <folder>] [--only <page name>]"); process.exit(2); }
+const pages = fs.readdirSync(setDir).filter((f) => f.endsWith(".view.html") && (!only || f === only || f === only + ".view.html")).sort();
+if (!pages.length) skip("no .view.html page in " + setDir);
+
+const runtime = path.resolve(rtArg || process.env.CONTEXT_ROOM_RUNTIME || path.join(os.homedir(), ".local/share/context-room/current/runtime"));
+for (const f of ["src/context_room.mjs", "src/context_hub.mjs"]) if (!fs.existsSync(path.join(runtime, f))) skip("no Context Room runtime at " + runtime + " (" + f + " is missing). Give --runtime <folder>.");
+
+function findPlaywright() {
+  const tries = [];
+  if (process.env.PLAYWRIGHT_CORE) tries.push(process.env.PLAYWRIGHT_CORE);
+  for (let d = process.cwd(); ; d = path.dirname(d)) { tries.push(path.join(d, "node_modules", "playwright-core")); if (d === path.dirname(d)) break; }
+  tries.push(path.join(runtime, "node_modules", "playwright-core"));
+  try { tries.push(path.join(execFileSync("npm", ["root", "-g"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(), "playwright-core")); } catch { /* no npm: one place less */ }
+  return tries.find((d) => fs.existsSync(path.join(d, "index.mjs")));
+}
+const pwDir = findPlaywright();
+if (!pwDir) skip("playwright-core not found (PLAYWRIGHT_CORE, node_modules from " + process.cwd() + " upward, the runtime, the global npm root). Run the script from a folder that has it.");
+// playwright-core reads the browser folder from the real home: import it before the home changes
+const { chromium } = await import(pathToFileURL(path.join(pwDir, "index.mjs")).href);
+let browser;
+try { browser = await chromium.launch({ headless: true }); } catch (e) { skip("playwright-core at " + pwDir + " cannot start Chromium: " + String(e.message || e).split("\n")[0]); }
+
+const out = path.resolve(outArg || path.join(os.tmpdir(), "cr-set-images-" + path.basename(setDir)));
+fs.mkdirSync(out, { recursive: true });
+const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cr-set-render-")));
+for (const key of ["HOME", "CONTEXT_ROOM_HUB_HOME", "CONTEXT_ROOM_SHARED_HOME", "CONTEXT_ROOM_REVIEW_AUTHORITY_HOME"]) process.env[key] = path.join(base, key);
+process.env.GIT_CONFIG_GLOBAL = os.devNull;
+fs.mkdirSync(process.env.HOME, { recursive: true });
+const cr = await import(pathToFileURL(path.join(runtime, "src/context_room.mjs")).href);
+const hub = await import(pathToFileURL(path.join(runtime, "src/context_hub.mjs")).href);
+
+const root = path.join(base, "Set"), docs = path.join(root, "docs", "guide");
+fs.cpSync(setDir, docs, { recursive: true });
+for (const f of fs.readdirSync(docs)) if (/\.(html|css)$/.test(f)) fs.writeFileSync(path.join(docs, f), fs.readFileSync(path.join(docs, f), "utf8").replace(/\{\{\s*([^}]+?)\s*\}\}/g, "$1"));
+cr.initializeContextRoomProject(root, { title: "Set", allowedPaths: ["docs/"], watchAllow: ["docs/"] });
+const pid = hub.registerContextHubProject(root, { title: "Set" }).id;
+const hostRoot = hub.contextHubHostRoot();
+fs.mkdirSync(hostRoot, { recursive: true });
+cr.initializeContextRoomProject(hostRoot, { title: "Context Room Hub", allowedPaths: [], watchAllow: [] });
+hub.registerContextHubProject(hostRoot, { title: "Context Room Hub" });
+const reader = cr.createMemoryServer({ root: hostRoot, registerInHub: false });
+await new Promise((r) => reader.server.listen(0, "127.0.0.1", r));
+const origin = "http://127.0.0.1:" + reader.server.address().port;
+
+const VARIANTS = [["1280", 1280, "light", false], ["480", 480, "light", false], ["grey", 1280, "light", true], ["dark", 1280, "dark", false]];
+const report = {};
+let failed = 0;
+try {
+  for (const [tag, width, scheme, grey] of VARIANTS) {
+    const ctx = await browser.newContext({ viewport: { width, height: 1400 }, colorScheme: scheme, serviceWorkers: "block" });
+    const page = await ctx.newPage();
+    for (const f of pages) {
+      const name = f.replace(/\.view\.html$/, "");
+      report[name] = report[name] || {};
+      try {
+        await page.setViewportSize({ width, height: 1400 });
+        await page.goto(origin + "/?hub=1&project=" + encodeURIComponent(pid) + "&view=file&file=" + encodeURIComponent("docs/guide/" + f));
+        await page.waitForSelector("iframe.html-preview-frame", { timeout: 30000 });
+        await page.waitForFunction(() => typeof state === "undefined" || !state.openingFilePath, null, { timeout: 30000 }).catch(() => {});
+        await page.waitForTimeout(1200);
+        const body = page.frameLocator("iframe.html-preview-frame").locator("body");
+        // the frame must show the whole page: the window grows until nothing scrolls inside the frame
+        for (let i = 0; i < 3; i++) {
+          const extra = await body.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+          if (extra <= 0) break;
+          await page.setViewportSize({ width, height: page.viewportSize().height + extra + 40 });
+          await page.waitForTimeout(400);
+        }
+        if (grey) await page.addStyleTag({ content: "html{filter:grayscale(1)!important}" });
+        await body.screenshot({ path: path.join(out, name + "-" + tag + ".png") });
+        const info = await body.evaluate(() => {
+          const de = document.documentElement, w = de.clientWidth;
+          const lab = (e) => (e.className && typeof e.className === "string" ? "." + e.className.split(" ")[0] : e.tagName.toLowerCase()) + ":" + e.textContent.trim().replace(/\s+/g, " ").slice(0, 28);
+          const wide = [...document.querySelectorAll("main *")].filter((e) => !e.closest("pre,.cr-diagram-scroll") && e.getBoundingClientRect().right > w + 1).slice(0, 5).map(lab);
+          const clipped = [...document.querySelectorAll(".set-node,.set-val,.set-state,.set-band,.set-link,.set-if,.set-key")].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).slice(0, 5).map(lab);
+          return { width: w, height: de.scrollHeight, overflowX: de.scrollWidth > w, wide, clipped, background: getComputedStyle(de).getPropertyValue("--cr-bg").trim() || getComputedStyle(document.body).backgroundColor };
+        });
+        report[name][tag] = info;
+        if (info.overflowX) failed++;
+      } catch (e) { report[name][tag] = { error: String(e.message || e).split("\n")[0].slice(0, 300) }; failed++; }
+    }
+    await ctx.close();
+  }
+} finally {
+  await browser.close();
+  await new Promise((r) => { reader.server.closeAllConnections?.(); reader.server.close(r); });
+  await reader.waitForShutdown?.();
+  fs.rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+}
+fs.writeFileSync(path.join(out, "render.json"), JSON.stringify(report, null, 1));
+for (const [name, v] of Object.entries(report)) console.log(name.padEnd(18) + VARIANTS.map(([tag]) => tag + " " + (v[tag] ? v[tag].error ? "FAILED" : v[tag].width + "x" + v[tag].height + (v[tag].overflowX ? " OVERFLOW" : "") + (v[tag].clipped.length ? " clipped:" + v[tag].clipped.length : "") : "-")).join("  "));
+console.log("\nImages: " + out + " (" + pages.length + " pages x " + VARIANTS.length + "). Look at each image: the script cannot judge order, contrast or sense.");
+process.exit(failed ? 1 : 0);
