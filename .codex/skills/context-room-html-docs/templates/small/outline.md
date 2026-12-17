@@ -20,6 +20,13 @@ Fill this table before you write a page. One row per reader question. Kind: lear
 | How do I let a teammate open previews? | change | `two-versions.view.html#change-this` |
 | How long does Slipway keep a preview? | find | Not covered |
 
+## Self-test
+
+Before you submit: read only the target of each question above, then write one line per question, ok or fixed.
+
+- What is a preview? ok
+- Who can open a preview? fixed: the rule card had no Otherwise row
+
 ## Pages
 
 | Area | Code | Path order | Page | Type | Question | IDs | depends_on | Answers |

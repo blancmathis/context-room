@@ -27,7 +27,6 @@ context_room:
   <section class="set-answer">
     <h2 id="in-short">In short</h2>
     <p>Visitors see the <a href="glossary.view.html#live-version">live version</a>: the last change you approved. An agent's change waits in a <a href="glossary.view.html#preview">preview</a> until you decide.</p>
-    <p><span class="set-key">Runs on:</span> one Node server. <span class="set-key">Data:</span> <code>slipway:data/releases.db</code>.</p>
   </section>
 
   <!-- Project map: 2 to 4 groups, the areas inside, one verb on each arrow. A group takes data-role when one actor leads it.
@@ -46,11 +45,11 @@ context_room:
     </div>
     <!-- Code addresses stay out of the map: outline.md ## Code lists them, --write-nav writes them here. -->
     <!-- nav code -->
-<p class="set-label">Where the code is</p>
+<details class="set-code"><summary>Where the code is</summary>
 <ul class="set-areas">
 <li><b>REL</b> Releases <code>slipway:src/gate/release.ts</code>, <code>slipway:src/approve.ts</code></li>
 <li><b>Serving</b> <code>slipway:src/serve/site.ts</code></li>
-</ul>
+</ul></details>
 <!-- /nav -->
   </section>
 

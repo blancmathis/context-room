@@ -21,6 +21,13 @@ Fill this table before you write a page. One row per reader question. Kind: lear
 | How do I add a second approver? | change | `decision.view.html#change-this` |
 | How do I pay for Slipway? | find | Not covered |
 
+## Self-test
+
+Before you submit: read only the target of each question above, then write one line per question, ok or fixed.
+
+- Who decides what my visitors see? ok
+- What do Approve and Send back do? fixed: the fork had no Send back branch
+
 ## Pages
 
 | Area | Code | Path order | Page | Type | Question | IDs | depends_on | Answers |
@@ -32,7 +39,7 @@ Fill this table before you write a page. One row per reader question. Kind: lear
 | — | — | — | `glossary.view.html` Glossary | glossary | What does a word of these pages mean? | — | {{owner.id}} | — |
 | — | — | — | `find.view.html` Find | find | Which page answers my question? | — | — | — |
 | Releases | REL | REL 1 | `hub.view.html` Releases | hub | What does the release area do, and where do I start? | — | {{owner.id}} | — |
-| Releases | REL | REL 2 | `mechanism.view.html` Going live | mechanism | What happens between an agent's push and a new live version? | REL-R01 | {{owner.id}} | trigger #1-agent-pushes; steps #one-change-from-push-to-live; left-out #left-out; refused #refused; mid-change #mid-change; breaks-kept #breaks-kept; limits #limits; who #who |
+| Releases | REL | REL 2 | `mechanism.view.html` Going live | mechanism | What happens between an agent's push and a new live version? | REL-R01 | {{owner.id}} | trigger #1-agent-pushes; steps #one-change-from-push-to-live; returns #returns; refused #refused; excludes #excludes; mid-change #mid-change; breaks-kept #breaks-kept; limits #limits; who #who |
 | Releases | REL | REL 3 | `component.view.html` Release gate | component | What does the release gate hold, and what touches it? | — | {{owner.id}} | where #what-it-holds; in-out #in-out; depends #depends; change-safely #change-this |
 | Releases | REL | REL 4 | `decision.view.html` Approval | decision | Why can an agent not release its own change? | REL-D01 | {{owner.id}} | — |
 | Releases | REL | — | `troubleshooting.view.html` Stuck change | troubleshooting | A change is stuck. What do you check first? | REL-F01, REL-F02, REL-F03, REL-F04 | {{owner.id}} | — |

@@ -80,11 +80,11 @@ context_room:
     <details open><summary><h2 id="change-this">Change this</h2></summary>
     <ul class="cr-list">
       <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>slipway:src/gate/release.ts</code> <code>#swapLive</code>, <code>slipway:src/gate/record.ts</code> <code>#ReleaseRecord</code></li>
-      <li data-key="decides"><span class="set-key">Decision point:</span> <code>slipway:src/gate/record.ts#ReleaseRecord</code></li>
+      <li data-key="decides"><span class="set-key">Decision point:</span> <code>slipway:src/gate/record.ts#ReleaseRecord</code>, today one previous build per record</li>
       <li data-key="touches"><span class="set-key">Also touches:</span> <code>slipway:src/cli/rollback.ts</code>, <code>test/gate.test.ts</code></li>
       <li data-key="depends-on"><span class="set-key">Depends on:</span> <a href="decision.view.html#rel-d01">REL-D01</a>, <a href="mechanism.view.html#rel-r01">REL-R01</a></li>
       <li data-key="if-change"><span class="set-key">If you change it:</span> Roll back reads <code>previous_id</code>; <code>slipway status</code> reads <code>build_id</code>. Tests: <code>test/gate.test.ts</code></li>
-      <li data-key="plain"><span class="set-key">In plain words:</span> keep two previous builds instead of one.</li>
+      <li data-key="plain"><span class="set-key">Example change:</span> keep two previous builds instead of one.</li>
       <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In docs/release-flow.md#release-record and slipway:src/gate/record.ts#ReleaseRecord, change the record to keep two previous builds. Then update component.view.html#one-release-record. Check: slipway test gate.</code></li>
       <!-- nav used-by -->
 <li data-key="used-by"><span class="set-key">Used by:</span> <a href="hub.view.html">REL Releases</a></li>

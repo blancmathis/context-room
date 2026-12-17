@@ -83,6 +83,8 @@
 .set-flow>.set-node{flex:1 1 0}
 .set-verb{position:relative;flex:none;align-self:center;min-width:3.4em;margin:0 3px 0 2px;padding:0 .45em .3em;border-bottom:2px solid var(--set-soft);color:var(--set-soft);font-size:.72rem;font-weight:700;line-height:1.2;text-align:center;transform:translateY(-.5em)}
 .set-verb::after{content:"";position:absolute;right:-2px;bottom:-5px;border:4px solid transparent;border-left:7px solid var(--set-soft);border-right:0}
+.set-code{margin:.8em 0;color:var(--set-soft);font-size:.85em}
+.set-code>summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 .set-areas{margin:.5em 0 0;padding:0;list-style:none;font-size:.92em;line-height:1.3}
 .set-areas>li{padding:.3em 0;border-top:1px solid var(--set-rule)}
 .set-areas b{margin-right:.4em;font:700 .8em ui-monospace,SFMono-Regular,Menlo,monospace}
@@ -282,11 +284,10 @@
   .set-status>li{grid-template-columns:minmax(0,1fr);gap:0}
   .cr-page article[data-cr-item]{grid-template-columns:minmax(0,1fr)}
   .cr-page article[data-cr-item]>:is(h3,p){grid-column:1;grid-row:auto}
-  .set-path li{flex:0 1 auto;min-width:44px}
-  .set-path>ol{flex-wrap:wrap}
-  .set-path li:has(span){flex:1 1 100%}
+  .set-path li{flex:1 1 0}
+  .set-path li:not(:has(span)){display:none}
   :is(.set-rule,.set-change,.set-node) code{overflow-wrap:anywhere}
-  .set-path li>*{justify-content:center}
+  .set-path li span{overflow-wrap:anywhere}
   .set-pager a{min-width:36%}
   .set-pager a[rel=next]{flex-basis:100%}
   .cr-page .cr-table-wrap{border:0;overflow:visible}

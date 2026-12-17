@@ -281,7 +281,7 @@ test("rule 11: the main content has a word budget per page type; a lookup page h
     "b.view.html": page({ id: "b", type: "mechanism", prev: "a.view.html", next: "g.view.html", body: words(300) + cards }),
     "g.view.html": page({ id: "g", type: "glossary", prev: "b.view.html", body: '<section><h2 id="terms">Terms</h2>' + entry("alpha", 20) + entry("beta", 60) + "</section>" }),
   }));
-  assert.match(r.stdout, /warning a\.view\.html: main content 3\d\d words \(budget for concept: 260\): split the page by meaning or move a fact to the page that owns it; never delete an answer, never hide core content in details/);
+  assert.match(r.stdout, /warning a\.view\.html: main content 3\d\d words \(budget for concept: 260\): split the page by meaning or move a fact to the page that owns it; never hide core content in details\. A budget counts the visible words/);
   // D3: link cards are visible words, so they count (300 + 200 > 380)
   assert.match(r.stdout, /warning b\.view\.html: main content 5\d\d words \(budget for mechanism: 380\)/);
   assert.deepEqual(lines(r, /^warning g\.view\.html: entry /), ['warning g.view.html: entry "beta" has 67 words (budget per glossary entry: 35)']);
@@ -362,10 +362,10 @@ const ROWS = {
   ],
 };
 const QUESTIONS = ["## Questions", "", "| Question | Kind | Target |", "|---|---|---|", "| When does a family get money back? | find | `bil-refunds.view.html#bil-r03` |", "| What does billing do? | learn | `bil-hub.view.html` |", "| Can a family pay in two parts? | change | Not covered |", "| How do I move the refund window? | change | `bil-refunds.view.html#bil-r03` |", ""];
-const KINDS = { mechanism: "trigger steps left-out refused mid-change breaks-kept limits who", component: "where in-out depends change-safely", concept: "is-isnt example seen-in" };
+const KINDS = { mechanism: "trigger steps returns refused excludes mid-change breaks-kept limits who", component: "where in-out depends change-safely", concept: "is-isnt example seen-in" };
 const answersOf = (r) => r[9] || (KINDS[r[5]] ? KINDS[r[5]].split(" ").map((k) => k + " n/a: fixture").join("; ") : "—");
 const outlineOf = (rows, extra = "", questions = QUESTIONS) => ["# Outline", "", "## Pages", "", "| Area | Code | Path order | Page | Type | Question | IDs | depends_on | Answers |", "|---|---|---|---|---|---|---|---|---|",
-  ...rows.map((r) => "| " + [r[0], r[1], r[2], "`" + r[3] + "` " + r[4], r[5], r[6], r[7], r[8], answersOf(r)].join(" | ") + " |"), "", ...questions,
+  ...rows.map((r) => "| " + [r[0], r[1], r[2], "`" + r[3] + "` " + r[4], r[5], r[6], r[7], r[8], answersOf(r)].join(" | ") + " |"), "", ...questions, "## Self-test", "", "- fixture ok", "",
   "## ID registry", "", "| ID | Name | Status | Retired | Replaced by |", "|---|---|---|---|---|", "| BIL-R03 | Refund window | active | — | — |", "| BIL-R04 | Invoice day | active | — | — |", "| BIL-R01 | Refund on request | retired | 2026-11-01 | BIL-R03 |", "",
   "## Not covered", "", "- Taxes", extra, ""].join("\n");
 const h2 = (t, id) => '<h2 id="' + (id || slugify(t)) + '">' + t + "</h2>";
@@ -376,7 +376,7 @@ function v3page(row, L) {
   const notion = (body, ask, lives) => '<section class="set-answer">' + h2(L.inShort) + "<p>" + (fr ? "Court." : "Short.") + "</p></section>" + body +
     "<section>" + h2(L.check) + '<details><summary>One?</summary><p>a</p></details><details data-check="impact"><summary>Two?</summary><p>b</p></details></section>' +
     '<section class="set-remember">' + h2(L.remember) + "<ul><li>x</li></ul></section>" +
-    '<section class="set-change">' + h2(L.changeThis) + '<ul class="cr-list"><li data-key="lives-in"><span class="set-key">' + L.livesIn + "</span> " + lives + '</li>' + (/\w+:src\/.*#\w/.test(lives) ? '<li data-key="decides"><span class="set-key">' + (fr ? "Point de décision :" : "Decision point:") + "</span> " + lives + '</li><li data-key="touches"><span class="set-key">' + (fr ? "Touche aussi :" : "Also touches:") + "</span> " + (fr ? "rien" : "none") + "</li>" : "") + '<li data-key="if-change"><span class="set-key">' + L.ifChange + "</span> " + (fr ? "La page des factures bouge. Tests : npm test." : "The invoice page moves. Tests: npm test.") + '</li><li data-key="plain"><span class="set-key">' + (fr ? "En clair :" : "In plain words:") + "</span> " + (fr ? "un délai plus long." : "a longer window.") + '</li><li data-key="ask"><span class="set-key">' + L.askAgent + "</span> <code>" + ask + "</code></li>\n<!-- nav used-by -->\n<!-- /nav -->\n</ul></section>";
+    '<section class="set-change">' + h2(L.changeThis) + '<ul class="cr-list"><li data-key="lives-in"><span class="set-key">' + L.livesIn + "</span> " + lives + '</li>' + (/\w+:src\/.*#\w/.test(lives) ? '<li data-key="decides"><span class="set-key">' + (fr ? "Point de décision :" : "Decision point:") + "</span> " + lives + (fr ? ", aujourd'hui il vérifie le délai" : ", today it checks the window") + '</li><li data-key="touches"><span class="set-key">' + (fr ? "Touche aussi :" : "Also touches:") + "</span> " + (fr ? "rien" : "none") + "</li>" : "") + '<li data-key="if-change"><span class="set-key">' + L.ifChange + "</span> " + (fr ? "La page des factures bouge. Tests : npm test." : "The invoice page moves. Tests: npm test.") + '</li><li data-key="plain"><span class="set-key">' + (fr ? "Exemple de changement :" : "Example change:") + "</span> " + (fr ? "un délai plus long." : "a longer window.") + '</li><li data-key="ask"><span class="set-key">' + L.askAgent + "</span> <code>" + ask + "</code></li>\n<!-- nav used-by -->\n<!-- /nav -->\n</ul></section>";
   const blocks = {
     home: '<section class="set-answer">' + h2(L.inShort) + "<p>Billy.</p></section><section>" + h2(L.areas) + '<ul><li data-area="BIL">BIL</li></ul>\n<!-- nav areas -->\n<!-- /nav -->\n</section>',
     review: "<section>" + h2("Questions") + '<details><summary>Q?</summary><p>BIL-R03: <a href="bil-refunds.view.html#bil-r03">refund window</a>.</p></details></section><section>' + h2(L.coverage) + "\n<!-- nav coverage -->\n<!-- /nav -->\n</section>",
@@ -622,6 +622,7 @@ test("v3: --repo checks cited code paths (error), IDs and symbols (warning)", ()
   mkdirSync(join(repo, "docs"));
   writeFileSync(join(repo, "docs", "billing.md"), "---\nid: owner.billing\n---\n# Billing\n\n## Invoices\n\nDay 1.\n");
   writeFileSync(join(repo, "docs", "home.md"), "---\nid: owner.home\n---\n# Home\n");
+  writeFileSync(join(repo, "package.json"), '{"name":"billy"}');
   const ok = run(mkV3(), "--repo", repo);
   assert.equal(ok.status, 0, ok.stdout);
   assert.match(ok.stdout, /0 warnings/);
@@ -1082,7 +1083,7 @@ test("v3.4: map-code: the home map holds meaning; outline.md ## Code fills <!-- 
   assert.match(fresh(mkV3({ change: map(" <code>billy:src/billing/refund.ts</code>") })).stdout, /warning index\.view\.html: map-code: 1 node\(s\) of the home map hold a code path or a not-written line \(Hooks\)/);
   const dir = mkV3({ outlineExtra: "\n## Code\n\n- BIL: billy:src/billing/refund.ts\n", change: map(" catch events") });
   assert.doesNotMatch(fresh(dir).stdout, /map-code/);
-  assert.match(read(dir, "index.view.html"), /<p class="set-label">Where the code is<\/p>\n<ul class="set-areas">\n<li><b>BIL<\/b> \w+ <code>billy:src\/billing\/refund\.ts<\/code><\/li>/);
+  assert.match(read(dir, "index.view.html"), /<details class="set-code"><summary>Where the code is<\/summary>\n<ul class="set-areas">\n<li><b>BIL<\/b> \w+ <code>billy:src\/billing\/refund\.ts<\/code><\/li>/);
 });
 
 test("v3.3: hub-first-visual: a hub opens with a structure map, not a flow", () => {
@@ -1201,7 +1202,7 @@ const mechNA = (but) => KINDS.mechanism.split(" ").filter((k) => k !== but).map(
 
 test("v3.4: Answers column: unknown kind, missing kinds, a missing anchor and a paragraph answer", () => {
   assert.match(run(mkV3({ rows: ansRows(INV, "foo #x; " + mechNA()) })).stdout, /ERROR   bil-invoices\.view\.html: answer-kinds: unknown kind foo for a mechanism/);
-  assert.match(run(mkV3({ rows: ansRows(INV, "trigger n/a: x") })).stdout, /warning bil-invoices\.view\.html: answer-kinds: the Answers column of outline\.md answers no steps, left-out/);
+  assert.match(run(mkV3({ rows: ansRows(INV, "trigger n/a: x") })).stdout, /warning bil-invoices\.view\.html: answer-kinds: the Answers column of outline\.md answers no steps, returns, refused, excludes/);
   assert.match(run(mkV3({ rows: ansRows(INV, "trigger #nope; " + mechNA("trigger")) })).stdout, /ERROR   bil-invoices\.view\.html: answer-anchor: #nope \(trigger\) is not on this page/);
   const para = run(mkV3({ rows: ansRows(INV, "trigger #short; " + mechNA("trigger")), change: onPage(INV, (s) => s.replace("<p>Short.</p>", '<p id="short">Short.</p>')) }));
   assert.match(para.stdout, /warning bil-invoices\.view\.html: answer-form: #short \(trigger\) is a paragraph/);
@@ -1219,7 +1220,7 @@ test("v3.4 P7: an answer anchored in the Answers column is not counted in the pa
 test("v3.4: Change this: Decision point, Also touches, In plain words, the ask names the decision symbol", () => {
   const li = (k) => new RegExp('<li data-key="' + k + '">.*?</li>');
   assert.match(run(mkV3({ change: onPage(REF, (s) => s.replace(li("touches"), "")) })).stdout, /warning bil-refunds\.view\.html: change-touches: "Decision point" without "Also touches"/);
-  assert.match(run(mkV3({ change: onPage(REF, (s) => s.replace(li("plain"), "")) })).stdout, /warning bil-refunds\.view\.html: change-plain: no "In plain words" row before "Ask your agent"/);
+  assert.match(run(mkV3({ change: onPage(REF, (s) => s.replace(li("plain"), "")) })).stdout, /warning bil-refunds\.view\.html: change-plain: no "Example change" row before "Ask your agent"/);
   assert.match(run(mkV3({ change: onPage(REF, (s) => s.replace(/<code>In bil-refunds[^<]*<\/code>/, "<code>In bil-refunds.view.html#bil-r03, change the window. Check: npm test.</code>")) })).stdout, /warning bil-refunds\.view\.html: ask-decides: "Ask your agent" does not name canRefund/);
   assert.match(run(mkV3({ change: onPage(REF, (s) => s.replace(li("decides"), '<li data-key="decides"><span class="set-key">Decision point:</span> the refund code</li>')) })).stdout, /ERROR   bil-refunds\.view\.html: change-decides: "Decision point" gives no path#symbol/);
   assert.match(run(mkV3({ change: onPage(INV, (s) => s.replace(li("decides"), "")) })).stdout, /ERROR   bil-invoices\.view\.html: change-decides: "Change this" has no "Decision point" row/);
@@ -1265,7 +1266,82 @@ test("v3.4 P1: set.css wraps long code under 760 px and lets the path wrap", () 
   for (const f of [join(templates, "set.css"), join(templates, "small", "set.css")]) {
     const css = readFileSync(f, "utf8");
     assert.match(css, /:is\(\.set-rule,\s*\.set-change,\s*\.set-node\) code\s*\{[^}]*overflow-wrap:\s*anywhere/, f);
-    assert.match(css, /\.set-path\s*>\s*ol\s*\{[^}]*flex-wrap:\s*wrap/, f);
+    assert.match(css, /\.set-path li:not\(:has\(span\)\)\s*\{[^}]*display:\s*none/, f);
+    assert.match(css, /\.set-path li\s*\{[^}]*flex:\s*1 1 0/, f);
     assert.doesNotMatch(css, /\.set-path li span\s*\{[^}]*text-overflow:\s*ellipsis/, f);
   }
 });
+
+
+test("v3.5: self-test: an outline.md without ## Self-test is a set error", () => {
+  assert.doesNotMatch(run(mkV3()).stdout, /self-test:/);
+  const dir = mkV3();
+  editFile(dir, "outline.md", (s) => s.replace("## Self-test\n\n- fixture ok\n", ""));
+  const r = run(dir);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, /self-test: outline\.md has no ## Self-test section/);
+});
+
+test("v3.5: change-today: a Decision point with only its path#symbol is a warning", () => {
+  assert.doesNotMatch(run(mkV3()).stdout, /change-today/);
+  const r = run(mkV3({ change: onPage(REF, (s) => s.replace(", today it checks the window", "")) }));
+  assert.match(r.stdout, /warning bil-refunds\.view\.html: change-today: "Decision point" gives .*only: say what it checks there today/);
+});
+
+test("v3.5: repo-prefix: a code address names another repo than --repo (error); the package.json name is accepted", () => {
+  const repo = mkdtempSync(join(tmpdir(), "html-docs-repo-"));
+  mkdirSync(join(repo, "src", "billing"), { recursive: true });
+  writeFileSync(join(repo, "src", "billing", "refund.ts"), "// BIL-R03\nexport function canRefund() {}\n");
+  writeFileSync(join(repo, "src", "billing", "invoice.ts"), "// BIL-R04\nexport function makeInvoice() {}\n");
+  const bad = run(mkV3(), "--repo", repo);
+  assert.match(bad.stdout, /ERROR   bil-refunds\.view\.html: repo-prefix: .*names the repo "billy", but --repo is html-docs-repo-\w+: write html-docs-repo-\w+:src\/billing\/refund\.ts/);
+  writeFileSync(join(repo, "package.json"), '{"name":"@acme/billy"}');
+  assert.doesNotMatch(run(mkV3(), "--repo", repo).stdout, /repo-prefix/);
+});
+
+test("v3.5: orphan-page: a page on no path that neither home nor its hub links to is an error", () => {
+  assert.doesNotMatch(run(mkV3()).stdout, /orphan-page/);
+  const dir = mkV3();
+  for (const f of ["index.view.html", "bil-hub.view.html"]) editFile(dir, f, (s) => s.replace(/<a [^>]*href="bil-invoices\.view\.html[^"]*"[^>]*>[\s\S]*?<\/a>/g, "x"));
+  assert.match(run(dir).stdout, /ERROR   bil-invoices\.view\.html: orphan-page: the page is on no path/);
+});
+
+test("v3.5: --render: render-cut is an error when a block clips its text", () => {
+  const dir = mkV3(), imgs = mkdtempSync(join(tmpdir(), "html-docs-render-"));
+  const names = readdirSync(dir).filter((f) => f.endsWith(".view.html")).map((f) => f.replace(".view.html", ""));
+  writeFileSync(join(imgs, "render.json"), JSON.stringify(Object.fromEntries(names.map((n) => [n, { "480": { overflowX: false, wide: [], clipped: n === "glossary" ? [".set-path li span"] : [] } }]))));
+  const r = run(dir, "--render", imgs);
+  assert.equal(lines(r, /render-cut/).length, 1, r.stdout);
+  assert.match(r.stdout, /ERROR   glossary\.view\.html: render-cut: text is cut inside a block at 480 \(\.set-path li span\)/);
+});
+
+test("v3.5: render-set: a playwright-core without its Chromium gives the install command (exit 2)", () => {
+  const lone = mkdtempSync(join(tmpdir(), "html-docs-render-"));
+  cpSync(join(skill, "scripts", "render-set.mjs"), join(lone, "render-set.mjs"));
+  const rt = join(lone, "runtime");
+  mkdirSync(join(rt, "src"), { recursive: true });
+  for (const f of ["context_room.mjs", "context_hub.mjs"]) writeFileSync(join(rt, "src", f), "");
+  const pw = join(lone, "pw");
+  mkdirSync(pw);
+  writeFileSync(join(pw, "package.json"), '{"name":"playwright-core","version":"9.9.9"}');
+  writeFileSync(join(pw, "index.mjs"), 'export const chromium = { launch: async () => { throw new Error("browserType.launch: Executable doesn\'t exist at /x/chrome"); } };');
+  const r = spawnSync(process.execPath, [join(lone, "render-set.mjs"), templates, "--runtime", rt], { encoding: "utf8", env: { HOME: lone, PATH: "", PLAYWRIGHT_CORE: pw }, cwd: lone });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stdout, /playwright-core 9\.9\.9 at .* has no Chromium of its revision/);
+  assert.match(r.stdout, /Run this, then render again:\n  node .*cli\.js install chromium-headless-shell/);
+});
+
+test("v3.5: the budget sentence is the same in check-set, writing.md and small-set.md", () => {
+  const rule = (run("--rules").stdout.match(/A budget counts the visible words[^\n]*?never remove a case to fit it\./) || [])[0];
+  assert.ok(rule, "check-set --rules gives the budget sentence");
+  for (const f of ["writing.md", "small-set.md"]) assert.ok(readFileSync(join(skill, "references", f), "utf8").includes(rule), f);
+});
+
+test("v3.5: old names still read: left-out as excludes, In plain words as Example change", () => {
+  const ans = "trigger #short; " + mechNA("trigger").replace("excludes n/a: x", "left-out n/a: x");
+  const r = run(mkV3({ rows: ansRows(INV, ans), change: onPage(INV, (s) => s.replace("<p>Short.</p>", '<ul id="short"><li>Short.</li></ul>')) }));
+  assert.doesNotMatch(r.stdout, /answer-kinds/);
+  const old = run(mkV3({ change: onPage(REF, (s) => s.replace('<li data-key="plain"><span class="set-key">Example change:', '<li><span class="set-key">In plain words:')) }));
+  assert.doesNotMatch(old.stdout, /change-plain/);
+});
+

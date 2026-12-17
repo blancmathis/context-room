@@ -42,7 +42,7 @@ A diagram never mixes levels. A node that has its own page carries the exact tit
 
 **Home** (`index.view.html`)
 - In short: what the project is, for whom, what it refuses to do.
-- One line "Runs on: … Data: …" under In short. Project map first: areas in 2 to 4 groups, one verb between groups (HTML blocks, `set-flow`), each node with the code address where it lives, parts not covered muted. Then the two doors: "Learn the project" (the Start path, with its duration) and "Find and change" (8 to 12 question cards and Find). Then the area cards, in map order (`areas`, generated). No coverage table.
+- Optional: one line "Runs on: … Data: …" under In short, when the reader needs it. Project map first: areas in 2 to 4 groups, one verb between groups (HTML blocks, `set-flow`), no code path in a node, parts not covered muted. Under the map, the generated "Where the code is" stays closed and discreet (`<!-- nav code -->`, from `outline.md ## Code`). Then the two doors: "Learn the project" (the Start path, with its duration) and "Find and change" (8 to 12 question cards and Find). Then the area cards, in map order (`areas`, generated). No coverage table.
 - Follow a case: 0 to 3 scenario tours. `details#how-these-pages-work`: colour says who acts, a mark says a state, an address goes to an agent as it is.
 
 **Hub** (one per area)

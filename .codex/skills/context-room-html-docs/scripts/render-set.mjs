@@ -75,7 +75,16 @@ if (!pwDir) skip("playwright-core not found. Tried:\n  " + pw.tries.join("\n  ")
 // playwright-core reads the browser folder from the real home: import it before the home changes
 const { chromium } = await import(pathToFileURL(path.join(pwDir, "index.mjs")).href);
 let browser;
-try { browser = await chromium.launch({ headless: true }); } catch (e) { skip("playwright-core at " + pwDir + " cannot start Chromium: " + String(e.message || e).split("\n")[0]); }
+try { browser = await chromium.launch({ headless: true }); } catch (e) {
+  const msg = String(e.message || e), first = msg.split("\n")[0];
+  let ver = "?"; try { ver = JSON.parse(fs.readFileSync(path.join(pwDir, "package.json"), "utf8")).version; } catch { /* none */ }
+  // a missing or wrong-revision browser: give the one command that installs the revision this playwright-core wants
+  if (/Executable doesn.t exist|browserType\.launch: .*(not found|install)|playwright install/i.test(msg)) {
+    const pre = process.env.PLAYWRIGHT_BROWSERS_PATH ? "PLAYWRIGHT_BROWSERS_PATH=" + process.env.PLAYWRIGHT_BROWSERS_PATH + " " : "";
+    skip("playwright-core " + ver + " at " + pwDir + " has no Chromium of its revision (" + first + ").\nRun this, then render again:\n  " + pre + "node " + path.join(pwDir, "cli.js") + " install chromium-headless-shell");
+  }
+  skip("playwright-core " + ver + " at " + pwDir + " cannot start Chromium: " + first);
+}
 
 const out = path.resolve(outArg || path.join(os.tmpdir(), "cr-set-images-" + path.basename(setDir)));
 fs.mkdirSync(out, { recursive: true });
@@ -129,7 +138,10 @@ try {
           const de = document.documentElement, w = de.clientWidth;
           const lab = (e) => (e.className && typeof e.className === "string" ? "." + e.className.split(" ")[0] : e.tagName.toLowerCase()) + ":" + e.textContent.trim().replace(/\s+/g, " ").slice(0, 28);
           const wide = [...document.querySelectorAll("main *")].filter((e) => !e.closest("pre,.cr-diagram-scroll") && e.getBoundingClientRect().right > w + 1).slice(0, 5).map(lab);
-          const clipped = [...document.querySelectorAll(".set-node,.set-val,.set-state,.set-band,.set-link,.set-if,.set-key,.set-rule>[data-key],.set-change li,.set-legend")].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).slice(0, 5).map(lab);
+          // cut text: a labelled block that overflows, or any block in main that hides what spills (overflow hidden/clip, ellipsis, line clamp); pre and diagram scrollers scroll by design
+          const named = new Set(document.querySelectorAll(".set-node,.set-val,.set-state,.set-band,.set-link,.set-if,.set-key,.set-rule>[data-key],.set-change li,.set-legend"));
+          const hides = (e) => { const s = getComputedStyle(e); return /hidden|clip/.test(s.overflowX + s.overflowY) || s.textOverflow === "ellipsis" || (s.webkitLineClamp && s.webkitLineClamp !== "none"); };
+          const clipped = [...document.querySelectorAll("main *, .set-path *")].filter((e) => (named.has(e) || hides(e)) && !e.closest("pre,.cr-diagram-scroll,[hidden],details:not([open]) > :not(summary)") && e.clientWidth > 1 && e.textContent.trim() && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1)).slice(0, 5).map(lab);
           // each wrapped <code>: the index of the first character of every new line (a character's top moves down);
           // a code the CSS lets break anywhere (overflow-wrap:anywhere) breaks on purpose: not a cut
           const codes = [...document.querySelectorAll("main code")].filter((c) => c.getClientRects().length > 1 && getComputedStyle(c).overflowWrap !== "anywhere").slice(0, 60).map((c) => {

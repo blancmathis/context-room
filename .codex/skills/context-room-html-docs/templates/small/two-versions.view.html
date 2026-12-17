@@ -13,7 +13,7 @@ context_room:
     - {{owner document path, e.g. docs/release-flow.md}}
 -->
 <!-- Last page of the Start path of a small set: it holds "Check yourself", and its Next goes back to the home page. No data-area.
-     Owner page: this page owns the rule card SLP-R01, so its metadata uses the app's legacy contract: kind canonical, scope, status current, canonical_for (one key, on one page of the project only), last_verified, sources (document paths only: code stays in Source lines). A page that owns no rule keeps id and depends_on only, like the other templates. -->
+     Owner page: this page owns the rule card SLP-R01, so its metadata carries the owner keys that Context Room still reads (keep them as they are): kind canonical, scope, status current, canonical_for (one key, on one page of the project only), last_verified, sources (document paths only: code stays in Source lines). A page that owns no rule keeps id and depends_on only, like the other templates. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -80,13 +80,12 @@ context_room:
     <h2 id="remember">Remember</h2>
     <ul><li>Built is not public.</li><li>Visitors get the live version.</li><li>Your approval turns a preview into the live version.</li></ul>
   </section>
-  <!-- Change this: a keyed card, 5 rows at most. Lives in: 2 addresses, then "+N". If you change it: 20 words. Ask your agent: one request, 35 words. -->
   <section class="set-change">
     <details><summary><h2 id="change-this">Change this</h2></summary>
     <ul class="cr-list">
       <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>two-versions.view.html#slp-r01</code>, <code>slipway:src/preview/access.ts</code> <code>#canOpen</code></li>
       <li data-key="if-change"><span class="set-key">If you change it:</span> A teammate sees a price before visitors do. Tests: <code>test/preview-access.test.ts</code></li>
-      <li data-key="plain"><span class="set-key">In plain words:</span> one teammate can open a preview too.</li>
+      <li data-key="plain"><span class="set-key">Example change:</span> one teammate can open a preview too.</li>
       <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In two-versions.view.html#slp-r01 and slipway:src/preview/access.ts#canOpen, change SLP-R01 from you to you and one teammate. Then update index.view.html#in-short. Check: slipway test preview.</code></li>
       <!-- nav used-by -->
 <li data-key="used-by"><span class="set-key">Used by:</span> <a href="index.view.html">Home</a>, <a href="glossary.view.html">Glossary</a></li>

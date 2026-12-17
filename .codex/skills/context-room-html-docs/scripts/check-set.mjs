@@ -36,7 +36,8 @@ const RULES = [
   ["rule-table", "error", "a table with an If column is a rule: use a rule card"],
   ["rule-cap", "error", "own IDs per page: concept 2 R, mechanism 3 R, component 3 R, decision 1 D and no R: split by meaning"],
   ["fork-id", "warning", "a fork on a page with rule IDs ends the branch that a rule details with the ID as a link"],
-  ["fork-branches", "warning", "a fork has 3 branches at most: more cases need a branching-decision (references/diagram.md)"],
+  ["fork-branches", "warning", "a fork has 3 branches at most: more than 3 end states go in a state table (one row per state, none left out); more cases need a branching-decision (references/diagram.md)"],
+  ["budget", "warning", "A budget counts the visible words of the main content, rule cards included, but not anchored answers, Change this, Sources, generated navigation or the hidden answers of Check yourself; never remove a case to fit it."],
   ["closed-word", "warning", 'only, never, always, all, the two, none (seul, jamais, toujours, tous, les deux, aucun) in a rule card or a Rule note, code left out: enumerate the cases, write the exception visibly in the same card (except, unless; sauf), or start with "Simplified:". An exception inside <details> does not count'],
   ["unstyled-role / unstyled-state", "error", "use the data-role and data-state values set.css styles: you (person), agent, system; ok, waiting, stopped"],
   ["legend-authored", "warning", "never write a legend: --write-nav writes it in <!-- nav legend -->"],
@@ -53,16 +54,18 @@ const RULES = [
   ["change-decides", "error", "where change-code applies, Change this has a Decision point row: the function, route or check that applies the rule, as path#symbol; with --repo the symbol is in that file"],
   ["change-touches", "warning", 'a Decision point comes with an Also touches row: callers and tests, 5 at most, from --uses <symbol>, or "none"'],
   ["touches-uses", "error", "(--repo) each file of Also touches contains the symbol of the Decision point"],
-  ["change-plain", "warning", "one sentence In plain words comes before Ask your agent"],
+  ["change-plain", "warning", "one sentence Example change comes before Ask your agent: the request is an example, never the current state"],
+  ["change-today", "warning", "the Decision point row says, after its path#symbol, what that point checks today (each check, blocking or advisory)"],
   ["ask-decides", "warning", "Ask your agent names the symbol of the Decision point"],
   ["unknown-owner", "error", '(--repo) each owner ID has a document with "id: <ID>"'],
   ["repo-ids", "warning", '(--repo) an ID of the set already heads something else in the repo ("ID other name"). An ID born in the set, absent from the repo, is a note'],
+  ["repo-prefix", "error", "(--repo) the repo prefix of a code address (repo:path) is the name of the --repo repository: its folder, its package.json name or its git remote"],
   ["repo-symbols", "warning", "(--repo) a symbol has no exact occurrence in the repo: a rename hides it"],
   ["id-undefined", "error", "an ID cited on a page or in outline.md has its heading on a written page, or sits on the row of a page not written yet (or, with --repo, occurs in the repo)"],
   ["checked-sha", "error", '"Checked <date> at <sha>" names the subject\'s commit: --commit <sha> for a copy, never the sha of the enclosing repository'],
   ["coverage-place", "error", "the coverage region lives on the Project review only"],
   ["map-code", "warning", "the home map holds no code path and no not-written line: code addresses go in outline.md ## Code, listed under the map by --write-nav (<!-- nav code -->)"],
-  ["answer-kinds", "warning", "a mechanism, component or concept row answers each kind in its Answers column (kind #anchor, or kind n/a: reason). Mechanism: trigger, steps, left-out, refused, mid-change, breaks-kept, limits, who. Component: where, in-out, depends, change-safely. Concept: is-isnt, example, seen-in"],
+  ["answer-kinds", "warning", "a mechanism, component or concept row answers each kind in its Answers column (kind #anchor, or kind n/a: reason). Mechanism: trigger, steps, returns, refused, excludes, mid-change, breaks-kept, limits, who (left-out reads as excludes). Component: where, in-out, depends, change-safely. Concept: is-isnt, example, seen-in"],
   ["answer-anchor", "error", "each #anchor of the Answers column exists on its page"],
   ["answer-form", "warning", "an answer anchor is a short form (table row, list item, card, heading), not a paragraph"],
   ["term-candidates", "warning", "a word in <code> or a quoted label, a CamelCase word or a rule name, in the prose of 2 pages or more and not in ## Terms: add it to ## Terms and the glossary, or say it in plain words"],
@@ -70,6 +73,9 @@ const RULES = [
   ["link-twice", "warning", "a page links each item ID (#bil-r03) once, outside Change this"],
   ["render-missing", "warning", "(--render) each page has its images in render.json: a set of 15 pages or less renders whole"],
   ["render-overflow", "error", "(--render) no image scrolls sideways (overflowX in render.json): wrap the code or shorten the label, then render again"],
+  ["render-cut", "error", "(--render) no block clips its text (clipped in render.json, at 480 and every width): let the text wrap, shorten it, or split the block, then render again"],
+  ["self-test", "error", "outline.md has a ## Self-test section: one line per question of ## Questions, ok or fixed, after reading only its target"],
+  ["orphan-page", "error", "a page off every path has a link from the home page (whole project: from the home page or its hub)"],
 ];
 if (args.includes("--rules")) { for (const [c, l, t] of RULES) console.log(c.padEnd(32) + l.padEnd(9) + t); console.log("\nOther messages say their fix in full. Exit 1 = errors, 2 = usage or setup."); process.exit(0); }
 const flag = (n) => args.includes(n);
@@ -100,7 +106,7 @@ const LABELS = {
     ask: /^In \S+#\S+(?: and \S+#\S+)?, change (?:[A-Z]{3}-[RSDF]\d{2}(?: ["“][^"”]+["”])? from .+ to .+?|(?![A-Z]{3}-[RSDF]\d{2}\b).+?)\.(?: Keep [^.]+\.)?(?: Then update \S+#\S+\.)? Check: .+$/,
     grammar: 'In <owner>#<section> and <path>#<symbol>, change <ID> from <A> to <B> (or: change <what>). Then update <page>#<id>. Check: <test command>.',
     ruleKeys: { if: "If", then: "Then", otherwise: "Otherwise", why: "Why", source: "Source" },
-    changeKeys: { "lives-in": "Lives in", decides: "Decision point", touches: "Also touches", "depends-on": "Depends on", "used-by": "Used by", "if-change": "If you change it", plain: "In plain words", ask: "Ask your agent" }, whereCode: "Where the code is",
+    changeKeys: { "lives-in": "Lives in", decides: "Decision point", touches: "Also touches", "depends-on": "Depends on", "used-by": "Used by", "if-change": "If you change it", plain: "Example change", ask: "Ask your agent" }, whereCode: "Where the code is",
     roleNames: { you: "You", agent: "Agent", system: "System" }, stateNames: { ok: "✓ done", waiting: "… waiting", stopped: "✕ stopped" },
     notWritten: "Not written yet", uncovered: "Questions not covered", duration: (n, m) => n + (n === 1 ? " page" : " pages") + ", about " + m + " min", filterArea: "Area", filterKind: "Show",
   },
@@ -116,7 +122,7 @@ const LABELS = {
     ask: /^Dans \S+#\S+(?: et \S+#\S+)?, change (?:[A-Z]{3}-[RSDF]\d{2}(?: «\s?[^»]+?\s?»)? de .+ à .+?|(?![A-Z]{3}-[RSDF]\d{2}\b).+?)\.(?: Garde [^.]+\.)?(?: Puis mets à jour \S+#\S+\.)? Vérifie ?: .+$/,
     grammar: "Dans <owner>#<section> et <chemin>#<symbole>, change <ID> de <A> à <B> (ou : change <quoi>). Puis mets à jour <page>#<id>. Vérifie : <commande de test>.",
     ruleKeys: { if: "Si", then: "Alors", otherwise: "Sinon", why: "Pourquoi", source: "Source" },
-    changeKeys: { "lives-in": "Se trouve dans", decides: "Point de décision", touches: "Touche aussi", "depends-on": "Dépend de", "used-by": "Utilisé par", "if-change": "Si vous le changez", plain: "En clair", ask: "Demandez à votre agent" }, whereCode: "Où est le code",
+    changeKeys: { "lives-in": "Se trouve dans", decides: "Point de décision", touches: "Touche aussi", "depends-on": "Dépend de", "used-by": "Utilisé par", "if-change": "Si vous le changez", plain: "Exemple de changement", ask: "Demandez à votre agent" }, whereCode: "Où est le code",
     roleNames: { you: "Vous", agent: "Agent", system: "Système" }, stateNames: { ok: "✓ fait", waiting: "… en attente", stopped: "✕ arrêté" },
     notWritten: "Pas encore écrit", uncovered: "Questions non couvertes", duration: (n, m) => n + (n === 1 ? " page" : " pages") + ", environ " + m + " min", filterArea: "Zone", filterKind: "Afficher",
   },
@@ -149,7 +155,7 @@ const SIMPLIFIED = /Simplified\s?:|Simplifié\s?:/i;
 const RULE_KEYS = ["if", "then", "otherwise", "why", "source"];
 const CHANGE_KEYS = ["lives-in", "decides", "touches", "depends-on", "used-by", "if-change", "plain", "ask"];
 // the kinds of question a notion page answers, one anchor each (outline.md, Answers column)
-const ANSWER_KINDS = { mechanism: ["trigger", "steps", "left-out", "refused", "mid-change", "breaks-kept", "limits", "who"], component: ["where", "in-out", "depends", "change-safely"], concept: ["is-isnt", "example", "seen-in"] };
+const ANSWER_KINDS = { mechanism: ["trigger", "steps", "returns", "refused", "excludes", "mid-change", "breaks-kept", "limits", "who"], component: ["where", "in-out", "depends", "change-safely"], concept: ["is-isnt", "example", "seen-in"] };
 const EXCEPT = { en: /(?<![\p{L}\p{N}])(except|unless|but not|apart from|other than)(?![\p{L}\p{N}])/iu, fr: /(?<![\p{L}\p{N}])(sauf|hormis|excepté|à part|à moins)(?![\p{L}\p{N}])/iu };
 const Q_KINDS = { learn: "learn", find: "find", change: "change", apprendre: "learn", trouver: "find", changer: "change" };
 const SET_VISUAL = new Set(["set-flow", "set-fork", "set-facts", "set-steps", "set-track", "set-wire"]);
@@ -295,6 +301,16 @@ function extractText(root) {
 }
 const git = (cwd, a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
 const gitTry = (cwd, a) => { try { return git(cwd, a); } catch { return null; } };
+// the names a code address may give as its repo prefix: the --repo folder, its git top folder, its package.json name, its origin remote
+let repoNamesMemo = null;
+function repoNames() {
+  if (repoNamesMemo) return repoNamesMemo;
+  const root = resolve(REPO), names = [basename(root)];
+  const top = gitTry(root, ["rev-parse", "--show-toplevel"]); if (top) names.push(basename(top.trim()));
+  try { const n = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).name; if (n) names.push(String(n).replace(/^@[^/]+\//, "")); } catch { /* none */ }
+  const url = gitTry(root, ["remote", "get-url", "origin"]); if (url) names.push(basename(url.trim()).replace(/\.git$/, ""));
+  return (repoNamesMemo = [...new Set(names.filter(Boolean))]);
+}
 
 // ---- outline.md: the one source of structure (v3)
 // ## Pages table: Area | Code | Path order | Page | Type | Question | IDs | depends_on
@@ -306,12 +322,12 @@ const gitTry = (cwd, a) => { try { return git(cwd, a); } catch { return null; } 
 function cells(line) { return line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, "|").trim()); }
 const list = (s) => isEmpty(s) ? [] : s.split(/[,;]/).map((x) => x.replace(/`/g, "").trim()).filter((x) => x && !isEmpty(x));
 function readOutline(text) {
-  const out = { rows: [], registry: [], moves: [], notCovered: [], questions: [], terms: [], code: [], cited: [], errors: [], hasPages: false, hasQuestions: false };
+  const out = { rows: [], registry: [], moves: [], notCovered: [], questions: [], terms: [], code: [], cited: [], errors: [], hasPages: false, hasQuestions: false, hasSelfTest: false };
   const lines = text.split(/\r?\n/);
   let section = "";
   for (let i = 0; i < lines.length; i++) {
     const h = lines[i].match(/^#{1,6}\s+(.*)$/);
-    if (h) { section = h[1].trim().toLowerCase(); continue; }
+    if (h) { section = h[1].trim().toLowerCase(); if (/^(self-test|auto-test|autotest)\b/.test(section)) out.hasSelfTest = true; continue; }
     if (/^not covered|^non couvert/.test(section) && /^\s*[-*]\s+\S/.test(lines[i])) { out.notCovered.push(lines[i].replace(/^\s*[-*]\s+/, "").trim()); continue; }
     // ## Terms: "- term, other form -> glossary-id"
     if (/^terms\b|^termes\b/.test(section) && /^\s*[-*]\s+\S/.test(lines[i])) {
@@ -348,7 +364,7 @@ function readOutline(text) {
         for (const item of isEmpty(col(r, "answers")) ? [] : col(r, "answers").split(";").map((s) => s.replace(/`/g, "").trim()).filter(Boolean)) {
           const am = item.match(/^([a-z][a-z-]*)\s*:?\s*(?:#([\w-]+)|(n\/a\b.*))$/i);
           if (!am) out.errors.push(where(r) + 'answer-kinds: "' + item + '": write kind #anchor or kind n/a: reason');
-          else row.answers.push({ kind: am[1].toLowerCase(), anchor: am[2] || null });
+          else row.answers.push({ kind: am[1].toLowerCase() === "left-out" ? "excludes" : am[1].toLowerCase(), anchor: am[2] || null });
         }
         if (!row.file || !row.file.endsWith(".view.html")) { out.errors.push(where(r) + 'Page must read "`file.view.html` Short name"'); continue; }
         if (!row.short) out.errors.push(where(r) + "page " + row.file + " has no short name after the file name");
@@ -551,7 +567,7 @@ function genCode(p) {
   for (const e of O.code) { const a = areaOf(e.key); if (a && !O.W(a.hub)) continue; out.push("<li><b>" + esc(a ? a.code : e.key) + "</b> " + (a ? esc(a.area) + " " : "") + e.addrs.map((x) => "<code>" + esc(x) + "</code>").join(", ") + "</li>"); }
   const todo = regionsOf(p.raw).some((r) => r.name === "areas") ? [] : O.areas.filter((a) => !O.W(a.hub));
   if (todo.length) out.push('<li class="set-muted">' + esc(L.notWritten) + ": " + todo.map((a) => esc(a.code + " " + a.area)).join(", ") + "</li>");
-  return out.length ? '<p class="set-label">' + esc(L.whereCode) + '</p>\n<ul class="set-areas">\n' + out.join("\n") + "\n</ul>" : "";
+  return out.length ? '<details class="set-code"><summary>' + esc(L.whereCode) + '</summary>\n<ul class="set-areas">\n' + out.join("\n") + "\n</ul></details>" : "";
 }
 // the one-line legend of the roles and states written by hand on the page
 // in the page's own words: the first role tag (set-who) of each role, the first mark (set-state) of each state
@@ -834,8 +850,10 @@ function keyOf(el, map) {
   const k = el.children.filter(isEl)[0];
   if (!k || !hasClass(k, "set-key")) return null;
   const t = norm(textOf(k)).replace(/\s*:$/, "").toLowerCase();
-  return Object.keys(map).find((x) => map[x].toLowerCase() === t) || "?" + t;
+  return Object.keys(map).find((x) => map[x].toLowerCase() === t) || OLD_KEYS[t] || "?" + t;
 }
+// labels of earlier versions, still read as their key
+const OLD_KEYS = { "in plain words": "plain", "en clair": "plain" };
 function frameWords(p) {
   if (!p.main) return 0;
   let n = 0, done = false;
@@ -915,7 +933,7 @@ function checkV3(p, row, type, h2) {
     p.testCites = ic ? [...new Set(codeAddrsIn(ic).map((c) => c.path).concat(decode(authoredText(ic)).split(/\s+/).map((t) => t.replace(/^[("'«]+/, "").replace(/[.,;:)"'»]+$/, "").replace(/^[\w.-]+:(?=[\w.-]*\/)/, "").split("#")[0])).filter((f) => /\.[a-z]{1,4}$/i.test(f) && TEST_FILE(f)))] : [];
     const ak = seen.get("ask");
     p.askIds = ak ? [...new Set(decode(authoredText(ak)).match(ID_ANY) || [])] : [];
-    // Decision point: one path#symbol; Also touches: callers and tests (5 at most) or "none"; In plain words before Ask
+    // Decision point: one path#symbol; Also touches: callers and tests (5 at most) or "none"; Example change before Ask
     const dk = seen.get("decides"), tk = seen.get("touches");
     p.decides = dk ? codeAddrsIn(dk).find((c) => c.symbol) || null : null;
     if (p.decides && !p.livesSyms.includes(p.decides.symbol)) p.livesSyms.push(p.decides.symbol);
@@ -923,7 +941,9 @@ function checkV3(p, row, type, h2) {
     if (dk && !tk) warn(p, 'change-touches: "' + L.changeKeys.decides + '" without "' + L.changeKeys.touches + '": list the callers and tests (check-set.mjs --uses ' + (p.decides ? p.decides.symbol : "<symbol>") + ' --repo), or write "none"');
     p.touches = tk ? [...new Set(codeAddrsIn(tk).map((c) => c.path))] : [];
     if (p.touches.length > 5) warn(p, 'change-touches: "' + L.changeKeys.touches + '" gives ' + p.touches.length + " files (limit 5): keep the callers that break first");
-    if (ak && !seen.has("plain")) warn(p, 'change-plain: no "' + L.changeKeys.plain + '" row before "' + L.changeKeys.ask + '": say the change in one sentence without code');
+    if (ak && !seen.has("plain")) warn(p, 'change-plain: no "' + L.changeKeys.plain + '" row before "' + L.changeKeys.ask + '": say the example change in one sentence without code');
+    // the Decision point says what it checks today, so the example request is not read as the current state
+    if (dk && p.decides && decode(authoredText(dk)).replace(L.changeKeys.decides, "").replace(/^[\s:：]+/, "").split(/\s+/).filter((w) => w && !codeAddr(w.replace(/[.,;]+$/, "")) && !/^#/.test(w)).length < 3) warn(p, 'change-today: "' + L.changeKeys.decides + '" gives ' + p.decides.symbol + " only: say what it checks there today (each check, blocking or advisory)");
     if (ak && p.decides && !decode(authoredText(ak)).includes(p.decides.symbol)) warn(p, 'ask-decides: "' + L.changeKeys.ask + '" does not name ' + p.decides.symbol + ", the symbol of the Decision point");
   }
   if (NOTION.includes(type)) {
@@ -982,7 +1002,7 @@ function checkV3(p, row, type, h2) {
     const ck = h2(L.check);
     if (!(ck && all(ck.parent, (n) => n.tag === "details" && /^(steer|impact)$/i.test(n.attrs["data-check"] || "")).length)) warn(p, 'steer-missing: "' + L.check + '" has no Steer or Impact question (<details data-check="steer"> or data-check="impact")');
   }
-  for (const br of all(root, (n) => hasClass(n, "set-branches") && !n.gen)) { const n = br.children.filter(isEl).length; if (n > 3) warn(p, "fork-branches: a fork with " + n + " branches (limit 3): draw a branching-decision (references/diagram.md)"); }
+  for (const br of all(root, (n) => hasClass(n, "set-branches") && !n.gen)) { const n = br.children.filter(isEl).length; if (n > 3) warn(p, "fork-branches: a fork with " + n + " branches (limit 3): put the end states in a state table, one row per state, none left out; or draw a branching-decision (references/diagram.md)"); }
   const v0 = p.visualsList[0];
   if (row.type === "hub" && v0 && ["set-flow", "set-steps", "set-track"].some((k) => hasClass(v0, k))) warn(p, "hub-first-visual: the first visual of a hub is a " + classes(v0).find((k) => /^set-(flow|steps|track)$/.test(k)) + ": open with a structure map (set-facts or a diagram of the parts)");
   if (row.type === "home" && v0) { const bad = all(v0, (n) => hasClass(n, "set-node")).filter((n) => codeAddrsIn(n).length || L.notWritten && norm(textOf(n)).toLowerCase().includes(L.notWritten.toLowerCase())).map((n) => norm(textOf(all(n, (x) => x.tag === "strong")[0] || n)).slice(0, 30)); if (bad.length) warn(p, "map-code: " + bad.length + " node(s) of the home map hold a code path or a not-written line (" + bad.slice(0, 3).join(", ") + "): keep the map for meaning; list code under it with outline.md ## Code and <!-- nav code -->"); }
@@ -1027,7 +1047,8 @@ function checkV3(p, row, type, h2) {
     if (!ca) err(p, 'hub without "' + L.checkArea + '" (every area path ends in a check)');
     else { const q = all(ca.parent, (n) => n.tag === "summary").length; if (q < 8) warn(p, '"' + L.checkArea + '" has ' + q + " questions (8 to 12)"); }
   }
-  if (REPO) for (const c of codeAddrs(p)) { if (!existsSync(join(resolve(REPO), c.path))) err(p, "cited code path missing in " + REPO + ": " + c.text); else if (c.symbol) repoSymbols.push({ p, c }); }
+  if (REPO) for (const c of codeAddrs(p)) { if (!existsSync(join(resolve(REPO), c.path))) err(p, "cited code path missing in " + REPO + ": " + c.text); else if (c.symbol) repoSymbols.push({ p, c });
+    if (c.repo && !repoNames().includes(c.repo)) err(p, "repo-prefix: " + c.text + ' names the repo "' + c.repo + '", but --repo is ' + repoNames().join(" or ") + ": write " + repoNames()[0] + ":" + c.path); }
 }
 const repoSymbols = [];
 
@@ -1310,7 +1331,7 @@ for (const p of pages.values()) {
   p.content = contentWords(main || root) - (ans.size ? all(main || root, (n) => ans.has(n.attrs.id) && !/^(h[1-6]|section)$/.test(n.tag)).reduce((s, n) => s + contentWords(n), 0) : 0);
   const budget = type && BUDGET[type] ? Math.round((BUDGET[type] + (V3 && type === "hub" ? 30 * all(root, (n) => n.tag === "summary").length : 0)) * (V3 && lang === "fr" ? 1.2 : 1)) : 0;
   p.budget = budget;
-  if (budget && p.content > budget) warn(p, "main content " + p.content + " words (budget for " + type + ": " + budget + "): split the page by meaning or move a fact to the page that owns it; never delete an answer, never hide core content in details");
+  if (budget && p.content > budget) warn(p, "main content " + p.content + " words (budget for " + type + ": " + budget + "): split the page by meaning or move a fact to the page that owns it; never hide core content in details. " + "A budget counts the visible words of the main content, rule cards included, but not anchored answers, Change this, Sources, generated navigation or the hidden answers of Check yourself; never remove a case to fit it.");
   if (type && ENTRY_BUDGET[type]) for (const it of all(root, (n) => n.attrs["data-cr-item"] !== undefined && !n.gen)) {
     const w = contentWords(it);
     if (w > ENTRY_BUDGET[type]) warn(p, 'entry "' + norm(textOf(all(it, (n) => /^h[2-4]$/.test(n.tag))[0] || it)).slice(0, 40) + '" has ' + w + " words (budget per " + type + " entry: " + ENTRY_BUDGET[type] + ")");
@@ -1466,6 +1487,7 @@ if (V3) {
   if (idRow.size && !O.registry.length) setErrors.push("outline.md: pages list IDs but there is no ID registry (ID | Name | Status | Retired | Replaced by)");
   else for (const [id, r] of idRow) { const e = reg.get(id); if (!e) setErrors.push("outline.md line " + r.line + ": ID " + id + " is not in the ID registry"); else if (e.status === "retired") setErrors.push("outline.md line " + r.line + ": retired ID " + id + " in use"); }
   // reader questions (## Questions): each has a kind and a target that resolves, or says Not covered
+  if (!O.hasSelfTest) setErrors.push("self-test: outline.md has no ## Self-test section: before you submit, read only the target of each question of ## Questions and write one line per question, ok or fixed");
   if (!O.hasQuestions) setErrors.push("questions: outline.md has no ## Questions table (Question | Kind | Target): list each reader question, with its target, before writing pages");
   for (const q of O.questions) {
     const at = "outline.md line " + q.line + ": ", name = '"' + q.question.slice(0, 60) + '"';
@@ -1586,7 +1608,9 @@ if (RENDER) {
   if (!rj) setWarn.push("render-missing: no render.json in " + RENDER + ": run render-set.mjs");
   else for (const p of pages.values()) { const v = rj[p.f.replace(/\.view\.html$/, "")]; if (!v || Object.values(v).some((x) => !x || x.error)) warn(p, "render-missing: no image of this page in " + RENDER + " (15 pages or less: render all; --sample: the longest page of each type)");
     const over = Object.entries(v || {}).filter(([, x]) => x && x.overflowX);
-    if (over.length) err(p, "render-overflow: the page scrolls sideways at " + over.map(([k]) => k).join(", ") + ((over[0][1].wide || []).length ? " (wide: " + over[0][1].wide.slice(0, 3).map((w) => typeof w === "string" ? w : w.sel || w.tag || JSON.stringify(w)).join(", ") + ")" : "") + ": wrap the code or shorten the label, then render again"); }
+    if (over.length) err(p, "render-overflow: the page scrolls sideways at " + over.map(([k]) => k).join(", ") + ((over[0][1].wide || []).length ? " (wide: " + over[0][1].wide.slice(0, 3).map((w) => typeof w === "string" ? w : w.sel || w.tag || JSON.stringify(w)).join(", ") + ")" : "") + ": wrap the code or shorten the label, then render again");
+    const cut = Object.entries(v || {}).filter(([, x]) => x && (x.clipped || []).length);
+    if (cut.length) err(p, "render-cut: text is cut inside a block at " + cut.map(([k]) => k).join(", ") + " (" + cut[0][1].clipped.slice(0, 3).map((w) => typeof w === "string" ? w : w.sel || w.tag || w.text || JSON.stringify(w)).join(", ") + "): let the text wrap, shorten it or split the block, then render again"); }
 }
 // ---- --against <git ref>: renamed or removed files, headings and IDs break addresses
 if (AGAINST) {
@@ -1628,6 +1652,14 @@ else {
     p.clicks = dist.has(p.f) ? dist.get(p.f) : null;
     if (p.clicks === null) err(p, "page not reachable from index.view.html");
     else if (p.clicks > 2) warn(p, p.clicks + " clicks from home (limit 2)");
+  }
+  // a page off every path needs a link from home (or from its area hub), not only from Find
+  if (V3) for (const p of pages.values()) {
+    const r = O.rowOf.get(p.f);
+    if (!r || r.path || p === home || ["home", "hub", "find", "glossary", "review"].includes(r.type)) continue;
+    let hub = null; try { hub = O.hubOf(r.code); } catch { /* no hub */ }
+    const from = [home, hub && O.W(hub) ? pages.get(hub.file) : null].filter(Boolean);
+    if (!from.some((q) => q.links.some((h) => basename(h.split("#")[0]) === p.f))) err(p, "orphan-page: the page is on no path and neither home nor its hub links to it: add it to a path in outline.md or link it from home");
   }
 }
 

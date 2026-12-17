@@ -54,7 +54,7 @@ A picture helps when 3 relations or more must be seen together: who acts on what
 | What touches this? | `ul.set-rel`: `<li><b>verb</b> link</li>` | 5 links | `hub`, `component` |
 | What do I get wrong? | `.set-myth` (You may think / In fact) | 1 pair | `concept` |
 | What works today? Doc or code? | `ul.set-status` | 1 line each | `index` |
-| How do I change it? | `section.set-change` ([writing.md](writing.md)) | 5 rows | `concept` |
+| How do I change it? | `section.set-change` ([writing.md](writing.md)) | one row per key | `concept` |
 | What does the screen look like? | `div.set-wire` (`role="group"`, `aria-label`), the exact interface labels | 8 elements | — |
 | The rare cases? | `details` | closed | `mechanism` |
 | What do I remember? | `section.set-remember` | 3 lines | `tour` |
