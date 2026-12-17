@@ -22,14 +22,14 @@ A diagram never mixes levels. A node that has its own page carries the exact tit
 - 5 to 9 areas (up to 16 under 3 to 5 district headings), each a code like `BIL` and a name. 15 pages per area at most, then split the area.
 - Build in slices: the root slice first, then one area per proposal (8 to 10 pages at most).
 - The root slice holds the home, the tour, the threshold pages, the Project review, Find, the root glossary, and the hub of each area that owns a Start-path page. So threshold pages stay in their area.
-- An unwritten area shows in one muted line of the home (generated). Coverage lives on the Project review page only.
+- Unwritten areas show in one pale "Not written yet (N)" block of the home (generated). Coverage, with its own "Not written yet" list of core flows, lives on the Project review only.
 
 ## Paths
 
 - A page sits on 0 or 1 path.
 - **Start path**: Home, Tour, 3 to 5 threshold pages, Project review. 8 pages and 60 minutes at most. Its last Next goes to `index.view.html#areas`.
 - **Area path**: the hub is page 1, then 6 pages at most. Its last Next goes to the hub's `#check-this-area`.
-- **Off-path page**: Up is the hub. Next is the next off-path page of the area, then "Back to the hub".
+- **Off-path page**: Up is the hub. Next is the next off-path page of the area, then "Back to the hub". When Up and Next reach the same page, the pager shows one link.
 - **Threshold notions**: the 3 to 5 ideas without which nothing else makes sense. Readers stall on them. Each gets its own page on the Start path.
 
 ## Cases, core flows, tours
@@ -42,17 +42,17 @@ A diagram never mixes levels. A node that has its own page carries the exact tit
 
 **Home** (`index.view.html`)
 - In short: what the project is, for whom, what it refuses to do.
-- Project map first: areas in 2 to 4 groups, one verb between groups (HTML blocks, `set-flow`), parts not covered muted. Then the two doors: "Learn the project" (the Start path, with its duration) and "Find and change" (8 to 12 question cards and Find). Then the area cards, in map order (`areas`, generated). No coverage table.
+- One line "Runs on: … Data: …" under In short. Project map first: areas in 2 to 4 groups, one verb between groups (HTML blocks, `set-flow`), each node with the code address where it lives, parts not covered muted. Then the two doors: "Learn the project" (the Start path, with its duration) and "Find and change" (8 to 12 question cards and Find). Then the area cards, in map order (`areas`, generated). No coverage table.
 - Follow a case: 0 to 3 scenario tours. `details#how-these-pages-work`: colour says who acts, a mark says a state, an address goes to an agent as it is.
 
 **Hub** (one per area)
 - In short: the job of the area, what it owns the truth for, what it does not do.
-- Area map, Borders (relation strip), Start this area ("After this area you can": 3 tasks; "Skip if you can answer": one question → `#check-this-area`).
+- Area map: a structure view (`set-facts`), never a flow or steps. Borders (relation strip).
 - Common changes: 3 to 6 requests, each → page#section. More in this area (generated cards).
 - Recent changes: 5 lines at most, `date · ID · old → new · page#section`; older lines go to the project's Markdown journal.
-- Check this area (`#check-this-area`): 8 to 12 questions (the checker warns outside), answers in `<details>` with page#section. A hub without it is an error.
+- Check this area (`#check-this-area`): "After this area you can" (3 tasks; skip the area if you can answer), then 8 to 12 questions, answers in `<details>` with page#section. Link each item ID once on the hub.
 
-**Find**: a skeleton page. `--write-nav` fills its `find` region from the page words: one `h2` per area; in it each page's question, then its sections (not the home's, nor a heading several pages share), IDs, terms and symptoms, indented. Area filters on one line, kind filters on the next.
+**Find**: a skeleton page. `--write-nav` fills its `find` region from the page words: one `h2` per area; in it each page's question, then its sections (not the home's, nor a heading several pages share), IDs, terms and symptoms, indented. Filters of the written areas on one line, kind filters on the next, each row with its label.
 
 **Project review** (end of the Start path): 12 to 20 mixed questions, answers in `<details>` with page#section, and "answer again in 1 day and in 1 week". Its Coverage section (`<!-- nav coverage -->`, generated) lists the areas, Not covered and the questions marked Not covered.
 

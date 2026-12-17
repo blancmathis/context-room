@@ -24,7 +24,7 @@ context_room:
 <main class="cr-page" data-page-type="concept">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> <span class="set-tools"><a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Concept</span> · 3 min · Start path page 2 of 2</p><ol><li><a href="index.view.html" title="Home"><b>1</b></a></li><li><span aria-current="page"><b>2</b><span>Two versions</span></span></li></ol></nav>
+<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Concept</span> · 3 min · Start path page 2 of 2</p><ol><li><a href="index.view.html"><b>1</b><span>Home</span></a></li><li><span aria-current="page"><b>2</b><span>Two versions</span></span></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>Live version and preview</h1>
@@ -58,7 +58,7 @@ context_room:
       <p data-key="then"><span class="set-key">Then:</span> <span class="set-state" data-state="ok">✓</span> Slipway shows the preview under a grey banner, "Preview c-118, not public".</p>
       <p data-key="otherwise"><span class="set-key">Otherwise:</span> <span class="set-state" data-state="stopped">✕</span> Slipway answers "Not found".</p>
       <p data-key="why"><span class="set-key">Why:</span> A preview can hold a wrong price. You judge it first.</p>
-      <p data-key="source"><span class="set-key">Source:</span> <code>slipway:src/preview/access.ts#canOpen</code></p>
+      <p data-key="source"><span class="set-key">Source:</span> <code>slipway:src/preview/access.ts</code> <code>#canOpen</code></p>
     </article>
   </section>
 
@@ -82,15 +82,16 @@ context_room:
   </section>
   <!-- Change this: a keyed card, 5 rows at most. Lives in: 2 addresses, then "+N". If you change it: 20 words. Ask your agent: one request, 35 words. -->
   <section class="set-change">
-    <h2 id="change-this">Change this</h2>
+    <details><summary><h2 id="change-this">Change this</h2></summary>
     <ul class="cr-list">
-      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>two-versions.view.html#slp-r01</code>, <code>slipway:src/preview/access.ts#canOpen</code></li>
+      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>two-versions.view.html#slp-r01</code>, <code>slipway:src/preview/access.ts</code> <code>#canOpen</code></li>
       <li data-key="if-change"><span class="set-key">If you change it:</span> A teammate sees a price before visitors do. Tests: <code>test/preview-access.test.ts</code></li>
       <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In two-versions.view.html#slp-r01 and slipway:src/preview/access.ts#canOpen, change SLP-R01 from you to you and one teammate. Then update index.view.html#in-short. Check: slipway test preview.</code></li>
       <!-- nav used-by -->
 <li data-key="used-by"><span class="set-key">Used by:</span> <a href="index.view.html">Home</a>, <a href="glossary.view.html">Glossary</a></li>
 <!-- /nav -->
     </ul>
+    </details>
   </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
@@ -100,7 +101,6 @@ context_room:
     <p>Checked 2026-12-16 at 74f21e4.</p>
     <!-- nav pager -->
 <nav class="set-pager" aria-label="Page sequence">
-<a rel="up" href="index.view.html"><small>Up</small> Home</a>
 <a rel="next" href="index.view.html"><small>Next</small> Back to home</a>
 </nav>
 <!-- /nav -->

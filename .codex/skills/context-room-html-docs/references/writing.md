@@ -1,81 +1,83 @@
 # Writing
 
+## Numbers
+
+Every cap of the set, in one place. French gets the second number, or × 1.2. The checker counts; `check-set.mjs --rules` lists each code with its fix.
+
+| What | Cap |
+|---|---|
+| Sentence · paragraph | 20 words · 4 sentences |
+| Page question, under the `h1` | 12 words (FR 14) |
+| In short | 35 words (FR 42), 3 links at most |
+| Rule card: If, Then, Otherwise · Why | 15 words each (FR 18) · 12 (FR 14) |
+| If you change it · Ask your agent | 20 words (FR 24) · 35 (FR 42) |
+| Lives in | 2 addresses, then "+N"; one row per ID when the page has 2 rules or more |
+| Links | 3 per paragraph |
+| New terms per page | 4; a fifth needs a prerequisite page |
+| Labels | actor node 3 words, starts with a verb; arrow 1 to 3 words |
+| Page words (content) | home 100–180, hub 120–220 (+30 per check question), tour 180–320, concept and component 140–260, mechanism 200–380, decision 150–290 |
+| Entries | glossary 15–35, troubleshooting 30–55, review 10–30 per question |
+
+Budgets count cards. Above a ceiling: split the page by meaning. Under a floor: check that the case and the Rule are there; never pad. A page under about 150 words with no visual merges into its parent or the glossary.
+
 ## Two layers per notion
 
-- **Plain layer**: the question, In short, the case. "You", 20 words a sentence at most.
+- **Plain layer**: the question, In short, the case. "You".
 - **Exact layer**: conditions, thresholds, the owner. Visible, never only in `<details>`.
 
 Shorten sentences, not reasoning. Keep the connectives: because, so, only if, unless, before, after. Fragments only in labels and cells.
 
 ## Sentences
 
-- One idea per sentence, 20 words at most, in French too. A paragraph has 4 sentences at most.
-- Active voice, present tense. "The checker rejects a changed text", not "A changed text is rejected".
+- One idea per sentence. Active voice, present tense: "The checker rejects a changed text".
 - Condition first, one condition per sentence: "When the text changes, the file waits for you."
 - Simple words. No "leverage", "robust", "seamless", "simply".
-- Rules: must, must not, can. The checker warns on "should" (French: "devrait", "il faudrait").
-- A closed word (only, never, always, all, the two, none; seul, jamais, toujours, tous, les deux, aucun) in a rule card or a Rule note: enumerate the cases from the code, or start with "Simplified:" / "Simplifié :" (`closed-word`, warning).
+- Rules: must, must not, can. Never "should" ("devrait", "il faudrait").
+- A closed word (only, never, always, all, the two, none; seul, jamais, toujours, tous, les deux, aucun) in a rule card or a Rule note: enumerate the cases from the code, or start with "Simplified:" / "Simplifié :".
 
 ## Titles and headings
 
 - The page title names the answer or the notion: "How a change goes live", "Refund rule".
-- The page question: the reader's words, 12 words at most (French 14), right under the one `h1`.
-- A content heading states a claim and holds no value: "Why a refund needs the original card". Never "Overview", "Details" (the checker warns).
-- Fixed headings keep their text on every page (labels below): an agent reads `#in-short` of each page for a few hundred tokens.
-- An ID heading is an `h3` or `h4` "BIL-R03 Refund window" with `id="bil-r03"`; no other heading holds it, except the `h1` of its decision page (error).
-- Every `h2` has an `id` equal to the slug of its text: lower case, accents removed, each run of other characters one hyphen (error without `id`). A duplicate slug gets "-2" from `docs read`.
-- Test: read only the headings. They give the outline of the answer. Do not write a table of contents: the reader lists the headings.
+- A content heading states a claim and holds no value: "Why a refund needs the original card". Never "Overview", "Details".
+- Fixed headings keep their text on every page (table below): an agent reads `#in-short` of each page for a few hundred tokens.
+- An ID heading is an `h3` or `h4` "BIL-R03 Refund window" with `id="bil-r03"`. Only the `h1` of its decision page may repeat it.
+- Every `h2` has an `id`: the slug of its text. Lower case, accents removed, each run of other characters one hyphen, elision included: "Ce qu'on comprend souvent mal" → `ce-qu-on-comprend-souvent-mal`.
+- Test: read only the headings. They give the outline of the answer. No table of contents.
 
 ## Words and terms
 
 - One term per thing, set-wide and in requests. Use the word of the interface when one exists.
 - At its first use on a page, the code name follows, verbatim in `<code>`: "the exact-text check (`verifyHash`)".
-- A term of `## Terms` links to its glossary entry at its first use on each page, with a 3 to 6 word gloss (`term-link`, warning). Titles, code, nav, footers and Change this do not count as a use.
-- The glossary holds aliases: Name in the code · Name in the UI · Also called. 4 new terms per page; a fifth means the page needs a prerequisite.
+- A term of `## Terms` links to its glossary entry at its first use on each page, with a 3 to 6 word gloss. The checker prints term candidates: add each real one to `## Terms`.
+- The glossary holds aliases: Name in the code · Name in the UI · Also called.
 
 ## Rule cards in words
 
-- Each line of a rule card and each table cell is a full fact: "Order total is above 100 EUR". Never "yes", "same", "see above". Keys read "Key: value"; French "Clé : valeur" (space before the colon).
+- Each line of a rule card and each table cell is a full fact: "Order total is above 100 EUR". Never "yes", "same", "see above". Keys read "Key: value"; French "Clé : valeur".
 - Why names the reason (law, client, decision ID). Source is `owner#section` or a code address.
-- Caps (`rule-cell`, error): If, Then, Otherwise 15 words each, Why 12 (French 18 and 14).
-- An exact value lives in one place. Elsewhere it appears with its ID: "BIL-R03: refund within 14 days". The gist may repeat across levels; exact conditions do not.
-
-## Word budgets
-
-The checker counts. Over budget is a warning: split by meaning or cut words; never hide core content in `<details>`.
-- Budgets: home 100 to 180, hub 120 to 220 (+ 30 per check question), tour 180 to 320, concept and component 140 to 260, mechanism 200 to 380, decision 150 to 290; entries: glossary 15 to 35, troubleshooting 30 to 55; review 10 to 30 per question; French × 1.2. The checker warns above the ceiling. Under the floor, check that the case and the Rule are there; never pad.
-- `answer-long` (error): In short has 35 words at most (French 42).
-- A page of under about 150 words and no visual merges into its parent or the glossary.
+- Under a fork that already says If / Then / Otherwise, the card keeps Why and Source; the branch carries the ID.
+- An exact value lives in one place. Elsewhere it appears with its ID: "BIL-R03: refund within 14 days".
 
 ## Addresses and links
 
 Where a human must tell an agent where to act, write the address as text in `<code>`:
-- page and section `bil-refunds.view.html#bil-r03`; owner and section `docs/billing.md#refunds`; code `hicharlie:src/billing/refund.ts#canRefund` (repo, path, symbol).
-
-- Between pages: a relative `href`, with `#anchor` for a section. Every address must resolve (error).
-- To an owner: `href="cr://owner.id"` or `data-cr-document="owner.id"`.
-- To code or the web: no link (an external link is an error). Name the source in text.
-- A link says its type and time: "How a change goes live (mechanism, 3 min)". Never "here", "read more" (warning). 3 links per paragraph at most (warning).
+- page and section `bil-refunds.view.html#bil-r03`; owner and section `docs/billing.md#refunds`; code `hicharlie:src/billing/refund.ts` `#canRefund` (path and symbol in two neighbouring `<code>`).
+- Between pages: a relative `href`, with `#anchor` for a section. To an owner: `href="cr://owner.id"`. To code or the web: no link; name the source in text.
+- A link says its type and time: "How a change goes live (mechanism, 3 min)". Never "here", "read more". One link per item ID on a page, outside Change this.
 
 ## Change this
 
-The keyed card that ends a concept, mechanism, component or decision page (copy it from `concept.view.html`). One row per key, each once; FR keys in brackets.
+The keyed card that ends a concept, mechanism, component or decision page. Copy it from the template: a `<details>` with the `h2` in its `summary`, open on component and mechanism pages only. Keys in the table below; each once, except Lives in.
 
 | Key (`data-key`) | Holds |
 |---|---|
-| Lives in (`lives-in`) [Se trouve dans] | `owner#section` and `path#symbol`, repo-relative |
-| Depends on (`depends-on`) [Dépend de] | IDs and pages, with a verb |
-| If you change it (`if-change`) [Si vous le changez] | The other uses and the tests, found by searching the symbol |
-| Ask your agent (`ask`) [Demandez à votre agent] | One request in `<code>`, in the grammar below |
-| Used by (`used-by`) [Utilisé par] | Generated by `--write-nav` |
+| `lives-in` | `owner#section` and `path` `#symbol`, repo-relative |
+| `depends-on` | IDs and pages, with a verb |
+| `if-change` | The other uses and the tests: `check-set.mjs --uses <symbol>` lists them |
+| `ask` | One request in `<code>`, in the grammar below |
+| `used-by` | Generated by `--write-nav` |
 
-- `change-row` (error): a row without a known key, or a key twice.
-- A notion page without Lives in and Ask your agent (error). `change-impact` (error): a mechanism, component or decision without If you change it.
-- `change-code` (error): a mechanism or component whose Lives in and Ask your agent name no code address while the set cites code.
-- `change-lives` (warning): Lives in has 2 addresses at most, then "+N".
-- `change-long` (warning): If you change it 20 words, Ask your agent 35 (French 24 and 42).
-
-Request grammar (the checker warns outside it). Every noun is a term or an address; the rule name lets an agent search when the ID is missing from the code:
+Request grammar. Every noun is a term or an address; the rule name lets an agent search when the ID is missing from the code:
 
 ```text
 In <owner>#<section> and <path>#<symbol>, change <ID> "<name>" from <A> to <B>. Keep <IDs>. Then update <page>#<id>. Check: <command>.
@@ -83,10 +85,9 @@ Dans <owner>#<section> et <path>#<symbol>, change <ID> « <nom> » de <A> à <B>
 ```
 
 The code address, the name, "Keep" and "Then update" are optional. Without an ID: "…, change <what>. … Check: <command>."
-
 ## When the owner and the code disagree
 
-Write what the code does now. Add a visible status block with both sources: `<ul class="set-status"><li><b>Doc says</b> … <code>docs/x.md#y</code></li><li><b>Code does</b> … <code>repo:path#symbol</code></li></ul>`. List it in the report. Never edit the owner silently.
+Write what the code does now, in a visible block: `<ul class="set-status"><li><b>Doc says</b> … <code>docs/x.md#y</code></li><li><b>Code does</b> … <code>repo:path#symbol</code></li></ul>`. List it in the report. Never edit the owner silently.
 
 ## Gestures, numbers, examples
 
@@ -99,7 +100,7 @@ Write what the code does now. Add a visible status block with both sources: `<ul
 
 - Do not write in a paragraph what a visual shows. The actor tag replaces the subject: `<span class="set-who">Agent</span> pushes`.
 - One Rule note after a visual replaces a paragraph of conclusion.
-- Labels: an actor node starts with a verb, 3 words at most; an arrow is a verb, 1 to 3 words; a fork branch is "If …", one chip, one sentence; a step heading is number, actor tag, verb of the track node; a table header is one or two words, with the unit; a link card title is the reader's question.
+- A fork branch is "If …", one chip, one sentence; a step heading is number, actor tag, verb of the track node; a table header is one or two words, with the unit; a link card title is the reader's question.
 
 ## Language and labels
 
@@ -109,10 +110,11 @@ One language per set, in `<html lang>`. Say what the system does, not how the co
 |---|---|---|
 | Frame | Home · Find · Glossary · Start path page 3 of 6 · Billing path page 3 of 6 | Accueil · Trouver · Glossaire · Parcours de départ page 3 sur 6 · Parcours Facturation page 3 sur 6 |
 | Fixed headings | In short · Check yourself · Remember · Change this · Sources of truth · Checked | En bref · Testez-vous · À retenir · Pour changer ceci · Sources de vérité · Vérifié le |
-| Home | Learn the project · Find and change · Areas · Project review | Apprendre le projet · Trouver et modifier · Zones · Révision du projet |
+| Home | Runs on · Data · Learn the project · Find and change · Areas · Not written yet · Project review | Tourne sur · Données · Apprendre le projet · Trouver et modifier · Zones · Pas encore écrit · Révision du projet |
 | Page blocks | Not here · What is easy to get wrong · You may think · In fact · Go deeper | Pas ici · Ce qu'on comprend souvent mal · On pourrait croire · En fait · Pour aller plus loin |
-| Hub | Start this area · After this area you can · Skip if you can answer · Common changes · Borders · Recent changes · Check this area | Commencer cette zone · Après cette zone, vous saurez · Passez si vous savez répondre · Changements fréquents · Frontières · Changements récents · Testez cette zone |
+| Hub | What the area holds · Common changes · Borders · Recent changes · Check this area · After this area you can | Ce que contient la zone · Changements fréquents · Frontières · Changements récents · Testez cette zone · Après cette zone, vous saurez |
+| Change this | Lives in · Depends on · If you change it · Ask your agent · Used by | Se trouve dans · Dépend de · Si vous le changez · Demandez à votre agent · Utilisé par |
 | Rule card | If · Then · Otherwise · Why · Source · Also called | Si · Alors · Sinon · Pourquoi · Source · Aussi appelé |
 | Pager | Previous · Up · Next · Back to the hub | Précédent · Remonter · Suivant · Retour à la zone |
-| Notes, status | Rule · Watch · Example · Not verified · ✓ Works · ○ Planned | Règle · Attention · Exemple · Non vérifié · ✓ Fonctionne · ○ Prévu |
+| Notes, status | Rule · Watch · Example · Not verified · Simplified · ✓ Works · ○ Planned | Règle · Attention · Exemple · Non vérifié · Simplifié · ✓ Fonctionne · ○ Prévu |
 | Legend | You · Agent · System · ✓ done · … waiting · ✕ stopped | Vous · Agent · Système · ✓ fait · … en attente · ✕ arrêté |

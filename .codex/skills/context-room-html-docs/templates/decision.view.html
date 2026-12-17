@@ -15,7 +15,7 @@ context_room:
 <main class="cr-page" data-page-type="decision" data-area="REL">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Decision</span> · 3 min · Releases path page 4 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b></a></li><li><a href="mechanism.view.html" title="Going live"><b>2</b></a></li><li><a href="component.view.html" title="Release gate"><b>3</b></a></li><li><span aria-current="page"><b>4</b><span>Approval</span></span></li></ol></nav>
+<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Decision</span> · 3 min · Releases path page 4 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b></a></li><li><a href="mechanism.view.html" title="Going live"><b>2</b></a></li><li><a href="component.view.html"><b>3</b><span>Release gate</span></a></li><li><span aria-current="page"><b>4</b><span>Approval</span></span></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1 id="rel-d01">REL-D01 Why only you approve a release</h1>
@@ -82,15 +82,16 @@ context_room:
     <ul><li>Agents prepare. You release.</li><li>Checks do not judge a price.</li><li>The cost is one gesture per release.</li></ul>
   </section>
   <section class="set-change">
-    <h2 id="change-this">Change this</h2>
+    <details><summary><h2 id="change-this">Change this</h2></summary>
     <ul class="cr-list">
-      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>decision.view.html#rel-d01</code>, <code>slipway:src/cli/commands.ts#COMMANDS</code></li>
+      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>decision.view.html#rel-d01</code>, <code>slipway:src/cli/commands.ts</code> <code>#COMMANDS</code></li>
       <li data-key="if-change"><span class="set-key">If you change it:</span> <a href="mechanism.view.html#rel-r01">REL-R01</a> and <a href="concept.view.html#rel-r02">REL-R02</a> rest on one approver. Tests: <code>test/cli.test.ts</code></li>
       <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In decision.view.html#rel-d01 and slipway:src/cli/commands.ts#COMMANDS, change REL-D01 from you only to you or a second reviewer. Keep REL-R01. Then update mechanism.view.html#how-a-change-ends. Check: slipway test cli.</code></li>
       <!-- nav used-by -->
 <li data-key="used-by"><span class="set-key">Used by:</span> <a href="tour.view.html">Tour</a>, <a href="concept.view.html">Two versions</a>, <a href="hub.view.html">REL Releases</a>, <a href="mechanism.view.html">Going live</a>, <a href="component.view.html">Release gate</a></li>
 <!-- /nav -->
     </ul>
+    </details>
   </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
@@ -101,7 +102,6 @@ context_room:
     <!-- nav pager -->
 <nav class="set-pager" aria-label="Page sequence">
 <a rel="prev" href="component.view.html"><small>Previous</small> The release gate</a>
-<a rel="up" href="hub.view.html"><small>Up</small> REL Releases</a>
 <a rel="next" href="hub.view.html#check-this-area"><small>Next</small> Check this area</a>
 </nav>
 <!-- /nav -->

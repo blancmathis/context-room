@@ -15,7 +15,7 @@ context_room:
 <main class="cr-page" data-page-type="mechanism" data-area="REL">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Mechanism</span> · 4 min · Releases path page 2 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b></a></li><li><span aria-current="page"><b>2</b><span>Going live</span></span></li><li><a href="component.view.html" title="Release gate"><b>3</b></a></li><li><a href="decision.view.html" title="Approval"><b>4</b></a></li></ol></nav>
+<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Mechanism</span> · 4 min · Releases path page 2 of 4</p><ol><li><a href="hub.view.html"><b>1</b><span>REL Releases</span></a></li><li><span aria-current="page"><b>2</b><span>Going live</span></span></li><li><a href="component.view.html"><b>3</b><span>Release gate</span></a></li><li><a href="decision.view.html" title="Approval"><b>4</b></a></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>How a change goes live</h1>
@@ -41,7 +41,7 @@ context_room:
       <li data-role="system"><h3 id="3-slipway-runs-two-checks"><b class="set-n">3</b> <span class="set-who">Slipway</span> runs two checks</h3>
         <p>Check 1: every page loads. Check 2: the order total equals items plus delivery.</p></li>
       <li data-role="you"><h3 id="4-you-approve"><b class="set-n">4</b> <span class="set-who">You</span> approve</h3>
-        <p>You press Approve on the preview page, for the build you saw: <a href="#rel-r01">REL-R01</a>.</p></li>
+        <p>You press Approve on the preview page, for the build you saw.</p></li>
       <li data-role="system"><h3 id="5-slipway-releases"><b class="set-n">5</b> <span class="set-who">Slipway</span> releases</h3>
         <p>It swaps the <a href="glossary.view.html#live-version">live version</a> for the approved build.</p><span class="set-val" data-new>visitors see 5 EUR</span></li>
     </ol>
@@ -66,7 +66,7 @@ context_room:
       <p data-key="then"><span class="set-key">Then:</span> <span class="set-state" data-state="ok">✓</span> Slipway releases that build.</p>
       <p data-key="otherwise"><span class="set-key">Otherwise:</span> <span class="set-state" data-state="waiting">…</span> The build waits. A new push needs a new approval.</p>
       <p data-key="why"><span class="set-key">Why:</span> You approve what you saw, not what comes later.</p>
-      <p data-key="source"><span class="set-key">Source:</span> <code>docs/approval-rule.md#one-approval-one-build</code>, <code>slipway:src/gate/release.ts#swapLive</code></p>
+      <p data-key="source"><span class="set-key">Source:</span> <code>docs/approval-rule.md#one-approval-one-build</code>, <code>slipway:src/gate/release.ts</code> <code>#swapLive</code></p>
     </article>
     <p class="set-note" data-kind="watch"><b>Watch</b> A second push replaces the waiting preview. Both checks run again.</p>
   </section>
@@ -91,9 +91,9 @@ context_room:
     <ul><li>One approval, one exact build.</li><li>A failed check stops the change before you.</li><li>Approve is the one button that changes what visitors see.</li></ul>
   </section>
   <section class="set-change">
-    <h2 id="change-this">Change this</h2>
+    <details open><summary><h2 id="change-this">Change this</h2></summary>
     <ul class="cr-list">
-      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>docs/approval-rule.md#one-approval-one-build</code>, <code>slipway:src/gate/release.ts#swapLive</code></li>
+      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>docs/approval-rule.md#one-approval-one-build</code>, <code>slipway:src/gate/release.ts</code> <code>#swapLive</code></li>
       <li data-key="depends-on"><span class="set-key">Depends on:</span> <a href="decision.view.html#rel-d01">REL-D01</a></li>
       <li data-key="if-change"><span class="set-key">If you change it:</span> Roll back and <code>slipway status</code> read the same approval. Tests: <code>test/gate.test.ts</code></li>
       <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In docs/approval-rule.md#one-approval-one-build and slipway:src/gate/release.ts#swapLive, change REL-R01 from one build to every build of one day. Then update mechanism.view.html#rel-r01. Check: slipway test approval.</code></li>
@@ -101,6 +101,7 @@ context_room:
 <li data-key="used-by"><span class="set-key">Used by:</span> <a href="tour.view.html">Tour</a>, <a href="concept.view.html">Two versions</a>, <a href="review.view.html">Project review</a>, <a href="glossary.view.html">Glossary</a>, <a href="hub.view.html">REL Releases</a>, <a href="component.view.html">Release gate</a>, <a href="decision.view.html">Approval</a></li>
 <!-- /nav -->
     </ul>
+    </details>
   </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>

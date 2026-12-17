@@ -2,26 +2,11 @@
 
 ## Gates
 
-G1 to G7 and G9 pass before `changes submit`. G8 runs once per new set and once per new area ([trials.md](trials.md)). The report lists every gate not run.
+The gate table is in SKILL.md. Details:
 
-| Gate | Pass when |
-|---|---|
-| G1. Checker | `check-set.mjs --write-nav` then `check-set.mjs` report 0 errors, and you read each warning. |
-| G2. Complete when static | With every `<details>` closed, scripts off and no hover, each page answers its question. |
-| G3. One truth | Every exact row sits in a page that declares `canonical_for`, or has a Source cell. Every other mention of a value names its ID. Illustrative values carry "Example:". |
-| G4. Facts | Each fact comes from an owner, the code or a test that you read. The rest carries "Not verified". |
-| G5. Agent reader | The agent reader test below passes. |
-| G6. Render | `render-set.mjs` made the images and you looked at them. In short shows on the first 480-px screen. Exit 2 means "not rendered": say so, never "passed". |
-| G7. Navigation | The checker is clean on paths, hubs, Find, IDs, addresses and the frame. Each page is 2 clicks from home at most. |
-| G8. Human round | The human trial of [trials.md](trials.md). |
-| G9. Fact audit | Every exact row (rules, transitions, fields, thresholds, case values) is checked against its Source, by another agent when subagents exist, else by the solo checklist. |
+**G6 Render.** Look at each image of a set of 15 pages or less; above, `--sample`. A `cut` line in the output is a code cut mid-word: shorten the address or split path and `#symbol` into two `<code>`. Exit 2 means "not rendered": say so, never "passed".
 
-**G9 in detail.** With subagents, a separate agent with code access audits. It reports per area: rows checked, wrong, not verifiable. Without subagents, run the solo checklist after writing:
-1. Re-read the source file:line of each rule card.
-2. For each closed word (only, never, all…), enumerate the cases from the code, or write "Simplified:".
-3. Trace the page's case through the code, from the entry point to the error or the success.
-
-Fix wrong rows. Give unverifiable rows "Not verified". The delivery lists the 10 riskiest rows (money, rights, deletion, rows with no test) for the human to spot-check. G4 stays the writer's own check.
+**G9 Fact audit.** Draw a sample: 5 IDs of the registry, 5 glossary entries, every value shown in a visual. A fresh agent with code access, who did not write the set, checks each against the code and writes `fact-audit.md` in the set folder: fact, source file:line, verdict (right, wrong, not verifiable). Alone: make the same list after a pause and mark it "solo". Never fill a verdict table without reading the source. For each closed word (only, never, all…), enumerate the cases from the code, or write "Simplified:". Fix wrong rows; give unverifiable rows "Not verified". The delivery lists the 10 riskiest rows (money, rights, deletion, rows with no test) for the human to spot-check.
 
 ## Page tests
 

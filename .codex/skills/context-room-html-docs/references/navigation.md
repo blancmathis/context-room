@@ -12,7 +12,7 @@ A reader can land on any page: from Find, a link, or an agent's answer. So every
 
 ```text
 Home › BIL Billing › Refund rule                  Find · Glossary   ← top line (generated)
-Concept · 4 min · Billing path page 3 of 6   1 2 [3 Refund rule] 4 5 6   ← guide line + compact stepper (generated)
+Concept · 4 min · Billing path page 3 of 6   1 [2 Invoices] [3 Refund rule] [4 Disputes] 5 6   ← guide line + compact stepper (generated)
 Refund rule                                                         ← h1
 When does a family get money back?                                  ← page question = Find key
 You · Agent · Slipway · ✓ live · … waiting · ✕ stopped              ← legend (generated, in the page's words)
@@ -20,9 +20,9 @@ In short · 2-3 content sections · Check yourself · Remember · Change this ·
 ```
 
 - You write content only. You place empty marker pairs, `<!-- nav NAME -->` then `<!-- /nav -->`; `--write-nav` fills them from `outline.md`. The templates carry them in place.
-- Regions: `frame` (every page, top of `main`), `legend` (right after `</header>`), `pager` (in `footer.set-foot`), `hub` (hub pages: cards of every page of the area), `areas` (home: cards of the written areas, then one `p.set-muted` "Not written yet: …"), `duration` (optional, inline: "3 pages, about 7 min" for the Start path), `coverage` (Project review only; error elsewhere), `find` (the Find page), `used-by` (inside Change this).
+- Regions: `frame` (every page, top of `main`), `legend` (right after `</header>`), `pager` (in `footer.set-foot`), `hub` (hub pages: cards of every page of the area), `areas` (home: cards of the written areas, then one pale `details.set-muted` "Not written yet (N)"), `duration` (optional, inline: "3 pages, about 7 min" for the Start path), `coverage` (Project review only; error elsewhere), `find` (the Find page), `used-by` (inside Change this).
 - `--write-nav` also writes the minutes of links: in `a.set-link` after `.set-type`, in `<small>… · N min` and in "(type, N min)".
-- Top line: Home › area code and name › current page when it is off the path; then Find · Glossary. Guide line: type · minutes · "<path> page k of N". The stepper: one number per page of the path, and the short name of the current page only. Off a path: type and minutes only.
+- Top line: Home › area code and name › current page when it is off the path; then Find · Glossary. Guide line: type · minutes · "<path> page k of N". The stepper: one number per page, and the short names of the current, previous and next pages; nothing depends on hover. Off a path: type and minutes only.
 - The Start path ends at `index.view.html#areas` when the home has an "Areas" heading, else at home. An area path ends at the hub's `#check-this-area` when it exists, else at the hub.
 - First screen: frame, title, question, In short, top of the first visual.
 
@@ -48,7 +48,7 @@ In short · 2-3 content sections · Check yourself · Remember · Change this ·
 
 **A request on other pages.** The same quiet box as "Ask your agent": `<p class="set-ask"><code>…</code></p>`. One click selects it; no Copy button.
 
-**The map.** The home map shows areas in groups, named with their glossary word and code, with one verb between groups and no arrows inside a group. Flows live on mechanism pages. Cards under the map lead to the hubs, in the same order. Keep the same roles, state words and actor order in the whole set.
+**The map.** The home map shows areas in groups, named with their glossary word and code, with one verb between groups, no arrows inside a group, and a code address on each node. Flows live on mechanism pages. Cards under the map lead to the hubs, in the same order. Keep the same roles, state words and actor order in the whole set.
 
 ## How links behave
 

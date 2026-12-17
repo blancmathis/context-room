@@ -17,12 +17,52 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { homedir } from "node:os";
 
-const USAGE = "Usage: check-set.mjs <folder> [--json] [--text <out-folder>] [--allow-placeholders] [--write-nav] [--repo <path>] [--against <git ref>] [--cites <ID>] [--stale <git ref|recorded>]";
+const USAGE = "Usage: check-set.mjs <folder> [--json] [--text <out-folder>] [--allow-placeholders] [--write-nav] [--repo <path>] [--commit <sha>] [--render <images folder>] [--against <git ref>] [--cites <ID>] [--uses <symbol>] [--stale <git ref|recorded>]  |  check-set.mjs --rules";
 const args = process.argv.slice(2);
-const VALUE_OPTS = ["--text", "--cites", "--stale", "--repo", "--against"];
+const VALUE_OPTS = ["--text", "--cites", "--stale", "--repo", "--against", "--commit", "--uses", "--render"];
+// --rules: every message code, its level and its fix. The references do not repeat these lines.
+const RULES = [
+  ["questions", "error", "outline.md has a ## Questions table (Question | Kind | Target); each row has a question and a kind: learn, find, change"],
+  ["question-target", "error", "each question targets page.view.html#id on a written page, or says Not covered"],
+  ["change-question", "warning", "a concept, mechanism, component or decision page that owns IDs has one question of kind change aimed at it"],
+  ["term-entry", "error", 'write a term as "- term, other form -> glossary-id"; the glossary has that entry'],
+  ["term-link", "warning", "the first use of a term of ## Terms links to its glossary entry (headings, code, summary, link cards, nav, footer and Change this do not count)"],
+  ["answer-long", "error", "In short has 35 words at most (French 42): keep the answer, move the detail into the page"],
+  ["answer-links", "warning", "In short has 3 links at most"],
+  ["rule-card", "error", 'a rule card has a heading "ID Name" and five keyed rows: If, Then, Otherwise, Why, Source. A card whose ID a fork branch links keeps only Why and Source'],
+  ["rule-mark", "error", "Then and Otherwise carry a state mark (span.set-state)"],
+  ["rule-cell", "error", "If, Then, Otherwise 15 words each, Why 12 (French 18 and 14): cut words or split the rule"],
+  ["rule-no-card", "error", "an owned R ID has its heading inside article.set-rule"],
+  ["rule-table", "error", "a table with an If column is a rule: use a rule card"],
+  ["rule-cap", "error", "own IDs per page: concept 2 R, mechanism 3 R, component 3 R, decision 1 D and no R: split by meaning"],
+  ["fork-id", "warning", "a fork on a page with rule IDs ends the branch that a rule details with the ID as a link"],
+  ["fork-branches", "warning", "a fork has 3 branches at most: more cases need a branching-decision (references/diagram.md)"],
+  ["closed-word", "warning", 'only, never, always, all, the two, none (seul, jamais, toujours, tous, les deux, aucun) in a rule card or a Rule note, code left out: enumerate the cases, or start with "Simplified:"'],
+  ["unstyled-role / unstyled-state", "error", "use the data-role and data-state values set.css styles: you (person), agent, system; ok, waiting, stopped"],
+  ["legend-authored", "warning", "never write a legend: --write-nav writes it in <!-- nav legend -->"],
+  ["table-shape", "warning", "a table compares 3 items or more on 2 to 4 columns, each cell starting with its key"],
+  ["steer-missing", "warning", 'a mechanism has a Steer or Impact question (<details data-check="steer">)'],
+  ["change-row", "error", "each row of Change this has a known key (lives-in, depends-on, used-by, if-change, ask) once; Lives in once per rule ID"],
+  ["change-impact", "error", "a mechanism, component or decision has If you change it"],
+  ["change-code", "error", "Lives in or Ask your agent names a code address (repo:path#symbol) on a mechanism or component when the set cites code, and on a concept or decision whose rule card has a code Source"],
+  ["change-lives", "warning", "Lives in gives 2 addresses at most, then +N"],
+  ["change-lives-id", "error", "a page with 2 rule IDs or more has one Lives in row per ID, the ID first"],
+  ["change-long", "warning", "If you change it 20 words, Ask your agent 35 (French 24 and 42)"],
+  ["change-test", "error", "(--repo) a test cited in Change this contains a symbol of Lives in: copy the files that --uses <symbol> lists"],
+  ["ask-id", "error", "(--repo) the ID that Ask your agent changes has its heading on this page"],
+  ["unknown-owner", "error", '(--repo) each owner ID has a document with "id: <ID>"'],
+  ["repo-ids / repo-symbols", "warning", "(--repo) an ID or a symbol has no exact occurrence in the repo: a rename hides it"],
+  ["checked-sha", "error", '"Checked <date> at <sha>" names the subject\'s commit: --commit <sha> for a copy, never the sha of the enclosing repository'],
+  ["coverage-place", "error", "the coverage region lives on the Project review only"],
+  ["map-source", "warning", "each node of the home map names the code address where that part lives"],
+  ["hub-first-visual", "warning", "a hub opens with a structure map of the area (set-facts), not a flow or steps"],
+  ["link-twice", "warning", "a page links each item ID (#bil-r03) once, outside Change this"],
+  ["render-missing", "warning", "(--render) each page has its images in render.json: a set of 15 pages or less renders whole"],
+];
+if (args.includes("--rules")) { for (const [c, l, t] of RULES) console.log(c.padEnd(32) + l.padEnd(9) + t); console.log("\nOther messages say their fix in full. Exit 1 = errors, 2 = usage or setup."); process.exit(0); }
 const flag = (n) => args.includes(n);
 const opt = (n) => { const i = args.indexOf(n); if (i < 0) return null; const v = args[i + 1]; if (!v || v.startsWith("--")) { console.error(n + " needs a value\n" + USAGE); process.exit(2); } return v; };
-const textOut = opt("--text"), CITES = opt("--cites"), STALE = opt("--stale"), REPO = opt("--repo"), AGAINST = opt("--against");
+const textOut = opt("--text"), CITES = opt("--cites"), STALE = opt("--stale"), REPO = opt("--repo"), AGAINST = opt("--against"), COMMIT = opt("--commit"), USES = opt("--uses"), RENDER = opt("--render");
 const folder = args.find((a, i) => !a.startsWith("--") && !VALUE_OPTS.includes(args[i - 1]));
 if (!folder || !existsSync(folder)) { console.error(USAGE); process.exit(2); }
 if (REPO && !existsSync(REPO)) { console.error("--repo: no such folder: " + REPO); process.exit(2); }
@@ -50,7 +90,7 @@ const LABELS = {
     ruleKeys: { if: "If", then: "Then", otherwise: "Otherwise", why: "Why", source: "Source" },
     changeKeys: { "lives-in": "Lives in", "depends-on": "Depends on", "used-by": "Used by", "if-change": "If you change it", ask: "Ask your agent" },
     roleNames: { you: "You", agent: "Agent", system: "System" }, stateNames: { ok: "✓ done", waiting: "… waiting", stopped: "✕ stopped" },
-    notWritten: "Not written yet", uncovered: "Questions not covered", duration: (n, m) => n + (n === 1 ? " page" : " pages") + ", about " + m + " min",
+    notWritten: "Not written yet", uncovered: "Questions not covered", duration: (n, m) => n + (n === 1 ? " page" : " pages") + ", about " + m + " min", filterArea: "Area", filterKind: "Show",
   },
   fr: {
     home: "Accueil", inShort: "En bref", check: "Testez-vous", remember: "À retenir", sources: "Sources de vérité",
@@ -66,7 +106,7 @@ const LABELS = {
     ruleKeys: { if: "Si", then: "Alors", otherwise: "Sinon", why: "Pourquoi", source: "Source" },
     changeKeys: { "lives-in": "Se trouve dans", "depends-on": "Dépend de", "used-by": "Utilisé par", "if-change": "Si vous le changez", ask: "Demandez à votre agent" },
     roleNames: { you: "Vous", agent: "Agent", system: "Système" }, stateNames: { ok: "✓ fait", waiting: "… en attente", stopped: "✕ arrêté" },
-    notWritten: "Pas encore écrit", uncovered: "Questions non couvertes", duration: (n, m) => n + (n === 1 ? " page" : " pages") + ", environ " + m + " min",
+    notWritten: "Pas encore écrit", uncovered: "Questions non couvertes", duration: (n, m) => n + (n === 1 ? " page" : " pages") + ", environ " + m + " min", filterArea: "Zone", filterKind: "Afficher",
   },
 };
 // block -> types where it is required
@@ -84,6 +124,10 @@ const BANNED_LINKS = ["here", "click here", "read more", "ici"];
 // The values a page may use are the ones its stylesheet styles ([data-role=X], [data-state=X]); these lists are the
 // fallback when no stylesheet is found.
 const ROLES = ["you", "person", "agent", "system"], STATES = ["ok", "waiting", "stopped"];
+// a mark names a state, never a kind: the legend keeps the author's word only when it starts with a state word
+const STATE_WORDS = { ok: /^(done|live|in effect|ok|works?|accept|activ|appl|allow|approv|kept|merged|paid|publish|refund|releas|sent|shown|fait|en ligne|en vigueur|actif|autoris|gard|fonctionne|pay|publi|rembours|envoy|affich|valid)/i,
+  waiting: /^(waiting|pending|queued|to review|in review|draft|not decided|later|en attente|à relire|en file|brouillon|non décid|plus tard)/i,
+  stopped: /^(stopped|reject|refus|block|fail|sent back|denied|not found|error|arrêt|rejet|bloqu|échou|renvoy|erreur|introuvable)/i };
 // caps (French x1.2): words per rule cell, In short, Change this rows; own IDs per page type
 const CAP = { cell: 15, why: 12, answer: 35, impact: 20, ask: 35 };
 const capOf = (k, lang) => Math.round(CAP[k] * (lang === "fr" ? 1.2 : 1));
@@ -367,7 +411,13 @@ function loadPages() {
   return out;
 }
 let pages = loadPages();
-const setErrors = [], setWarn = [];
+const setErrors = [], setWarn = [], notes = [];
+// --repo reads git (tracked and untracked files) only when the folder is the top of its own repository; else plain files
+function repoReader(root) {
+  const top = (gitTry(root, ["rev-parse", "--show-toplevel"]) || "").trim();
+  const isGit = !!top && realpathSync(top) === root;
+  return { isGit, mode: isGit ? "git mode (its own repository)" : "file mode (no .git of its own, or an ignored folder)" };
+}
 
 // ---- the outline model (v3)
 let O = null;
@@ -415,7 +465,9 @@ function genFrame(p, r) {
   if (crumbs.length || tools.length) out.push('<nav class="set-crumb" aria-label="' + esc(L.crumb) + '">' + crumbs.join(" › ") + (tools.length ? (crumbs.length ? " " : "") + '<span class="set-tools">' + tools.join(" · ") + "</span>" : "") + "</nav>");
   const k = pr ? pr.indexOf(r) + 1 : 0;
   let nav = '<nav class="set-path" aria-label="' + esc(pr ? pathName(r, L) : L.types[r.type]) + '"><p class="set-guide"><span class="set-type">' + esc(L.types[r.type]) + "</span> · " + p.min + " min" + (pr ? " · " + esc(pathName(r, L)) + " " + L.pageOf(k, pr.length) : "") + "</p>";
-  if (pr) nav += "<ol>" + pr.map((x, i) => x === r ? '<li><span aria-current="page"><b>' + (i + 1) + "</b><span>" + esc(labelOf(x)) + "</span></span></li>" : '<li><a href="' + x.file + '" title="' + esc(labelOf(x)) + '"><b>' + (i + 1) + "</b></a></li>").join("") + "</ol>";
+  // the current page, the one before and the one after show their names; nothing depends on hover
+  const name = (x) => "<span>" + esc(labelOf(x)) + "</span>";
+  if (pr) nav += "<ol>" + pr.map((x, i) => x === r ? '<li><span aria-current="page"><b>' + (i + 1) + "</b>" + name(x) + "</span></li>" : Math.abs(i + 1 - k) === 1 ? '<li><a href="' + x.file + '"><b>' + (i + 1) + "</b>" + name(x) + "</a></li>" : '<li><a href="' + x.file + '" title="' + esc(labelOf(x)) + '"><b>' + (i + 1) + "</b></a></li>").join("") + "</ol>";
   out.push(nav + "</nav>");
   return out.join("\n");
 }
@@ -435,15 +487,18 @@ function pagerPlan(r, L) {
     const i = group.indexOf(r); prev = group[i - 1] || null; next = group[i + 1] || null;
     if (!next && up) end = { href: up.file, label: up.type === "hub" ? L.backToHub : L.backHome };
   }
-  if (prev && up && prev.file === up.file) prev = null;
-  return { prev, up, next, end };
+  // Up and Next to the same page: one link only (Next); Previous to the page Up or Next goes to is left out
+  const nextFile = next ? next.file : end ? end.href.split("#")[0] : null;
+  const once = !!(up && nextFile === up.file);
+  if (prev && ((up && prev.file === up.file) || prev.file === nextFile)) prev = null;
+  return { prev, up: once ? null : up, next, end };
 }
 function genPager(p, r) {
   const L = p.L, { prev, up, next, end } = pagerPlan(r, L);
   const a = (rel, href, small, label) => '<a rel="' + rel + '" href="' + href + '"><small>' + esc(small) + "</small> " + esc(label) + "</a>";
   const out = ['<nav class="set-pager" aria-label="' + esc(L.pager) + '">'];
   if (prev) out.push(a("prev", prev.file, L.prev, pages.get(prev.file).title));
-  if (up && !(!next && !r.path && end && end.href === up.file)) out.push(a("up", up.file, L.up, up.type === "hub" ? up.code + " " + up.area : L.home)); // Up = Next: one link only
+  if (up) out.push(a("up", up.file, L.up, up.type === "hub" ? up.code + " " + up.area : L.home));
   if (next) out.push(a("next", next.file, L.next + " · " + L.types[next.type] + " · " + pages.get(next.file).min + " min", pages.get(next.file).title));
   else if (end) out.push(a("next", end.href, L.next, end.label));
   out.push("</nav>");
@@ -459,7 +514,7 @@ function genHub(p, r) {
 function genAreas(p) {
   const items = O.areas.filter((a) => O.W(a.hub)), todo = O.areas.filter((a) => !O.W(a.hub)), out = [];
   if (items.length) out.push('<div class="set-links">\n' + items.map((a) => card(a.hub, p.L, "", ' data-area="' + a.code + '"')).join("\n") + "\n</div>");
-  if (todo.length) out.push('<p class="set-muted">' + key(p.L, p.L.notWritten) + " " + todo.map((a) => esc(a.code + " " + a.area)).join(", ") + "</p>");
+  if (todo.length) out.push('<details class="set-muted"><summary>' + esc(p.L.notWritten) + " (" + todo.length + ")</summary><p>" + todo.map((a) => esc(a.code + " " + a.area)).join(", ") + "</p></details>");
   return out.join("\n");
 }
 // the one-line legend of the roles and states written by hand on the page
@@ -473,15 +528,15 @@ function genLegend(p) {
     if (r && !roles.has(roleOf(n))) roles.set(roleOf(n), null);
     if (s && !states.has(s)) states.set(s, null);
     if (hasClass(n, "set-who") && roleOf(n) && !roles.get(roleOf(n))) roles.set(roleOf(n), word(n));
-    if (hasClass(n, "set-state") && s && !states.get(s)) states.set(s, word(n));
+    if (hasClass(n, "set-state") && s && !states.get(s)) { const w = word(n); states.set(s, w && STATE_WORDS[s] && STATE_WORDS[s].test(w.replace(/^[^\p{L}]+/u, "")) ? w : null); }
   }
   const rs = ["you", "agent", "system"].filter((x) => roles.has(x)).map((x) => '<span class="set-chip" data-role="' + x + '">' + esc(roles.get(x) || L.roleNames[x]) + "</span>");
   const ss = STATES.filter((x) => states.has(x)).map((x) => '<span class="set-state" data-state="' + x + '">' + esc(states.get(x) || L.stateNames[x]) + "</span>");
   return rs.length || ss.length ? '<p class="set-legend">' + [rs.join(" "), ss.join(" ")].filter(Boolean).join(" · ") + "</p>" : "";
 }
-// the Start path after the home page: pages and minutes
+// the Start path, home included: the same count as "page k of N" in the frame
 function genDuration(p) {
-  const st = (O.paths.get("Start") || []).filter(O.W).filter((r) => r.file !== "index.view.html");
+  const st = (O.paths.get("Start") || []).filter(O.W);
   return st.length ? '<span class="set-time">' + esc(p.L.duration(st.length, st.reduce((s, r) => s + pages.get(r.file).min, 0))) + "</span>" : "";
 }
 function genCoverage(p) {
@@ -494,6 +549,10 @@ function genCoverage(p) {
   });
   let out = '<ul class="set-coverage">\n' + li.join("\n") + "\n</ul>";
   if (O.notCovered.length) out += "\n<p>" + key(L, L.notCovered) + " " + O.notCovered.map(esc).join("; ") + "</p>";
+  // core flows and questions whose page is planned but not written
+  const todo = O.rows.filter((x) => !O.W(x) && ["tour", "mechanism"].includes(x.type)).map((x) => x.question);
+  for (const q of O.questions) { const m = q.target.match(/^([\w.-]+\.view\.html)/); if (m && O.rowOf.has(m[1]) && !pages.has(m[1]) && !todo.includes(q.question)) todo.push(q.question); }
+  if (todo.length) out += "\n<p>" + key(L, L.notWritten) + '</p>\n<ul class="set-uncovered">\n' + todo.map((t) => "<li>" + esc(t) + "</li>").join("\n") + "\n</ul>";
   if (O.uncovered.length) out += "\n<p>" + key(L, L.uncovered) + '</p>\n<ul class="set-uncovered">\n' + O.uncovered.map((q) => "<li>" + esc(q.question) + " <small>" + esc(Q_KINDS[q.kind] || q.kind) + "</small></li>").join("\n") + "\n</ul>";
   return out;
 }
@@ -523,10 +582,10 @@ function genFind(p, r) {
   if (r.type !== "find") return "";
   const L = p.L;
   const groups = [{ code: "", label: L.wholeProject, rows: O.rows.filter((x) => !x.code) }].concat(O.areas.map((a) => ({ code: a.code, label: a.code + " " + a.area, rows: a.rows })));
-  const kinds = ["question", "section", "id", "term", "symptom"];
+  const kinds = ["question", "section", "id", "term", "symptom"], written = O.areas.filter((a) => a.rows.some((x) => O.W(x) && x.type !== "find"));
   const out = ["<section data-cr-list>", '<input type="search" data-cr-search aria-label="' + esc(L.find) + '" placeholder="' + esc(L.search) + '">',
-    (O.areas.length ? '<p class="set-filters">' + O.areas.map((a) => '<button data-cr-filter="' + a.code.toLowerCase() + '">' + a.code + "</button>").join(" ") + "</p>\n" : "") +
-    '<p class="set-filters">' + kinds.map((k) => '<button data-cr-filter="' + k + '">' + esc(L.kinds[k]) + "</button>").join(" ") + "</p>"];
+    (written.length ? '<p class="set-filters">' + key(L, L.filterArea) + " " + written.map((a) => '<button data-cr-filter="' + a.code.toLowerCase() + '">' + a.code + "</button>").join(" ") + "</p>\n" : "") +
+    '<p class="set-filters">' + key(L, L.filterKind) + " " + kinds.map((k) => '<button data-cr-filter="' + k + '">' + esc(L.kinds[k]) + "</button>").join(" ") + "</p>"];
   for (const g of groups) {
     const rows = g.rows.filter((x) => O.W(x) && x.type !== "find");
     if (!rows.length) continue;
@@ -610,8 +669,31 @@ const codeAddr = (t) => {
   if (!m[1] && (!(m[3] || m[2].includes("/")) || /\.(md|html?)$/i.test(m[2]))) return null;
   return { text: t, repo: m[1] || null, path: m[2], symbol: m[3] || null };
 };
-const codeAddrsIn = (node) => all(node, (n) => n.tag === "code" && !n.gen).map((c) => codeAddr(norm(textOf(c)))).filter(Boolean);
+// a path and its #symbol may sit in two neighbouring <code> (nothing but spaces between): read them as one address
+const codeAddrsIn = (node) => {
+  const cs = all(node, (n) => n.tag === "code" && !n.gen), out = [];
+  for (let i = 0; i < cs.length; i++) {
+    let t = norm(textOf(cs[i]));
+    const nx = cs[i + 1], sib = cs[i].parent ? cs[i].parent.children : [];
+    if (nx && nx.parent === cs[i].parent && !t.includes("#") && norm(textOf(nx)).startsWith("#") && sib.slice(sib.indexOf(cs[i]) + 1, sib.indexOf(nx)).every((x) => x.text !== undefined && !decode(x.text).trim())) { t += norm(textOf(nx)); i++; }
+    const c = codeAddr(t);
+    if (c) out.push(c);
+  }
+  return out;
+};
+const TEST_FILE = (f) => /(^|[\/._-])(tests?|spec|__tests__)([\/._-])/.test(f);
 const codeAddrs = (p) => codeAddrsIn(p.root);
+// ---- --uses <symbol>: the source and test files that contain the symbol (pages and node_modules left out)
+if (USES) {
+  const root = realpathSync(resolve(REPO || (gitTry(dir, ["rev-parse", "--show-toplevel"]) || dir).trim())), rr = repoReader(root);
+  let out = "";
+  try { out = rr.isGit ? git(root, ["grep", "--untracked", "-l", "-w", "-F", "-e", USES, "--", ".", ":(exclude,glob)**/*.view.html", ":(exclude,glob)**/node_modules/**"]) : execFileSync("grep", ["-r", "-l", "-w", "-F", "--exclude=*.view.html", "--exclude-dir=node_modules", "--exclude-dir=.git", "-e", USES, root], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }); } catch (x) { out = x.stdout ? String(x.stdout) : ""; }
+  const files = [...new Set(out.split("\n").filter(Boolean).map((f) => (rr.isGit ? f : relative(root, f)).split(sep).join("/")))].sort();
+  for (const f of files.filter((f) => !TEST_FILE(f))) console.log("source  " + f);
+  for (const f of files.filter(TEST_FILE)) console.log("test    " + f);
+  console.log((files.length ? "" : "no file contains " + USES + "\n") + "note    read " + root + " in " + rr.mode);
+  process.exit(0);
+}
 if (CITES) {
   if (!ID_RE.test(CITES)) { console.error("--cites needs an ID like BIL-R03 (" + ID_RE.source + ")"); process.exit(2); }
   const re = new RegExp("\\b" + CITES + "\\b"), hits = [];
@@ -697,7 +779,7 @@ const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // the first use of a term in the reading text: not in a heading, code, nav, footer, Change this, a key or the page question
 function firstUse(p, re) {
   let found = null;
-  const skip = (n) => /^h[1-6]$/.test(n.tag) || ["nav", "footer", "code", "pre", "kbd", "script", "style"].includes(n.tag) || hasClass(n, "set-change") || hasClass(n, "set-key") || n === p.questionEl;
+  const skip = (n) => /^h[1-6]$/.test(n.tag) || ["nav", "footer", "code", "pre", "kbd", "script", "style", "summary"].includes(n.tag) || (n.tag === "a" && hasClass(n, "set-link")) || hasClass(n, "set-change") || hasClass(n, "set-key") || n === p.questionEl;
   const go = (n, a) => {
     if (found || n.gen) return;
     if (n.text !== undefined) { const m = decode(n.text).match(re); if (m) found = { a, match: m[0] }; return; }
@@ -724,7 +806,7 @@ function frameWords(p) {
     if (done) return;
     if (x.text !== undefined) { n += (decode(x.text).match(/\S*\p{L}\S*/gu) || []).length; return; }
     if (x.tag === "h2") { done = true; return; }
-    if (x === p.h1 || x === p.questionEl || RAW.has(x.tag) || hasClass(x, "set-legend")) return;
+    if (x === p.h1 || x === p.questionEl || RAW.has(x.tag) || hasClass(x, "set-legend") || (x.tag === "ol" && x.parent && hasClass(x.parent, "set-path"))) return;
     x.children.forEach(go);
   };
   go(p.main);
@@ -772,22 +854,36 @@ function checkV3(p, row, type, h2) {
   p.frameWords = frameWords(p);
   if (row.type !== "find" && p.frameWords > 15) err(p, "frame has " + p.frameWords + " words before the first h2 (limit 15, h1 and page question not counted): shorten the short name, the area name or the kicker");
   // Change this: keyed rows (5 at most, each key once), required rows per type, a code address when the set cites code
-  const chH = h2(L.changeThis), chSec = chH ? chH.parent : null, seen = new Map();
+  // the section may fold its h2 into a <details> summary: the section is the .set-change around it
+  const chH = h2(L.changeThis), chSec = chH ? ancestor(chH, (n) => hasClass(n, "set-change")) || chH.parent : null, seen = new Map(), livesRows = [];
+  const rIds = row.ids.filter((x) => x[4] === "R");
   if (chSec) {
     for (const li of all(chSec, (n) => n.tag === "li")) {
       const k = keyOf(li, L.changeKeys);
       if (!CHANGE_KEYS.includes(k)) { err(p, 'change-row: a row of "' + L.changeThis + '" has no known key (' + (k ? k.replace(/^\?/, "") : norm(textOf(li)).slice(0, 30)) + "): use data-key lives-in, depends-on, used-by, if-change or ask"); continue; }
-      if (seen.has(k)) err(p, 'change-row: "' + L.changeKeys[k] + '" occurs twice in "' + L.changeThis + '"');
-      seen.set(k, li);
+      if (k === "lives-in") livesRows.push(li);
+      if (seen.has(k) && !(k === "lives-in" && rIds.length > 1)) err(p, 'change-row: "' + L.changeKeys[k] + '" occurs twice in "' + L.changeThis + '"');
+      if (!seen.has(k)) seen.set(k, li);
     }
     for (const [k, cap] of [["if-change", "impact"], ["ask", "ask"]]) { const li = seen.get(k); if (li && rowWords(li) > capOf(cap, p.lang)) warn(p, 'change-long: "' + L.changeKeys[k] + '" has ' + rowWords(li) + " words (limit " + capOf(cap, p.lang) + ")"); }
-    const lives = seen.get("lives-in"), n = lives ? all(lives, (x) => x.tag === "code").length : 0;
-    if (n > 2) warn(p, 'change-lives: "' + L.changeKeys["lives-in"] + '" gives ' + n + ' addresses: keep 2, then write "+' + (n - 2) + '"');
+    for (const lives of livesRows) {
+      const n = all(lives, (x) => x.tag === "code" && !norm(textOf(x)).startsWith("#")).length;
+      if (n > 2) warn(p, 'change-lives: "' + L.changeKeys["lives-in"] + '" gives ' + n + ' addresses: keep 2, then write "+' + (n - 2) + '"');
+    }
+    // several rules on the page: one Lives in row per rule ID, so an agent edits the right place
+    if (rIds.length > 1) { const miss = rIds.filter((id) => !livesRows.some((li) => authoredText(li).includes(id))); if (miss.length) err(p, 'change-lives-id: the page owns ' + rIds.length + ' rules: write one "' + L.changeKeys["lives-in"] + '" row per rule ID (missing: ' + miss.join(", ") + ")"); }
+    // kept for --repo: the symbols of Lives in, the test files of If you change it, the IDs of Ask
+    p.livesSyms = livesRows.flatMap((li) => codeAddrsIn(li)).map((c) => c.symbol).filter(Boolean);
+    const ic = seen.get("if-change");
+    p.testCites = ic ? [...new Set(codeAddrsIn(ic).map((c) => c.path).concat(decode(authoredText(ic)).split(/\s+/).map((t) => t.replace(/^[("'«]+/, "").replace(/[.,;:)"'»]+$/, "").replace(/^[\w.-]+:(?=[\w.-]*\/)/, "").split("#")[0])).filter((f) => /\.[a-z]{1,4}$/i.test(f) && TEST_FILE(f)))] : [];
+    const ak = seen.get("ask");
+    p.askIds = ak ? [...new Set(decode(authoredText(ak)).match(ID_ANY) || [])] : [];
   }
   if (NOTION.includes(type)) {
     if (!seen.has("lives-in") || !seen.has("ask")) err(p, 'notion page without "' + L.changeThis + '" (' + L.livesIn + ", " + L.askAgent + ")");
     if (type !== "concept" && !seen.has("if-change")) err(p, "change-impact: " + type + ' page without "' + L.changeKeys["if-change"] + '" in "' + L.changeThis + '": name the other uses of the symbol and the tests');
-    if ((type === "mechanism" || type === "component") && setHasCode && !["lives-in", "ask"].some((k) => { const li = seen.get(k); return li && (codeAddrsIn(li).length || codeInText(authoredText(li))); }))
+    const cardCode = all(root, (n) => hasClass(n, "set-rule") && !n.gen).some((card) => card.children.filter(isEl).some((el) => keyOf(el, L.ruleKeys) === "source" && codeAddrsIn(el).length));
+    if ((((type === "mechanism" || type === "component") && setHasCode) || ((type === "concept" || type === "decision") && cardCode)) && !["lives-in", "ask"].some((k) => { const li = seen.get(k); return li && (codeAddrsIn(li).length || codeInText(authoredText(li))); }))
       err(p, 'change-code: "' + L.changeThis + '" names no code address (repo:path#symbol) while the set cites code');
   }
   for (const el of all(root, (n) => (n.tag === "li" || n.tag === "p") && !n.gen && norm(textOf(n)).startsWith(L.askAgent))) {
@@ -824,6 +920,12 @@ function checkV3(p, row, type, h2) {
     const ck = h2(L.check);
     if (!(ck && all(ck.parent, (n) => n.tag === "details" && /^(steer|impact)$/i.test(n.attrs["data-check"] || "")).length)) warn(p, 'steer-missing: "' + L.check + '" has no Steer or Impact question (<details data-check="steer"> or data-check="impact")');
   }
+  for (const br of all(root, (n) => hasClass(n, "set-branches") && !n.gen)) { const n = br.children.filter(isEl).length; if (n > 3) warn(p, "fork-branches: a fork with " + n + " branches (limit 3): draw a branching-decision (references/diagram.md)"); }
+  const v0 = p.visualsList[0];
+  if (row.type === "hub" && v0 && ["set-flow", "set-steps", "set-track"].some((k) => hasClass(v0, k))) warn(p, "hub-first-visual: the first visual of a hub is a " + classes(v0).find((k) => /^set-(flow|steps|track)$/.test(k)) + ": open with a structure map (set-facts or a diagram of the parts)");
+  if (row.type === "home" && setHasCode && v0) { const bare = all(v0, (n) => hasClass(n, "set-node")).filter((n) => !codeAddrsIn(n).length).map((n) => norm(textOf(all(n, (x) => x.tag === "strong")[0] || n)).slice(0, 30)); if (bare.length) warn(p, "map-source: " + bare.length + " node(s) of the home map have no code address (" + bare.slice(0, 3).join(", ") + '): add <code>repo:path</code> to each node'); }
+  { const seenHref = new Map(); for (const a of all(p.main || root, (n) => n.tag === "a" && !n.gen && n.attrs.href)) { const h = a.attrs.href.trim(); if (!/#[a-z]{2,6}-[a-z]{0,2}\d{2,}$/i.test(h) || ancestor(a, (x) => hasClass(x, "set-change"))) continue; seenHref.set(h, (seenHref.get(h) || 0) + 1); }
+    const twice = [...seenHref].filter(([, n]) => n > 1).map(([h]) => h); if (twice.length) warn(p, "link-twice: " + twice.slice(0, 3).join(", ") + " linked more than once: link each target once"); }
   // terms of outline.md: the first use on a page links to its glossary entry
   if (O.terms.length && !["glossary", "find"].includes(row.type)) {
     const gl = O.rows.find((x) => x.type === "glossary");
@@ -1061,15 +1163,19 @@ for (const p of pages.values()) {
   // In short: 35 words at most (42 in French)
   for (const a of all(root, (n) => hasClass(n, "set-answer") && !n.gen)) {
     const w = wordCount(a.children.filter((c) => !(isEl(c) && /^h[1-6]$/.test(c.tag))).map(textOf).join(" "));
+    const nl = all(a, (n) => n.tag === "a").length;
+    if (nl > 3) warn(p, 'answer-links: "' + L.inShort + '" has ' + nl + " links (limit 3)");
     if (w > capOf("answer", lang)) err(p, 'answer-long: "' + L.inShort + '" has ' + w + " words (limit " + capOf("answer", lang) + "): keep the answer, move the detail into the page");
   }
   // rule cards: a heading "ID Name", five keyed rows, a state mark on Then and Otherwise, words per cell
+  // a fork branch that links a rule's ID already says If / Then / Otherwise: that card keeps Why and Source
+  const forkIds = new Set(all(root, (n) => hasClass(n, "set-fork") && !n.gen).flatMap((fk) => all(fk, (n) => n.tag === "a")).map((a) => safeDecode((a.attrs.href || "").split("#")[1] || "").toUpperCase()).filter(Boolean));
   for (const card of all(root, (n) => hasClass(n, "set-rule") && !n.gen)) {
     const head = all(card, (n) => /^h[3-4]$/.test(n.tag) && ID_HEAD(n))[0], name = head ? ID_HEAD(head) : "a rule card";
     if (!head) err(p, 'rule-card: a rule card has no heading "ID Name" (h3 or h4)');
     const rows = new Map();
     for (const el of card.children.filter(isEl)) { const k = keyOf(el, L.ruleKeys); if (RULE_KEYS.includes(k) && !rows.has(k)) rows.set(k, el); }
-    const miss = RULE_KEYS.filter((k) => !rows.has(k));
+    const miss = (forkIds.has(name) ? ["why", "source"] : RULE_KEYS).filter((k) => !rows.has(k));
     if (miss.length) err(p, "rule-card: " + name + " has no " + miss.map((k) => L.ruleKeys[k]).join(", ") + ' row (<p data-key="' + miss[0] + '">)');
     for (const k of ["then", "otherwise"]) if (rows.has(k) && !all(rows.get(k), (n) => hasClass(n, "set-state") && n.attrs["data-state"]).length) err(p, "rule-mark: " + name + " " + L.ruleKeys[k] + ' has no state mark (<span class="set-state" data-state="…">)');
     for (const k of ["if", "then", "otherwise", "why"]) {
@@ -1080,7 +1186,8 @@ for (const p of pages.values()) {
   }
   // closed words in a rule card or a Rule note: enumerate from the code, or say "Simplified:"
   for (const n of all(root, (x) => !x.gen && (hasClass(x, "set-rule") || (hasClass(x, "set-note") && x.attrs["data-kind"] === "rule")))) {
-    const t = decode(textOf(n).replace(/\s+/g, " ")), m = t.match(CLOSED[lang] || CLOSED.en);
+    const noCode = (x) => x.text !== undefined ? x.text : x.tag === "code" ? " " : x.children.map(noCode).join("");
+    const t = decode(noCode(n).replace(/\s+/g, " ")), m = t.match(CLOSED[lang] || CLOSED.en);
     if (m && !SIMPLIFIED.test(t)) { const h = hasClass(n, "set-rule") && all(n, (x) => /^h[3-4]$/.test(x.tag))[0]; warn(p, 'closed-word: "' + m[1] + '" in ' + (h ? "rule card " + (ID_HEAD(h) || norm(textOf(h))) : 'the Rule note "' + norm(t).slice(0, 40) + '"') + ': enumerate the cases from the code, or start with "' + (lang === "fr" ? "Simplifié :" : "Simplified:") + '"'); }
   }
   for (const fl of all(root, (n) => hasClass(n, "set-flow"))) {
@@ -1135,6 +1242,7 @@ for (const p of pages.values()) {
   // words
   p.content = contentWords(main || root);
   const budget = type && BUDGET[type] ? Math.round((BUDGET[type] + (V3 && type === "hub" ? 30 * all(root, (n) => n.tag === "summary").length : 0)) * (V3 && lang === "fr" ? 1.2 : 1)) : 0;
+  p.budget = budget;
   if (budget && p.content > budget) warn(p, "main content " + p.content + " words (budget for " + type + ": " + budget + "): split the page by meaning or cut words; never hide core content in details");
   if (type && ENTRY_BUDGET[type]) for (const it of all(root, (n) => n.attrs["data-cr-item"] !== undefined && !n.gen)) {
     const w = contentWords(it);
@@ -1201,7 +1309,8 @@ for (const p of pages.values()) {
   if (p.pager && p.path && !relLink(p, "prev")) {
     const before = chain[chain.indexOf(p) - 1], upL = relLink(p, "up");
     const upT = upL && setPage(p, upL.attrs.href || "");
-    if (before && before !== upT) warn(p, "pager has no rel=prev (the page before on the main path is " + before.f + ")");
+    const nxT = relLink(p, "next") && setPage(p, relLink(p, "next").attrs.href || "");
+    if (before && before !== upT && before !== nxT) warn(p, "pager has no rel=prev (the page before on the main path is " + before.f + ")");
   }
   const nx = relLink(p, "next");
   const b = nx && setPage(p, nx.attrs.href || "");
@@ -1209,8 +1318,9 @@ for (const p of pages.values()) {
     const pv = relLink(b, "prev"), upB = relLink(b, "up");
     if (!(pv && hasPh(pv.attrs.href || ""))) {
       // a page with no Previous goes back through Up (Previous = Up gives one link only)
-      const back = pv ? setPage(b, pv.attrs.href || "") : upB ? setPage(b, upB.attrs.href || "") : null;
-      if (!back || back.f !== p.f) warn(p, "Next goes to " + b.f + ", whose " + (pv ? "Previous" : "only link back (Up)") + " goes to " + (back ? back.f : "nothing") + " (expected " + p.f + ")");
+      // Up = Next on B: its Next is its link back
+      const nxB = relLink(b, "next"), back = pv ? setPage(b, pv.attrs.href || "") : upB ? setPage(b, upB.attrs.href || "") : nxB ? setPage(b, nxB.attrs.href || "") : null;
+      if (!back || back.f !== p.f) warn(p, "Next goes to " + b.f + ", whose " + (pv ? "Previous" : upB ? "only link back (Up)" : "only link back (Next)") + " goes to " + (back ? back.f : "nothing") + " (expected " + p.f + ")");
     }
   }
   if (p.type === "glossary") {
@@ -1305,6 +1415,8 @@ if (V3) {
     if (!t.ids.has(id)) setErrors.push(at + "question-target: target " + q.target + " of " + name + ": anchor not found");
     else { const why = docsRead(t, id); if (why) setErrors.push(at + "question-target: target " + q.target + " of " + name + ": docs read cannot resolve it (" + why + ")"); }
   }
+  // change-question: a notion page that owns IDs is the target of one question of kind change
+  for (const r of O.rows) if (NOTION.includes(r.type) && r.ids.length && pages.has(r.file) && !O.questions.some((q) => q.kind === "change" && q.target.split("#")[0] === r.file)) warn(pages.get(r.file), "change-question: no question of kind change targets this page in outline.md ## Questions");
   // terms (## Terms): each has its entry in the glossary
   if (O.terms.length) {
     const gl = O.rows.find((x) => x.type === "glossary"), gp = gl && pages.get(gl.file);
@@ -1318,7 +1430,8 @@ if (V3) {
   // (exact match, so a rename hides them: warning only, one line per owner or per page)
   if (REPO) {
     const root = realpathSync(resolve(REPO)), rel = relative(root, realpathSync(dir)), inside = rel && !rel.startsWith("..");
-    const isGit = gitTry(root, ["rev-parse", "--git-dir"]) !== null;
+    const rr = repoReader(root), isGit = rr.isGit;
+    notes.push("--repo reads " + REPO + " in " + rr.mode);
     const run = (gitArgs, grepArgs) => { try { return isGit ? git(root, gitArgs) : execFileSync("grep", grepArgs, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }); } catch (x) { return x.stdout ? String(x.stdout) : ""; } };
     const found = (words) => {
       if (!words.length) return new Set();
@@ -1340,7 +1453,39 @@ if (V3) {
     const hitSym = found([...new Set(repoSymbols.map((s) => s.c.symbol))]), byPage = new Map();
     for (const { p, c } of repoSymbols) if (!hitSym.has(c.symbol)) { if (!byPage.has(p)) byPage.set(p, []); if (!byPage.get(p).includes(c.text)) byPage.get(p).push(c.text); }
     for (const [p, l] of byPage) warn(p, "repo-symbols: " + l.length + " symbol(s) have no occurrence in " + REPO + ": " + first3(l));
+    // Change this, read against the code: a cited test runs a symbol of Lives in; Ask changes an ID of this page
+    for (const p of pages.values()) {
+      for (const f of p.testCites || []) {
+        const abs = join(root, f);
+        if (!p.livesSyms || !p.livesSyms.length || !existsSync(abs)) continue;
+        const txt = readFileSync(abs, "utf8");
+        if (!p.livesSyms.some((s) => new RegExp("(?<![\\w$])" + reEsc(s) + "(?![\\w$])").test(txt))) err(p, "change-test: test " + f + " contains none of the symbols of Lives in (" + first3(p.livesSyms) + "): cite the test that runs this code (check-set.mjs --uses <symbol>)");
+      }
+      for (const id of p.askIds || []) if (!p.ids.has(id.toLowerCase())) err(p, "ask-id: Ask changes " + id + ", which has no heading on this page: ask about an ID of this page");
+    }
   }
+}
+// ---- the Checked line names the subject's commit: --commit for a copy, a commit of --repo, never the enclosing repository's HEAD
+if (V3 && (COMMIT || REPO)) {
+  const same = (a, b) => a.startsWith(b) || b.startsWith(a);
+  const rroot = REPO ? realpathSync(resolve(REPO)) : null, rr = rroot ? repoReader(rroot) : null;
+  const parentHead = rr && !rr.isGit ? (gitTry(rroot, ["rev-parse", "HEAD"]) || "").trim().toLowerCase() : "";
+  for (const p of pages.values()) {
+    const m = decode(textOf(p.root)).match(CHECKED);
+    if (!m) continue;
+    const sha = m[2].toLowerCase();
+    if (COMMIT) { if (!same(sha, COMMIT.toLowerCase())) err(p, "checked-sha: Checked names " + m[2] + ", the subject is at " + COMMIT + " (--commit)"); }
+    else if (rr.isGit) { if (gitTry(rroot, ["rev-parse", "--verify", "--quiet", sha + "^{commit}"]) === null) err(p, "checked-sha: " + m[2] + " is not a commit of " + REPO); }
+    else if (parentHead && same(sha, parentHead)) err(p, "checked-sha: " + m[2] + " is the HEAD of the enclosing repository, not the subject's commit: write the subject's sha and pass --commit <sha>");
+  }
+  if (rr && !rr.isGit && !COMMIT) notes.push("the subject has no .git of its own: pass --commit <sha> so the Checked line can be checked");
+}
+// ---- --render <images folder>: every page has its images in render.json
+if (RENDER) {
+  let rj = null;
+  try { rj = JSON.parse(readFileSync(join(resolve(RENDER), "render.json"), "utf8")); } catch { /* none */ }
+  if (!rj) setWarn.push("render-missing: no render.json in " + RENDER + ": run render-set.mjs");
+  else for (const p of pages.values()) { const v = rj[p.f.replace(/\.view\.html$/, "")]; if (!v || Object.values(v).some((x) => !x || x.error)) warn(p, "render-missing: no image of this page in " + RENDER + " (15 pages or less: render all; --sample: the longest page of each type)"); }
 }
 // ---- --against <git ref>: renamed or removed files, headings and IDs break addresses
 if (AGAINST) {
@@ -1391,20 +1536,37 @@ if (textOut) {
   for (const p of pages.values()) writeFileSync(join(textOut, p.f.replace(/\.html$/, "") + ".txt"), extractText(p.root));
 }
 
+// ---- term candidates: CamelCase words, and rule names in unlinked prose, on 2 pages or more, not yet in ## Terms
+const termCandidates = [];
+if (V3) {
+  const known = new Set(O.terms.flatMap((t) => t.forms.map((f) => f.toLowerCase())));
+  const prose = (n, skip = []) => n.gen || ["code", "pre", "kbd", "nav", "script", "style", ...skip].includes(n.tag) ? " " : n.text !== undefined ? n.text : n.children.map((c) => prose(c, skip)).join(" ");
+  const ruleNames = [...new Set([...pages.values()].flatMap((p) => all(p.root, (n) => /^h[3-4]$/.test(n.tag) && !n.gen && ID_HEAD(n)).map((h) => norm(authoredText(h)).slice(ID_HEAD(h).length).trim())).filter((s) => s.length > 3))];
+  const count = new Map();
+  for (const p of pages.values()) {
+    if (["glossary", "find"].includes(p.type)) continue;
+    const t = decode(prose(p.main || p.root)), low = decode(prose(p.main || p.root, ["a", "h3", "h4"])).toLowerCase();
+    const here = new Set((t.match(/(?<![\p{L}\p{N}])\p{L}*\p{Ll}\p{Lu}\p{L}*/gu) || []).concat(ruleNames.filter((n) => low.includes(n.toLowerCase()))));
+    for (const w of here) count.set(w, (count.get(w) || 0) + 1);
+  }
+  for (const [w, n] of [...count].sort((a, b) => b[1] - a[1])) if (n >= 2 && !known.has(w.toLowerCase())) termCandidates.push(w);
+  if (termCandidates.length) notes.push("term candidates (on 2 pages or more, not in ## Terms): " + termCandidates.slice(0, 10).join(", "));
+}
 // ---- report
 const totalBytes = [...pages.values()].reduce((s, p) => s + p.bytes, 0);
 if (!V3 && totalBytes > 500000) setWarn.push("set is " + totalBytes + " bytes (limit 500 000)");
 const errorCount = [...pages.values()].reduce((s, p) => s + p.errors.length, 0) + setErrors.length;
 if (JSON_OUT) {
-  console.log(JSON.stringify({ folder: dir, pages: [...pages.values()].map((p) => ({ file: p.f, type: p.type, words: p.words, content: p.content, min: p.min, path: p.path ?? null, visuals: p.visuals, clicks: p.clicks ?? null, frameWords: p.frameWords ?? null, bytes: p.bytes, errors: p.errors, warnings: p.warnings })), setErrors, setWarnings: setWarn, outline: V3, navWritten, errors: errorCount }, null, 2));
+  console.log(JSON.stringify({ folder: dir, pages: [...pages.values()].map((p) => ({ file: p.f, type: p.type, words: p.words, content: p.content, budget: p.budget || null, min: p.min, path: p.path ?? null, visuals: p.visuals, clicks: p.clicks ?? null, frameWords: p.frameWords ?? null, bytes: p.bytes, errors: p.errors, warnings: p.warnings })), setErrors, setWarnings: setWarn, notes, termCandidates, outline: V3, navWritten, errors: errorCount }, null, 2));
 } else {
   const pad = (s, n) => String(s).padEnd(n);
   if (WRITE_NAV) console.log("nav written: " + (navWritten.length ? navWritten.join(", ") : "no change") + "\n");
-  console.log(pad("page", 30) + pad("type", 16) + pad("words", 7) + pad("min", 5) + pad("visuals", 9) + pad("clicks", 8) + pad("path", V3 ? 11 : 7) + pad("errors", 8) + "warnings");
-  for (const p of pages.values()) console.log(pad(p.f, 30) + pad(p.type, 16) + pad(p.words, 7) + pad(p.min, 5) + pad(p.visuals, 9) + pad(p.clicks ?? "-", 8) + pad(p.path ?? "-", V3 ? 11 : 7) + pad(p.errors.length, 8) + p.warnings.length);
+  console.log(pad("page", 30) + pad("type", 16) + pad("words", 7) + pad("content", 10) + pad("min", 5) + pad("visuals", 9) + pad("clicks", 8) + pad("path", V3 ? 11 : 7) + pad("errors", 8) + "warnings");
+  for (const p of pages.values()) console.log(pad(p.f, 30) + pad(p.type, 16) + pad(p.words, 7) + pad(p.budget ? p.content + "/" + p.budget : p.content ?? "-", 10) + pad(p.min, 5) + pad(p.visuals, 9) + pad(p.clicks ?? "-", 8) + pad(p.path ?? "-", V3 ? 11 : 7) + pad(p.errors.length, 8) + p.warnings.length);
   for (const p of pages.values()) { for (const e of p.errors) console.log("ERROR   " + p.f + ": " + e); for (const w of p.warnings) console.log("warning " + p.f + ": " + w); }
   for (const e of setErrors) console.log("ERROR   set: " + e);
   for (const w of setWarn) console.log("warning set: " + w);
+  for (const n of notes) console.log("note    " + n);
   console.log("\nSet: " + pages.size + " pages, " + totalBytes + " bytes, " + errorCount + " errors, " + ([...pages.values()].reduce((s, p) => s + p.warnings.length, 0) + setWarn.length) + " warnings");
 }
 process.exit(errorCount ? 1 : 0);

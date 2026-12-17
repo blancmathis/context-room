@@ -155,7 +155,7 @@ test("rule 4: reading time = max(1, ceil(words / 200 + 0.5 x visuals)), shown in
   const json = JSON.parse(run(dir, "--json").stdout);
   for (const p of json.pages) assert.equal(p.min, Math.max(1, Math.ceil(p.words / 200 + 0.5 * p.visuals)), p.file);
   assert.ok(json.pages.find((p) => p.file === "a.view.html").min >= 4);
-  assert.match(run(dir).stdout, /^page\s+type\s+words\s+min\s+visuals\s+clicks\s+path\s+errors\s+warnings$/m);
+  assert.match(run(dir).stdout, /^page\s+type\s+words\s+content\s+min\s+visuals\s+clicks\s+path\s+errors\s+warnings$/m);
 });
 
 test("rule 5: main path = chain of Next links from the home page; the guide line must agree", () => {
@@ -361,7 +361,7 @@ const ROWS = {
     ["Facturation", "BIL", "—", "bil-invoices.view.html", "Factures", "mechanism", "Comment une facture est-elle faite ?", "—", "owner.billing"],
   ],
 };
-const QUESTIONS = ["## Questions", "", "| Question | Kind | Target |", "|---|---|---|", "| When does a family get money back? | find | `bil-refunds.view.html#bil-r03` |", "| What does billing do? | learn | `bil-hub.view.html` |", "| Can a family pay in two parts? | change | Not covered |", ""];
+const QUESTIONS = ["## Questions", "", "| Question | Kind | Target |", "|---|---|---|", "| When does a family get money back? | find | `bil-refunds.view.html#bil-r03` |", "| What does billing do? | learn | `bil-hub.view.html` |", "| Can a family pay in two parts? | change | Not covered |", "| How do I move the refund window? | change | `bil-refunds.view.html#bil-r03` |", ""];
 const outlineOf = (rows, extra = "", questions = QUESTIONS) => ["# Outline", "", "## Pages", "", "| Area | Code | Path order | Page | Type | Question | IDs | depends_on |", "|---|---|---|---|---|---|---|---|",
   ...rows.map((r) => "| " + [r[0], r[1], r[2], "`" + r[3] + "` " + r[4], r[5], r[6], r[7], r[8]].join(" | ") + " |"), "", ...questions,
   "## ID registry", "", "| ID | Name | Status | Retired | Replaced by |", "|---|---|---|---|---|", "| BIL-R03 | Refund window | active | — | — |", "| BIL-R04 | Invoice day | active | — | — |", "| BIL-R01 | Refund on request | retired | 2026-11-01 | BIL-R03 |", "",
@@ -386,7 +386,7 @@ function v3page(row, L) {
         : 'In bil-refunds.view.html#bil-r03 and billy:src/billing/refund.ts#canRefund, change BIL-R03 "Refund window" from 14 days to 30 days. Then update bil-hub.view.html#check-this-area. Check: npm test refunds.',
       "<code>billy:src/billing/refund.ts#canRefund</code>"),
     mechanism: notion("<section>" + h2(fr ? "Étapes" : "Steps") + "<p>" + (fr ? "Une facture." : "An invoice.") + "</p>" + fieldTable(fr) + "</section>",
-      fr ? "Dans docs/billing.md#invoices et billy:src/billing/invoice.ts#makeInvoice, change BIL-R04 « Jour de facture » de 1 à 5. Vérifie : npm test invoices." : 'In docs/billing.md#invoices and billy:src/billing/invoice.ts#makeInvoice, change BIL-R04 "Invoice day" from day 1 to day 5. Check: npm test invoices.',
+      fr ? "Dans docs/billing.md#invoices et billy:src/billing/invoice.ts#makeInvoice, change le jour de facture de 1 à 5. Vérifie : npm test invoices." : 'In docs/billing.md#invoices and billy:src/billing/invoice.ts#makeInvoice, change the invoice day from day 1 to day 5. Check: npm test invoices.',
       "<code>docs/billing.md#invoices</code>, <code>billy:src/billing/invoice.ts#makeInvoice</code>"),
   };
   blocks.decision = blocks.mechanism;
@@ -429,8 +429,9 @@ test("v3: --write-nav fills every block from outline.md; a second run changes no
   assert.match(r.stdout, /0 errors, 0 warnings/);
   const refunds = read(dir, "bil-refunds.view.html");
   assert.match(refunds, /<nav class="set-crumb" aria-label="Breadcrumb"><a href="index\.view\.html">Home<\/a> › <a href="bil-hub\.view\.html">BIL Billing<\/a> <span class="set-tools"><a href="find\.view\.html">Find<\/a> · <a href="glossary\.view\.html">Glossary<\/a><\/span><\/nav>/);
-  assert.match(refunds, /<span class="set-type">Concept<\/span> · 1 min · Billing path page 2 of 2<\/p><ol><li><a href="bil-hub\.view\.html" title="BIL Billing"><b>1<\/b><\/a><\/li><li><span aria-current="page"><b>2<\/b><span>Refund rule<\/span><\/span><\/li><\/ol>/);
-  assert.match(refunds, /<a rel="up" href="bil-hub\.view\.html"><small>Up<\/small> BIL Billing<\/a>\n<a rel="next" href="bil-hub\.view\.html#check-this-area"><small>Next<\/small> Check this area<\/a>/);
+  assert.match(refunds, /<span class="set-type">Concept<\/span> · 1 min · Billing path page 2 of 2<\/p><ol><li><a href="bil-hub\.view\.html"><b>1<\/b><span>BIL Billing<\/span><\/a><\/li><li><span aria-current="page"><b>2<\/b><span>Refund rule<\/span><\/span><\/li><\/ol>/);
+  assert.doesNotMatch(refunds, /rel="up"/);
+  assert.match(refunds, /<a rel="next" href="bil-hub\.view\.html#check-this-area"><small>Next<\/small> Check this area<\/a>/);
   assert.doesNotMatch(refunds, /rel="prev"/);
   assert.match(refunds, /<span class="set-key">Used by:<\/span> <a href="review\.view\.html">Project review<\/a><\/li>/);
   assert.match(read(dir, "bil-invoices.view.html"), /<nav class="set-pager" aria-label="Page sequence">\n<a rel="next" href="bil-hub\.view\.html"><small>Next<\/small> Back to the hub<\/a>\n<\/nav>/, "Up = Next: one link only");
@@ -881,7 +882,7 @@ test("v3.1 D10: each term of ## Terms has a glossary entry; its first use on a p
   assert.match(r.stdout, /warning bil-refunds\.view\.html: term-link: first use of "Refund" has no link to glossary\.view\.html#refund/);
   assert.match(r.stdout, /warning review\.view\.html: term-link: first use of "refund" has no link to glossary\.view\.html#refund/);
   assert.doesNotMatch(r.stdout, /(glossary|bil-hub)\.view\.html: term-link/);
-  const ok = run(mkV3({ outlineExtra: "\n## Terms\n\n- refund -> refund\n", change: (f, s) => f === REF ? s.replace("</span> Refund.", '</span> <a href="glossary.view.html#refund">Refund</a>.') : f === "review.view.html" ? s.replace("<summary>Q?</summary>", '<summary>Q? <a href="glossary.view.html#refund">refund</a></summary>') : s }));
+  const ok = run(mkV3({ outlineExtra: "\n## Terms\n\n- refund -> refund\n", change: (f, s) => f === REF ? s.replace("</span> Refund.", '</span> <a href="glossary.view.html#refund">Refund</a>.') : f === "review.view.html" ? s.replace("<p>BIL-R03: ", '<p><a href="glossary.view.html#refund">refund</a> BIL-R03: ') : s }));
   assert.doesNotMatch(ok.stdout, /term-link|term-entry/);
   const noGloss = mkV3({ outlineExtra: "\n## Terms\n\n- refund -> refund\n- bad line\n" });
   rmSync(join(noGloss, "glossary.view.html"));
@@ -943,8 +944,8 @@ test("v3.1 D11: --write-nav writes the muted line of unwritten areas, the Start 
   const card = '<div class="set-links"><a class="set-link" href="bil-refunds.view.html"><strong>Refunds?</strong><span><span class="set-type">Concept</span> 9 min · Refund rule</span></a></div><p>Read <a href="bil-hub.view.html">Billing (hub, 7 min)</a> and <!-- nav duration -->\n<!-- /nav --> of tour.</p>';
   const dir = mkV3({ rows, change: onPage("index.view.html", (s) => s.replace('<li data-area="BIL">BIL</li>', '<li data-area="BIL">BIL</li><li data-area="PAY">PAY</li>').replace("<p>Billy.</p></section>", "<p>Billy.</p></section><section>" + h2("Go") + card + "</section>")) });
   const home = read(dir, "index.view.html");
-  assert.match(home, /<p class="set-muted"><span class="set-key">Not written yet:<\/span> PAY Payments<\/p>/);
-  assert.match(home, /<span class="set-time">1 page, about 1 min<\/span>/);
+  assert.match(home, /<details class="set-muted"><summary>Not written yet \(1\)<\/summary><p>PAY Payments<\/p><\/details>/);
+  assert.match(home, /<span class="set-time">2 pages, about 2 min<\/span>/);
   assert.match(home, /<span class="set-type">Concept<\/span> 1 min · Refund rule/);
   assert.match(home, /Billing \(hub, 1 min\)/);
   assert.match(run(dir, "--write-nav").stdout, /nav written: no change/);
@@ -1036,4 +1037,152 @@ test("v3.1 fix r1: change-code reads Lives in and Ask your agent only; --repo se
   assert.doesNotMatch(run(mkV3(), "--repo", repo).stdout, /unknown-owner/, "a new owner doc not committed yet counts");
   const note = (t) => '<p class="set-note" data-kind="rule"><b>Rule</b> ' + t + "</p>";
   assert.doesNotMatch(run(mkV3({ change: onPage(REF, (s) => s.replace("<p>Short.</p>", "<p>Short.</p>" + note("Tous refunds are sent."))) })).stdout, /closed-word/, "a French word on an English page");
+});
+
+// ---- v3.3: one test per new checker code or option
+const mkRepoV33 = (testBody = "") => {
+  const repo = mkdtempSync(join(tmpdir(), "html-docs-v33-repo-"));
+  mkdirSync(join(repo, "src", "billing"), { recursive: true }); mkdirSync(join(repo, "test")); mkdirSync(join(repo, "docs"));
+  writeFileSync(join(repo, "src", "billing", "refund.ts"), "// BIL-R03 BIL-R04\nexport function canRefund() {}\n");
+  writeFileSync(join(repo, "src", "billing", "invoice.ts"), "export function makeInvoice() {}\n");
+  writeFileSync(join(repo, "test", "refund.test.ts"), testBody);
+  writeFileSync(join(repo, "docs", "billing.md"), "---\nid: owner.billing\n---\n# Billing\n\n## Invoices\n\nDay 1.\n");
+  writeFileSync(join(repo, "docs", "home.md"), "---\nid: owner.home\n---\n# Home\n");
+  return repo;
+};
+const LIVES_RE = /(<li data-key="lives-in"><span class="set-key">[^<]*<\/span> )[\s\S]*?(<\/li>)/;
+
+test("v3.3: change-lives-id: a page with 2 rule IDs has one Lives in row per ID", () => {
+  const rows = ROWS.en.map((r) => r[3] === REF ? r.map((c, i) => i === 7 ? "BIL-R03, BIL-R04" : c) : r);
+  const two = (s) => s.replace("</article>", "</article>" + ruleCard(EN, "BIL-R04", "Invoice day"));
+  const bad = fresh(mkV3({ rows, change: onPage(REF, two) }));
+  assert.match(bad.stdout, /ERROR   bil-refunds\.view\.html: change-lives-id: the page owns 2 rules: write one "Lives in" row per rule ID \(missing: BIL-R03, BIL-R04\)/);
+  const ok = fresh(mkV3({ rows, change: onPage(REF, (s) => two(s).replace(LIVES_RE, (m, a, b) => a + "BIL-R03 <code>billy:src/billing/refund.ts#canRefund</code>" + b + '<li data-key="lives-in"><span class="set-key">Lives in:</span> BIL-R04 <code>billy:src/billing/refund.ts#canRefund</code></li>')) }));
+  assert.doesNotMatch(ok.stdout, /change-lives-id/);
+});
+
+test("v3.3: change-code on a concept whose rule card cites code", () => {
+  const strip = (s) => s.replace(LIVES_RE, (m, a, b) => a + "the refund file" + b).replace(" and billy:src/billing/refund.ts#canRefund", "");
+  assert.match(fresh(mkV3({ change: onPage(REF, strip) })).stdout, /ERROR   bil-refunds\.view\.html: change-code: "Change this" names no code address/);
+  assert.doesNotMatch(fresh(mkV3()).stdout, /change-code/);
+});
+
+test("v3.3: change-question: a notion page that owns IDs is the target of one change question", () => {
+  assert.doesNotMatch(fresh(mkV3()).stdout, /change-question/);
+  const q = QUESTIONS.filter((l) => !l.startsWith("| How do I move"));
+  assert.match(fresh(mkV3({ questions: q })).stdout, /warning bil-refunds\.view\.html: change-question: no question of kind change targets this pa/);
+});
+
+test("v3.3: map-source: each node of the home map names its code address", () => {
+  const map = (n1) => onPage("index.view.html", (s) => s.replace("<p>Billy.</p></section>", '<p>Billy.</p></section><div class="set-flow"><div class="set-node"><strong>Hooks</strong>' + n1 + '</div><div class="set-node"><strong>Site</strong> <code>billy:src/billing/invoice.ts</code></div></div>'));
+  assert.match(fresh(mkV3({ change: map("") })).stdout, /warning index\.view\.html: map-source: 1 node\(s\) of the home map have no code address \(Hooks\)/);
+  assert.doesNotMatch(fresh(mkV3({ change: map(" <code>billy:src/billing/refund.ts</code>") })).stdout, /map-source/);
+});
+
+test("v3.3: hub-first-visual: a hub opens with a structure map, not a flow", () => {
+  const vis = (cls) => onPage("bil-hub.view.html", (s) => s.replace("<p>Bills.</p></section>", '<p>Bills.</p></section><div class="' + cls + '"><article class="set-node"><strong>Refunds</strong></article><article class="set-node"><strong>Invoices</strong></article></div>'));
+  assert.match(fresh(mkV3({ change: vis("set-flow") })).stdout, /warning bil-hub\.view\.html: hub-first-visual: the first visual of a hub is a set-flow/);
+  assert.doesNotMatch(fresh(mkV3({ change: vis("set-facts") })).stdout, /hub-first-visual/);
+});
+
+test("v3.3: link-twice: an item ID is linked once per page, Change this left out", () => {
+  const twice = onPage(REF, (s) => s.replace("<p>Short.</p>", '<p>Short. See <a href="#bil-r03">BIL-R03</a> and <a href="#bil-r03">the window</a>.</p>'));
+  assert.match(fresh(mkV3({ change: twice })).stdout, /warning bil-refunds\.view\.html: link-twice: #bil-r03 linked more than once/);
+  const inChange = onPage(REF, (s) => s.replace("<p>Short.</p>", '<p>Short. See <a href="#bil-r03">BIL-R03</a>.</p>').replace(LIVES_RE, (m, a, b) => a + '<a href="#bil-r03">BIL-R03</a> <code>billy:src/billing/refund.ts#canRefund</code>' + b));
+  assert.doesNotMatch(fresh(mkV3({ change: inChange })).stdout, /link-twice/);
+  const plain = onPage(REF, (s) => s.replace("<p>Short.</p>", '<p>Short. <a href="bil-hub.view.html">Hub</a>, <a href="bil-hub.view.html">hub again</a>.</p>'));
+  assert.doesNotMatch(fresh(mkV3({ change: plain })).stdout, /link-twice/, "a page link is not an item ID");
+});
+
+test("v3.3: fork-branches: a fork has 3 branches at most", () => {
+  const fork = (n) => onPage(INV, (s) => s.replace("<p>An invoice.</p>", '<p>An invoice.</p><div class="set-fork"><p>Paid?</p><div class="set-branches">' + Array.from({ length: n }, (_, i) => "<div><strong>Case " + i + "</strong></div>").join("") + "</div></div>"));
+  assert.match(fresh(mkV3({ change: fork(4) })).stdout, /warning bil-invoices\.view\.html: fork-branches: a fork with 4 branches \(limit 3\)/);
+  assert.doesNotMatch(fresh(mkV3({ change: fork(3) })).stdout, /fork-branches/);
+});
+
+test("v3.3: answer-links: In short has 3 links at most", () => {
+  const links = (n) => onPage(REF, (s) => s.replace("<p>Short.</p>", "<p>Short. " + ["bil-hub", "index", "glossary", "find"].slice(0, n).map((f) => '<a href="' + f + '.view.html">' + f + "</a>").join(", ") + ".</p>"));
+  assert.match(fresh(mkV3({ change: links(4) })).stdout, /warning bil-refunds\.view\.html: answer-links: "In short" has 4 links \(limit 3\)/);
+  assert.doesNotMatch(fresh(mkV3({ change: links(3) })).stdout, /answer-links/);
+});
+
+test("v3.3: closed-word leaves code out", () => {
+  const cell = (then) => onPage(REF, (s) => s.replace(/<article class="set-rule">[\s\S]*?<\/article>/, ruleCard(EN, "BIL-R03", "Refund window", { then })));
+  assert.doesNotMatch(fresh(mkV3({ change: cell("Refund by <code>refundOnly</code> with <code>only</code>.") })).stdout, /closed-word/);
+  assert.match(fresh(mkV3({ change: cell("Refund only by card.") })).stdout, /closed-word: "only" in rule card BIL-R03/);
+});
+
+test("v3.3: term candidates: CamelCase words and unlinked rule names on 2 pages or more", () => {
+  const add = (f, s) => f === INV || f === "bil-hub.view.html" ? s.replace(/<p>(An invoice\.|Bills\.)<\/p>/, "<p>$1 The ReleaseGate keeps the refund window.</p>") : s;
+  const r = run(mkV3({ change: add }));
+  assert.match(r.stdout, /^note.*term candidates \(on 2 pages or more, not in ## Terms\): .*ReleaseGate/m);
+  assert.match(r.stdout, /term candidates.*Refund window/);
+  const j = JSON.parse(run(mkV3({ change: add }), "--json").stdout);
+  assert.ok(j.termCandidates.includes("ReleaseGate"), JSON.stringify(j.termCandidates));
+  assert.doesNotMatch(run(mkV3()).stdout, /term candidates/, "a rule name inside a link or its own heading is not a candidate");
+});
+
+test("v3.3: --render: render-missing when render.json lacks a page or is absent", () => {
+  const dir = mkV3(), imgs = mkdtempSync(join(tmpdir(), "html-docs-render-"));
+  assert.match(run(dir, "--render", imgs).stdout, /warning set: render-missing: no render\.json in /);
+  const names = readdirSync(dir).filter((f) => f.endsWith(".view.html")).map((f) => f.replace(".view.html", ""));
+  writeFileSync(join(imgs, "render.json"), JSON.stringify(Object.fromEntries(names.filter((n) => n !== "glossary").map((n) => [n, { "1280": n + ".png" }]))));
+  const r = run(dir, "--render", imgs);
+  assert.equal(lines(r, /render-missing/).length, 1, r.stdout);
+  assert.match(r.stdout, /warning glossary\.view\.html: render-missing: no image of this page in /);
+});
+
+test("v3.3: --uses <symbol> lists source and test files, pages left out, and says the read mode", () => {
+  const repo = mkRepoV33("import { canRefund } from '../src/billing/refund';\n");
+  writeFileSync(join(repo, "docs", "x.view.html"), "canRefund");
+  const r = run(mkV3(), "--uses", "canRefund", "--repo", repo);
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /^source  src\/billing\/refund\.ts$/m);
+  assert.match(r.stdout, /^test    test\/refund\.test\.ts$/m);
+  assert.doesNotMatch(r.stdout, /x\.view\.html/);
+  assert.match(r.stdout, /note    read .* in file mode/);
+  gitIn(repo, "init", "-q");
+  assert.match(run(mkV3(), "--uses", "canRefund", "--repo", repo).stdout, /in git mode/);
+  assert.match(run(mkV3(), "--uses", "nothingHere", "--repo", repo).stdout, /^no file contains nothingHere$/m);
+});
+
+test("v3.3: change-test and ask-id read Change this against the code (--repo)", () => {
+  const cite = (s) => s.replace("The invoice page moves. Tests: npm test.", "The invoice page moves. Tests: test/refund.test.ts.")
+    .replace(LIVES_RE, (m, a, b) => a + "<code>billy:src/billing/refund.ts</code><code>#canRefund</code>" + b);
+  const bad = run(mkV3({ change: onPage(REF, cite) }), "--repo", mkRepoV33("test('x', () => {});\n"));
+  assert.match(bad.stdout, /ERROR   bil-refunds\.view\.html: change-test: test test\/refund\.test\.ts contains none of the symbols of Lives in \(canRefund\)/, "two neighbouring code elements make one address");
+  assert.doesNotMatch(run(mkV3({ change: onPage(REF, cite) }), "--repo", mkRepoV33("canRefund();\n")).stdout, /change-test/);
+  const ask = onPage(REF, (s) => s.replace('change BIL-R03 "Refund window"', 'change BIL-R04 "Invoice day"'));
+  assert.match(run(mkV3({ change: ask }), "--repo", mkRepoV33()).stdout, /ERROR   bil-refunds\.view\.html: ask-id: Ask changes BIL-R04, which has no heading on this page/);
+  assert.doesNotMatch(run(mkV3(), "--repo", mkRepoV33()).stdout, /ask-id/);
+});
+
+test("v3.3: checked-sha: --commit, a commit of a git --repo, never the enclosing repository's HEAD", () => {
+  assert.match(run(mkV3(), "--commit", "abc1234").stdout, /ERROR   bil-refunds\.view\.html: checked-sha: Checked names 74f21e4, the subject is at abc1234 \(--commit\)/);
+  assert.doesNotMatch(run(mkV3(), "--commit", "74f21e4").stdout, /checked-sha/);
+  const repo = mkRepoV33(); gitIn(repo, "init", "-q"); gitIn(repo, "add", "-A"); gitIn(repo, "commit", "-q", "-m", "x");
+  assert.match(run(mkV3(), "--repo", repo).stdout, /checked-sha: 74f21e4 is not a commit of /);
+  const head = gitIn(repo, "rev-parse", "--short=7", "HEAD").trim();
+  assert.doesNotMatch(run(mkV3({ change: (f, s) => s.replace("74f21e4", head) }), "--repo", repo).stdout, /checked-sha/);
+  // file mode: the subject is a folder of a bigger repository
+  const parent = mkdtempSync(join(tmpdir(), "html-docs-parent-")), sub = join(parent, "subject");
+  cpSync(mkRepoV33(), sub, { recursive: true }); gitIn(parent, "init", "-q"); gitIn(parent, "add", "-A"); gitIn(parent, "commit", "-q", "-m", "p");
+  const ph = gitIn(parent, "rev-parse", "--short=7", "HEAD").trim();
+  const r = run(mkV3({ change: (f, s) => s.replace("74f21e4", ph) }), "--repo", sub);
+  assert.match(r.stdout, /checked-sha: [0-9a-f]{7} is the HEAD of the enclosing repository, not the subject's commit/);
+  assert.match(r.stdout, /the subject has no \.git of its own: pass --commit <sha>/);
+});
+
+test("v3.3: --rules prints every code with its level and fix", () => {
+  const r = run(mkV3(), "--rules");
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /^link-twice\s+warning\s+a page links each item ID/m);
+  assert.match(r.stdout, /^checked-sha\s+error\s+/m);
+  assert.match(r.stdout, /Exit 1 = errors, 2 = usage or setup/);
+});
+
+test("v3.3: render-set exports codeCuts: a break between two word characters is a cut", async () => {
+  const { codeCuts } = await import("file://" + join(skill, "scripts", "render-set.mjs"));
+  assert.deepEqual(codeCuts("slipway:src/approve.ts", [8, 12]), [], "after : and after / are clean breaks");
+  assert.deepEqual(codeCuts("slipway:src/approve.ts", [14]), ["ipway:src/ap|prove.ts"]);
 });

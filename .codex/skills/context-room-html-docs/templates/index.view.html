@@ -15,7 +15,7 @@ context_room:
 <main class="cr-page" data-page-type="home">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Home</span> · 2 min · Start path page 1 of 4</p><ol><li><span aria-current="page"><b>1</b><span>Home</span></span></li><li><a href="tour.view.html" title="Tour"><b>2</b></a></li><li><a href="concept.view.html" title="Two versions"><b>3</b></a></li><li><a href="review.view.html" title="Project review"><b>4</b></a></li></ol></nav>
+<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Home</span> · 2 min · Start path page 1 of 4</p><ol><li><span aria-current="page"><b>1</b><span>Home</span></span></li><li><a href="tour.view.html"><b>2</b><span>Tour</span></a></li><li><a href="concept.view.html" title="Two versions"><b>3</b></a></li><li><a href="review.view.html" title="Project review"><b>4</b></a></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>Slipway: what visitors see and who puts it there</h1>
@@ -27,6 +27,7 @@ context_room:
   <section class="set-answer">
     <h2 id="in-short">In short</h2>
     <p>Visitors see the <a href="glossary.view.html#live-version">live version</a>: the last change you approved. An agent's change waits in a <a href="glossary.view.html#preview">preview</a> until you decide.</p>
+    <p><span class="set-key">Runs on:</span> one Node server. <span class="set-key">Data:</span> <code>slipway:data/releases.db</code>.</p>
   </section>
 
   <!-- Project map: 2 to 4 groups, the areas inside, one verb on each arrow. A group takes data-role when one actor leads it.
@@ -34,22 +35,21 @@ context_room:
   <section>
     <h2 id="project-map">Project map</h2>
     <div class="set-flow">
-      <div class="set-node" data-role="agent"><span class="set-who">Agent</span><strong>proposes a change</strong>
+      <div class="set-node" data-role="agent"><span class="set-who">Agent</span><strong>proposes a change</strong> <code>slipway:src/hooks/push.ts</code>
         <ul class="set-areas"><li class="set-muted">Agent tools <span>not covered</span></li></ul></div>
       <span class="set-verb">pushes to</span>
-      <div class="set-node" data-role="you"><span class="set-who">You</span><strong>decide</strong>
+      <div class="set-node" data-role="you"><span class="set-who">You</span><strong>decide</strong> <code>slipway:src/approve.ts</code>
         <ul class="set-areas"><li><a href="hub.view.html"><b>REL</b> Releases</a> <span>preview, checks, approval</span></li></ul></div>
       <span class="set-verb">releases to</span>
-      <div class="set-node" data-role="system"><span class="set-who">Slipway</span><strong>serves visitors</strong>
+      <div class="set-node" data-role="system"><span class="set-who">Slipway</span><strong>serves visitors</strong> <code>slipway:src/serve/site.ts</code>
         <ul class="set-areas"><li class="set-muted">Serving, billing <span>not covered</span></li></ul></div>
     </div>
-    <p class="set-note" data-kind="rule"><b>Rule</b> A change reaches visitors after your approval.</p>
   </section>
 
   <section>
     <h2 id="learn-the-project">Learn the project</h2>
     <p>The Start path ends with a short review: <!-- nav duration -->
-<span class="set-time">3 pages, about 7 min</span>
+<span class="set-time">4 pages, about 9 min</span>
 <!-- /nav --></p>
     <div class="set-links">
       <a class="set-link" data-primary href="tour.view.html"><strong>See one change go from an edit to your visitors</strong><span><span class="set-type">Tour</span> 3 min · From an edit of the delivery fee to what visitors see</span></a>

@@ -20,7 +20,7 @@ Markdown stays the default for exact facts, lists, contracts and procedures. Mak
 Read on demand, never by default:
 - [method.md](references/method.md): a notion is hard to explain, or a reader missed it. The ladder and the pattern per kind of notion.
 - [diagram.md](references/diagram.md): only for a `cr-diagram`, a guide pattern or a simulation.
-- [quality.md](references/quality.md): at steps 6 and 7. Gates G1 to G9, page and set tests, the agent reader test, anti-patterns, upkeep.
+- [quality.md](references/quality.md): at steps 6 and 7. G5 and G9 in detail, page and set tests, anti-patterns, upkeep.
 - [trials.md](references/trials.md): G8, the human round, and its question bank.
 - [medium.md](references/medium.md): the reader's limits, and what an agent receives.
 - [evidence.md](references/evidence.md): why these rules, with evidence grades. Never required.
@@ -34,9 +34,23 @@ By default you run to the end without a human. You stop at stage 0 (the outline 
 3. **Outline.** Write `outline.md` ([small-set.md](references/small-set.md); areas: [set-architecture.md](references/set-architecture.md)). Then go on.
 4. **Proposal.** Start `context-room changes begin --scope local|shared` and edit only its `editRoot`. You got an output folder instead: no proposal, read the files directly. An exact fact with no owner: write its Markdown owner first, or declare the page its owner. A read-only subject: keep the IDs on the pages, each with its Source.
 5. **Write.** Copy the start folder: `set.css` and one template per page. Write the Start path first, then one area at a time. Read each template in full; delete a block that has nothing true to say. Take set blocks from the templates and guide patterns from `context-room docs visual-guide --pattern <id>`; never from memory. Keep the `<!-- nav … -->` markers in pairs and write nothing between them.
-6. **Generate and check.** Run `check-set.mjs <set> --write-nav`, then `check-set.mjs <set>`. Fix every error; read every warning. Render with `render-set.mjs` and look at the images. Then G9, the fact audit ([quality.md](references/quality.md)).
+6. **Generate and check.** Run `check-set.mjs <set> --write-nav`, then `check-set.mjs <set>`. Fix every error; read every warning. Render with `render-set.mjs` and look at the images. Then G9.
 7. **Reader test.** G5, the agent reader test ([quality.md](references/quality.md)). G8, the human round ([trials.md](references/trials.md)), runs once per new set and once per new area. It does not block; the delivery says whether it ran.
 8. **Submit.** Run `context-room changes submit`. Report your choices, the "Doc says / Code does" cases, the files whose only change is generated, the changed exact rows (old → new) and the gates not run. Never accept, reject, verify or trust for the human.
+
+| Gate | Pass when |
+|---|---|
+| G1 Checker | 0 errors after `--write-nav`; each warning read |
+| G2 Static | Every `<details>` closed, no script, no hover: each page answers |
+| G3 One truth | Each exact row has `canonical_for` or a Source; other mentions name the ID |
+| G4 Facts | Each fact from an owner, code or test you read; else "Not verified" |
+| G5 Agent reader | The test of [quality.md](references/quality.md) passes |
+| G6 Render | Images made and looked at; no `cut` line; In short on the first 480-px screen |
+| G7 Navigation | Checker clean on paths, hubs, Find, IDs; 2 clicks from home at most |
+| G8 Human round | [trials.md](references/trials.md); once per new set or area; not blocking |
+| G9 Fact audit | A fresh agent checks a sample of facts against the code and writes its verdict in the set folder; alone: the same list after a pause, marked "solo" |
+
+G1 to G7 and G9 pass before submit; the report lists each gate not run.
 
 **Later.** The human asks a question that the set should have answered: answer it, then repair the page that failed. A fact changes: change its owner first, then every page that `--cites` its ID, in the same proposal.
 
@@ -60,7 +74,7 @@ By default you run to the end without a human. You stop at stage 0 (the outline 
 16. **Every path ends in a check.** Check yourself, Check this area or the Project review.
 17. **One language per set** (`<html lang>`). Code names stay verbatim in `<code>`. Codes, IDs, file names and anchors stay ASCII.
 
-A rule that the checker enforces is written once, as one line, in the reference of its topic; its message says how to fix the page.
+A rule that the checker enforces is not repeated in the references: `check-set.mjs --rules` lists it with its fix.
 
 ## Page types
 
@@ -84,14 +98,13 @@ If a question fits no type, it is probably two questions. What each type contain
 
 ## Tools
 
-All in this skill folder. Exit 1 = errors, exit 2 = usage or setup problem.
+All in this skill folder. Exit 1 = errors, exit 2 = usage or setup problem ("not rendered", never "passed").
 
 ```sh
 node scripts/check-set.mjs docs/guide --write-nav && node scripts/check-set.mjs docs/guide
-CONTEXT_ROOM_SRC=/path/to/context-room/src node scripts/check-set.mjs docs/guide
 PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core node scripts/render-set.mjs docs/guide --out /tmp/guide-render
 ```
 
-- `check-set.mjs <set>` checks markup, structure, budgets, addresses and `outline.md`, and prints a table (words, minutes, path, clicks). `--write-nav` writes every `<!-- nav … -->` region; a second run says "no change". `--text <out>` writes the text an agent gets. `--json`. `--repo <path>` checks cited code paths, symbols and owner IDs; missing IDs come per owner, symbols per page. `--against <git ref>` warns about renamed files, headings and IDs. `--cites <ID>` lists the pages that cite an ID. `--stale <git ref|recorded>` lists pages whose cited code or owner changed. `--allow-placeholders` accepts `{{…}}` (templates only).
-- The checker imports `sectionRecords` and `findSection` from Context Room. It looks in `CONTEXT_ROOM_SRC`, then in a Context Room checkout above the script, then in `~/.local/share/context-room/current/runtime/src/`. None found: exit 2. From another project, set `CONTEXT_ROOM_SRC` as above.
-- `render-set.mjs <set> --out <images>` makes 4 images per page and `render.json` ([visuals.md](references/visuals.md), "Look at the render"). `--sample` renders home, Find, every hub and one page per type; `--only <page>` renders one page; both merge into `render.json`. It needs a Context Room runtime (`--runtime`, `CONTEXT_ROOM_RUNTIME`, or `~/.local/share/context-room/current/runtime`) and `playwright-core` with Chromium. It looks in `PLAYWRIGHT_CORE`, then upward from the script's folder, then upward from the current folder, then the runtime and the global npm root. It installs nothing. Exit 2 means "not rendered": say so, never "passed".
+- `check-set.mjs <set>` checks markup, structure, budgets, addresses and `outline.md`; it prints a table (words, content/budget, minutes, path) and term candidates. `--rules` lists every code with its fix. `--write-nav` writes the `<!-- nav … -->` regions. `--repo <path>` checks code paths, symbols, owner IDs, tests and Ask IDs (a subject without its own `.git` is read as files). `--commit <sha>` names the subject's commit for the footer. `--uses <symbol>` lists the source and test files that hold it. `--render <dir>` warns on a page with no image. `--cites <ID>`, `--stale <ref|recorded>`, `--against <ref>`, `--text <out>`, `--json`, `--allow-placeholders` (templates only).
+- It imports Context Room's `sectionRecords`: from `CONTEXT_ROOM_SRC`, a checkout above the script, or `~/.local/share/context-room/current/runtime/src/`; else exit 2.
+- `render-set.mjs <set> --out <images>` makes 4 images per page and `render.json` ([visuals.md](references/visuals.md), "Look at the render"). `--only <page>`, `--sample`. It needs a Context Room runtime and `playwright-core` with Chromium (`PLAYWRIGHT_CORE`, or found upward); it installs nothing.

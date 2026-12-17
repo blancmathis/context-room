@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Render each page of a set as images, in the real Context Room reader.
 // Usage: node render-set.mjs <set folder> [--out <folder>] [--runtime <folder>] [--only <page name>] [--sample]
-// --sample: home, Find, every hub and one page per other type (the first by file name): the pages to look at first.
+// --sample: home, Find and the longest page of each other type. A set of 15 pages or less renders whole: --sample is ignored.
 // Images per page: <name>-1280.png, <name>-480.png, <name>-grey.png (1280 px, no colour), <name>-dark.png (1280 px, dark theme).
-// render.json holds, for each image: width, height, horizontal overflow, clipped labels, background.
+// render.json holds, for each image: width, height, horizontal overflow, clipped labels, code cut mid-word, background.
 // Two needs, both on this machine:
 //   1. a Context Room runtime: --runtime, or CONTEXT_ROOM_RUNTIME, or ~/.local/share/context-room/current/runtime;
 //   2. playwright-core with its Chromium. The runtime does not ship it. The script looks in PLAYWRIGHT_CORE
@@ -21,6 +21,15 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL, fileURLToPath } from "node:url";
 
+
+// a <code> wrapped onto a new line at index i (the first character of the new line) is cut mid-word
+// when the characters on both sides are letters, digits or _ (a break at a space, / . # : - is fine)
+export function codeCuts(text, breaks) {
+  return breaks.filter((i) => i > 0 && i < text.length && /[\p{L}\p{N}_]/u.test(text[i - 1]) && /[\p{L}\p{N}_]/u.test(text[i])).map((i) => text.slice(Math.max(0, i - 12), i) + "|" + text.slice(i, i + 12));
+}
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(path.resolve(process.argv[1]));
+if (isMain) await main();
+async function main() {
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : null; };
 const outArg = opt("--out"), rtArg = opt("--runtime"), only = opt("--only");
@@ -30,14 +39,15 @@ const skip = (msg) => { console.log("NOT RENDERED (skipped, not passed): " + msg
 const setDir = args[0] ? path.resolve(args[0]) : null;
 if (!setDir || !fs.existsSync(setDir)) { console.log("Usage: node render-set.mjs <set folder> [--out <folder>] [--runtime <folder>] [--only <page name>] [--sample]"); process.exit(2); }
 let pages = fs.readdirSync(setDir).filter((f) => f.endsWith(".view.html") && (!only || f === only || f === only + ".view.html")).sort();
-if (sample) {
+if (sample && pages.length > 15) {
   const typeOf = (f) => (fs.readFileSync(path.join(setDir, f), "utf8").match(/<main\b[^>]*\bdata-page-type="([a-z]+)"/) || [])[1] || "?";
-  const seen = new Set(), pick = [];
+  const size = (f) => fs.statSync(path.join(setDir, f)).size, longest = new Map(), pick = [];
   for (const f of pages) {
     const t = typeOf(f);
-    if (f === "index.view.html" || t === "home" || t === "find" || t === "hub" || !seen.has(t)) { pick.push(f); seen.add(t); }
+    if (f === "index.view.html" || t === "home" || t === "find") pick.push(f);
+    else if (!longest.has(t) || size(f) > size(longest.get(t))) longest.set(t, f);
   }
-  pages = pick;
+  pages = [...pick, ...longest.values()].sort();
 }
 if (!pages.length) skip("no .view.html page in " + setDir);
 
@@ -120,8 +130,24 @@ try {
           const lab = (e) => (e.className && typeof e.className === "string" ? "." + e.className.split(" ")[0] : e.tagName.toLowerCase()) + ":" + e.textContent.trim().replace(/\s+/g, " ").slice(0, 28);
           const wide = [...document.querySelectorAll("main *")].filter((e) => !e.closest("pre,.cr-diagram-scroll") && e.getBoundingClientRect().right > w + 1).slice(0, 5).map(lab);
           const clipped = [...document.querySelectorAll(".set-node,.set-val,.set-state,.set-band,.set-link,.set-if,.set-key,.set-rule>[data-key],.set-change li,.set-legend")].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).slice(0, 5).map(lab);
-          return { width: w, height: de.scrollHeight, overflowX: de.scrollWidth > w, wide, clipped, background: getComputedStyle(de).getPropertyValue("--cr-bg").trim() || getComputedStyle(document.body).backgroundColor };
+          // each wrapped <code>: the index of the first character of every new line (a character's top moves down)
+          const codes = [...document.querySelectorAll("main code")].filter((c) => c.getClientRects().length > 1).slice(0, 60).map((c) => {
+            const text = c.textContent, breaks = [], r = document.createRange();
+            let top = null, i = 0;
+            const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+            for (let n = walk.nextNode(); n; n = walk.nextNode()) for (let k = 0; k < n.data.length; k++, i++) {
+              r.setStart(n, k); r.setEnd(n, k + 1);
+              const b = r.getBoundingClientRect();
+              if (!b.height || /\s/.test(n.data[k])) continue;
+              if (top !== null && b.top > top + 2) breaks.push(i);
+              top = b.top;
+            }
+            return { text, breaks };
+          });
+          return { width: w, height: de.scrollHeight, overflowX: de.scrollWidth > w, wide, clipped, codes, background: getComputedStyle(de).getPropertyValue("--cr-bg").trim() || getComputedStyle(document.body).backgroundColor };
         });
+        info.cuts = info.codes.flatMap((c) => codeCuts(c.text, c.breaks)).slice(0, 5);
+        delete info.codes;
         report[name][tag] = info;
         if (info.overflowX) failed++;
       } catch (e) { report[name][tag] = { error: String(e.message || e).split("\n")[0].slice(0, 300) }; failed++; }
@@ -139,6 +165,8 @@ const reportFile = path.join(out, "render.json");
 let merged = report;
 if ((only || sample) && fs.existsSync(reportFile)) { try { merged = { ...JSON.parse(fs.readFileSync(reportFile, "utf8")), ...report }; } catch { /* unreadable: written anew */ } }
 fs.writeFileSync(reportFile, JSON.stringify(merged, null, 1));
-for (const [name, v] of Object.entries(report)) console.log(name.padEnd(18) + VARIANTS.map(([tag]) => tag + " " + (v[tag] ? v[tag].error ? "FAILED" : v[tag].width + "x" + v[tag].height + (v[tag].overflowX ? " OVERFLOW" : "") + (v[tag].clipped.length ? " clipped:" + v[tag].clipped.length : "") : "-")).join("  "));
+for (const [name, v] of Object.entries(report)) console.log(name.padEnd(18) + VARIANTS.map(([tag]) => tag + " " + (v[tag] ? v[tag].error ? "FAILED" : v[tag].width + "x" + v[tag].height + (v[tag].overflowX ? " OVERFLOW" : "") + (v[tag].clipped.length ? " clipped:" + v[tag].clipped.length : "") + (v[tag].cuts.length ? " cut:" + v[tag].cuts.length : "") : "-")).join("  "));
+for (const [name, v] of Object.entries(report)) for (const [tag, x] of Object.entries(v)) for (const c of (x && x.cuts) || []) console.log("cut     " + name + "-" + tag + ": " + c);
 console.log("\nImages: " + out + " (" + pages.length + " pages x " + VARIANTS.length + "). Look at each image: the script cannot judge order, contrast or sense.");
 process.exit(failed ? 1 : 0);
+}

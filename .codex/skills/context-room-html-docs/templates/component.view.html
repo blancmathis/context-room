@@ -15,7 +15,7 @@ context_room:
 <main class="cr-page" data-page-type="component" data-area="REL">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Component</span> · 3 min · Releases path page 3 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b></a></li><li><a href="mechanism.view.html" title="Going live"><b>2</b></a></li><li><span aria-current="page"><b>3</b><span>Release gate</span></span></li><li><a href="decision.view.html" title="Approval"><b>4</b></a></li></ol></nav>
+<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Component</span> · 3 min · Releases path page 3 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b></a></li><li><a href="mechanism.view.html"><b>2</b><span>Going live</span></a></li><li><span aria-current="page"><b>3</b><span>Release gate</span></span></li><li><a href="decision.view.html"><b>4</b><span>Approval</span></a></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>The release gate</h1>
@@ -63,7 +63,7 @@ context_room:
         <tr><td><span class="set-key">Field:</span> <code>previous_id</code></td><td><span class="set-key">Means:</span> The build that was live before.</td><td><span class="set-key">Written by:</span> The gate, at the release.</td><td><span class="set-key">Read by:</span> Roll back.</td></tr>
       </tbody>
     </table></div>
-    <p class="set-muted" data-key="source"><span class="set-key">Source:</span> <code>slipway:src/gate/record.ts#ReleaseRecord</code></p>
+    <p class="set-muted" data-key="source"><span class="set-key">Source:</span> <code>slipway:src/gate/record.ts</code> <code>#ReleaseRecord</code></p>
   </section>
 
   <section>
@@ -77,9 +77,9 @@ context_room:
     <ul><li>The gate is where what visitors see changes.</li><li>It keeps one previous build for Roll back.</li><li>A release record does not change.</li></ul>
   </section>
   <section class="set-change">
-    <h2 id="change-this">Change this</h2>
+    <details open><summary><h2 id="change-this">Change this</h2></summary>
     <ul class="cr-list">
-      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>slipway:src/gate/release.ts#swapLive</code>, <code>slipway:src/gate/record.ts#ReleaseRecord</code></li>
+      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>slipway:src/gate/release.ts</code> <code>#swapLive</code>, <code>slipway:src/gate/record.ts</code> <code>#ReleaseRecord</code></li>
       <li data-key="depends-on"><span class="set-key">Depends on:</span> <a href="decision.view.html#rel-d01">REL-D01</a>, <a href="mechanism.view.html#rel-r01">REL-R01</a></li>
       <li data-key="if-change"><span class="set-key">If you change it:</span> Roll back reads <code>previous_id</code>; <code>slipway status</code> reads <code>build_id</code>. Tests: <code>test/gate.test.ts</code></li>
       <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In docs/release-flow.md#release-record and slipway:src/gate/record.ts#ReleaseRecord, change the record to keep two previous builds. Then update component.view.html#one-release-record. Check: slipway test gate.</code></li>
@@ -87,6 +87,7 @@ context_room:
 <li data-key="used-by"><span class="set-key">Used by:</span> <a href="hub.view.html">REL Releases</a></li>
 <!-- /nav -->
     </ul>
+    </details>
   </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>

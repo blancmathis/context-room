@@ -17,8 +17,8 @@ A picture helps when 3 relations or more must be seen together: who acts on what
 | Form | Kind of block | One class per kind (table "Blocks") |
 
 - A hue never shows a page type, an area, an emphasis or a decoration. No fourth hue. Each colour has a second sign, a form and a word: the page stays clear in grey.
-- `unstyled-role` / `unstyled-state` (error): a value that `set.css` does not style. `person` is an alias of `you`.
-- The legend is generated. Put `<!-- nav legend -->` `<!-- /nav -->` right after `</header>`: required on a page with `data-role` or `data-state` (error). `--write-nav` writes the roles and states of that page, in its words (first `set-who`, first `set-state` of each). A legend written by hand is a warning.
+- Use only the values below; `person` is an alias of `you`.
+- The legend is generated: put `<!-- nav legend -->` `<!-- /nav -->` right after `</header>`. It uses your chip word only when it is a state word (live, sent back, failed…); a mark never names a kind.
 
 | Role | Who | Hue | Tag | Edge |
 |---|---|---|---|---|
@@ -33,9 +33,9 @@ A picture helps when 3 relations or more must be seen together: who acts on what
 |---|---|---|---|
 | `ok` | ✓ | green `#0a7d5a`, filled | in effect now |
 | `waiting` | … | grey, dotted, no fill | not decided |
-| `stopped` | ✕ | red `#c62828`, outline | rejected or blocked |
+| `stopped` | ✕ | red `#c62828`, outline | the system refused or blocked |
 
-- Type the mark in the text: `<span class="set-state" data-state="ok">✓ live</span>`. The chip word is free; the three marks are fixed. Red means `stopped`, nothing else.
+- Type the mark in the text: `<span class="set-state" data-state="ok">✓ live</span>`. The three marks are fixed. Red means the system refused. A refusal the human chose (Send back) gets a neutral `set-label`, no fourth mark.
 - Put the state on the fact that has it, true at that point of the story: "✕ Change sent back", then "Visitors see 4 EUR" with no mark. A finished act never shows "waiting".
 - **Domain states** (paid, refunded) are not marks: a neutral `span.set-label` or a table cell.
 - **An area** is a text code (`BIL`) and a name, never a hue.
@@ -45,9 +45,9 @@ A picture helps when 3 relations or more must be seen together: who acts on what
 | The reader asks | Block | Limit | Copy from |
 |---|---|---|---|
 | What is the answer? | `section.set-answer` + `h2#in-short` | first screen | every template |
-| Who does what? What exists at once? | `.set-facts` > `article[data-role]` or `[data-state]`; `[data-not]`: what it does not do | a verb + 8 words each | `concept`, `decision` |
-| How do the parts connect? | `.set-flow`: a `span.set-verb` between each pair of nodes (error without) | 5 nodes, 3 words a label | `index` |
-| What happens in time? | `.set-track` (hidden under 760 px), then `ol.set-steps` with the same numbers and `set-val` values | 6 steps, 2 sentences each | `tour`, `mechanism` |
+| Who does what? What exists at once? | `.set-facts` > `article[data-role]` or `[data-state]`; `[data-not]`: what it does not do, solid ink, label "not", no ✕ | a verb + 8 words each | `concept`, `decision` |
+| How do the parts connect? | `.set-flow`: a `span.set-verb` between each pair of nodes | 5 nodes, 3 words a label | `index` |
+| What happens in time? | `.set-track` (under 760 px only its bands stay), then `ol.set-steps` with the same numbers and `set-val` values | 6 steps, 2 sentences each | `tour`, `mechanism` |
 | What are my options? How does it end? | `.set-fork`: one start, branches "If …" with one chip | 3 branches | `mechanism`, `decision` |
 | Which rule applies? | `article.set-rule` (below) | one per rule ID | `concept`, `mechanism` |
 | How do 3 items or more compare? | `table.cr-table` with keyed cells (below) | 2 to 4 columns | `component` |
@@ -72,9 +72,9 @@ A picture helps when 3 relations or more must be seen together: who acts on what
 
 **Track.** A band (`set-band`) shows a fact that holds across steps: `--col` is the first step, `--span` the count, `data-new` marks the change. Its text makes sense alone.
 
-**One followed value per page.** Choose one quantity ("what visitors see"). Show it only where it first appears and where it changes (the checker warns on a value repeated on more than 2 steps).
+**One followed value per page.** Choose one quantity ("what visitors see"). Show it only where it first appears and where it changes (not on every step).
 
-**Fork.** Each branch starts with "If …". The chip is the state of the thing the fork decides; the sentence gives the followed value. The end states of a process are one fork. `fork-id` (warning): a branch or step that a rule card details ends with that rule ID as a link, `<a href="#rel-r01">REL-R01</a>`.
+**Fork.** Each branch starts with "If …". The chip is the state of the thing the fork decides; the sentence gives the followed value. Otherwise is the outcome of the same test when If is false. The end states of a process are one fork, 3 branches at most; more: branching-decision ([diagram.md](diagram.md)). A branch that a rule card details ends with its ID as a link, `<a href="#rel-r01">REL-R01</a>`; that card keeps Why and Source only.
 
 ## Rule cards
 
@@ -87,26 +87,25 @@ One rule = one `article.set-rule` at every width: an `h3` or `h4` "ID Name" with
   <p data-key="then"><span class="set-key">Then:</span> <span class="set-state" data-state="ok">✓</span> Slipway shows it.</p>
   <p data-key="otherwise"><span class="set-key">Otherwise:</span> <span class="set-state" data-state="stopped">✕</span> "Not found".</p>
   <p data-key="why"><span class="set-key">Why:</span> A preview can hold a wrong price.</p>
-  <p data-key="source"><span class="set-key">Source:</span> <code>slipway:src/preview/access.ts#canOpen</code></p>
+  <p data-key="source"><span class="set-key">Source:</span> <code>slipway:src/preview/access.ts</code> <code>#canOpen</code></p>
 </article>
 ```
 
-- `rule-card` / `rule-mark` (error): a card without its "ID Name" heading or one of the five lines, or Then / Otherwise without a state mark.
-- `rule-no-card` (error): an owned R ID whose heading is not in a rule card. `rule-table` (error): a table with an If column.
-- `rule-cap` (error): owned IDs per page: concept 2 R, mechanism 3 R, component 3 R, decision 1 D and no R. Over: split by meaning.
+- Every owned R ID has its card; never a table with an If column.
+- Owned IDs per page: concept 2 R, mechanism 3 R, component 3 R, decision 1 D and no R. Over: split by meaning.
 
 ## Tables
 
-A real table only compares 3 items or more on 2 to 4 columns (`table-shape`, warning): transitions (From · Event (who) · Only if · To), fields (Field · Means · Written by · Read by). One Source line under the table (`p[data-key=source]`), as in `component.view.html`.
-- `<div class="cr-table-wrap"><table class="cr-table">`, a header row of `th` (warning without), one row per item.
-- Each cell starts with its column key as text (error without): `<td><span class="set-key">Field:</span> day</td>` (French `Champ :`). An agent gets the cells joined by spaces, so the key keeps the column. `set.css` hides the keys on wide screens and stacks rows as cards under 760 px.
+A real table only compares 3 items or more on 2 to 4 columns: transitions (From · Event (who) · Only if · To), fields (Field · Means · Written by · Read by). One Source line under the table (`p[data-key=source]`), as in `component.view.html`.
+- `<div class="cr-table-wrap"><table class="cr-table">`, a header row of `th`, one row per item.
+- Each cell starts with its column key as text: `<td><span class="set-key">Field:</span> day</td>` (French `Champ :`). An agent gets the cells joined by spaces, so the key keeps the column. `set.css` hides the keys on wide screens and stacks rows as cards under 760 px.
 
 ## The first visual of each page type
 
 | Type | Opens with |
 |---|---|
 | Home | The project map: 2 to 4 groups, the areas inside, one verb between groups (`set-flow`); muted parts not covered |
-| Hub | The area map (structure view), then Borders as a relation strip |
+| Hub | The area map as `set-facts` (structure view), never a flow or steps; then Borders as a relation strip |
 | Tour | The Example note, the track, then the steps with the same numbers |
 | Concept | Two facts side by side, each with its state: the notion and what readers confuse it with. Rule set: an Allowed and a Rejected case |
 | Mechanism | The steps with the followed value, then one fork for the end states |
@@ -137,6 +136,6 @@ A real table only compares 3 items or more on 2 to 4 columns (`table-shape`, war
 
 ## Look at the render
 
-`render-set.mjs` makes 4 images per page: 1280 px, 480 px, grey levels, dark theme. Look at `--sample` first. Look for: a horizontal scroll; a tag on a label; a value or a code cut mid-word (a break after a real hyphen is accepted); a first screen that does not answer; roles or states that do not differ in grey; text unreadable in dark; fork lines that miss a branch; track numbers out of line.
+`render-set.mjs` makes 4 images per page: 1280 px, 480 px, grey levels, dark theme. A set of 15 pages or less renders whole; `--sample` takes the longest page of each type. The script lists each code cut mid-word (`cut`). Look for: a horizontal scroll; a tag on a label; a first screen that does not answer; roles or states that do not differ in grey; text unreadable in dark; fork lines that miss a branch; track numbers out of line.
 
 Not verified: the BOOX tablet. `set.css` declares a plain fallback before each `color-mix()`, and no meaning or layout depends on `:has()`: keep it so when you add a set class.

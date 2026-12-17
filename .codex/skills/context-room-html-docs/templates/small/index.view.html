@@ -16,7 +16,7 @@ context_room:
 <main class="cr-page" data-page-type="home">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><span class="set-tools"><a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Home</span> · 2 min · Start path page 1 of 2</p><ol><li><span aria-current="page"><b>1</b><span>Home</span></span></li><li><a href="two-versions.view.html" title="Two versions"><b>2</b></a></li></ol></nav>
+<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Home</span> · 2 min · Start path page 1 of 2</p><ol><li><span aria-current="page"><b>1</b><span>Home</span></span></li><li><a href="two-versions.view.html"><b>2</b><span>Two versions</span></a></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>Slipway previews: built is not public</h1>
@@ -28,16 +28,17 @@ context_room:
   <section class="set-answer">
     <h2 id="in-short">In short</h2>
     <p>A <a href="glossary.view.html#preview">preview</a> is a private copy of your site with one change. You alone open it. Visitors keep the <a href="glossary.view.html#live-version">live version</a> until you approve.</p>
+    <p><span class="set-key">Runs on:</span> one Node server. <span class="set-key">Data:</span> <code>slipway:data/releases.db</code>.</p>
   </section>
 
   <section>
     <h2 id="the-topic-in-one-picture">The topic in one picture</h2>
     <div class="set-flow">
-      <div class="set-node" data-role="agent"><span class="set-who">Agent</span><strong>pushes a change</strong></div>
+      <div class="set-node" data-role="agent"><span class="set-who">Agent</span><strong>pushes a change</strong> <code>slipway:src/hooks/push.ts</code></div>
       <span class="set-verb">sends it to</span>
-      <div class="set-node" data-role="system"><span class="set-who">Slipway</span><strong>builds a preview</strong></div>
+      <div class="set-node" data-role="system"><span class="set-who">Slipway</span><strong>builds a preview</strong> <code>slipway:src/preview/build.ts</code></div>
       <span class="set-verb">shows it to</span>
-      <div class="set-node" data-role="you"><span class="set-who">You</span><strong>approve or send back</strong></div>
+      <div class="set-node" data-role="you"><span class="set-who">You</span><strong>approve or send back</strong> <code>slipway:src/approve.ts</code></div>
     </div>
     <p class="set-note" data-kind="rule"><b>Rule</b> A change reaches visitors after your approval.</p>
   </section>
@@ -45,7 +46,7 @@ context_room:
   <section>
     <h2 id="start-here">Start here</h2>
     <p>The Start path: <!-- nav duration -->
-<span class="set-time">1 page, about 3 min</span>
+<span class="set-time">2 pages, about 5 min</span>
 <!-- /nav --></p>
     <div class="set-links">
       <a class="set-link" data-primary href="two-versions.view.html"><strong>Why do visitors not see a change that is already built?</strong><span><span class="set-type">Concept</span> 3 min · Live version and preview</span></a>

@@ -75,7 +75,7 @@
 .set-facts strong{display:block;margin:.3em 0 .1em;font-size:1.25em;line-height:1.2}
 .set-facts p{font-size:.9em;line-height:1.35}
 .set-facts>*>.set-state{display:table}
-.cr-page .set-facts>[data-not]{border:1.5px dotted var(--set-soft);background:none;color:var(--set-soft)}
+.cr-page .set-facts>[data-not]{border:1.5px dotted var(--cr-text);background:none}
 .set-state+.set-label{margin-top:.3rem}
 
 /* flow strip: nodes on one line, a real verb on each arrow. Home map: each node is a group, its areas in ul.set-areas */
@@ -132,9 +132,10 @@
 .cr-page .set-rule>:is(h3,h4){margin:0;border:0;border-radius:7px 7px 0 0;background:var(--set-fill);font-size:1em}
 .set-rule>[data-key=then]{grid-column:1}
 .set-rule>[data-key=otherwise]{grid-column:2;border-left:1px solid var(--set-rule)}
-.set-rule>:is([data-key=why],[data-key=source])>.set-key,.set-change li>.set-key{display:inline}
+.set-rule>:is([data-key=why],[data-key=source])>.set-key{display:inline}
 .set-rule>[data-key=source]{color:var(--set-soft);font-size:.82em}
 :is(.set-rule,.set-change) code{display:inline-block;max-width:100%}
+.set-node code{font-size:.74em}
 
 /* notes by kind: the first word says the kind. Watch: double bar and "!", no hue */
 .set-note{padding:.5em .8em;border:1.5px solid var(--set-rule);border-left:5px solid var(--cr-text);border-radius:0 8px 8px 0;background:var(--set-fill);font-size:.96em}
@@ -171,7 +172,7 @@
 .cr-page .set-remember{padding:.9em 1.1em 1em;border:2px solid var(--cr-text);border-radius:8px}
 .cr-page .set-remember>ul{margin:0;padding:0;list-style:none;font-weight:600}
 .cr-page .set-remember li{padding-left:1.5em;text-indent:-1.5em}
-.cr-page .set-remember li::before{content:"✓";display:inline-block;width:1.5em;text-indent:0}
+.cr-page .set-remember li::before{content:"–";display:inline-block;width:1.5em;text-indent:0}
 
 /* lookup list: term on the left, facts on the right */
 .cr-page article[data-cr-item]{display:grid;grid-template-columns:11em minmax(0,1fr);column-gap:1.2em;row-gap:.2em;margin-top:0;padding:.7em 0;border-top:1px solid var(--set-rule)}
@@ -190,7 +191,7 @@
 .set-path{display:grid;gap:.5em;margin:0 0 1.4em;font-size:.82em}
 .set-guide{margin:0;color:var(--set-soft)}
 .set-path>ol{display:flex;gap:4px;margin:0;padding:0;list-style:none}
-.set-path li{flex:1 1 0;min-width:0}
+.set-path li{flex:1 1 auto;min-width:0}
 .set-path li>*{display:flex;align-items:center;gap:.5em;height:100%;min-height:44px;padding:.3em .5em;border-top:5px solid var(--set-rule);color:var(--set-soft);font-weight:500;line-height:1.2;text-decoration:none}
 .set-path li>[aria-current]{border-top-color:var(--cr-text);background:var(--set-fill);color:var(--cr-text);font-weight:750}
 .set-path li b{flex:none;width:1.6em;height:1.6em;display:grid;place-items:center;border:1.5px solid currentColor;border-radius:99px;font-size:.9em}
@@ -218,9 +219,10 @@
 /* Change this: a keyed card. A request to an agent (here or p.set-ask) sits in a quiet box; one click selects it */
 .cr-page .set-change{padding-top:.9em;border-top:2px solid var(--cr-text)}
 .cr-page .set-change>ul{display:block;margin:0;padding:0;list-style:none;border:1.5px solid var(--set-rule);border-radius:8px}
-.cr-page .set-change li{display:block;position:relative;padding:.45em .8em .45em 11em;border:0;border-top:1px solid var(--set-rule);font-size:.92em}
+.cr-page .set-change li{display:block;padding:.45em .8em;border:0;border-top:1px solid var(--set-rule);font-size:.92em}
 .cr-page .set-change li:first-child{border-top:0}
-.cr-page .set-change li>.set-key{position:absolute;left:.8em;top:.65em;margin:0}
+.cr-page .set-change li>.set-key{margin:0 0 .15em}
+.cr-page summary>h2{display:inline}
 :is(.set-change [data-key=ask],.set-ask)>code{display:block;padding:.4em .6em;border:1.5px dashed var(--set-soft);background:none;user-select:all}
 
 /* Coverage (Project review), Find filters and Find rows */
@@ -262,7 +264,9 @@
   .set-flow>.set-node{flex:none}
   .set-verb{align-self:flex-start;min-width:0;margin:0 0 0 1.5em;padding:.5em 0 .6em .7em;border-bottom:0;border-left:2px solid var(--set-soft);text-align:left;transform:none}
   .set-verb::after{right:auto;left:-5px;bottom:-1px;border:4px solid transparent;border-top:7px solid var(--set-soft);border-bottom:0}
-  .set-track{display:none}
+  .set-track{display:block}
+  .set-track>.set-node{display:none}
+  .set-band{display:block;margin-top:6px}
   .set-steps>li{grid-template-columns:minmax(0,1fr)}
   .set-steps .set-val{grid-column:1;grid-row:auto;justify-self:start;margin-top:.35em}
   .set-fork{justify-items:stretch}
@@ -279,12 +283,10 @@
   .cr-page article[data-cr-item]{grid-template-columns:minmax(0,1fr)}
   .cr-page article[data-cr-item]>:is(h3,p){grid-column:1;grid-row:auto}
   .set-path li{flex:0 1 auto;min-width:44px}
-  .set-path li>:not([aria-current])>span{display:none}
+  .set-path li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .set-path li>*{justify-content:center}
   .set-pager a{min-width:36%}
   .set-pager a[rel=next]{flex-basis:100%}
-  .cr-page .set-change li{padding-left:.8em}
-  .cr-page .set-change li>.set-key{position:static;display:block}
   .cr-page .cr-table-wrap{border:0;overflow:visible}
   .cr-page .cr-table,.cr-page .cr-table :is(tbody,tr,td){display:block;width:auto;background:none}
   .cr-page .cr-table thead{display:none}
