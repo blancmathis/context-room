@@ -15,34 +15,38 @@ context_room:
 <main class="cr-page" data-page-type="decision" data-area="REL">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Decision</span> · 2 min · Releases path page 4 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b></a></li><li><a href="mechanism.view.html" title="Going live"><b>2</b></a></li><li><a href="component.view.html" title="Release gate"><b>3</b></a></li><li><span aria-current="page"><b>4</b><span>Approval</span></span></li></ol></nav>
+<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Decision</span> · 3 min · Releases path page 4 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b></a></li><li><a href="mechanism.view.html" title="Going live"><b>2</b></a></li><li><a href="component.view.html" title="Release gate"><b>3</b></a></li><li><span aria-current="page"><b>4</b><span>Approval</span></span></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1 id="rel-d01">REL-D01 Why only you approve a release</h1>
     <p>Why can an agent not release its own change?</p>
   </div></header>
+  <!-- nav legend -->
+<p class="set-legend"><span class="set-chip" data-role="you">You</span> <span class="set-chip" data-role="agent">Agent</span> · <span class="set-state" data-state="ok">✓ done</span></p>
+<!-- /nav -->
   <section class="set-answer">
     <h2 id="in-short">In short</h2>
-    <p>An agent does all the work up to the preview. The release needs your approval, because a wrong price in front of visitors costs real money.</p>
+    <p>An agent does all the work up to the <a href="glossary.view.html#preview">preview</a>. The release needs your approval, because a wrong price in front of visitors costs real money.</p>
   </section>
 
   <section>
     <h2 id="the-line-between-the-two">The line between the two</h2>
     <div class="set-facts">
       <article data-role="agent"><span class="set-who">Agent</span><strong>edits, pushes, fixes</strong><p>Alone, any number of times.</p></article>
-      <article data-role="you"><span class="set-who">You</span><strong>approve, send back, roll back</strong><p>Each one is your own gesture.</p></article>
+      <article data-role="you"><span class="set-who">You</span><strong>approve, <a href="glossary.view.html#send-back">send back</a>, <a href="glossary.view.html#roll-back">roll back</a></strong><p>Each one is your own gesture.</p></article>
     </div>
     <p class="set-note" data-kind="rule"><b>Rule</b> Slipway has no release command for agents.</p>
   </section>
 
   <section>
     <h2 id="the-options-that-were-weighed">The options that were weighed</h2>
+    <!-- The option in effect carries the state mark. An option not chosen is plain: red means stopped, nothing else. -->
     <div class="set-fork">
       <div class="set-from">Who may release change <strong>c-118</strong>?</div>
       <div class="set-branches">
-        <article data-state="stopped"><span class="set-if">If the agent releases</span><span class="set-state" data-state="stopped">✕ Not chosen</span><p>A wrong fee reaches visitors before you see it.</p></article>
-        <article data-state="stopped"><span class="set-if">If the checks release</span><span class="set-state" data-state="stopped">✕ Not chosen</span><p>Checks find a broken page, not a wrong price.</p></article>
-        <article data-state="ok"><span class="set-if">If you release</span><span class="set-state" data-state="ok">✓ In effect</span><p>You see the exact build before visitors do.</p></article>
+        <article><span class="set-if">If the agent releases</span><span class="set-label">Not chosen</span><p>A wrong fee reaches visitors before you see it.</p></article>
+        <article><span class="set-if">If the checks release</span><span class="set-label">Not chosen</span><p>Checks find a broken page, not a wrong price.</p></article>
+        <article data-state="ok"><span class="set-if">If you release</span><span class="set-state" data-state="ok">✓ In effect</span><p>You see the exact build before visitors do: <a href="mechanism.view.html#rel-r01">REL-R01</a>.</p></article>
       </div>
     </div>
     <p class="set-note" data-kind="rule"><b>Rule</b> A person who can judge the price sees it first.</p>
@@ -52,16 +56,24 @@ context_room:
     <h2 id="what-it-costs">What it costs</h2>
     <ul>
       <li>One gesture per release, about one minute.</li>
-      <li>A change waits while you are away. Visitors keep the previous live version.</li>
+      <li>A change waits while you are away. Visitors keep the previous <a href="glossary.view.html#live-version">live version</a>.</li>
     </ul>
     <p class="set-note" data-kind="unverified"><b>Not verified</b> The average wait of a preview. No source gives it.</p>
+  </section>
+
+  <section>
+    <h2 id="revisit-when">Revisit when</h2>
+    <ul>
+      <li>A check can compare each price with your price list.</li>
+      <li>A second person can judge a price.</li>
+    </ul>
   </section>
 
   <section>
     <h2 id="what-is-easy-to-get-wrong">What is easy to get wrong</h2>
     <div class="set-myth">
       <p><b>You may think</b> I can tell my agent to approve for me.</p>
-      <p><b>In fact</b> The Approve button exists only on your preview page. An agent has no command for it.</p>
+      <p><b>In fact</b> The Approve button is on your preview page. An agent has no command for it.</p>
     </div>
   </section>
 
@@ -72,10 +84,11 @@ context_room:
   <section class="set-change">
     <h2 id="change-this">Change this</h2>
     <ul class="cr-list">
-      <li><span class="set-key">Lives in:</span> This page, <code>decision.view.html#rel-d01</code>. Command list: <code>slipway help</code> shows no release command.</li>
-      <li><span class="set-key">Ask your agent:</span> <code>In decision.view.html#rel-d01, change REL-D01 &quot;Only you approve a release&quot; from you only to you or a second reviewer. Keep REL-R01. Then update mechanism.view.html#your-two-buttons. Check: slipway help.</code></li>
+      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>decision.view.html#rel-d01</code>, <code>slipway:src/cli/commands.ts#COMMANDS</code></li>
+      <li data-key="if-change"><span class="set-key">If you change it:</span> <a href="mechanism.view.html#rel-r01">REL-R01</a> and <a href="concept.view.html#rel-r02">REL-R02</a> rest on one approver. Tests: <code>test/cli.test.ts</code></li>
+      <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In decision.view.html#rel-d01 and slipway:src/cli/commands.ts#COMMANDS, change REL-D01 from you only to you or a second reviewer. Keep REL-R01. Then update mechanism.view.html#how-a-change-ends. Check: slipway test cli.</code></li>
       <!-- nav used-by -->
-<li><span class="set-key">Used by:</span> <a href="tour.view.html">Tour</a>, <a href="hub.view.html">REL Releases</a>, <a href="component.view.html">Release gate</a></li>
+<li data-key="used-by"><span class="set-key">Used by:</span> <a href="tour.view.html">Tour</a>, <a href="concept.view.html">Two versions</a>, <a href="hub.view.html">REL Releases</a>, <a href="mechanism.view.html">Going live</a>, <a href="component.view.html">Release gate</a></li>
 <!-- /nav -->
     </ul>
   </section>

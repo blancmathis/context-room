@@ -1,8 +1,25 @@
 # Outline: Slipway
 
-The one source of structure for this set. `check-set.mjs --write-nav` reads it and writes the frame, the pager, the hub lists, Coverage, Find and Used by. Keep one row per page, in map order. Empty cell: `—`.
+The one source of structure for this set. `check-set.mjs --write-nav` reads it and writes the frame, the pager, the legend, the hub lists, the areas of the home page, Coverage (Project review), Find and Used by. Keep one row per page, in map order. Empty cell: `—`.
 
-This template is a whole-project set with one area (REL). A real project has 5 to 9 areas, each with its hub. A small set on one topic drops the Area and Code values, the hub, Find and the Project review (see "Small set" in the skill's set-architecture.md).
+This template is a whole-project set with one area (REL). A real project has 5 to 9 areas, each with its hub. A row whose file does not exist is "not written yet": the home page names its area in one muted line, and the checker warns. A small set on one topic starts from `small/`.
+
+## Questions
+
+Fill this table before you write a page. One row per reader question. Kind: learn, find or change. Target: `page.view.html#id`, or `Not covered`.
+
+| Question | Kind | Target |
+|---|---|---|
+| Who decides what my visitors see? | learn | `index.view.html#in-short` |
+| What happens when an agent changes a price? | learn | `tour.view.html#the-steps` |
+| Why is a built change not live? | learn | `concept.view.html#two-versions-at-the-same-moment` |
+| Who can open a preview? | find | `concept.view.html#rel-r02` |
+| What do Approve and Send back do? | find | `mechanism.view.html#how-a-change-ends` |
+| A check stopped my change. What now? | find | `troubleshooting.view.html#rel-f01` |
+| How do I let a teammate open previews? | change | `concept.view.html#change-this` |
+| How do I let one approval cover more builds? | change | `mechanism.view.html#change-this` |
+| How do I add a second approver? | change | `decision.view.html#change-this` |
+| How do I pay for Slipway? | find | Not covered |
 
 ## Pages
 
@@ -15,7 +32,7 @@ This template is a whole-project set with one area (REL). A real project has 5 t
 | — | — | — | `glossary.view.html` Glossary | glossary | What does a word of these pages mean? | — | {{owner.id}} |
 | — | — | — | `find.view.html` Find | find | Which page answers my question? | — | — |
 | Releases | REL | REL 1 | `hub.view.html` Releases | hub | What does the release area do, and where do I start? | — | {{owner.id}} |
-| Releases | REL | REL 2 | `mechanism.view.html` Going live | mechanism | What happens between an agent's push and a new live version? | — | {{owner.id}} |
+| Releases | REL | REL 2 | `mechanism.view.html` Going live | mechanism | What happens between an agent's push and a new live version? | REL-R01 | {{owner.id}} |
 | Releases | REL | REL 3 | `component.view.html` Release gate | component | What does the release gate hold, and what touches it? | — | {{owner.id}} |
 | Releases | REL | REL 4 | `decision.view.html` Approval | decision | Why can an agent not release its own change? | REL-D01 | {{owner.id}} |
 | Releases | REL | — | `troubleshooting.view.html` Stuck change | troubleshooting | A change is stuck. What do you check first? | REL-F01, REL-F02, REL-F03, REL-F04 | {{owner.id}} |
@@ -33,6 +50,17 @@ This template is a whole-project set with one area (REL). A real project has 5 t
 | REL-F03 | Old fee after approval | active | — | — |
 | REL-F04 | Wrong live version | active | — | — |
 
+## Terms
+
+The words a new reader does not know. Forms, then the id of the glossary entry. The first use on each page links to it. Plain words stay out.
+
+- preview, previews -> preview
+- live version -> live-version
+- Send back -> send-back
+- Roll back -> roll-back
+
 ## Not covered
 
+- Agent tools: how an agent writes and tests a change
+- Serving: how the live version reaches each visitor
 - Billing of the Slipway service

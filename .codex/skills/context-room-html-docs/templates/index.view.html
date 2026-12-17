@@ -21,52 +21,58 @@ context_room:
     <h1>Slipway: what visitors see and who puts it there</h1>
     <p>Who decides what your visitors see?</p>
   </div></header>
+  <!-- nav legend -->
+<p class="set-legend"><span class="set-chip" data-role="you">You</span> <span class="set-chip" data-role="agent">Agent</span> <span class="set-chip" data-role="system">System</span></p>
+<!-- /nav -->
   <section class="set-answer">
     <h2 id="in-short">In short</h2>
-    <p>Visitors see only the <a href="glossary.view.html#live-version">live version</a>: the last change you approved. A change from an agent waits in a <a href="glossary.view.html#preview">preview</a> until you decide. Slipway does not host your shop or take payments.</p>
+    <p>Visitors see the <a href="glossary.view.html#live-version">live version</a>: the last change you approved. An agent's change waits in a <a href="glossary.view.html#preview">preview</a> until you decide.</p>
+  </section>
+
+  <!-- Project map: 2 to 4 groups, the areas inside, one verb on each arrow. A group takes data-role when one actor leads it.
+       One li per area: a link to its hub; li.set-muted for a part that the outline lists under "Not covered". A real project has 5 to 9 areas. -->
+  <section>
+    <h2 id="project-map">Project map</h2>
+    <div class="set-flow">
+      <div class="set-node" data-role="agent"><span class="set-who">Agent</span><strong>proposes a change</strong>
+        <ul class="set-areas"><li class="set-muted">Agent tools <span>not covered</span></li></ul></div>
+      <span class="set-verb">pushes to</span>
+      <div class="set-node" data-role="you"><span class="set-who">You</span><strong>decide</strong>
+        <ul class="set-areas"><li><a href="hub.view.html"><b>REL</b> Releases</a> <span>preview, checks, approval</span></li></ul></div>
+      <span class="set-verb">releases to</span>
+      <div class="set-node" data-role="system"><span class="set-who">Slipway</span><strong>serves visitors</strong>
+        <ul class="set-areas"><li class="set-muted">Serving, billing <span>not covered</span></li></ul></div>
+    </div>
+    <p class="set-note" data-kind="rule"><b>Rule</b> A change reaches visitors after your approval.</p>
   </section>
 
   <section>
     <h2 id="learn-the-project">Learn the project</h2>
-    <p>Four pages, about 10 minutes. They end with a short review.</p>
+    <p>The Start path ends with a short review: <!-- nav duration -->
+<span class="set-time">3 pages, about 7 min</span>
+<!-- /nav --></p>
     <div class="set-links">
-      <a class="set-link" data-primary href="tour.view.html"><strong>See one change go from an edit to your visitors</strong><span><span class="set-type">Tour</span> 2 min · From an edit of the delivery fee to what visitors see</span></a>
+      <a class="set-link" data-primary href="tour.view.html"><strong>See one change go from an edit to your visitors</strong><span><span class="set-type">Tour</span> 3 min · From an edit of the delivery fee to what visitors see</span></a>
     </div>
   </section>
 
-  <!-- Small set (no areas): keep the Learn door with "Start here" cards, and delete the Find-and-change door, the Areas section and the Coverage section. -->
   <section>
     <h2 id="find-and-change">Find and change</h2>
     <div class="set-links">
-      <a class="set-link" href="concept.view.html#rel-r02"><strong>Who can open a preview?</strong><span><span class="set-type">Concept</span> 2 min · Live version and preview · REL</span></a>
-      <a class="set-link" href="mechanism.view.html#your-two-buttons"><strong>What do Approve and Send back do?</strong><span><span class="set-type">Mechanism</span> 3 min · How a change goes live · REL</span></a>
+      <a class="set-link" href="concept.view.html#rel-r02"><strong>Who can open a preview?</strong><span><span class="set-type">Concept</span> 3 min · Live version and preview · REL</span></a>
       <a class="set-link" href="troubleshooting.view.html#rel-f01"><strong>A check stopped my change. What now?</strong><span><span class="set-type">Troubleshooting</span> 2 min · When a change does not go live · REL</span></a>
-      <a class="set-link" href="find.view.html"><strong>Another question? Search every question, section, ID and term</strong><span><span class="set-type">Find</span> 1 min · Find</span></a>
+      <a class="set-link" href="find.view.html"><strong>Search every question, ID and term</strong><span><span class="set-type">Find</span> 1 min · Find</span></a>
     </div>
   </section>
 
   <section>
     <h2 id="areas">Areas</h2>
-    <div class="set-facts">
-      <article data-area="REL"><span class="set-label">REL</span><strong>Releases</strong><p>From a push to the live version: preview, checks, approval.</p></article>
-    </div>
-    <p class="set-note" data-kind="rule"><b>Rule</b> Each area owns its own facts. A page names the owner of each rule.</p>
     <!-- nav areas -->
 <div class="set-links">
-<a class="set-link" href="hub.view.html" data-area="REL"><strong>What does the release area do, and where do I start?</strong><span><span class="set-type">Hub</span> 2 min · Releases · REL</span></a>
+<a class="set-link" href="hub.view.html" data-area="REL"><strong>What does the release area do, and where do I start?</strong><span><span class="set-type">Hub</span> 3 min · Releases · REL</span></a>
 </div>
 <!-- /nav -->
-  </section>
-
-  <section>
-    <h2 id="coverage">Coverage</h2>
-    <!-- nav coverage -->
-<ul class="set-coverage">
-<li><a href="hub.view.html">REL Releases</a>: written (6 of 6 pages)</li>
-</ul>
-<p><span class="set-key">Not covered:</span> Billing of the Slipway service</p>
-<!-- /nav -->
-    <details id="how-these-pages-work"><summary>How these pages work</summary><p>Colour says who acts: blue for you, amber for an agent, grey for Slipway. A mark says the state of a change: ✓ live, … waiting, ✕ stopped. An address names a place: a page (<code>concept.view.html</code>), a section (<code>#rel-r02</code>), an ID (<code>REL-R02</code>) or a term of the glossary. Give it to your agent as it is. Ctrl-click or Cmd-click opens a page in a new tab.</p></details>
+    <details id="how-these-pages-work"><summary>How these pages work</summary><p>Colour says who acts. A mark says a state. Give your agent an address as it is: <code>concept.view.html#rel-r02</code> or <code>REL-R02</code>.</p></details>
   </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
@@ -77,7 +83,7 @@ context_room:
     <p>Checked 2026-12-16 at 74f21e4.</p>
     <!-- nav pager -->
 <nav class="set-pager" aria-label="Page sequence">
-<a rel="next" href="tour.view.html"><small>Next · Tour · 2 min</small> From an edit of the delivery fee to what visitors see</a>
+<a rel="next" href="tour.view.html"><small>Next · Tour · 3 min</small> From an edit of the delivery fee to what visitors see</a>
 </nav>
 <!-- /nav -->
   </footer>

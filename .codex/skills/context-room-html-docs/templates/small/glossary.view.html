@@ -1,0 +1,50 @@
+<!doctype html>
+<!--
+context_room:
+  id: guide.glossary
+  depends_on:
+    - {{owner.id}}
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glossary</title>
+<link rel="stylesheet" href="set.css">
+</head>
+<body>
+<main class="cr-page" data-page-type="glossary">
+  <!-- nav frame -->
+<nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <span aria-current="page">Glossary</span></nav>
+<nav class="set-path" aria-label="Glossary"><p class="set-guide"><span class="set-type">Glossary</span> · 1 min</p></nav>
+<!-- /nav -->
+  <header class="cr-header"><div>
+    <h1>Glossary</h1>
+    <p>What does a word of these pages mean?</p>
+  </div></header>
+  <section data-cr-list>
+    <h2 id="terms">Terms</h2>
+    <input type="search" data-cr-search aria-label="Search" placeholder="Search a term">
+    <article data-cr-item="versions">
+      <h3 id="live-version">Live version</h3>
+      <p>The site that visitors get: the last build you approved.</p>
+      <p>Not the same as: the preview.</p>
+      <p>Explained in: <a href="two-versions.view.html">Live version and preview (concept, 3 min)</a></p>
+    </article>
+    <article data-cr-item="versions">
+      <h3 id="preview">Preview</h3>
+      <p>A private copy of the site with one pushed change. You alone can open it.</p>
+      <p>Not the same as: the live version.</p>
+      <p>Explained in: <a href="two-versions.view.html">Live version and preview (concept, 3 min)</a></p>
+    </article>
+    <p data-cr-empty hidden>No results</p>
+  </section>
+  <footer class="set-foot">
+    <!-- nav pager -->
+<nav class="set-pager" aria-label="Page sequence">
+<a rel="next" href="index.view.html"><small>Next</small> Back to home</a>
+</nav>
+<!-- /nav -->
+  </footer>
+</main>
+</body>
+</html>

@@ -15,15 +15,18 @@ context_room:
 <main class="cr-page" data-page-type="tour">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Tour</span> · 2 min · Start path page 2 of 4</p><ol><li><a href="index.view.html" title="Home"><b>1</b></a></li><li><span aria-current="page"><b>2</b><span>Tour</span></span></li><li><a href="concept.view.html" title="Two versions"><b>3</b></a></li><li><a href="review.view.html" title="Project review"><b>4</b></a></li></ol></nav>
+<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Tour</span> · 3 min · Start path page 2 of 4</p><ol><li><a href="index.view.html" title="Home"><b>1</b></a></li><li><span aria-current="page"><b>2</b><span>Tour</span></span></li><li><a href="concept.view.html" title="Two versions"><b>3</b></a></li><li><a href="review.view.html" title="Project review"><b>4</b></a></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>From an edit of the delivery fee to what visitors see</h1>
     <p>What happens, step by step, when an agent changes a price?</p>
   </div></header>
+  <!-- nav legend -->
+<p class="set-legend"><span class="set-chip" data-role="you">You</span> <span class="set-chip" data-role="agent">Agent</span> <span class="set-chip" data-role="system">System</span> · <span class="set-state" data-state="ok">✓ done</span></p>
+<!-- /nav -->
   <section class="set-answer">
     <h2 id="in-short">In short</h2>
-    <p>The agent pushes the change. Slipway builds a preview and checks it. You approve. Only then do visitors see the new fee.</p>
+    <p>The agent pushes the change. Slipway builds a <a href="glossary.view.html#preview">preview</a> and checks it. You approve. Then visitors see the new fee.</p>
   </section>
 
   <section>
@@ -46,18 +49,18 @@ context_room:
     <h2 id="the-steps">The steps</h2>
     <ol class="set-steps">
       <li data-role="agent"><h3 id="1-agent-edits-the-fee"><b class="set-n">1</b> <span class="set-who">Agent</span> edits the fee</h3>
-        <p>It changes one line of <code>checkout.html</code>: 4 EUR becomes 5 EUR. The edit is on its own branch.</p></li>
+        <p>It changes one line of <code>checkout.html</code>, on its own branch.</p></li>
       <li data-role="agent"><h3 id="2-agent-pushes"><b class="set-n">2</b> <span class="set-who">Agent</span> pushes</h3>
         <p>It runs <code>slipway push</code>. Slipway names the change c-118.</p></li>
       <li data-role="system"><h3 id="3-slipway-builds-a-preview"><b class="set-n">3</b> <span class="set-who">Slipway</span> builds a preview</h3>
-        <p>The preview is a private copy of the site with the new fee. Visitors still get the live version.</p>
+        <p>A private copy of the site with the new fee. Visitors still get the <a href="glossary.view.html#live-version">live version</a>.</p>
         <span class="set-val">visitors see 4 EUR</span></li>
       <li data-role="system"><h3 id="4-slipway-runs-the-checks"><b class="set-n">4</b> <span class="set-who">Slipway</span> runs the checks</h3>
-        <p>Two <a href="glossary.view.html#check">checks</a> run: every page loads, and the order total adds up. Both pass.</p></li>
+        <p>Every page loads, and the order total adds up. Both checks pass.</p></li>
       <li data-role="you"><h3 id="5-you-approve"><b class="set-n">5</b> <span class="set-who">You</span> approve</h3>
-        <p>You open the preview and read "Delivery: 5 EUR". You press Approve. <a href="decision.view.html#rel-d01">Why: REL-D01</a>.</p></li>
+        <p>You open the preview, read "Delivery: 5 EUR" and press Approve. Why you: <a href="decision.view.html#rel-d01">REL-D01</a>.</p></li>
       <li data-role="system"><h3 id="6-slipway-releases"><b class="set-n">6</b> <span class="set-who">Slipway</span> releases</h3>
-        <p>The approved build becomes the live version. A later edit starts the same path again.</p>
+        <p>The approved build becomes the live version.</p>
         <span class="set-val" data-new>visitors see 5 EUR</span></li>
     </ol>
   </section>
@@ -65,26 +68,20 @@ context_room:
   <section>
     <h2 id="what-the-tour-left-out">What the tour left out</h2>
     <div class="set-links">
-      <a class="set-link" href="mechanism.view.html"><strong>A failed check, Send back and Roll back</strong><span><span class="set-type">Mechanism</span> 3 min · How a change goes live</span></a>
-      <a class="set-link" href="decision.view.html"><strong>What an agent may do alone</strong><span><span class="set-type">Decision</span> 2 min · Why only you approve a release</span></a>
+      <a class="set-link" href="mechanism.view.html"><strong>What if a check fails, or you say no?</strong><span><span class="set-type">Mechanism</span> 4 min · How a change goes live</span></a>
+      <a class="set-link" href="decision.view.html"><strong>What an agent may do alone</strong><span><span class="set-type">Decision</span> 3 min · Why only you approve a release</span></a>
     </div>
   </section>
 
   <section>
     <h2 id="check-yourself">Check yourself</h2>
-    <details><summary>At 09:20 the preview is built and both checks passed. What does a visitor pay for delivery?</summary><p>4 EUR. Nobody approved change c-118 yet, so visitors still get the live version.</p></details>
-    <details><summary>You do not open the preview all day. What do visitors see in the evening?</summary><p>Still 4 EUR. Slipway never releases on a timer. The preview waits.</p></details>
+    <details data-check="prediction"><summary>At 09:20 the preview is built and both checks passed. What does a visitor pay for delivery?</summary><p>4 EUR. Nobody approved change c-118 yet, so visitors still get the live version.</p></details>
+    <details data-check="limit"><summary>You do not open the preview all day. What do visitors see in the evening?</summary><p>Still 4 EUR. Slipway does not release on a timer. The preview waits.</p></details>
   </section>
 
   <section class="set-remember">
     <h2 id="remember">Remember</h2>
-    <ul><li>A change reaches visitors only after you approve it.</li><li>Until then, visitors get the previous live version.</li><li>Step 5 is never an agent's.</li></ul>
-  </section>
-  <section class="set-change">
-    <h2 id="change-this">Change this</h2>
-    <ul class="cr-list">
-      <li><span class="set-key">Lives in:</span> Commands <code>slipway push</code>, <code>slipway status c-118</code>. Screen: the preview page.</li>
-    </ul>
+    <ul><li>A change reaches visitors after you approve it.</li><li>Until then, visitors get the previous live version.</li><li>The approval is your step, not an agent's.</li></ul>
   </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
@@ -95,7 +92,7 @@ context_room:
     <!-- nav pager -->
 <nav class="set-pager" aria-label="Page sequence">
 <a rel="up" href="index.view.html"><small>Up</small> Home</a>
-<a rel="next" href="concept.view.html"><small>Next · Concept · 2 min</small> Live version and preview</a>
+<a rel="next" href="concept.view.html"><small>Next · Concept · 3 min</small> Live version and preview</a>
 </nav>
 <!-- /nav -->
   </footer>

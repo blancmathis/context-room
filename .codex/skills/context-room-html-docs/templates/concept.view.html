@@ -12,7 +12,7 @@ context_room:
   sources:
     - {{owner document path, e.g. docs/release-flow.md}}
 -->
-<!-- Owner page: this page owns the rows of REL-R02, so its metadata uses the app's legacy contract: kind canonical, scope, status current, canonical_for (one key, on one page of the project only), last_verified, sources (document paths only: code stays in Source cells). A page that owns no row keeps id and depends_on only, like the other templates. -->
+<!-- Owner page: this page owns the rule card REL-R02, so its metadata uses the app's legacy contract: kind canonical, scope, status current, canonical_for (one key, on one page of the project only), last_verified, sources (document paths only: code stays in Source lines). A page that owns no rule keeps id and depends_on only, like the other templates. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -23,75 +23,80 @@ context_room:
 <main class="cr-page" data-page-type="concept" data-area="REL">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Concept</span> · 2 min · Start path page 3 of 4</p><ol><li><a href="index.view.html" title="Home"><b>1</b></a></li><li><a href="tour.view.html" title="Tour"><b>2</b></a></li><li><span aria-current="page"><b>3</b><span>Two versions</span></span></li><li><a href="review.view.html" title="Project review"><b>4</b></a></li></ol></nav>
+<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Concept</span> · 3 min · Start path page 3 of 4</p><ol><li><a href="index.view.html" title="Home"><b>1</b></a></li><li><a href="tour.view.html" title="Tour"><b>2</b></a></li><li><span aria-current="page"><b>3</b><span>Two versions</span></span></li><li><a href="review.view.html" title="Project review"><b>4</b></a></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>Live version and preview</h1>
     <p>Why do visitors not see a change that is already built?</p>
   </div></header>
+  <!-- nav legend -->
+<p class="set-legend"><span class="set-state" data-state="ok">✓ done</span> <span class="set-state" data-state="waiting">… waiting</span> <span class="set-state" data-state="stopped">✕ stopped</span></p>
+<!-- /nav -->
   <section class="set-answer">
     <h2 id="in-short">In short</h2>
-    <p>A built change is not a public change. The preview holds the new page and waits. The live version is what visitors get, and only your approval replaces it.</p>
+    <p>A built change is not a public change. The <a href="glossary.view.html#preview">preview</a> holds the new page and waits. The <a href="glossary.view.html#live-version">live version</a> is what visitors get, and your approval replaces it.</p>
   </section>
 
   <section>
     <h2 id="two-versions-at-the-same-moment">Two versions at the same moment</h2>
     <p class="set-note" data-kind="example"><b>Example</b> At 09:20, after the agent pushed the 5 EUR delivery fee.</p>
-    <div class="set-facts">
-      <article data-state="waiting"><span class="set-state" data-state="waiting">… waiting</span><span class="set-label">Preview c-118</span><strong>Delivery: 5 EUR</strong><p>Built at 09:12. Only you can open it.</p></article>
-      <article data-state="ok"><span class="set-state" data-state="ok">✓ live</span><span class="set-label">Live version</span><strong>Delivery: 4 EUR</strong><p>Approved last Friday. Every visitor gets it.</p></article>
+    <!-- A card that a rule card details ends with the rule ID as a link. -->
+    <div class="set-flow">
+      <article class="set-node" data-state="waiting"><span class="set-state" data-state="waiting">… waiting</span><span class="set-label">Preview c-118</span><strong>Delivery: 5 EUR</strong><p>Built at 09:12. You alone can open it: <a href="#rel-r02">REL-R02</a>.</p></article>
+      <span class="set-verb">your approval swaps</span>
+      <article class="set-node" data-state="ok"><span class="set-state" data-state="ok">✓ live</span><span class="set-label">Live version</span><strong>Delivery: 4 EUR</strong><p>Approved last Friday. Every visitor gets it.</p></article>
     </div>
-    <p class="set-note" data-kind="rule"><b>Rule</b> A preview never reaches visitors by itself.</p>
+    <p class="set-note" data-kind="rule"><b>Rule</b> A preview reaches visitors after your approval, not before.</p>
   </section>
 
   <section>
-    <h2 id="only-you-can-open-a-preview">Only you can open a preview</h2>
-    <h3 id="rel-r02">REL-R02 Preview stays private</h3>
-    <table class="cr-table">
-      <thead><tr><th>If</th><th>Then</th><th>Otherwise</th><th>Why</th><th>Source</th></tr></thead>
-      <tbody><tr>
-        <td><span class="set-key">If:</span> You open <code>c-118.preview.shop.example</code> while signed in.</td>
-        <td><span class="set-key">Then:</span> Slipway shows the preview, with a grey banner "Preview c-118, not public".</td>
-        <td><span class="set-key">Otherwise:</span> Slipway answers "Not found".</td>
-        <td><span class="set-key">Why:</span> A preview can hold a wrong price. Only you judge it (REL-D01).</td>
-        <td><span class="set-key">Source:</span> <code>slipway:src/preview/access.ts#canOpen</code></td>
-      </tr></tbody>
-    </table>
+    <h2 id="who-can-open-a-preview">Who can open a preview</h2>
+    <!-- One rule = one card, at every width. Cells: If, Then, Otherwise 15 words; Why 12. A concept page owns 2 rule IDs at most. -->
+    <article class="set-rule">
+      <h3 id="rel-r02">REL-R02 Preview stays private</h3>
+      <p data-key="if"><span class="set-key">If:</span> You open the preview address while signed in.</p>
+      <p data-key="then"><span class="set-key">Then:</span> <span class="set-state" data-state="ok">✓</span> Slipway shows the preview under a grey banner, "Preview c-118, not public".</p>
+      <p data-key="otherwise"><span class="set-key">Otherwise:</span> <span class="set-state" data-state="stopped">✕</span> Slipway answers "Not found".</p>
+      <p data-key="why"><span class="set-key">Why:</span> A preview can hold a wrong price. You judge it first: <a href="decision.view.html#rel-d01">REL-D01</a>.</p>
+      <p data-key="source"><span class="set-key">Source:</span> <code>slipway:src/preview/access.ts#canOpen</code></p>
+    </article>
   </section>
 
   <section>
     <h2 id="what-is-easy-to-get-wrong">What is easy to get wrong</h2>
     <div class="set-myth">
       <p><b>You may think</b> The checks passed, so visitors pay the new fee.</p>
-      <p><b>In fact</b> Passed checks only make the preview ready for you. Visitors pay the new fee after you approve.</p>
+      <p><b>In fact</b> Passed checks make the preview ready for you. Visitors pay the new fee after you approve.</p>
     </div>
   </section>
 
   <section>
     <h2 id="go-deeper">Go deeper</h2>
     <div class="set-links">
-      <a class="set-link" href="mechanism.view.html"><strong>How does a preview become the live version?</strong><span><span class="set-type">Mechanism</span> 3 min · How a change goes live</span></a>
+      <a class="set-link" href="mechanism.view.html"><strong>How does a preview become the live version?</strong><span><span class="set-type">Mechanism</span> 4 min · How a change goes live</span></a>
     </div>
   </section>
 
   <section>
     <h2 id="check-yourself">Check yourself</h2>
-    <details><summary>A friend opens shop.example at 09:20. Which delivery fee do they see?</summary><p>4 EUR. They get the live version. The 5 EUR page exists only in preview c-118.</p></details>
-    <details><summary>You see a grey banner at the top of the checkout page. Is this page public?</summary><p>No. The banner marks a preview. Only you can open that address.</p></details>
+    <details data-check="prediction"><summary>A friend opens shop.example at 09:20. Which delivery fee do they see?</summary><p>4 EUR. They get the live version. The 5 EUR page exists only in preview c-118.</p></details>
+    <details data-check="limit"><summary>You see a grey banner at the top of the checkout page. Is this page public?</summary><p>No. The banner marks a preview. Only you can open that address.</p></details>
   </section>
 
   <section class="set-remember">
     <h2 id="remember">Remember</h2>
-    <ul><li>Built is not public.</li><li>Visitors get the live version only.</li><li>Only your approval turns a preview into the live version.</li></ul>
+    <ul><li>Built is not public.</li><li>Visitors get the live version.</li><li>Your approval turns a preview into the live version.</li></ul>
   </section>
+  <!-- Change this: a keyed card, 5 rows at most. Lives in: 2 addresses, then "+N". If you change it: 20 words. Ask your agent: one request, 35 words. -->
   <section class="set-change">
     <h2 id="change-this">Change this</h2>
     <ul class="cr-list">
-      <li><span class="set-key">Lives in:</span> This page owns REL-R02: <code>concept.view.html#rel-r02</code>. Code: <code>slipway:src/preview/access.ts#canOpen</code>.</li>
-      <li><span class="set-key">Ask your agent:</span> <code>In concept.view.html#rel-r02, change REL-R02 &quot;Preview stays private&quot; from only you to you and one teammate. Then update tour.view.html#3-slipway-builds-a-preview. Check: slipway test preview.</code></li>
-      <li><span class="set-key">If you change it:</span> A teammate sees a price before visitors do. REL-D01 still keeps the release yours.</li>
+      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>concept.view.html#rel-r02</code>, <code>slipway:src/preview/access.ts#canOpen</code></li>
+      <li data-key="depends-on"><span class="set-key">Depends on:</span> <a href="decision.view.html#rel-d01">REL-D01</a></li>
+      <li data-key="if-change"><span class="set-key">If you change it:</span> A teammate sees a price before visitors do. Tests: <code>test/preview-access.test.ts</code></li>
+      <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In concept.view.html#rel-r02 and slipway:src/preview/access.ts#canOpen, change REL-R02 from you to you and one teammate. Then update tour.view.html#3-slipway-builds-a-preview. Check: slipway test preview.</code></li>
       <!-- nav used-by -->
-<li><span class="set-key">Used by:</span> <a href="index.view.html">Home</a>, <a href="review.view.html">Project review</a>, <a href="glossary.view.html">Glossary</a>, <a href="hub.view.html">REL Releases</a></li>
+<li data-key="used-by"><span class="set-key">Used by:</span> <a href="index.view.html">Home</a>, <a href="review.view.html">Project review</a>, <a href="glossary.view.html">Glossary</a>, <a href="hub.view.html">REL Releases</a>, <a href="decision.view.html">Approval</a></li>
 <!-- /nav -->
     </ul>
   </section>

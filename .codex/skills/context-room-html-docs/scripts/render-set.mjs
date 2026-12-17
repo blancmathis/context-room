@@ -6,8 +6,11 @@
 // render.json holds, for each image: width, height, horizontal overflow, clipped labels, background.
 // Two needs, both on this machine:
 //   1. a Context Room runtime: --runtime, or CONTEXT_ROOM_RUNTIME, or ~/.local/share/context-room/current/runtime;
-//   2. playwright-core with its Chromium. The runtime does not ship it. The script looks in PLAYWRIGHT_CORE,
-//      then in node_modules/playwright-core from the current folder upward, then in the runtime, then in the global npm root.
+//   2. playwright-core with its Chromium. The runtime does not ship it. The script looks in PLAYWRIGHT_CORE
+//      (the playwright-core folder), then in node_modules/playwright-core from the script's own folder upward,
+//      then from the current folder upward, then in the runtime, then in the global npm root.
+//      Example: PLAYWRIGHT_CORE=~/work/app/node_modules/playwright-core node render-set.mjs docs/guide
+// --only and --sample merge their images into an existing render.json; a full run writes it anew.
 // The script installs nothing. Exit code: 0 rendered, 1 a page failed or overflows, 2 not rendered (a need is missing).
 // Exit 2 means "skipped". It never means "passed".
 // The reader starts on a free local port with a temporary home. Your Hub is not touched. Placeholders {{x}} show as x.
@@ -16,7 +19,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { pathToFileURL, fileURLToPath } from "node:url";
 
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : null; };
@@ -41,16 +44,24 @@ if (!pages.length) skip("no .view.html page in " + setDir);
 const runtime = path.resolve(rtArg || process.env.CONTEXT_ROOM_RUNTIME || path.join(os.homedir(), ".local/share/context-room/current/runtime"));
 for (const f of ["src/context_room.mjs", "src/context_hub.mjs"]) if (!fs.existsSync(path.join(runtime, f))) skip("no Context Room runtime at " + runtime + " (" + f + " is missing). Give --runtime <folder>.");
 
+// order: PLAYWRIGHT_CORE, the script's own folder upward, the current folder upward, the runtime, the global npm root
 function findPlaywright() {
-  const tries = [];
-  if (process.env.PLAYWRIGHT_CORE) tries.push(process.env.PLAYWRIGHT_CORE);
-  for (let d = process.cwd(); ; d = path.dirname(d)) { tries.push(path.join(d, "node_modules", "playwright-core")); if (d === path.dirname(d)) break; }
+  const tries = [], up = (from) => { for (let d = path.resolve(from); ; d = path.dirname(d)) { tries.push(path.join(d, "node_modules", "playwright-core")); if (d === path.dirname(d)) break; } };
+  const env = process.env.PLAYWRIGHT_CORE;
+  if (env) {
+    const d = path.resolve(env.replace(/^~(?=$|\/)/, os.homedir()));
+    if (fs.existsSync(path.join(d, "index.mjs"))) return { dir: d, tries: [d] };
+    skip("PLAYWRIGHT_CORE=" + env + " has no index.mjs: give the playwright-core folder itself, e.g. PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core");
+  }
+  up(path.dirname(fileURLToPath(import.meta.url)));
+  up(process.cwd());
   tries.push(path.join(runtime, "node_modules", "playwright-core"));
   try { tries.push(path.join(execFileSync("npm", ["root", "-g"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(), "playwright-core")); } catch { /* no npm: one place less */ }
-  return tries.find((d) => fs.existsSync(path.join(d, "index.mjs")));
+  const uniq = [...new Set(tries)];
+  return { dir: uniq.find((d) => fs.existsSync(path.join(d, "index.mjs"))), tries: uniq };
 }
-const pwDir = findPlaywright();
-if (!pwDir) skip("playwright-core not found (PLAYWRIGHT_CORE, node_modules from " + process.cwd() + " upward, the runtime, the global npm root). Run the script from a folder that has it.");
+const pw = findPlaywright(), pwDir = pw.dir;
+if (!pwDir) skip("playwright-core not found. Tried:\n  " + pw.tries.join("\n  ") + "\nSet PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core (a folder with index.mjs), or run the script from a folder that has it.");
 // playwright-core reads the browser folder from the real home: import it before the home changes
 const { chromium } = await import(pathToFileURL(path.join(pwDir, "index.mjs")).href);
 let browser;
@@ -108,7 +119,7 @@ try {
           const de = document.documentElement, w = de.clientWidth;
           const lab = (e) => (e.className && typeof e.className === "string" ? "." + e.className.split(" ")[0] : e.tagName.toLowerCase()) + ":" + e.textContent.trim().replace(/\s+/g, " ").slice(0, 28);
           const wide = [...document.querySelectorAll("main *")].filter((e) => !e.closest("pre,.cr-diagram-scroll") && e.getBoundingClientRect().right > w + 1).slice(0, 5).map(lab);
-          const clipped = [...document.querySelectorAll(".set-node,.set-val,.set-state,.set-band,.set-link,.set-if,.set-key")].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).slice(0, 5).map(lab);
+          const clipped = [...document.querySelectorAll(".set-node,.set-val,.set-state,.set-band,.set-link,.set-if,.set-key,.set-rule>[data-key],.set-change li,.set-legend")].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).slice(0, 5).map(lab);
           return { width: w, height: de.scrollHeight, overflowX: de.scrollWidth > w, wide, clipped, background: getComputedStyle(de).getPropertyValue("--cr-bg").trim() || getComputedStyle(document.body).backgroundColor };
         });
         report[name][tag] = info;
@@ -123,7 +134,11 @@ try {
   await reader.waitForShutdown?.();
   fs.rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
 }
-fs.writeFileSync(path.join(out, "render.json"), JSON.stringify(report, null, 1));
+// --only and --sample render a part of the set: keep the images of the other pages in render.json
+const reportFile = path.join(out, "render.json");
+let merged = report;
+if ((only || sample) && fs.existsSync(reportFile)) { try { merged = { ...JSON.parse(fs.readFileSync(reportFile, "utf8")), ...report }; } catch { /* unreadable: written anew */ } }
+fs.writeFileSync(reportFile, JSON.stringify(merged, null, 1));
 for (const [name, v] of Object.entries(report)) console.log(name.padEnd(18) + VARIANTS.map(([tag]) => tag + " " + (v[tag] ? v[tag].error ? "FAILED" : v[tag].width + "x" + v[tag].height + (v[tag].overflowX ? " OVERFLOW" : "") + (v[tag].clipped.length ? " clipped:" + v[tag].clipped.length : "") : "-")).join("  "));
 console.log("\nImages: " + out + " (" + pages.length + " pages x " + VARIANTS.length + "). Look at each image: the script cannot judge order, contrast or sense.");
 process.exit(failed ? 1 : 0);

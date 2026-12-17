@@ -21,13 +21,31 @@ context_room:
     <h1>Project review</h1>
     <p>Can you answer without the pages?</p>
   </div></header>
+  <!-- nav legend -->
+<!-- /nav -->
   <section>
     <h2 id="answer-first-then-open">Answer first, then open</h2>
-    <p>Answer each question in your head, then open it. Answer again in 1 day and in 1 week. A real set has 12 to 20 questions, mixed across the Start path.</p>
-    <details><summary>An agent pushed a new fee 10 minutes ago and both checks passed. What do visitors pay?</summary><p>The old fee. The change waits in a preview for you. <a href="concept.view.html#two-versions-at-the-same-moment">Two versions</a>.</p></details>
-    <details><summary>Who can open the preview of a change?</summary><p>Only you. REL-R02. <a href="concept.view.html#rel-r02">REL-R02 Preview stays private</a>.</p></details>
-    <details><summary>Your agent asks you to approve a build you did not open. What do you approve if you agree?</summary><p>That exact build, and nothing pushed after it. REL-R01. <a href="mechanism.view.html#your-two-buttons">Your two buttons</a>.</p></details>
-    <details><summary>A wrong price is live. Which button fixes it fastest?</summary><p>Roll back. <a href="troubleshooting.view.html#rel-f04">REL-F04 Wrong live version</a>.</p></details>
+    <p>Answer each question in your head, then open it. Answer again in 1 day and in 1 week.</p>
+    <!-- A real set has 12 to 20 questions, mixed across the Start path. -->
+    <details><summary>An agent pushed a new fee 10 minutes ago and both checks passed. What do visitors pay?</summary><p>The old fee. The change waits in a <a href="glossary.view.html#preview">preview</a> for you. <a href="concept.view.html#two-versions-at-the-same-moment">Two versions</a>.</p></details>
+    <details><summary>Who can open the preview of a change?</summary><p>You, signed in. <a href="concept.view.html#rel-r02">REL-R02 Preview stays private</a>.</p></details>
+    <details><summary>Your agent asks you to approve a build you did not open. What do you approve if you agree?</summary><p>That exact build, and nothing pushed after it. <a href="mechanism.view.html#rel-r01">REL-R01 One approval, one build</a>.</p></details>
+    <details><summary>A wrong price is live. Which button fixes it fastest?</summary><p><a href="glossary.view.html#roll-back">Roll back</a>. <a href="troubleshooting.view.html#rel-f04">REL-F04</a>.</p></details>
+  </section>
+
+  <!-- Coverage lives here, not on the home page. --write-nav writes the areas, "Not covered" and the reader questions without a page (outline.md). -->
+  <section>
+    <h2 id="coverage">Coverage</h2>
+    <!-- nav coverage -->
+<ul class="set-coverage">
+<li><a href="hub.view.html">REL Releases</a>: written (6 of 6 pages)</li>
+</ul>
+<p><span class="set-key">Not covered:</span> Agent tools: how an agent writes and tests a change; Serving: how the live version reaches each visitor; Billing of the Slipway service</p>
+<p><span class="set-key">Questions not covered:</span></p>
+<ul class="set-uncovered">
+<li>How do I pay for Slipway? <small>find</small></li>
+</ul>
+<!-- /nav -->
   </section>
   <footer class="set-foot">
     <!-- nav pager -->

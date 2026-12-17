@@ -1,32 +1,6 @@
 # Method: explain a hard notion
 
-## Why these rules
-
-Grades: strong = meta-analysis or replicated; moderate = several experiments or reviews; weak = one small study; heuristic = practice, no controlled test. No study tests a page set that teaches a whole software project. Each rule transfers from short lessons, interface studies or practice.
-
-- Guided learning beats unassisted discovery (strong, 164 studies). So a Start path comes first; free links stay as the second door.
-- Retrieval builds memory; rereading is rated low utility (strong, short passages). So every page and every path ends in questions.
-- Worked examples help novices (moderate; school-maths evidence, transfer untested). So one real case comes before the rule.
-- Naming the parts first helps (moderate, mostly from one lab: the medians give direction, not size).
-- A refutation text removes a wrong belief better than a plain statement (moderate, small effect).
-- Only a few new things fit in mind at once (heuristic). So 4 new terms per page and one zoom level per picture.
-- Decoration lowers recall (moderate). So every element carries a fact.
-
-## The rules, in order of effect
-
-| # | Rule | Grade | Reason |
-|---|---|---|---|
-| 1 | Guided path first: Start path, then areas. | strong | Discovery alone loses most readers. |
-| 2 | Make the reader predict; answer in `<details>`. | strong (effect), untested at project scale | Retrieval builds memory. Reading again does not. |
-| 3 | Answer first: title, question, In short. | heuristic | A true coarse model in 10 seconds; an expert stops here. |
-| 4 | Whole first: name the parts before you show them move. | moderate | Nobody follows a flow of unknown names. |
-| 5 | Concrete before abstract: one named case, then the rule. | moderate | A beginner generalises from a case. |
-| 6 | Exact layer visible: In short is plain; conditions sit in "Only when / Not when" or a rule table. | moderate | Experts skip plain versions; limits are the most skipped part. |
-| 7 | Name a real wrong idea, then correct it with a reason. | moderate | A correct statement alone keeps the wrong belief. |
-| 8 | Contrast confusable pairs in a Compare section. | moderate, depends on material | A boundary is learned from both sides. |
-| 9 | Words next to the thing: labels inside, verbs on arrows. | moderate | The eye must not travel to a far legend. |
-| 10 | One new idea per section, 4 new terms per page. | heuristic | Working memory is small. |
-| 11 | Remove the rest. | moderate | Decoration costs attention and recall. |
+Read it when a notion is hard to explain, or when a reader missed it. Why these rules work: [evidence.md](evidence.md).
 
 ## The ladder
 
@@ -39,7 +13,7 @@ Climb it for each concept or mechanism page. Each step makes one part of the pag
 | 3. Parts | 3 to 5 parts, one line each. | A short list, or the opening of the case |
 | 4. Case | One real case with names, IDs, values, in 4 to 6 beats. | Steps or a trace |
 | 5. Picture | The one visual that answers the question, if 3 relations or more. | One block between two sentences |
-| 6. Rule | The rule in words, with its exact conditions, ID, Why and Source. | ID heading and rule row |
+| 6. Rule | The rule in words, with its exact conditions, ID, Why and Source. | Rule card ([visuals.md](visuals.md)) |
 | 7. Limits | What the notion is not; a real wrong idea; rare cases in `<details>`. | "What is easy to get wrong" |
 | 8. Contrast | The nearest notion, in 2 or 3 lines or a Compare section. | Step 7, or its own section |
 | 9. Check | 2 or 3 predictions about new cases. | Check yourself |
@@ -52,18 +26,16 @@ If you cannot write step 2, you do not understand the notion yet. Read more code
 | Kind | Page | Opens with | Exact layer, visible | Check that fits |
 |---|---|---|---|---|
 | Concept | concept | X and what readers confuse it with, side by side, each with its state; then the case | Definition in 1 sentence; Not the same as; invariant ≤ 25 words | Is this new case an X? |
-| Rule set | concept | An Allowed and a Rejected case with real values and the exact outcome (fork ✓ / ✕) | One ID heading per rule (`BIL-R03 Refund window`), then one row: If · Then · Otherwise · Why · Source | Predict the result of a case at the threshold |
-| Process, flow | mechanism | Parts named; track and steps with one followed value; one failure fork | Step numbers shared by track, steps and rules ("guarded by BIL-R03"); rare branches in `<details>` | Step 4 hidden: what happens? |
-| State machine | mechanism | Track of the normal life; 7 named states at most, as neutral labels | States as `h4` `BIL-S02 Paid` with a one-line meaning; transition table From · Event (who) · Only if · To · Source; terminal and "left waiting" states | State S, event E: next state, and who acts? |
+| Rule set | concept | An Allowed and a Rejected case with real values and the exact outcome (fork ✓ / ✕) | One rule card per rule (`BIL-R03 Refund window`): If · Then · Otherwise · Why · Source | Predict the result of a case at the threshold |
+| Process, flow | mechanism | Parts named; track and steps with one followed value; one failure fork | Step numbers shared by track and steps; a step that a rule details links its ID; rare branches in `<details>` | One step hidden: what happens? |
+| State machine | mechanism | Track of the normal life; 7 named states at most, as neutral labels | States as `h4` `BIL-S02 Paid` with a one-line meaning; transition table From · Event (who) · Only if · To, with a Source line; terminal and "left waiting" states | State S, event E: next state, and who acts? |
 | Component | component, hub | Structure view: boxes, containment, owns the truth for; no arrows | Starts when · Calls · Called by (verbs and links); invariants as Rule notes | What else changes if X changes? |
-| Data, entity | component | Relations as sentences ("An order has 1 or more lines"); lifecycle: created, changed, deleted, left waiting, and by whom | Field table, 5 rows at most: Field · Means · Written by · Read by · Source | Who may change field F? |
-| Decision | decision | Fork of the options: ✓ In effect, ✕ Not chosen | Context, consequences (bad ones too), revisit when, Replaced by | Which option if constraint C changes? |
-| Failure | troubleshooting; fork in mechanism | The symptom with its exact message and screen | Cause (step or rule ID) · Check · Fix · Owner | Message M appears: what do you check first? |
+| Data, entity | component | Relations as sentences ("An order has 1 or more lines"); lifecycle: created, changed, deleted, left waiting, and by whom | Field table, 5 rows at most: Field · Means · Written by · Read by, with a Source line | Who may change field F? |
+| Decision | decision | Fork of the options: ✓ In effect, a neutral "Not chosen" label for the others | Context, consequences (bad ones too), revisit when, Replaced by | Which option if constraint C changes? |
+| Failure | troubleshooting; fork in mechanism | The symptom with its exact message and screen | Message · Cause (step name or rule ID) · Do · Owner | Message M appears: what do you check first? |
 | Confusable pair | Compare section | Two facts side by side | The 2 or 3 features that tell them apart | Which one is this case? |
 
-Order on every notion page: In short → case → picture (3 relations or more) → rule → limits → Check yourself → Remember → Change this.
-
-Outside the rule's own section (check answers, tour steps, review, hub lines, Common changes), a value appears only with its ID and link, in one sentence: "BIL-R03: refund within 14 days".
+Rule caps per page: [visuals.md](visuals.md) `rule-cap`. Order on every notion page: In short → case → picture (3 relations or more) → rule → limits → Check yourself → Remember → Change this.
 
 ## Allowed and Rejected
 
@@ -116,17 +88,15 @@ Only for an error seen (in a reader test, a question, a bug) or for a confusable
 
 A check asks for a prediction in a new case. It never asks to recite.
 
-| Kind | Form |
+| Kind (`data-check`) | Form |
 |---|---|
-| Prediction | "State S, then event E. What does the reader of the file get?" |
-| Limit | "Which of these two cases breaks the rule, and why?" |
-| Reason | "Why not the simpler option B?" |
-| Impact | "You change BIL-R03. Which other pages and parts move?" |
-| Steer | "You want agents to stop doing X. What do you ask, and in which owner#section?" |
+| Prediction (`prediction`) | "State S, then event E. What does the reader of the file get?" |
+| Limit (`limit`) | "Which of these two cases breaks the rule, and why?" |
+| Reason (`reason`) | "Why not the simpler option B?" |
+| Impact (`impact`) | "You change BIL-R03. Which other pages and parts move?" |
+| Steer (`steer`) | "You want agents to stop doing X. What do you ask, and in which owner#section?" |
 
-Each answer gives the result, the reason in 1 to 3 sentences, and a link to its section. Put at least one Steer or Impact check on a mechanism, component or decision page.
-
-**Predict first** (optional, reader tests only): from page 2 of an area path, a `<details>` "Predict first" before the trace asks the reader to guess the outcome.
+Each answer gives the result, the reason in 1 to 3 sentences, and a link to its section. Markup: `<details data-check="steer"><summary>question</summary><p>answer</p></details>`.
 
 ## Analogy
 
