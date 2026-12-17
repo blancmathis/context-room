@@ -22,7 +22,7 @@ context_room:
     <p>What happens, step by step, when an agent changes a price?</p>
   </div></header>
   <!-- nav legend -->
-<p class="set-legend"><span class="set-chip" data-role="you">You</span> <span class="set-chip" data-role="agent">Agent</span> <span class="set-chip" data-role="system">System</span> · <span class="set-state" data-state="ok">✓ done</span></p>
+<p class="set-legend"><span class="set-chip" data-role="you">You</span> <span class="set-chip" data-role="agent">Agent</span> <span class="set-chip" data-role="system">Slipway</span> · <span class="set-state" data-state="ok">✓ done</span></p>
 <!-- /nav -->
   <section class="set-answer">
     <h2 id="in-short">In short</h2>
@@ -49,12 +49,12 @@ context_room:
     <h2 id="the-steps">The steps</h2>
     <ol class="set-steps">
       <li data-role="agent"><h3 id="1-agent-edits-the-fee"><b class="set-n">1</b> <span class="set-who">Agent</span> edits the fee</h3>
-        <p>It changes one line of <code>checkout.html</code>, on its own branch.</p></li>
+        <p>It changes one line of <code>checkout.html</code>, on its own branch.</p>
+        <span class="set-val">visitors see 4 EUR</span></li>
       <li data-role="agent"><h3 id="2-agent-pushes"><b class="set-n">2</b> <span class="set-who">Agent</span> pushes</h3>
         <p>It runs <code>slipway push</code>. Slipway names the change c-118.</p></li>
       <li data-role="system"><h3 id="3-slipway-builds-a-preview"><b class="set-n">3</b> <span class="set-who">Slipway</span> builds a preview</h3>
-        <p>A private copy of the site with the new fee. Visitors still get the <a href="glossary.view.html#live-version">live version</a>.</p>
-        <span class="set-val">visitors see 4 EUR</span></li>
+        <p>A private copy of the site with the new fee. Visitors still get the <a href="glossary.view.html#live-version">live version</a>.</p></li>
       <li data-role="system"><h3 id="4-slipway-runs-the-checks"><b class="set-n">4</b> <span class="set-who">Slipway</span> runs the checks</h3>
         <p>Every page loads, and the order total adds up. Both checks pass.</p></li>
       <li data-role="you"><h3 id="5-you-approve"><b class="set-n">5</b> <span class="set-who">You</span> approve</h3>

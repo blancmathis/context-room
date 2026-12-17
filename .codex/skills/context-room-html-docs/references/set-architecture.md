@@ -11,7 +11,7 @@ L0  Home ── project map: areas in 2-4 groups, one verb between groups
          ── Areas: cards of the written areas, one muted line for the others
 L1  Hub, one per area, never a hub in a hub
 L2  Notion pages: concept · mechanism · component · decision · troubleshooting · area glossary · scenario tour
-L3  Owners: Markdown (data-cr-document or cr://id) and code (text address repo:path#symbol)
+L3  Owners: Markdown (data-cr-document or cr://id) and code (text address repo:path#symbol, path from the repo root)
 Any page → Home, its hub, Find: 1 click.   Home → any page: 2 clicks.
 ```
 
@@ -52,7 +52,7 @@ A diagram never mixes levels. A node that has its own page carries the exact tit
 - Recent changes: 5 lines at most, `date · ID · old → new · page#section`; older lines go to the project's Markdown journal.
 - Check this area (`#check-this-area`): 8 to 12 questions (the checker warns outside), answers in `<details>` with page#section. A hub without it is an error.
 
-**Find**: a skeleton page. `--write-nav` fills its `find` region from the page words: questions, sections, IDs, terms, symptoms, one `h2` per area, filters by area and kind, the address as text.
+**Find**: a skeleton page. `--write-nav` fills its `find` region from the page words: one `h2` per area; in it each page's question, then its sections (not the home's, nor a heading several pages share), IDs, terms and symptoms, indented. Area filters on one line, kind filters on the next.
 
 **Project review** (end of the Start path): 12 to 20 mixed questions, answers in `<details>` with page#section, and "answer again in 1 day and in 1 week". Its Coverage section (`<!-- nav coverage -->`, generated) lists the areas, Not covered and the questions marked Not covered.
 
@@ -80,7 +80,8 @@ Same file as the small set, plus:
 | Area path | hub + 4 | hub + 6 |
 | Glossary entries | — | 40 each |
 | Page size | 10 to 20 KB | 40 KB (warning), 750 000 bytes (error) |
-| Find | — | 300 KB (warning) |
+| Visible words per page (the checker counts) | — | 900 (warning), 1 200 (error) |
+| Find | — | 300 KB (warning), 600 000 bytes (error) |
 
 No page cap for a set ([medium.md](medium.md)). Split a page when the question needs "and", when it needs two levels of zoom, when a budget is over, or when other pages often link to one section. Keep the summary on the parent.
 

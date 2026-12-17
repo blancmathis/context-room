@@ -30,10 +30,13 @@ context_room:
 
   <section>
     <h2 id="what-the-area-holds">What the area holds</h2>
-    <div class="set-facts">
-      <article><span class="set-label">Part</span><strong>Preview</strong><p>A private copy of the site with one change.</p></article>
-      <article><span class="set-label">Part</span><strong>Checks</strong><p>Two tests on each preview.</p></article>
-      <article><span class="set-label">Part</span><strong>Release gate</strong><p>Holds the live version and the one before.</p></article>
+    <!-- The parts in the order a change meets them: a verb on each arrow, each part links to its page. -->
+    <div class="set-flow">
+      <div class="set-node"><strong><a href="concept.view.html">Preview</a></strong><p>A private copy of the site with one change.</p></div>
+      <span class="set-verb">tested by</span>
+      <div class="set-node"><strong><a href="mechanism.view.html#how-a-change-ends">Checks</a></strong><p>Two tests on each preview.</p></div>
+      <span class="set-verb">then you approve at</span>
+      <div class="set-node"><strong><a href="component.view.html">Release gate</a></strong><p>Holds the live version and the one before.</p></div>
     </div>
     <p class="set-note" data-kind="rule"><b>Rule</b> What visitors see changes at the release gate.</p>
     <ul class="set-rel">

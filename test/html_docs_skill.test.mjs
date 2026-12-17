@@ -987,6 +987,16 @@ test("v3.1 D3: the budget counts rule cards and visible details, not Change this
   assert.ok(card.content >= 15, "the rule card counts: " + card.content);
 });
 
+test("v3.2 r2 F3, F2: the legend speaks the page's words; Find groups each page under its question, without addresses", () => {
+  const dir = mkV3({ change: onPage(REF, (s) => s.replace("<p>Short.</p>", '<p>Short.</p><p data-role="system"><span class="set-who">Billy</span> <span class="set-state" data-state="ok">✓ refunded</span></p>')) });
+  run(dir, "--write-nav");
+  assert.match(read(dir, REF), /<p class="set-legend"><span class="set-chip" data-role="system">Billy<\/span> · <span class="set-state" data-state="ok">✓ refunded<\/span> <span class="set-state" data-state="stopped">✕ stopped<\/span><\/p>/);
+  const find = read(dir, "find.view.html");
+  assert.doesNotMatch(find, /<li data-cr-item[^>]*>.*<code>/, "no address repeated on a row");
+  assert.match(find, /<li data-cr-item="[a-z]+ question"><a href="[^"]+">[^<]+<\/a> <span class="set-muted">· /);
+  assert.doesNotMatch(find, /data-cr-item="[a-z]+ section"><a href="index\.view\.html#/, "the home sections are frame");
+});
+
 test("v3.1 D13: Find has no frame budget; set-* blocks count as visuals", () => {
   const kicker = '<p class="cr-kicker">' + words(20) + "</p>";
   const r = run(mkV3({ change: (f, s) => f === "find.view.html" || f === "bil-hub.view.html" ? s.replace('<header class="cr-header"><div>', '<header class="cr-header"><div>' + kicker) : s }));

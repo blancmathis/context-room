@@ -463,11 +463,20 @@ function genAreas(p) {
   return out.join("\n");
 }
 // the one-line legend of the roles and states written by hand on the page
+// in the page's own words: the first role tag (set-who) of each role, the first mark (set-state) of each state
 function genLegend(p) {
-  const L = p.L, roles = new Set(), states = new Set();
-  for (const n of all(p.root, (x) => !x.gen)) { const r = n.attrs["data-role"], s = n.attrs["data-state"]; if (r) roles.add(r === "person" ? "you" : r); if (s) states.add(s); }
-  const rs = ["you", "agent", "system"].filter((x) => roles.has(x)).map((x) => '<span class="set-chip" data-role="' + x + '">' + esc(L.roleNames[x]) + "</span>");
-  const ss = STATES.filter((x) => states.has(x)).map((x) => '<span class="set-state" data-state="' + x + '">' + esc(L.stateNames[x]) + "</span>");
+  const L = p.L, roles = new Map(), states = new Map();
+  const roleOf = (n) => { for (let x = n; x && x.tag; x = x.parent) { const r = x.attrs["data-role"]; if (r) return r === "person" ? "you" : r; } return null; };
+  const word = (n) => { const t = norm(textOf(n)); return /\p{L}/u.test(t) && t.split(" ").length <= 3 ? t : null; }; // a bare glyph (✓) keeps the default word
+  for (const n of all(p.root, (x) => !x.gen)) {
+    const r = n.attrs["data-role"], s = n.attrs["data-state"];
+    if (r && !roles.has(roleOf(n))) roles.set(roleOf(n), null);
+    if (s && !states.has(s)) states.set(s, null);
+    if (hasClass(n, "set-who") && roleOf(n) && !roles.get(roleOf(n))) roles.set(roleOf(n), word(n));
+    if (hasClass(n, "set-state") && s && !states.get(s)) states.set(s, word(n));
+  }
+  const rs = ["you", "agent", "system"].filter((x) => roles.has(x)).map((x) => '<span class="set-chip" data-role="' + x + '">' + esc(roles.get(x) || L.roleNames[x]) + "</span>");
+  const ss = STATES.filter((x) => states.has(x)).map((x) => '<span class="set-state" data-state="' + x + '">' + esc(states.get(x) || L.stateNames[x]) + "</span>");
   return rs.length || ss.length ? '<p class="set-legend">' + [rs.join(" "), ss.join(" ")].filter(Boolean).join(" · ") + "</p>" : "";
 }
 // the Start path after the home page: pages and minutes
@@ -488,14 +497,21 @@ function genCoverage(p) {
   if (O.uncovered.length) out += "\n<p>" + key(L, L.uncovered) + '</p>\n<ul class="set-uncovered">\n' + O.uncovered.map((q) => "<li>" + esc(q.question) + " <small>" + esc(Q_KINDS[q.kind] || q.kind) + "</small></li>").join("\n") + "\n</ul>";
   return out;
 }
+// a section heading that several pages share ("Go deeper") finds nothing: Find leaves it out, as it leaves out the home page sections
+let sharedHeads = null;
 function findEntries(x) {
   const t = pages.get(x.file), L = t.L, out = [], fixed = fixedHeads(L);
+  if (!sharedHeads) {
+    const seen = new Map();
+    for (const r of O.rows.filter(O.W)) for (const h of new Set(pages.get(r.file).heads.filter((h) => h.tag === "h2").map((h) => norm(authoredText(h))))) seen.set(h, (seen.get(h) || 0) + 1);
+    sharedHeads = new Set([...seen].filter(([, n]) => n > 1).map(([h]) => h));
+  }
   out.push({ kind: "question", href: x.file, text: x.question });
   for (const h of t.heads) {
     const id = h.attrs.id, text = norm(authoredText(h));
     if (!id || h.tag === "h1" && !ID_HEAD(h)) continue;
     const idh = ID_HEAD(h);
-    if (h.tag === "h2" && !idh) { if (!fixed.includes(text)) out.push({ kind: "section", href: x.file + "#" + id, text }); continue; }
+    if (h.tag === "h2" && !idh) { if (!fixed.includes(text) && !sharedHeads.has(text) && x.type !== "home") out.push({ kind: "section", href: x.file + "#" + id, text }); continue; }
     if (!/^h[1-4]$/.test(h.tag)) continue;
     if (x.type === "troubleshooting" && h.tag === "h3") out.push({ kind: "symptom", href: x.file + "#" + id, text });
     else if (idh) out.push({ kind: "id", href: x.file + "#" + id, text });
@@ -509,13 +525,15 @@ function genFind(p, r) {
   const groups = [{ code: "", label: L.wholeProject, rows: O.rows.filter((x) => !x.code) }].concat(O.areas.map((a) => ({ code: a.code, label: a.code + " " + a.area, rows: a.rows })));
   const kinds = ["question", "section", "id", "term", "symptom"];
   const out = ["<section data-cr-list>", '<input type="search" data-cr-search aria-label="' + esc(L.find) + '" placeholder="' + esc(L.search) + '">',
-    '<p class="set-filters">' + O.areas.map((a) => '<button data-cr-filter="' + a.code.toLowerCase() + '">' + a.code + "</button>").concat(kinds.map((k) => '<button data-cr-filter="' + k + '">' + esc(L.kinds[k]) + "</button>")).join(" ") + "</p>"];
+    (O.areas.length ? '<p class="set-filters">' + O.areas.map((a) => '<button data-cr-filter="' + a.code.toLowerCase() + '">' + a.code + "</button>").join(" ") + "</p>\n" : "") +
+    '<p class="set-filters">' + kinds.map((k) => '<button data-cr-filter="' + k + '">' + esc(L.kinds[k]) + "</button>").join(" ") + "</p>"];
   for (const g of groups) {
     const rows = g.rows.filter((x) => O.W(x) && x.type !== "find");
     if (!rows.length) continue;
     const tag = g.code ? g.code.toLowerCase() : "project";
     out.push('<h2 id="' + slug(g.label) + '">' + esc(g.label) + "</h2>", "<ul>");
-    for (const x of rows) for (const e of findEntries(x)) out.push('<li data-cr-item="' + tag + " " + e.kind + '"><a href="' + e.href + '">' + esc(e.text) + "</a> · " + esc(labelOf(x)) + " <code>" + e.href + "</code></li>");
+    // one page = its question (with the page name), then its sections, IDs, terms and symptoms, indented
+    for (const x of rows) for (const e of findEntries(x)) out.push('<li data-cr-item="' + tag + " " + e.kind + '"><a href="' + e.href + '">' + esc(e.text) + "</a>" + (e.kind === "question" ? ' <span class="set-muted">· ' + esc(labelOf(x)) + "</span>" : "") + "</li>");
     out.push("</ul>");
   }
   out.push("</section>");
@@ -580,7 +598,7 @@ if (WRITE_NAV) {
     if (refused) { navRefused.set(p.f, refused + ", nothing written"); continue; }
     if (next !== p.raw) { writeFileSync(join(dir, p.f), next); navWritten.push(p.f); }
   }
-  pages = loadPages();
+  pages = loadPages(); sharedHeads = null;
   O = model();
 }
 

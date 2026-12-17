@@ -22,6 +22,7 @@ context_room:
     <p>What does the release gate hold, and what touches it?</p>
   </div></header>
   <!-- nav legend -->
+<p class="set-legend"><span class="set-chip" data-role="you">You</span> <span class="set-chip" data-role="system">Slipway</span></p>
 <!-- /nav -->
   <section class="set-answer">
     <h2 id="in-short">In short</h2>
@@ -33,12 +34,18 @@ context_room:
     <div class="set-facts">
       <article><span class="set-label">Does</span><strong>Swaps the live version</strong><p>For the approved build, in one step.</p></article>
       <article><span class="set-label">Owns the truth for</span><strong>Which build is live</strong><p>And which one was live before.</p></article>
-      <article><span class="set-label">Does not do</span><strong>Build or check</strong><p>Slipway does both before the gate.</p></article>
+      <article data-not><span class="set-label">Does not do</span><strong>Build or check</strong><p>Slipway does both before the gate.</p></article>
     </div>
     <p class="set-note" data-kind="rule"><b>Rule</b> The gate releases a build that carries your approval: <a href="mechanism.view.html#rel-r01">REL-R01</a>.</p>
-    <!-- Outside its own page, a step is cited by its name, not by its number. -->
+    <!-- What touches it, in order. Outside its own page, a step is cited by its name, not by its number. -->
+    <div class="set-flow">
+      <div class="set-node" data-role="you"><span class="set-who">You</span><strong>Approve on the <a href="glossary.view.html#preview">preview</a> page</strong></div>
+      <span class="set-verb">swaps through</span>
+      <div class="set-node" data-role="system"><span class="set-who">Slipway</span><strong>Release gate</strong></div>
+      <span class="set-verb">read by</span>
+      <div class="set-node"><strong>Roll back, <code>slipway status</code></strong></div>
+    </div>
     <ul class="set-rel">
-      <li><b>starts when</b> you press Approve on a <a href="glossary.view.html#preview">preview</a></li>
       <li><b>called by</b> <a href="mechanism.view.html#5-slipway-releases">Slipway releases (Going live)</a></li>
       <li><b>decided in</b> <a href="decision.view.html#rel-d01">REL-D01 Only you approve a release</a></li>
     </ul>

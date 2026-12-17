@@ -15,7 +15,7 @@ Home › BIL Billing › Refund rule                  Find · Glossary   ← top
 Concept · 4 min · Billing path page 3 of 6   1 2 [3 Refund rule] 4 5 6   ← guide line + compact stepper (generated)
 Refund rule                                                         ← h1
 When does a family get money back?                                  ← page question = Find key
-You · Agent · System · ✓ done · … waiting · ✕ stopped              ← legend (generated)
+You · Agent · Slipway · ✓ live · … waiting · ✕ stopped              ← legend (generated, in the page's words)
 In short · 2-3 content sections · Check yourself · Remember · Change this · Sources of truth · pager
 ```
 
@@ -46,7 +46,7 @@ In short · 2-3 content sections · Check yourself · Remember · Change this ·
 
 **Related links with verbs.** 5 at most, inside Go deeper: guarded by, owned by, used by, decided in, fails as, compare with. A relation strip (`set-rel`) holds the same on the home and hubs.
 
-**A request on other pages.** A troubleshooting page may hold a `<pre id>` with a `data-cr-copy` button: a request the human copies.
+**A request on other pages.** The same quiet box as "Ask your agent": `<p class="set-ask"><code>…</code></p>`. One click selects it; no Copy button.
 
 **The map.** The home map shows areas in groups, named with their glossary word and code, with one verb between groups and no arrows inside a group. Flows live on mechanism pages. Cards under the map lead to the hubs, in the same order. Keep the same roles, state words and actor order in the whole set.
 

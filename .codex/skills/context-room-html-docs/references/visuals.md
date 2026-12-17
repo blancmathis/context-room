@@ -18,7 +18,7 @@ A picture helps when 3 relations or more must be seen together: who acts on what
 
 - A hue never shows a page type, an area, an emphasis or a decoration. No fourth hue. Each colour has a second sign, a form and a word: the page stays clear in grey.
 - `unstyled-role` / `unstyled-state` (error): a value that `set.css` does not style. `person` is an alias of `you`.
-- The legend is generated. Put `<!-- nav legend -->` `<!-- /nav -->` right after `</header>`: required on a page with `data-role` or `data-state` (error). `--write-nav` writes the roles and states of that page. A legend written by hand is a warning.
+- The legend is generated. Put `<!-- nav legend -->` `<!-- /nav -->` right after `</header>`: required on a page with `data-role` or `data-state` (error). `--write-nav` writes the roles and states of that page, in its words (first `set-who`, first `set-state` of each). A legend written by hand is a warning.
 
 | Role | Who | Hue | Tag | Edge |
 |---|---|---|---|---|
@@ -45,9 +45,9 @@ A picture helps when 3 relations or more must be seen together: who acts on what
 | The reader asks | Block | Limit | Copy from |
 |---|---|---|---|
 | What is the answer? | `section.set-answer` + `h2#in-short` | first screen | every template |
-| Who does what? What exists at once? | `.set-facts` > `article[data-role]` or `[data-state]` | a verb + 8 words each | `concept`, `decision` |
+| Who does what? What exists at once? | `.set-facts` > `article[data-role]` or `[data-state]`; `[data-not]`: what it does not do | a verb + 8 words each | `concept`, `decision` |
 | How do the parts connect? | `.set-flow`: a `span.set-verb` between each pair of nodes (error without) | 5 nodes, 3 words a label | `index` |
-| What happens in time? | `.set-track`, then `ol.set-steps` with the same numbers | 6 steps, 2 sentences each | `tour`, `mechanism` |
+| What happens in time? | `.set-track` (hidden under 760 px), then `ol.set-steps` with the same numbers and `set-val` values | 6 steps, 2 sentences each | `tour`, `mechanism` |
 | What are my options? How does it end? | `.set-fork`: one start, branches "If …" with one chip | 3 branches | `mechanism`, `decision` |
 | Which rule applies? | `article.set-rule` (below) | one per rule ID | `concept`, `mechanism` |
 | How do 3 items or more compare? | `table.cr-table` with keyed cells (below) | 2 to 4 columns | `component` |
@@ -137,6 +137,6 @@ A real table only compares 3 items or more on 2 to 4 columns (`table-shape`, war
 
 ## Look at the render
 
-`render-set.mjs` makes 4 images per page: 1280 px, 480 px, grey levels, dark theme. Look at `--sample` first. Look for: a horizontal scroll; a tag on a label; a value or a code cut mid-word; a first screen that does not answer; roles or states that do not differ in grey; text unreadable in dark; fork lines that miss a branch; track numbers out of line.
+`render-set.mjs` makes 4 images per page: 1280 px, 480 px, grey levels, dark theme. Look at `--sample` first. Look for: a horizontal scroll; a tag on a label; a value or a code cut mid-word (a break after a real hyphen is accepted); a first screen that does not answer; roles or states that do not differ in grey; text unreadable in dark; fork lines that miss a branch; track numbers out of line.
 
 Not verified: the BOOX tablet. `set.css` declares a plain fallback before each `color-mix()`, and no meaning or layout depends on `:has()`: keep it so when you add a set class.

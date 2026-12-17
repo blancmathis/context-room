@@ -22,7 +22,7 @@ context_room:
     <p>A change is stuck. What do you check first?</p>
   </div></header>
   <!-- nav legend -->
-<p class="set-legend"><span class="set-state" data-state="ok">✓ done</span> <span class="set-state" data-state="waiting">… waiting</span> <span class="set-state" data-state="stopped">✕ stopped</span></p>
+<p class="set-legend"><span class="set-state" data-state="ok">✓ live</span> <span class="set-state" data-state="waiting">… waiting</span> <span class="set-state" data-state="stopped">✕ stopped</span></p>
 <!-- /nav -->
   <section class="set-answer">
     <h2 id="in-short">In short</h2>
@@ -69,8 +69,7 @@ context_room:
 
   <section>
     <h2 id="ask-your-agent">Ask your agent</h2>
-    <pre id="ask-stopped">Change c-118 is stopped. Run "slipway report c-118" and tell me which check failed and why. Fix the cause and push again. Do not change the checks.</pre>
-    <button data-cr-copy="ask-stopped">Copy</button>
+    <p class="set-ask"><code>Change c-118 is stopped. Run "slipway report c-118" and tell me which check failed and why. Fix the cause and push again. Do not change the checks.</code></p>
   </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
