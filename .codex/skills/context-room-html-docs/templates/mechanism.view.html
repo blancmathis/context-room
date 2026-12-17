@@ -54,7 +54,7 @@ context_room:
     <div class="set-fork">
       <div class="set-from">Change <strong>c-118</strong>, after the push</div>
       <div class="set-branches">
-        <article data-state="stopped"><span class="set-if">If a check fails</span><span class="set-state" data-state="stopped">✕ Stopped</span><p>Visitors see 4 EUR. The agent gets the report: <a href="troubleshooting.view.html#rel-f01">REL-F01</a>.</p></article>
+        <article id="refused" data-state="stopped"><span class="set-if">If a check fails</span><span class="set-state" data-state="stopped">✕ Stopped</span><p>Visitors see 4 EUR. The agent gets the report: <a href="troubleshooting.view.html#rel-f01">REL-F01</a>.</p></article>
         <article data-state="stopped"><span class="set-if">If you press <a href="glossary.view.html#send-back">Send back</a> <kbd>S</kbd></span><span class="set-state" data-state="stopped">✕ Stopped</span><p>Sent back. Visitors see 4 EUR. The agent keeps its branch.</p></article>
         <article data-state="ok"><span class="set-if">If you press Approve <kbd>A</kbd></span><span class="set-state" data-state="ok">✓ Live</span><p>Visitors see 5 EUR: <a href="#rel-r01">REL-R01</a>.</p></article>
       </div>
@@ -68,7 +68,18 @@ context_room:
       <p data-key="why"><span class="set-key">Why:</span> You approve what you saw, not what comes later.</p>
       <p data-key="source"><span class="set-key">Source:</span> <code>docs/approval-rule.md#one-approval-one-build</code>, <code>slipway:src/gate/release.ts</code> <code>#swapLive</code></p>
     </article>
-    <p class="set-note" data-kind="watch"><b>Watch</b> A second push replaces the waiting preview. Both checks run again.</p>
+  </section>
+
+  <section>
+    <h2 id="edge-cases">Edge cases</h2>
+    <!-- One short answer per kind of question (outline.md, Answers column). -->
+    <ul>
+      <li id="mid-change"><b>Push during a review:</b> the new push replaces the waiting preview. Both checks run again.</li>
+      <li id="breaks-kept"><b>Release fails:</b> visitors keep the old live version.</li>
+      <li id="left-out"><b>Left out:</b> server settings. Slipway releases site files.</li>
+      <li id="limits"><b>Limit:</b> one waiting preview per branch.</li>
+      <li id="who"><b>Who:</b> the agent pushes. You approve.</li>
+    </ul>
   </section>
 
   <section>
@@ -94,8 +105,11 @@ context_room:
     <details open><summary><h2 id="change-this">Change this</h2></summary>
     <ul class="cr-list">
       <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>docs/approval-rule.md#one-approval-one-build</code>, <code>slipway:src/gate/release.ts</code> <code>#swapLive</code></li>
+      <li data-key="decides"><span class="set-key">Decision point:</span> <code>slipway:src/gate/release.ts#swapLive</code></li>
+      <li data-key="touches"><span class="set-key">Also touches:</span> <code>slipway:src/cli/rollback.ts</code>, <code>test/gate.test.ts</code></li>
       <li data-key="depends-on"><span class="set-key">Depends on:</span> <a href="decision.view.html#rel-d01">REL-D01</a></li>
       <li data-key="if-change"><span class="set-key">If you change it:</span> Roll back and <code>slipway status</code> read the same approval. Tests: <code>test/gate.test.ts</code></li>
+      <li data-key="plain"><span class="set-key">In plain words:</span> one approval covers every build of one day.</li>
       <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In docs/approval-rule.md#one-approval-one-build and slipway:src/gate/release.ts#swapLive, change REL-R01 from one build to every build of one day. Then update mechanism.view.html#rel-r01. Check: slipway test approval.</code></li>
       <!-- nav used-by -->
 <li data-key="used-by"><span class="set-key">Used by:</span> <a href="tour.view.html">Tour</a>, <a href="concept.view.html">Two versions</a>, <a href="review.view.html">Project review</a>, <a href="glossary.view.html">Glossary</a>, <a href="hub.view.html">REL Releases</a>, <a href="component.view.html">Release gate</a>, <a href="decision.view.html">Approval</a></li>

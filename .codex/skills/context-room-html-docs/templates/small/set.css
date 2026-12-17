@@ -283,7 +283,9 @@
   .cr-page article[data-cr-item]{grid-template-columns:minmax(0,1fr)}
   .cr-page article[data-cr-item]>:is(h3,p){grid-column:1;grid-row:auto}
   .set-path li{flex:0 1 auto;min-width:44px}
-  .set-path li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .set-path>ol{flex-wrap:wrap}
+  .set-path li:has(span){flex:1 1 100%}
+  :is(.set-rule,.set-change,.set-node) code{overflow-wrap:anywhere}
   .set-path li>*{justify-content:center}
   .set-pager a{min-width:36%}
   .set-pager a[rel=next]{flex-basis:100%}

@@ -34,12 +34,18 @@ context_room:
   <section>
     <h2 id="the-topic-in-one-picture">The topic in one picture</h2>
     <div class="set-flow">
-      <div class="set-node" data-role="agent"><span class="set-who">Agent</span><strong>pushes a change</strong> <code>slipway:src/hooks/push.ts</code></div>
+      <div class="set-node" data-role="agent"><span class="set-who">Agent</span><strong>pushes a change</strong></div>
       <span class="set-verb">sends it to</span>
-      <div class="set-node" data-role="system"><span class="set-who">Slipway</span><strong>builds a preview</strong> <code>slipway:src/preview/build.ts</code></div>
+      <div class="set-node" data-role="system"><span class="set-who">Slipway</span><strong>builds a preview</strong></div>
       <span class="set-verb">shows it to</span>
-      <div class="set-node" data-role="you"><span class="set-who">You</span><strong>approve or send back</strong> <code>slipway:src/approve.ts</code></div>
+      <div class="set-node" data-role="you"><span class="set-who">You</span><strong>approve or send back</strong></div>
     </div>
+    <!-- nav code -->
+<p class="set-label">Where the code is</p>
+<ul class="set-areas">
+<li><b>Slipway</b> <code>slipway:src/hooks/push.ts</code>, <code>slipway:src/preview/build.ts</code>, <code>slipway:src/approve.ts</code></li>
+</ul>
+<!-- /nav -->
     <p class="set-note" data-kind="rule"><b>Rule</b> A change reaches visitors after your approval.</p>
   </section>
 

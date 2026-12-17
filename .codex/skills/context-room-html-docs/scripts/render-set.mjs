@@ -130,8 +130,9 @@ try {
           const lab = (e) => (e.className && typeof e.className === "string" ? "." + e.className.split(" ")[0] : e.tagName.toLowerCase()) + ":" + e.textContent.trim().replace(/\s+/g, " ").slice(0, 28);
           const wide = [...document.querySelectorAll("main *")].filter((e) => !e.closest("pre,.cr-diagram-scroll") && e.getBoundingClientRect().right > w + 1).slice(0, 5).map(lab);
           const clipped = [...document.querySelectorAll(".set-node,.set-val,.set-state,.set-band,.set-link,.set-if,.set-key,.set-rule>[data-key],.set-change li,.set-legend")].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).slice(0, 5).map(lab);
-          // each wrapped <code>: the index of the first character of every new line (a character's top moves down)
-          const codes = [...document.querySelectorAll("main code")].filter((c) => c.getClientRects().length > 1).slice(0, 60).map((c) => {
+          // each wrapped <code>: the index of the first character of every new line (a character's top moves down);
+          // a code the CSS lets break anywhere (overflow-wrap:anywhere) breaks on purpose: not a cut
+          const codes = [...document.querySelectorAll("main code")].filter((c) => c.getClientRects().length > 1 && getComputedStyle(c).overflowWrap !== "anywhere").slice(0, 60).map((c) => {
             const text = c.textContent, breaks = [], r = document.createRange();
             let top = null, i = 0;
             const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);

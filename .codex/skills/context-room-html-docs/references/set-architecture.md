@@ -64,6 +64,7 @@ Same file as the small set, plus:
 - Code: 3 capitals. Path order: `Start <n>`, `<CODE> <n>` or `—`; `<CODE> 1` is that area's hub.
 - `data-area="BIL"` on `main` for every page of an area; it matches the row and the home map (error).
 - `## Moves` (optional): `| Page | Born | Now | Date |`. The code in a file name or an ID is where the item was born and never changes. A file that sits in another area needs its move listed (error).
+- Answers column and `## Code`: as in the small set ([small-set.md](small-set.md), "outline.md"); one line per area in `## Code`.
 - The checker errors on: a page on 2 paths, a broken path chain, a hub that misses pages of its area, an area whose hub is not written.
 
 ## Budgets

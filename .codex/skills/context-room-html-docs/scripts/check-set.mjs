@@ -37,7 +37,7 @@ const RULES = [
   ["rule-cap", "error", "own IDs per page: concept 2 R, mechanism 3 R, component 3 R, decision 1 D and no R: split by meaning"],
   ["fork-id", "warning", "a fork on a page with rule IDs ends the branch that a rule details with the ID as a link"],
   ["fork-branches", "warning", "a fork has 3 branches at most: more cases need a branching-decision (references/diagram.md)"],
-  ["closed-word", "warning", 'only, never, always, all, the two, none (seul, jamais, toujours, tous, les deux, aucun) in a rule card or a Rule note, code left out: enumerate the cases, or start with "Simplified:"'],
+  ["closed-word", "warning", 'only, never, always, all, the two, none (seul, jamais, toujours, tous, les deux, aucun) in a rule card or a Rule note, code left out: enumerate the cases, write the exception visibly in the same card (except, unless; sauf), or start with "Simplified:". An exception inside <details> does not count'],
   ["unstyled-role / unstyled-state", "error", "use the data-role and data-state values set.css styles: you (person), agent, system; ok, waiting, stopped"],
   ["legend-authored", "warning", "never write a legend: --write-nav writes it in <!-- nav legend -->"],
   ["table-shape", "warning", "a table compares 3 items or more on 2 to 4 columns, each cell starting with its key"],
@@ -50,14 +50,26 @@ const RULES = [
   ["change-long", "warning", "If you change it 20 words, Ask your agent 35 (French 24 and 42)"],
   ["change-test", "error", "(--repo) a test cited in Change this contains a symbol of Lives in: copy the files that --uses <symbol> lists"],
   ["ask-id", "error", "(--repo) the ID that Ask your agent changes has its heading on this page"],
+  ["change-decides", "error", "where change-code applies, Change this has a Decision point row: the function, route or check that applies the rule, as path#symbol; with --repo the symbol is in that file"],
+  ["change-touches", "warning", 'a Decision point comes with an Also touches row: callers and tests, 5 at most, from --uses <symbol>, or "none"'],
+  ["touches-uses", "error", "(--repo) each file of Also touches contains the symbol of the Decision point"],
+  ["change-plain", "warning", "one sentence In plain words comes before Ask your agent"],
+  ["ask-decides", "warning", "Ask your agent names the symbol of the Decision point"],
   ["unknown-owner", "error", '(--repo) each owner ID has a document with "id: <ID>"'],
-  ["repo-ids / repo-symbols", "warning", "(--repo) an ID or a symbol has no exact occurrence in the repo: a rename hides it"],
+  ["repo-ids", "warning", '(--repo) an ID of the set already heads something else in the repo ("ID other name"). An ID born in the set, absent from the repo, is a note'],
+  ["repo-symbols", "warning", "(--repo) a symbol has no exact occurrence in the repo: a rename hides it"],
+  ["id-undefined", "error", "an ID cited on a page or in outline.md has its heading on a written page, or sits on the row of a page not written yet (or, with --repo, occurs in the repo)"],
   ["checked-sha", "error", '"Checked <date> at <sha>" names the subject\'s commit: --commit <sha> for a copy, never the sha of the enclosing repository'],
   ["coverage-place", "error", "the coverage region lives on the Project review only"],
-  ["map-source", "warning", "each node of the home map names the code address where that part lives"],
+  ["map-code", "warning", "the home map holds no code path and no not-written line: code addresses go in outline.md ## Code, listed under the map by --write-nav (<!-- nav code -->)"],
+  ["answer-kinds", "warning", "a mechanism, component or concept row answers each kind in its Answers column (kind #anchor, or kind n/a: reason). Mechanism: trigger, steps, left-out, refused, mid-change, breaks-kept, limits, who. Component: where, in-out, depends, change-safely. Concept: is-isnt, example, seen-in"],
+  ["answer-anchor", "error", "each #anchor of the Answers column exists on its page"],
+  ["answer-form", "warning", "an answer anchor is a short form (table row, list item, card, heading), not a paragraph"],
+  ["term-candidates", "warning", "a word in <code> or a quoted label, a CamelCase word or a rule name, in the prose of 2 pages or more and not in ## Terms: add it to ## Terms and the glossary, or say it in plain words"],
   ["hub-first-visual", "warning", "a hub opens with a structure map of the area (set-facts), not a flow or steps"],
   ["link-twice", "warning", "a page links each item ID (#bil-r03) once, outside Change this"],
   ["render-missing", "warning", "(--render) each page has its images in render.json: a set of 15 pages or less renders whole"],
+  ["render-overflow", "error", "(--render) no image scrolls sideways (overflowX in render.json): wrap the code or shorten the label, then render again"],
 ];
 if (args.includes("--rules")) { for (const [c, l, t] of RULES) console.log(c.padEnd(32) + l.padEnd(9) + t); console.log("\nOther messages say their fix in full. Exit 1 = errors, 2 = usage or setup."); process.exit(0); }
 const flag = (n) => args.includes(n);
@@ -88,7 +100,7 @@ const LABELS = {
     ask: /^In \S+#\S+(?: and \S+#\S+)?, change (?:[A-Z]{3}-[RSDF]\d{2}(?: ["“][^"”]+["”])? from .+ to .+?|(?![A-Z]{3}-[RSDF]\d{2}\b).+?)\.(?: Keep [^.]+\.)?(?: Then update \S+#\S+\.)? Check: .+$/,
     grammar: 'In <owner>#<section> and <path>#<symbol>, change <ID> from <A> to <B> (or: change <what>). Then update <page>#<id>. Check: <test command>.',
     ruleKeys: { if: "If", then: "Then", otherwise: "Otherwise", why: "Why", source: "Source" },
-    changeKeys: { "lives-in": "Lives in", "depends-on": "Depends on", "used-by": "Used by", "if-change": "If you change it", ask: "Ask your agent" },
+    changeKeys: { "lives-in": "Lives in", decides: "Decision point", touches: "Also touches", "depends-on": "Depends on", "used-by": "Used by", "if-change": "If you change it", plain: "In plain words", ask: "Ask your agent" }, whereCode: "Where the code is",
     roleNames: { you: "You", agent: "Agent", system: "System" }, stateNames: { ok: "✓ done", waiting: "… waiting", stopped: "✕ stopped" },
     notWritten: "Not written yet", uncovered: "Questions not covered", duration: (n, m) => n + (n === 1 ? " page" : " pages") + ", about " + m + " min", filterArea: "Area", filterKind: "Show",
   },
@@ -104,7 +116,7 @@ const LABELS = {
     ask: /^Dans \S+#\S+(?: et \S+#\S+)?, change (?:[A-Z]{3}-[RSDF]\d{2}(?: «\s?[^»]+?\s?»)? de .+ à .+?|(?![A-Z]{3}-[RSDF]\d{2}\b).+?)\.(?: Garde [^.]+\.)?(?: Puis mets à jour \S+#\S+\.)? Vérifie ?: .+$/,
     grammar: "Dans <owner>#<section> et <chemin>#<symbole>, change <ID> de <A> à <B> (ou : change <quoi>). Puis mets à jour <page>#<id>. Vérifie : <commande de test>.",
     ruleKeys: { if: "Si", then: "Alors", otherwise: "Sinon", why: "Pourquoi", source: "Source" },
-    changeKeys: { "lives-in": "Se trouve dans", "depends-on": "Dépend de", "used-by": "Utilisé par", "if-change": "Si vous le changez", ask: "Demandez à votre agent" },
+    changeKeys: { "lives-in": "Se trouve dans", decides: "Point de décision", touches: "Touche aussi", "depends-on": "Dépend de", "used-by": "Utilisé par", "if-change": "Si vous le changez", plain: "En clair", ask: "Demandez à votre agent" }, whereCode: "Où est le code",
     roleNames: { you: "Vous", agent: "Agent", system: "Système" }, stateNames: { ok: "✓ fait", waiting: "… en attente", stopped: "✕ arrêté" },
     notWritten: "Pas encore écrit", uncovered: "Questions non couvertes", duration: (n, m) => n + (n === 1 ? " page" : " pages") + ", environ " + m + " min", filterArea: "Zone", filterKind: "Afficher",
   },
@@ -135,7 +147,10 @@ const RULE_CAP = { concept: ["R", 2], mechanism: ["R", 3], component: ["R", 3], 
 const CLOSED = { en: /(?<![\p{L}\p{N}])(only|never|always|all|the two|none)(?![\p{L}\p{N}])/iu, fr: /(?<![\p{L}\p{N}])(seul|seule|seuls|seules|jamais|toujours|tous|toutes|les deux|aucun|aucune)(?![\p{L}\p{N}])/iu };
 const SIMPLIFIED = /Simplified\s?:|Simplifié\s?:/i;
 const RULE_KEYS = ["if", "then", "otherwise", "why", "source"];
-const CHANGE_KEYS = ["lives-in", "depends-on", "used-by", "if-change", "ask"];
+const CHANGE_KEYS = ["lives-in", "decides", "touches", "depends-on", "used-by", "if-change", "plain", "ask"];
+// the kinds of question a notion page answers, one anchor each (outline.md, Answers column)
+const ANSWER_KINDS = { mechanism: ["trigger", "steps", "left-out", "refused", "mid-change", "breaks-kept", "limits", "who"], component: ["where", "in-out", "depends", "change-safely"], concept: ["is-isnt", "example", "seen-in"] };
+const EXCEPT = { en: /(?<![\p{L}\p{N}])(except|unless|but not|apart from|other than)(?![\p{L}\p{N}])/iu, fr: /(?<![\p{L}\p{N}])(sauf|hormis|excepté|à part|à moins)(?![\p{L}\p{N}])/iu };
 const Q_KINDS = { learn: "learn", find: "find", change: "change", apprendre: "learn", trouver: "find", changer: "change" };
 const SET_VISUAL = new Set(["set-flow", "set-fork", "set-facts", "set-steps", "set-track", "set-wire"]);
 const BUDGET = V3 ? { home: 180, hub: 220, tour: 320, concept: 260, mechanism: 380, component: 260, decision: 290 } : { home: 180, hub: 180, tour: 320, concept: 260, mechanism: 380, decision: 290 };
@@ -160,7 +175,7 @@ const RAW = new Set(["script", "style", "template"]);
 const BLOCK = new Set("address article aside blockquote body dd details div dl dt fieldset figcaption figure footer form header hr li main nav ol p pre section summary table tbody tfoot thead tr ul".split(" "));
 const NAV_OPEN = /^<!--\s*nav\s+([a-z-]+)\s*-->$/i, NAV_CLOSE = /^<!--\s*\/nav\s*-->$/i;
 const REGION = /<!--\s*nav\s+([a-z-]+)\s*-->([\s\S]*?)<!--\s*\/nav\s*-->/gi;
-const REGION_NAMES = ["frame", "pager", "hub", "areas", "coverage", "find", "used-by", "legend", "duration"];
+const REGION_NAMES = ["frame", "pager", "hub", "areas", "code", "coverage", "find", "used-by", "legend", "duration"];
 // nav markers pair up: open, close, open, close. No region inside a region, a name once per page.
 function navMarkerProblems(raw) {
   const probs = [], names = new Set();
@@ -291,7 +306,7 @@ const gitTry = (cwd, a) => { try { return git(cwd, a); } catch { return null; } 
 function cells(line) { return line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, "|").trim()); }
 const list = (s) => isEmpty(s) ? [] : s.split(/[,;]/).map((x) => x.replace(/`/g, "").trim()).filter((x) => x && !isEmpty(x));
 function readOutline(text) {
-  const out = { rows: [], registry: [], moves: [], notCovered: [], questions: [], terms: [], errors: [], hasPages: false, hasQuestions: false };
+  const out = { rows: [], registry: [], moves: [], notCovered: [], questions: [], terms: [], code: [], cited: [], errors: [], hasPages: false, hasQuestions: false };
   const lines = text.split(/\r?\n/);
   let section = "";
   for (let i = 0; i < lines.length; i++) {
@@ -305,7 +320,14 @@ function readOutline(text) {
       else out.terms.push({ line: i + 1, forms: tm[1].split(",").map((s) => s.replace(/`/g, "").trim()).filter(Boolean), id: tm[2] });
       continue;
     }
-    if (!lines[i].trim().startsWith("|")) continue;
+    // ## Code: "- <area code or name>: repo:path, repo:path" (listed under the home map by --write-nav)
+    if (/^code\b/.test(section) && /^\s*[-*]\s+\S/.test(lines[i])) {
+      const cm = lines[i].match(/^\s*[-*]\s+(.+?)\s*:\s+(.+)$/);
+      if (!cm) out.errors.push("outline.md line " + (i + 1) + ': write a code line as "- <area code or name>: repo:path"');
+      else out.code.push({ line: i + 1, key: cm[1].replace(/`/g, "").trim(), addrs: cm[2].split(/,\s*/).map((s) => s.replace(/`/g, "").trim()).filter(Boolean) });
+      continue;
+    }
+    if (!lines[i].trim().startsWith("|")) { for (const m of lines[i].match(ID_ANY) || []) out.cited.push({ id: m, line: i + 1 }); continue; }
     const head = cells(lines[i]).map((c) => c.toLowerCase());
     if (!lines[i + 1] || !/^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) continue;
     const rows = [];
@@ -321,7 +343,13 @@ function readOutline(text) {
         const fm = pageCell.match(/`([^`]+)`\s*(.*)$/) || pageCell.match(/^(\S+\.view\.html)\s*(.*)$/);
         const row = { line: r.line, area: isEmpty(col(r, "area")) ? "" : col(r, "area"), code: isEmpty(col(r, "code")) ? "" : col(r, "code"),
           pathCell: col(r, "path order"), file: fm ? fm[1].trim() : "", short: fm ? fm[2].trim() : "", type: col(r, "type").toLowerCase(),
-          question: col(r, "question"), ids: list(col(r, "ids")), deps: list(col(r, "depends_on")), path: null };
+          question: col(r, "question"), ids: list(col(r, "ids")), deps: list(col(r, "depends_on")), path: null, answers: [] };
+        // Answers: "kind #anchor; kind n/a: reason"
+        for (const item of isEmpty(col(r, "answers")) ? [] : col(r, "answers").split(";").map((s) => s.replace(/`/g, "").trim()).filter(Boolean)) {
+          const am = item.match(/^([a-z][a-z-]*)\s*:?\s*(?:#([\w-]+)|(n\/a\b.*))$/i);
+          if (!am) out.errors.push(where(r) + 'answer-kinds: "' + item + '": write kind #anchor or kind n/a: reason');
+          else row.answers.push({ kind: am[1].toLowerCase(), anchor: am[2] || null });
+        }
         if (!row.file || !row.file.endsWith(".view.html")) { out.errors.push(where(r) + 'Page must read "`file.view.html` Short name"'); continue; }
         if (!row.short) out.errors.push(where(r) + "page " + row.file + " has no short name after the file name");
         else if (row.short.split(/\s+/).length > 4) out.errors.push(where(r) + 'short name "' + row.short + '" has more than 4 words (it shows in the frame)');
@@ -351,7 +379,7 @@ function readOutline(text) {
     } else if (head.includes("question") && head.includes("kind") && head.includes("target")) {
       // ## Questions table: Question | Kind | Target
       out.hasQuestions = true;
-      for (const r of rows) out.questions.push({ line: r.line, question: col(r, "question"), kind: col(r, "kind").toLowerCase(), target: col(r, "target").replace(/`/g, "").trim() });
+      for (const r of rows) { out.questions.push({ line: r.line, question: col(r, "question"), kind: col(r, "kind").toLowerCase(), target: col(r, "target").replace(/`/g, "").trim() }); for (const m of r.c.join(" ").match(ID_ANY) || []) out.cited.push({ id: m, line: r.line }); }
     } else if (head.includes("born")) {
       for (const r of rows) out.moves.push({ line: r.line, file: col(r, "page").replace(/`/g, "").trim(), born: col(r, "born"), now: col(r, "now"), date: col(r, "date") });
     }
@@ -514,8 +542,16 @@ function genHub(p, r) {
 function genAreas(p) {
   const items = O.areas.filter((a) => O.W(a.hub)), todo = O.areas.filter((a) => !O.W(a.hub)), out = [];
   if (items.length) out.push('<div class="set-links">\n' + items.map((a) => card(a.hub, p.L, "", ' data-area="' + a.code + '"')).join("\n") + "\n</div>");
-  if (todo.length) out.push('<details class="set-muted"><summary>' + esc(p.L.notWritten) + " (" + todo.length + ")</summary><p>" + todo.map((a) => esc(a.code + " " + a.area)).join(", ") + "</p></details>");
+  if (todo.length) out.push('<p class="set-muted">' + esc(p.L.notWritten) + ": " + todo.map((a) => esc(a.code + " " + a.area)).join(", ") + "</p>");
   return out.join("\n");
+}
+// home: "Where the code is", one line per written area from outline.md ## Code; unwritten areas in one line (unless the areas region has it)
+function genCode(p) {
+  const L = p.L, out = [], areaOf = (k) => O.areas.find((a) => a.code === k || a.area === k);
+  for (const e of O.code) { const a = areaOf(e.key); if (a && !O.W(a.hub)) continue; out.push("<li><b>" + esc(a ? a.code : e.key) + "</b> " + (a ? esc(a.area) + " " : "") + e.addrs.map((x) => "<code>" + esc(x) + "</code>").join(", ") + "</li>"); }
+  const todo = regionsOf(p.raw).some((r) => r.name === "areas") ? [] : O.areas.filter((a) => !O.W(a.hub));
+  if (todo.length) out.push('<li class="set-muted">' + esc(L.notWritten) + ": " + todo.map((a) => esc(a.code + " " + a.area)).join(", ") + "</li>");
+  return out.length ? '<p class="set-label">' + esc(L.whereCode) + '</p>\n<ul class="set-areas">\n' + out.join("\n") + "\n</ul>" : "";
 }
 // the one-line legend of the roles and states written by hand on the page
 // in the page's own words: the first role tag (set-who) of each role, the first mark (set-state) of each state
@@ -612,6 +648,7 @@ function generate(name, p, r) {
     case "pager": return genPager(p, r);
     case "hub": return genHub(p, r);
     case "areas": return r.type === "home" ? genAreas(p) : "";
+    case "code": return r.type === "home" ? genCode(p) : "";
     case "coverage": return r.type === "review" ? genCoverage(p) : "";
     case "legend": return genLegend(p);
     case "duration": return genDuration(p);
@@ -860,7 +897,7 @@ function checkV3(p, row, type, h2) {
   if (chSec) {
     for (const li of all(chSec, (n) => n.tag === "li")) {
       const k = keyOf(li, L.changeKeys);
-      if (!CHANGE_KEYS.includes(k)) { err(p, 'change-row: a row of "' + L.changeThis + '" has no known key (' + (k ? k.replace(/^\?/, "") : norm(textOf(li)).slice(0, 30)) + "): use data-key lives-in, depends-on, used-by, if-change or ask"); continue; }
+      if (!CHANGE_KEYS.includes(k)) { err(p, 'change-row: a row of "' + L.changeThis + '" has no known key (' + (k ? k.replace(/^\?/, "") : norm(textOf(li)).slice(0, 30)) + "): use data-key " + CHANGE_KEYS.join(", ")); continue; }
       if (k === "lives-in") livesRows.push(li);
       if (seen.has(k) && !(k === "lives-in" && rIds.length > 1)) err(p, 'change-row: "' + L.changeKeys[k] + '" occurs twice in "' + L.changeThis + '"');
       if (!seen.has(k)) seen.set(k, li);
@@ -878,6 +915,16 @@ function checkV3(p, row, type, h2) {
     p.testCites = ic ? [...new Set(codeAddrsIn(ic).map((c) => c.path).concat(decode(authoredText(ic)).split(/\s+/).map((t) => t.replace(/^[("'«]+/, "").replace(/[.,;:)"'»]+$/, "").replace(/^[\w.-]+:(?=[\w.-]*\/)/, "").split("#")[0])).filter((f) => /\.[a-z]{1,4}$/i.test(f) && TEST_FILE(f)))] : [];
     const ak = seen.get("ask");
     p.askIds = ak ? [...new Set(decode(authoredText(ak)).match(ID_ANY) || [])] : [];
+    // Decision point: one path#symbol; Also touches: callers and tests (5 at most) or "none"; In plain words before Ask
+    const dk = seen.get("decides"), tk = seen.get("touches");
+    p.decides = dk ? codeAddrsIn(dk).find((c) => c.symbol) || null : null;
+    if (p.decides && !p.livesSyms.includes(p.decides.symbol)) p.livesSyms.push(p.decides.symbol);
+    if (dk && !p.decides && setHasCode) err(p, 'change-decides: "' + L.changeKeys.decides + '" gives no path#symbol: name the function, route or check that applies the rule');
+    if (dk && !tk) warn(p, 'change-touches: "' + L.changeKeys.decides + '" without "' + L.changeKeys.touches + '": list the callers and tests (check-set.mjs --uses ' + (p.decides ? p.decides.symbol : "<symbol>") + ' --repo), or write "none"');
+    p.touches = tk ? [...new Set(codeAddrsIn(tk).map((c) => c.path))] : [];
+    if (p.touches.length > 5) warn(p, 'change-touches: "' + L.changeKeys.touches + '" gives ' + p.touches.length + " files (limit 5): keep the callers that break first");
+    if (ak && !seen.has("plain")) warn(p, 'change-plain: no "' + L.changeKeys.plain + '" row before "' + L.changeKeys.ask + '": say the change in one sentence without code');
+    if (ak && p.decides && !decode(authoredText(ak)).includes(p.decides.symbol)) warn(p, 'ask-decides: "' + L.changeKeys.ask + '" does not name ' + p.decides.symbol + ", the symbol of the Decision point");
   }
   if (NOTION.includes(type)) {
     if (!seen.has("lives-in") || !seen.has("ask")) err(p, 'notion page without "' + L.changeThis + '" (' + L.livesIn + ", " + L.askAgent + ")");
@@ -885,6 +932,21 @@ function checkV3(p, row, type, h2) {
     const cardCode = all(root, (n) => hasClass(n, "set-rule") && !n.gen).some((card) => card.children.filter(isEl).some((el) => keyOf(el, L.ruleKeys) === "source" && codeAddrsIn(el).length));
     if ((((type === "mechanism" || type === "component") && setHasCode) || ((type === "concept" || type === "decision") && cardCode)) && !["lives-in", "ask"].some((k) => { const li = seen.get(k); return li && (codeAddrsIn(li).length || codeInText(authoredText(li))); }))
       err(p, 'change-code: "' + L.changeThis + '" names no code address (repo:path#symbol) while the set cites code');
+    if (type !== "concept" && type !== "decision" && setHasCode && !seen.has("decides")) err(p, 'change-decides: "' + L.changeThis + '" has no "' + L.changeKeys.decides + '" row: the path#symbol of the function, route or check that applies the rule');
+  }
+  // Answers column: each kind of question of the page type has an anchor or n/a
+  if (ANSWER_KINDS[row.type]) {
+    const kinds = ANSWER_KINDS[row.type], given = new Set(row.answers.map((a) => a.kind));
+    const unknown = row.answers.filter((a) => !kinds.includes(a.kind)).map((a) => a.kind);
+    if (unknown.length) err(p, "answer-kinds: unknown kind " + unknown.join(", ") + " for a " + row.type + " (kinds: " + kinds.join(", ") + ")");
+    const miss = kinds.filter((k) => !given.has(k));
+    if (miss.length) warn(p, "answer-kinds: the Answers column of outline.md answers no " + miss.join(", ") + ': give "kind #anchor" or "kind n/a: reason"');
+    for (const a of row.answers) {
+      if (!a.anchor) continue;
+      const el = all(root, (n) => n.attrs.id === a.anchor && !n.gen)[0];
+      if (!el) err(p, "answer-anchor: #" + a.anchor + " (" + a.kind + ") is not on this page");
+      else if (el.tag === "p" || el.tag === "div" && !el.children.some((c) => isEl(c) && c.tag !== "p")) warn(p, "answer-form: #" + a.anchor + " (" + a.kind + ") is a paragraph: answer in a short form (table row, list item, card)");
+    }
   }
   for (const el of all(root, (n) => (n.tag === "li" || n.tag === "p") && !n.gen && norm(textOf(n)).startsWith(L.askAgent))) {
     const req = norm(textOf(el)).slice(L.askAgent.length).replace(/^\s*:\s*/, "");
@@ -923,7 +985,7 @@ function checkV3(p, row, type, h2) {
   for (const br of all(root, (n) => hasClass(n, "set-branches") && !n.gen)) { const n = br.children.filter(isEl).length; if (n > 3) warn(p, "fork-branches: a fork with " + n + " branches (limit 3): draw a branching-decision (references/diagram.md)"); }
   const v0 = p.visualsList[0];
   if (row.type === "hub" && v0 && ["set-flow", "set-steps", "set-track"].some((k) => hasClass(v0, k))) warn(p, "hub-first-visual: the first visual of a hub is a " + classes(v0).find((k) => /^set-(flow|steps|track)$/.test(k)) + ": open with a structure map (set-facts or a diagram of the parts)");
-  if (row.type === "home" && setHasCode && v0) { const bare = all(v0, (n) => hasClass(n, "set-node")).filter((n) => !codeAddrsIn(n).length).map((n) => norm(textOf(all(n, (x) => x.tag === "strong")[0] || n)).slice(0, 30)); if (bare.length) warn(p, "map-source: " + bare.length + " node(s) of the home map have no code address (" + bare.slice(0, 3).join(", ") + '): add <code>repo:path</code> to each node'); }
+  if (row.type === "home" && v0) { const bad = all(v0, (n) => hasClass(n, "set-node")).filter((n) => codeAddrsIn(n).length || L.notWritten && norm(textOf(n)).toLowerCase().includes(L.notWritten.toLowerCase())).map((n) => norm(textOf(all(n, (x) => x.tag === "strong")[0] || n)).slice(0, 30)); if (bad.length) warn(p, "map-code: " + bad.length + " node(s) of the home map hold a code path or a not-written line (" + bad.slice(0, 3).join(", ") + "): keep the map for meaning; list code under it with outline.md ## Code and <!-- nav code -->"); }
   { const seenHref = new Map(); for (const a of all(p.main || root, (n) => n.tag === "a" && !n.gen && n.attrs.href)) { const h = a.attrs.href.trim(); if (!/#[a-z]{2,6}-[a-z]{0,2}\d{2,}$/i.test(h) || ancestor(a, (x) => hasClass(x, "set-change"))) continue; seenHref.set(h, (seenHref.get(h) || 0) + 1); }
     const twice = [...seenHref].filter(([, n]) => n > 1).map(([h]) => h); if (twice.length) warn(p, "link-twice: " + twice.slice(0, 3).join(", ") + " linked more than once: link each target once"); }
   // terms of outline.md: the first use on a page links to its glossary entry
@@ -1186,9 +1248,12 @@ for (const p of pages.values()) {
   }
   // closed words in a rule card or a Rule note: enumerate from the code, or say "Simplified:"
   for (const n of all(root, (x) => !x.gen && (hasClass(x, "set-rule") || (hasClass(x, "set-note") && x.attrs["data-kind"] === "rule")))) {
-    const noCode = (x) => x.text !== undefined ? x.text : x.tag === "code" ? " " : x.children.map(noCode).join("");
+    const noCode = (x) => x.text !== undefined ? x.text : x.tag === "code" ? " " : x.children.map(noCode).join(BLOCK.has(x.tag) ? " " : "") + (BLOCK.has(x.tag) ? " " : "");
     const t = decode(noCode(n).replace(/\s+/g, " ")), m = t.match(CLOSED[lang] || CLOSED.en);
-    if (m && !SIMPLIFIED.test(t)) { const h = hasClass(n, "set-rule") && all(n, (x) => /^h[3-4]$/.test(x.tag))[0]; warn(p, 'closed-word: "' + m[1] + '" in ' + (h ? "rule card " + (ID_HEAD(h) || norm(textOf(h))) : 'the Rule note "' + norm(t).slice(0, 40) + '"') + ': enumerate the cases from the code, or start with "' + (lang === "fr" ? "Simplifié :" : "Simplified:") + '"'); }
+    // an exception written in the card's visible text closes the word; one hidden in <details> does not
+    const vis = (x) => x.text !== undefined ? x.text : x.tag === "code" || x.tag === "details" ? " " : x.children.map(vis).join(" ");
+    const ex = EXCEPT[lang] || EXCEPT.en, hiddenEx = !ex.test(decode(vis(n))) && ex.test(t);
+    if (m && !SIMPLIFIED.test(t) && !ex.test(decode(vis(n)))) { const h = hasClass(n, "set-rule") && all(n, (x) => /^h[3-4]$/.test(x.tag))[0]; warn(p, 'closed-word: "' + m[1] + '" in ' + (h ? "rule card " + (ID_HEAD(h) || norm(textOf(h))) : 'the Rule note "' + norm(t).slice(0, 40) + '"') + (hiddenEx ? ": the exception sits in <details>: keep it visible in the card" : ': enumerate the cases, write the exception visibly in the card, or start with "' + (lang === "fr" ? "Simplifié :" : "Simplified:") + '"')); }
   }
   for (const fl of all(root, (n) => hasClass(n, "set-flow"))) {
     const kids = fl.children.filter(isEl);
@@ -1240,10 +1305,12 @@ for (const p of pages.values()) {
   }
 
   // words
-  p.content = contentWords(main || root);
+  // answers of the Answers column are counted apart: a short form that answers a question is not prose to cut
+  const ans = new Set(row ? row.answers.map((a) => a.anchor).filter(Boolean) : []);
+  p.content = contentWords(main || root) - (ans.size ? all(main || root, (n) => ans.has(n.attrs.id) && !/^(h[1-6]|section)$/.test(n.tag)).reduce((s, n) => s + contentWords(n), 0) : 0);
   const budget = type && BUDGET[type] ? Math.round((BUDGET[type] + (V3 && type === "hub" ? 30 * all(root, (n) => n.tag === "summary").length : 0)) * (V3 && lang === "fr" ? 1.2 : 1)) : 0;
   p.budget = budget;
-  if (budget && p.content > budget) warn(p, "main content " + p.content + " words (budget for " + type + ": " + budget + "): split the page by meaning or cut words; never hide core content in details");
+  if (budget && p.content > budget) warn(p, "main content " + p.content + " words (budget for " + type + ": " + budget + "): split the page by meaning or move a fact to the page that owns it; never delete an answer, never hide core content in details");
   if (type && ENTRY_BUDGET[type]) for (const it of all(root, (n) => n.attrs["data-cr-item"] !== undefined && !n.gen)) {
     const w = contentWords(it);
     if (w > ENTRY_BUDGET[type]) warn(p, 'entry "' + norm(textOf(all(it, (n) => /^h[2-4]$/.test(n.tag))[0] || it)).slice(0, 40) + '" has ' + w + " words (budget per " + type + " entry: " + ENTRY_BUDGET[type] + ")");
@@ -1428,6 +1495,7 @@ if (V3) {
   }
   // --repo: owner IDs (depends_on, cr:// links) must exist; IDs and symbols must occur in the code
   // (exact match, so a rename hides them: warning only, one line per owner or per page)
+  let repoFound = null;
   if (REPO) {
     const root = realpathSync(resolve(REPO)), rel = relative(root, realpathSync(dir)), inside = rel && !rel.startsWith("..");
     const rr = repoReader(root), isGit = rr.isGit;
@@ -1439,6 +1507,7 @@ if (V3) {
       const out = run(["grep", "--untracked", "-h", "-o", "-w", "-F", ...e, "--", ".", ...(inside ? [":(exclude)" + rel.split(sep).join("/")] : [])], ["-r", "-h", "-o", "-w", "-F", ...(inside ? ["--exclude-dir=" + basename(dir)] : []), ...e, root]);
       return new Set(out.split("\n").map((s) => s.trim()).filter(Boolean));
     };
+    repoFound = found;
     const ID_LINE = "^[[:space:]]*id:[[:space:]]*[\"']?[^\"'[:space:]#]+";
     const docIds = new Set(run(["grep", "--untracked", "-h", "-E", "-e", ID_LINE, "--", "."], ["-r", "-h", "-E", "-e", ID_LINE, root]).split("\n").map((l) => (l.match(/id:\s*["']?([^"'\s#]+)/) || [])[1]).filter(Boolean));
     for (const p of pages.values()) {
@@ -1449,7 +1518,21 @@ if (V3) {
     const hitIds = found(ids), byOwner = new Map();
     for (const id of ids.filter((x) => !hitIds.has(x))) { const r = idRow.get(id), o = r ? r.deps[0] || r.file : "the ID registry"; if (!byOwner.has(o)) byOwner.set(o, []); byOwner.get(o).push(id); }
     const first3 = (l) => l.slice(0, 3).join(", ") + (l.length > 3 ? ", …" : "");
-    for (const [o, l] of byOwner) setWarn.push("repo-ids: " + l.length + " ID(s) of " + o + " have no occurrence in " + REPO + " (exact match: a rename hides them): " + first3(l));
+    for (const [o, l] of byOwner) notes.push("repo-ids: " + l.length + " ID(s) of " + o + " born in this set, not yet in " + REPO + ": " + first3(l));
+    // an ID that already heads something else in the repo ("# ID other name"): a clash, not a new ID
+    const hitList = [...hitIds];
+    if (hitList.length) {
+      const nameOf = new Map(O.registry.map((e) => [e.id, e.name]));
+      for (const p of pages.values()) for (const h of all(p.root, (n) => /^h[1-4]$/.test(n.tag) && !n.gen && ID_HEAD(n))) if (!nameOf.get(ID_HEAD(h))) nameOf.set(ID_HEAD(h), norm(authoredText(h)).slice(ID_HEAD(h).length).trim());
+      const simple = (s) => slug(s || "");
+      const heads = run(["grep", "--untracked", "-h", "-E", "-e", "(^#+[[:space:]]+|<h[1-6][^>]*>)(" + hitList.join("|") + ")[[:space:]]", "--", ".", ...(inside ? [":(exclude)" + rel.split(sep).join("/")] : [])], ["-r", "-h", "-E", ...(inside ? ["--exclude-dir=" + basename(dir)] : []), "-e", "(^#+[[:space:]]+|<h[1-6][^>]*>)(" + hitList.join("|") + ")[[:space:]]", root]);
+      for (const line of heads.split("\n")) {
+        const m = line.match(/(?:^#+\s+|<h[1-6][^>]*>)([A-Z]{3}-[RSDF]\d{2})\s+([^<]+)/);
+        if (!m || !nameOf.get(m[1])) continue;
+        const theirs = simple(m[2]), ours = simple(nameOf.get(m[1]));
+        if (theirs && ours && !theirs.startsWith(ours) && !ours.startsWith(theirs)) setWarn.push("repo-ids: " + m[1] + ' heads "' + norm(m[2]).slice(0, 50) + '" in ' + REPO + ', not "' + nameOf.get(m[1]) + '": pick another ID');
+      }
+    }
     const hitSym = found([...new Set(repoSymbols.map((s) => s.c.symbol))]), byPage = new Map();
     for (const { p, c } of repoSymbols) if (!hitSym.has(c.symbol)) { if (!byPage.has(p)) byPage.set(p, []); if (!byPage.get(p).includes(c.text)) byPage.get(p).push(c.text); }
     for (const [p, l] of byPage) warn(p, "repo-symbols: " + l.length + " symbol(s) have no occurrence in " + REPO + ": " + first3(l));
@@ -1462,7 +1545,23 @@ if (V3) {
         if (!p.livesSyms.some((s) => new RegExp("(?<![\\w$])" + reEsc(s) + "(?![\\w$])").test(txt))) err(p, "change-test: test " + f + " contains none of the symbols of Lives in (" + first3(p.livesSyms) + "): cite the test that runs this code (check-set.mjs --uses <symbol>)");
       }
       for (const id of p.askIds || []) if (!p.ids.has(id.toLowerCase())) err(p, "ask-id: Ask changes " + id + ", which has no heading on this page: ask about an ID of this page");
+      if (p.decides) {
+        const has = (f) => { const abs = join(root, f); return existsSync(abs) && new RegExp("(?<![\\w$])" + reEsc(p.decides.symbol) + "(?![\\w$])").test(readFileSync(abs, "utf8")); };
+        if (existsSync(join(root, p.decides.path)) && !has(p.decides.path)) err(p, "change-decides: " + p.decides.symbol + " is not in " + p.decides.path);
+        for (const f of p.touches || []) if (existsSync(join(root, f)) && !has(f)) err(p, "touches-uses: " + f + " (Also touches) does not contain " + p.decides.symbol + ": list the files of check-set.mjs --uses " + p.decides.symbol);
+      }
     }
+  }
+  // id-undefined: an ID cited on a page or in outline.md is defined somewhere a reader can reach
+  {
+    const headed = new Set([...pages.values()].flatMap((p) => all(p.root, (n) => /^h[1-4]$/.test(n.tag) && !n.gen && ID_HEAD(n)).map((h) => ID_HEAD(h))));
+    const later = new Set(O.rows.filter((r) => !pages.has(r.file)).flatMap((r) => r.ids));
+    const cited = new Map();
+    const add = (id, at) => { if (!setCodes.has(id.slice(0, 3)) || retired.has(id) || headed.has(id) || later.has(id)) return; if (!cited.has(id)) cited.set(id, []); if (!cited.get(id).includes(at)) cited.get(id).push(at); };
+    for (const p of pages.values()) for (const m of decode(authoredText(p.main || p.root)).match(ID_ANY) || []) add(m, p.f);
+    for (const c of O.cited) add(c.id, "outline.md line " + c.line);
+    const inRepo = repoFound && cited.size ? repoFound([...cited.keys()]) : new Set();
+    for (const [id, at] of cited) if (!inRepo.has(id)) setErrors.push("id-undefined: " + id + " is cited (" + at.slice(0, 3).join(", ") + ") but no written page has its heading and no page row of outline.md lists it: add it to the row of the page that will own it, or remove the citation");
   }
 }
 // ---- the Checked line names the subject's commit: --commit for a copy, a commit of --repo, never the enclosing repository's HEAD
@@ -1485,7 +1584,9 @@ if (RENDER) {
   let rj = null;
   try { rj = JSON.parse(readFileSync(join(resolve(RENDER), "render.json"), "utf8")); } catch { /* none */ }
   if (!rj) setWarn.push("render-missing: no render.json in " + RENDER + ": run render-set.mjs");
-  else for (const p of pages.values()) { const v = rj[p.f.replace(/\.view\.html$/, "")]; if (!v || Object.values(v).some((x) => !x || x.error)) warn(p, "render-missing: no image of this page in " + RENDER + " (15 pages or less: render all; --sample: the longest page of each type)"); }
+  else for (const p of pages.values()) { const v = rj[p.f.replace(/\.view\.html$/, "")]; if (!v || Object.values(v).some((x) => !x || x.error)) warn(p, "render-missing: no image of this page in " + RENDER + " (15 pages or less: render all; --sample: the longest page of each type)");
+    const over = Object.entries(v || {}).filter(([, x]) => x && x.overflowX);
+    if (over.length) err(p, "render-overflow: the page scrolls sideways at " + over.map(([k]) => k).join(", ") + ((over[0][1].wide || []).length ? " (wide: " + over[0][1].wide.slice(0, 3).map((w) => typeof w === "string" ? w : w.sel || w.tag || JSON.stringify(w)).join(", ") + ")" : "") + ": wrap the code or shorten the label, then render again"); }
 }
 // ---- --against <git ref>: renamed or removed files, headings and IDs break addresses
 if (AGAINST) {
@@ -1546,11 +1647,14 @@ if (V3) {
   for (const p of pages.values()) {
     if (["glossary", "find"].includes(p.type)) continue;
     const t = decode(prose(p.main || p.root)), low = decode(prose(p.main || p.root, ["a", "h3", "h4"])).toLowerCase();
-    const here = new Set((t.match(/(?<![\p{L}\p{N}])\p{L}*\p{Ll}\p{Lu}\p{L}*/gu) || []).concat(ruleNames.filter((n) => low.includes(n.toLowerCase()))));
+    // a word an author marked as special: a single-token <code> or <kbd> word, a quoted label of 3 words or less
+    const marked = all(p.main || p.root, (n) => (n.tag === "code" || n.tag === "kbd") && !n.gen && !ancestor(n, (x) => x.tag === "pre" || hasClass(x, "set-change") || x.attrs["data-key"] === "source")).map((n) => norm(textOf(n))).filter((w) => /^[\p{L}][\p{L}\p{N}_-]{2,}$/u.test(w));
+    const quoted = [...t.matchAll(/["“«]\s*([\p{L}][\p{L}\p{N}' -]{2,30}?)\s*["”»]/gu)].map((m) => m[1]).filter((w) => w.split(/\s+/).length <= 3);
+    const here = new Set((t.match(/(?<![\p{L}\p{N}])\p{L}*\p{Ll}\p{Lu}\p{L}*/gu) || []).concat(ruleNames.filter((n) => low.includes(n.toLowerCase())), marked, quoted));
     for (const w of here) count.set(w, (count.get(w) || 0) + 1);
   }
   for (const [w, n] of [...count].sort((a, b) => b[1] - a[1])) if (n >= 2 && !known.has(w.toLowerCase())) termCandidates.push(w);
-  if (termCandidates.length) notes.push("term candidates (on 2 pages or more, not in ## Terms): " + termCandidates.slice(0, 10).join(", "));
+  if (termCandidates.length) setWarn.push("term-candidates: " + termCandidates.length + " word(s) on 2 pages or more, not in ## Terms: " + termCandidates.slice(0, 10).map((w) => w + " (" + count.get(w) + ")").join(", ") + ": add each to ## Terms and the glossary, or say it in plain words");
 }
 // ---- report
 const totalBytes = [...pages.values()].reduce((s, p) => s + p.bytes, 0);

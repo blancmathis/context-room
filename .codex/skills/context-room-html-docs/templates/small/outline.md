@@ -22,11 +22,15 @@ Fill this table before you write a page. One row per reader question. Kind: lear
 
 ## Pages
 
-| Area | Code | Path order | Page | Type | Question | IDs | depends_on |
-|---|---|---|---|---|---|---|---|
-| — | — | Start 1 | `index.view.html` Home | home | What is a preview, and who sees it? | — | {{owner.id}} |
-| — | — | Start 2 | `two-versions.view.html` Two versions | concept | Why do visitors not see a change that is already built? | SLP-R01 | {{owner.id}} |
-| — | — | — | `glossary.view.html` Glossary | glossary | What does a word of these pages mean? | — | {{owner.id}} |
+| Area | Code | Path order | Page | Type | Question | IDs | depends_on | Answers |
+|---|---|---|---|---|---|---|---|---|
+| — | — | Start 1 | `index.view.html` Home | home | What is a preview, and who sees it? | — | {{owner.id}} | — |
+| — | — | Start 2 | `two-versions.view.html` Two versions | concept | Why do visitors not see a change that is already built? | SLP-R01 | {{owner.id}} | is-isnt #what-is-easy-to-get-wrong; example #two-versions-at-the-same-moment; seen-in n/a: a one-topic set |
+| — | — | — | `glossary.view.html` Glossary | glossary | What does a word of these pages mean? | — | {{owner.id}} | — |
+
+## Code
+
+- Slipway: slipway:src/hooks/push.ts, slipway:src/preview/build.ts, slipway:src/approve.ts
 
 ## ID registry
 

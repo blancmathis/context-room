@@ -23,19 +23,28 @@ Fill this table before you write a page. One row per reader question. Kind: lear
 
 ## Pages
 
-| Area | Code | Path order | Page | Type | Question | IDs | depends_on |
-|---|---|---|---|---|---|---|---|
-| — | — | Start 1 | `index.view.html` Home | home | Who decides what your visitors see? | — | {{owner.id}} |
-| — | — | Start 2 | `tour.view.html` Tour | tour | What happens, step by step, when an agent changes a price? | — | {{owner.id}} |
-| Releases | REL | Start 3 | `concept.view.html` Two versions | concept | Why do visitors not see a change that is already built? | REL-R02 | {{owner.id}} |
-| — | — | Start 4 | `review.view.html` Project review | review | Can you answer without the pages? | — | {{owner.id}} |
-| — | — | — | `glossary.view.html` Glossary | glossary | What does a word of these pages mean? | — | {{owner.id}} |
-| — | — | — | `find.view.html` Find | find | Which page answers my question? | — | — |
-| Releases | REL | REL 1 | `hub.view.html` Releases | hub | What does the release area do, and where do I start? | — | {{owner.id}} |
-| Releases | REL | REL 2 | `mechanism.view.html` Going live | mechanism | What happens between an agent's push and a new live version? | REL-R01 | {{owner.id}} |
-| Releases | REL | REL 3 | `component.view.html` Release gate | component | What does the release gate hold, and what touches it? | — | {{owner.id}} |
-| Releases | REL | REL 4 | `decision.view.html` Approval | decision | Why can an agent not release its own change? | REL-D01 | {{owner.id}} |
-| Releases | REL | — | `troubleshooting.view.html` Stuck change | troubleshooting | A change is stuck. What do you check first? | REL-F01, REL-F02, REL-F03, REL-F04 | {{owner.id}} |
+| Area | Code | Path order | Page | Type | Question | IDs | depends_on | Answers |
+|---|---|---|---|---|---|---|---|---|
+| — | — | Start 1 | `index.view.html` Home | home | Who decides what your visitors see? | — | {{owner.id}} | — |
+| — | — | Start 2 | `tour.view.html` Tour | tour | What happens, step by step, when an agent changes a price? | — | {{owner.id}} | — |
+| Releases | REL | Start 3 | `concept.view.html` Two versions | concept | Why do visitors not see a change that is already built? | REL-R02 | {{owner.id}} | is-isnt #what-is-easy-to-get-wrong; example #example; seen-in #go-deeper |
+| — | — | Start 4 | `review.view.html` Project review | review | Can you answer without the pages? | — | {{owner.id}} | — |
+| — | — | — | `glossary.view.html` Glossary | glossary | What does a word of these pages mean? | — | {{owner.id}} | — |
+| — | — | — | `find.view.html` Find | find | Which page answers my question? | — | — | — |
+| Releases | REL | REL 1 | `hub.view.html` Releases | hub | What does the release area do, and where do I start? | — | {{owner.id}} | — |
+| Releases | REL | REL 2 | `mechanism.view.html` Going live | mechanism | What happens between an agent's push and a new live version? | REL-R01 | {{owner.id}} | trigger #1-agent-pushes; steps #one-change-from-push-to-live; left-out #left-out; refused #refused; mid-change #mid-change; breaks-kept #breaks-kept; limits #limits; who #who |
+| Releases | REL | REL 3 | `component.view.html` Release gate | component | What does the release gate hold, and what touches it? | — | {{owner.id}} | where #what-it-holds; in-out #in-out; depends #depends; change-safely #change-this |
+| Releases | REL | REL 4 | `decision.view.html` Approval | decision | Why can an agent not release its own change? | REL-D01 | {{owner.id}} | — |
+| Releases | REL | — | `troubleshooting.view.html` Stuck change | troubleshooting | A change is stuck. What do you check first? | REL-F01, REL-F02, REL-F03, REL-F04 | {{owner.id}} | — |
+
+Answers: one anchor per kind of question of the page type (`kind #anchor`, or `kind n/a: reason`), separated by `;`.
+
+## Code
+
+Where the code of each area lives. `--write-nav` lists it under the home map. The map itself holds no code path.
+
+- REL: slipway:src/gate/release.ts, slipway:src/approve.ts
+- Serving: slipway:src/serve/site.ts
 
 ## ID registry
 

@@ -17,9 +17,11 @@ A small set covers one topic in 15 pages at most. Its files and rules are the co
 Markdown, so the human reviews it in the Hub. Column names stay English. Empty cell: `—`. A row whose file does not exist yet is "not written": the navigation skips it, and home and the review list it under "Not written yet".
 
 - `## Questions`: `| Question | Kind | Target |`. Fill it before you write a page. Kind: learn, find, change (apprendre, trouver, changer). Target: `page.view.html#id`, or Not covered / Non couvert.
-- `## Pages`: `| Area | Code | Path order | Page | Type | Question | IDs | depends_on |`, one row per page, in map order. Page: `` `file.view.html` Short name ``; the short name (4 words at most) shows in the frame and Find. Question: the page question, verbatim. IDs: the IDs whose heading is on this page. Path order: `Start <n>`, `Start 1` is `index.view.html`.
+- `## Pages`: `| Area | Code | Path order | Page | Type | Question | IDs | depends_on | Answers |`, one row per page, in map order. Page: `` `file.view.html` Short name ``; the short name (4 words at most) shows in the frame and Find. Question: the page question, verbatim. IDs: the IDs whose heading is on this page. Path order: `Start <n>`, `Start 1` is `index.view.html`.
 - `## ID registry`: `| ID | Name | Status | Retired | Replaced by |`. Status `active` or `retired`; Retired is a date.
 - `## Terms`: one line per term a new reader does not know, `forms, separated by commas -> glossary id`. Plain words stay out.
+- Answers (column of `## Pages`, concept, mechanism and component rows): one item per kind of question, `kind #anchor` or `kind n/a: reason`, joined by `;`. Mechanism: trigger, steps, left-out, refused, mid-change, breaks-kept, limits, who. Component: where, in-out, depends, change-safely. Concept: is-isnt, example, seen-in. Each anchor is on the page, in a short form (table row, list item, card), not a paragraph. Anchored answers do not count in the budget.
+- `## Code` (optional): `- <area code or name>: repo:path, repo:path`. `<!-- nav code -->` on home writes "Where the code is" from it; the home map keeps meaning, no paths.
 - `## Not covered` (optional): bullets.
 
 Each page with IDs has one `change` question. The checker enforces the tables, targets, registry, terms and frame: `check-set.mjs --rules` lists each code and its fix.

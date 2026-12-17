@@ -41,7 +41,7 @@ context_room:
     <h2 id="two-versions-at-the-same-moment">Two versions at the same moment</h2>
     <p class="set-note" data-kind="example"><b>Example</b> At 09:20, after the agent pushed the 5 EUR delivery fee.</p>
     <!-- A card that a rule card details ends with the rule ID as a link. -->
-    <div class="set-flow">
+    <div class="set-flow" id="example">
       <article class="set-node" data-state="waiting"><span class="set-state" data-state="waiting">… waiting</span><span class="set-label">Preview c-118</span><strong>Delivery: 5 EUR</strong><p>Built at 09:12. You alone can open it: <a href="#rel-r02">REL-R02</a>.</p></article>
       <span class="set-verb">your approval swaps</span>
       <article class="set-node" data-state="ok"><span class="set-state" data-state="ok">✓ live</span><span class="set-label">Live version</span><strong>Delivery: 4 EUR</strong><p>Approved last Friday. Every visitor gets it.</p></article>
@@ -87,13 +87,14 @@ context_room:
     <h2 id="remember">Remember</h2>
     <ul><li>Built is not public.</li><li>Visitors get the live version.</li><li>Your approval turns a preview into the live version.</li></ul>
   </section>
-  <!-- Change this: a keyed card, 5 rows at most. Lives in: 2 addresses, then "+N". If you change it: 20 words. Ask your agent: one request, 35 words. -->
+  <!-- Change this: a keyed card. Lives in: 2 addresses, then "+N". If you change it: 20 words. In plain words: one sentence. Ask your agent: one request, 35 words. -->
   <section class="set-change">
     <details><summary><h2 id="change-this">Change this</h2></summary>
     <ul class="cr-list">
       <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>concept.view.html#rel-r02</code>, <code>slipway:src/preview/access.ts</code> <code>#canOpen</code></li>
       <li data-key="depends-on"><span class="set-key">Depends on:</span> <a href="decision.view.html#rel-d01">REL-D01</a></li>
       <li data-key="if-change"><span class="set-key">If you change it:</span> A teammate sees a price before visitors do. Tests: <code>test/preview-access.test.ts</code></li>
+      <li data-key="plain"><span class="set-key">In plain words:</span> one teammate can open a preview too.</li>
       <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In concept.view.html#rel-r02 and slipway:src/preview/access.ts#canOpen, change REL-R02 from you to you and one teammate. Then update tour.view.html#3-slipway-builds-a-preview. Check: slipway test preview.</code></li>
       <!-- nav used-by -->
 <li data-key="used-by"><span class="set-key">Used by:</span> <a href="index.view.html">Home</a>, <a href="review.view.html">Project review</a>, <a href="glossary.view.html">Glossary</a>, <a href="hub.view.html">REL Releases</a>, <a href="decision.view.html">Approval</a></li>

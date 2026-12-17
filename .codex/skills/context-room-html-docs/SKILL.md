@@ -5,7 +5,7 @@ description: Design and write multi-page HTML documentation in Context Room that
 
 # Context Room HTML documentation
 
-The human directs the agents, and can direct only what they understand. Their attention is the scarce resource. So write these pages for the human. The same words and addresses then serve the agents. This skill adds to `context-room-documentation`, which owns document IDs, dependencies, proposals and review. Follow both.
+The human directs the agents, and can direct only what they understand. Their attention is the scarce resource. So write these pages for the human. The same words and addresses then serve the agents. This skill adds to `context-room-documentation`, which owns document IDs, dependencies, proposals and review.
 
 Markdown stays the default for exact facts, lists, contracts and procedures. Make HTML pages when a human must build a mental model: parts, flows, states, reasons. Never create an empty page or an empty area.
 
@@ -64,7 +64,7 @@ G1 to G7 and G9 pass before submit; the report lists each gate not run.
 6. **One word per notion.** Define it at first use. No synonym in the set.
 7. **Name the wrong idea when it is real.** An error seen, or a confusable pair named in the outline.
 8. **Make the reader predict.** "What happens if" checks on new cases; each answer in `<details>` gives the result, the reason and a link.
-9. **Exact conditions stay visible.** `<details>` holds depth only, never core content. Tabs show alternatives, never steps.
+9. **Exact conditions stay visible.** `<details>` holds depth only, never core content. The exception to "only", "never" or "always" sits in the same card, visible. Tabs show alternatives, never steps.
 10. **Mark the status of a fact.** "Example:", "Planned", "Not verified", "Simplified:".
 11. **Never a dead end.** `--write-nav` writes the frame, the legend, the pager and Used by from `outline.md`. You write content only.
 12. **Stay small.** Budgets are ceilings. Split by meaning. Never pad; never delete a fact for a count: move it.
@@ -101,10 +101,16 @@ If a question fits no type, it is probably two questions. What each type contain
 All in this skill folder. Exit 1 = errors, exit 2 = usage or setup problem ("not rendered", never "passed").
 
 ```sh
-node scripts/check-set.mjs docs/guide --write-nav && node scripts/check-set.mjs docs/guide
-PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core node scripts/render-set.mjs docs/guide --out /tmp/guide-render
+S=<this skill folder>; SET=<set folder>; SUBJECT=<repo the set explains>
+node $S/scripts/check-set.mjs $SET --write-nav                      # fill the nav regions
+node $S/scripts/check-set.mjs $SET --repo $SUBJECT --commit $(git -C $SUBJECT rev-parse --short HEAD)
+node $S/scripts/check-set.mjs $SET --uses <symbol> --repo $SUBJECT  # the files for "Also touches"
+PLAYWRIGHT_CORE=<dir>/node_modules/playwright-core node $S/scripts/render-set.mjs $SET --out /tmp/render
+node $S/scripts/check-set.mjs $SET --render /tmp/render              # a page that scrolls sideways = error
 ```
 
-- `check-set.mjs <set>` checks markup, structure, budgets, addresses and `outline.md`; it prints a table (words, content/budget, minutes, path) and term candidates. `--rules` lists every code with its fix. `--write-nav` writes the `<!-- nav … -->` regions. `--repo <path>` checks code paths, symbols, owner IDs, tests and Ask IDs (a subject without its own `.git` is read as files). `--commit <sha>` names the subject's commit for the footer. `--uses <symbol>` lists the source and test files that hold it. `--render <dir>` warns on a page with no image. `--cites <ID>`, `--stale <ref|recorded>`, `--against <ref>`, `--text <out>`, `--json`, `--allow-placeholders` (templates only).
+No `playwright-core`? In an empty folder: `npm i playwright-core && npx playwright install chromium`, then point `PLAYWRIGHT_CORE` at it.
+
+- `check-set.mjs <set>` checks markup, structure, budgets, addresses and `outline.md`; it prints a table (words, content/budget, minutes, path) and term candidates. `--rules` lists every code with its fix. `--write-nav` writes the `<!-- nav … -->` regions. `--repo <path>` checks code paths, symbols, owner IDs, tests and Ask IDs (a subject without its own `.git` is read as files). `--commit <sha>` names the subject's commit for the footer. `--uses <symbol>` lists the source and test files that hold it. `--render <dir>` warns on a page with no image and errors on sideways scroll. `--cites <ID>`, `--stale <ref|recorded>`, `--against <ref>`, `--text <out>`, `--json`, `--allow-placeholders` (templates only).
 - It imports Context Room's `sectionRecords`: from `CONTEXT_ROOM_SRC`, a checkout above the script, or `~/.local/share/context-room/current/runtime/src/`; else exit 2.
 - `render-set.mjs <set> --out <images>` makes 4 images per page and `render.json` ([visuals.md](references/visuals.md), "Look at the render"). `--only <page>`, `--sample`. It needs a Context Room runtime and `playwright-core` with Chromium (`PLAYWRIGHT_CORE`, or found upward); it installs nothing.

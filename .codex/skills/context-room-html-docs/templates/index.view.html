@@ -35,15 +35,23 @@ context_room:
   <section>
     <h2 id="project-map">Project map</h2>
     <div class="set-flow">
-      <div class="set-node" data-role="agent"><span class="set-who">Agent</span><strong>proposes a change</strong> <code>slipway:src/hooks/push.ts</code>
+      <div class="set-node" data-role="agent"><span class="set-who">Agent</span><strong>proposes a change</strong>
         <ul class="set-areas"><li class="set-muted">Agent tools <span>not covered</span></li></ul></div>
       <span class="set-verb">pushes to</span>
-      <div class="set-node" data-role="you"><span class="set-who">You</span><strong>decide</strong> <code>slipway:src/approve.ts</code>
+      <div class="set-node" data-role="you"><span class="set-who">You</span><strong>decide</strong>
         <ul class="set-areas"><li><a href="hub.view.html"><b>REL</b> Releases</a> <span>preview, checks, approval</span></li></ul></div>
       <span class="set-verb">releases to</span>
-      <div class="set-node" data-role="system"><span class="set-who">Slipway</span><strong>serves visitors</strong> <code>slipway:src/serve/site.ts</code>
+      <div class="set-node" data-role="system"><span class="set-who">Slipway</span><strong>serves visitors</strong>
         <ul class="set-areas"><li class="set-muted">Serving, billing <span>not covered</span></li></ul></div>
     </div>
+    <!-- Code addresses stay out of the map: outline.md ## Code lists them, --write-nav writes them here. -->
+    <!-- nav code -->
+<p class="set-label">Where the code is</p>
+<ul class="set-areas">
+<li><b>REL</b> Releases <code>slipway:src/gate/release.ts</code>, <code>slipway:src/approve.ts</code></li>
+<li><b>Serving</b> <code>slipway:src/serve/site.ts</code></li>
+</ul>
+<!-- /nav -->
   </section>
 
   <section>
