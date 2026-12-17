@@ -8,6 +8,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { parseDocMetadata } from "./doc_metadata.mjs";
+import { isMaskedAgentConfig, maskAgentConfigPatch, maskAgentConfigSecrets } from "./agent_config_mask.mjs";
 import { inspectDocumentMetadata } from "./document_metadata_engine.mjs";
 import { inspectLocalProposal, listLocalProposals } from "./local_proposals.mjs";
 
@@ -1750,13 +1751,24 @@ export function showCliReview(target, selector) {
 
 export function diffCliReview(target, selector) {
   const review = showCliReview(target, selector);
+  // .mcp.json and .codex/config.toml: key names, never secret values (audit lot 1, item 1).
+  const masked = isMaskedAgentConfig(review.path);
   const gitDiff = gitText(target.root, ["diff", "--no-ext-diff", "--", review.path]);
-  if (gitDiff) return { review, mode: "git-diff", diff: gitDiff };
+  if (gitDiff) return { review, mode: "git-diff", diff: masked ? maskedCliPatch(target.root, review.path, gitDiff) : gitDiff, ...(masked ? { redacted: true } : {}) };
   if (review.resourceState === "absent") {
-    return { review, mode: "deleted-current", content: gitText(target.root, ["show", `HEAD:${review.path}`]) };
+    const content = gitText(target.root, ["show", `HEAD:${review.path}`]);
+    return { review, mode: "deleted-current", content: maskAgentConfigSecrets(review.path, content) };
   }
   const file = readMemoryFile(target.root, review.path);
-  return { review, mode: "current-version", content: file.content, contentHash: file.contentHash };
+  return { review, mode: "current-version", content: maskAgentConfigSecrets(review.path, file.content), contentHash: file.contentHash, ...(masked ? { redacted: true } : {}) };
+}
+
+// The index version against the work tree, as `git diff` compares them, both masked.
+function maskedCliPatch(root, relPath, patch) {
+  const read = (args) => { try { return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 32 * 1024 * 1024 }); } catch { return ""; } };
+  let current = "";
+  try { current = fs.readFileSync(path.join(root, relPath), "utf8"); } catch {}
+  return maskAgentConfigPatch(relPath, patch, read(["show", ":" + relPath]), current) || "(diff hidden: this file holds secret values)";
 }
 
 export function openCliReview(target, selector) {

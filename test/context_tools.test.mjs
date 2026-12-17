@@ -99,7 +99,7 @@ test('MCP servers: names, source files, levels and state only; never a command, 
   const sent = JSON.stringify(result);
   for (const secret of ['s3cr3t', 'npx', 'Bearer', 'https://', '--token']) assert.ok(!sent.includes(secret), secret + ' must not leave the server');
   assert.ok(!sent.includes(home) && !sent.includes(root), 'paths are relative to the project or to ~');
-  const allowed = new Set(['name', 'source', 'local', 'status', 'providers', 'duplicates']);
+  const allowed = new Set(['name', 'source', 'local', 'status', 'providers', 'duplicates', 'disabledFor', 'notUsedBy', 'mergedFor']);
   for (const entry of mcp) for (const row of entry.items) assert.deepEqual(Object.keys(row).filter((key) => !allowed.has(key)), []);
 });
 

@@ -222,6 +222,7 @@ function claudeHome() {
 
 function expandProviderPath(value, provider) {
   const text = String(value || "");
+  if (provider === "codex" && (text === "~/.codex" || text.startsWith("~/.codex/"))) return path.join(expandHome(process.env.CODEX_HOME || "~/.codex"), text.slice("~/.codex".length));
   if (provider === "claude-code" && (text === "~/.claude" || text.startsWith("~/.claude/"))) return path.join(claudeHome(), text.slice("~/.claude".length));
   return expandHome(text);
 }
@@ -361,9 +362,70 @@ function exactProviderSkillLocations(provider, root, folder) {
   };
 }
 
+/** TOML basic or literal string, or a bare boolean, of one `key = value` line; undefined when the line is something else. */
+function tomlScalar(line, key) {
+  const match = String(line).match(new RegExp(`^\\s*${key}\\s*=\\s*(?:"((?:[^"\\\\]|\\\\.)*)"|'([^']*)'|(true|false))\\s*(?:#.*)?$`));
+  if (!match) return undefined;
+  if (match[3]) return match[3] === "true";
+  if (match[2] !== undefined) return match[2];
+  try { return JSON.parse(`"${match[1]}"`); } catch { return match[1]; }
+}
+
+/** `[[skills.config]]` rules of one Codex config.toml, in file order: `{ path, name, enabled }`. */
+export function codexSkillConfigRules(content) {
+  const rules = [];
+  let rule = null;
+  for (const line of String(content || "").split(/\r?\n/)) {
+    const header = line.trim();
+    if (/^\[/.test(header)) {
+      rule = header.replace(/\s+/g, "") === "[[skills.config]]" ? {} : null;
+      if (rule) rules.push(rule);
+      continue;
+    }
+    if (!rule) continue;
+    for (const key of ["path", "name", "enabled"]) {
+      const value = tomlScalar(line, key);
+      if (value !== undefined) rule[key] = value;
+    }
+  }
+  return rules;
+}
+
+/**
+ * Skills a provider turns off without deleting them. Claude Code: `skillOverrides` { name: "off" } in its settings
+ * layers (the highest layer wins). Codex: `[[skills.config]]` with `path` (SKILL.md) or `name` and `enabled = false`,
+ * user config then project config; the last matching rule wins. Returns `(name, skillFile) => boolean` (true = off).
+ */
+export function providerSkillSwitch(provider, root) {
+  if (provider === "claude-code") {
+    const overrides = {};
+    for (const file of claudeSettingsFiles(root)) {
+      const value = readJsonFile(file).value?.skillOverrides;
+      if (value && typeof value === "object" && !Array.isArray(value)) Object.assign(overrides, value);
+    }
+    return (name) => String(overrides[name] ?? "") === "off";
+  }
+  if (provider === "codex") {
+    const rules = [path.join(expandHome(process.env.CODEX_HOME || "~/.codex"), "config.toml"), path.join(root, ".codex", "config.toml")]
+      .flatMap((file) => { try { return codexSkillConfigRules(fs.readFileSync(file, "utf8")); } catch { return []; } })
+      .filter((rule) => typeof rule.enabled === "boolean" && (rule.path || rule.name));
+    if (!rules.length) return () => false;
+    return (name, skillFile) => {
+      const own = stablePath(skillFile);
+      let off = false;
+      for (const rule of rules) {
+        if (rule.path ? stablePath(expandHome(rule.path)) === own : rule.name === name) off = !rule.enabled;
+      }
+      return off;
+    };
+  }
+  return () => false;
+}
+
 function defaultListProviderSkillFolders(root, folder, provider) {
   if (provider === "all") return CONCRETE_PROVIDERS.flatMap((each) => defaultListProviderSkillFolders(root, folder, each));
   const locations = exactProviderSkillLocations(provider, root, folder);
+  const isOff = providerSkillSwitch(provider, root);
   const candidates = [
     ...locations.global.map((absolutePath, index) => ({ absolutePath, scope: "device", subtree: ".", precedence: index })),
     ...locations.project.map((item, index) => ({
@@ -387,9 +449,11 @@ function defaultListProviderSkillFolders(root, folder, provider) {
     seen.add(absolutePath);
     const skills = directSkillNames(absolutePath);
     if (!skills.length) return [];
+    const disabledSkills = skills.filter((name) => isOff(name, path.join(absolutePath, name, "SKILL.md")));
     return [{
       absolutePath,
       displayPath: displayPath(absolutePath),
+      ...(disabledSkills.length ? { disabledSkills } : {}),
       folderName: path.basename(path.dirname(absolutePath)) + "/skills",
       skills,
       providers: [provider],
@@ -683,7 +747,8 @@ function addLocalInstructions(inventory, target, coordinate, settings, queue, re
       review,
       metadata: { name: path.basename(absolutePath), absolutePath, relativePath: relPath },
     };
-    const status = details.inactiveReason ? "inactive" : applicationStatus({ providers, provider: coordinate.provider, enabled: settings.startupContext?.enabled !== false, uncertain: details.activationProven === false });
+    // « Agent instructions off » is a Context Room setting of this project: the agents still load the global files (audit lot 1, item 6).
+    const status = details.inactiveReason ? "inactive" : applicationStatus({ providers, provider: coordinate.provider, enabled: details.source === "global" || settings.startupContext?.enabled !== false, uncertain: details.activationProven === false });
     addResource(inventory, resource, {
       coordinate,
       status,
@@ -734,11 +799,12 @@ function addLocalSkills(inventory, target, coordinate, settings, queue, reviewSt
         metadata: { name: skillName, absolutePath: stablePath(absolutePath), folder: folder.displayPath, readOnly: Boolean(folder.readOnly) },
       }, {
         coordinate,
-        status: applicationStatus({ providers, provider: coordinate.provider, enabled: settings.startupSkills?.enabled !== false, uncertain: folder.activationProven !== true }),
+        status: applicationStatus({ providers, provider: coordinate.provider, enabled: settings.startupSkills?.enabled !== false && !(folder.disabledSkills || []).includes(skillName), uncertain: folder.activationProven !== true }),
         scope: folder.scope || (isWithin(target.root, folder.absolutePath) ? "project" : "device"),
         subtree: folder.subtree || ".",
         order: order++,
-        reason: folder.activationProven ? `Discovered in an exact ${coordinate.provider} skill location.` : `Skill exists in a legacy configured folder, but ${coordinate.provider} activation is not proven by the provider profile.`,
+        reason: (folder.disabledSkills || []).includes(skillName) ? `Turned off in ${coordinate.provider} settings (skillOverrides or [[skills.config]]); it stays on disk.`
+          : folder.activationProven ? `Discovered in an exact ${coordinate.provider} skill location.` : `Skill exists in a legacy configured folder, but ${coordinate.provider} activation is not proven by the provider profile.`,
         evidence: folder.activationProven ? folder.evidence : null,
       });
     }
@@ -823,6 +889,14 @@ function tomlTableDisabled(content, key, name) {
   return false;
 }
 
+/** Servers turned off for this project with Claude Code's /mcp: `projects[<root>].disabledMcpServers` in ~/.claude.json. */
+function claudeDisabledMcpServers(root) {
+  const projects = readJsonFile(expandHome("~/.claude.json")).value?.projects;
+  if (!projects || typeof projects !== "object") return new Set();
+  const entry = projects[stablePath(root)] || projects[path.resolve(root)] || projects[root];
+  return new Set(Array.isArray(entry?.disabledMcpServers) ? entry.disabledMcpServers.map(String) : []);
+}
+
 function claudeProjectMcpApproval(root) {
   const approval = { all: false, enabled: new Set(), disabled: new Set() };
   for (const file of claudeSettingsFiles(root)) {
@@ -841,7 +915,8 @@ function defaultListProviderMcpServers(root, provider) {
   const profile = contextProviderProfile(provider);
   const servers = [];
   for (const source of profile.mcp || []) {
-    const absolutePath = source.path.startsWith("~") ? expandHome(source.path) : path.join(root, source.path);
+    // CODEX_HOME moves ~/.codex/config.toml too (audit lot 1, item 4).
+    const absolutePath = source.path.startsWith("~") ? expandProviderPath(source.path, provider) : path.join(root, source.path);
     const scope = source.path.startsWith("~") ? "device" : "project";
     if (source.format === "toml") {
       let content = "";
@@ -866,6 +941,10 @@ function defaultListProviderMcpServers(root, provider) {
       }
     }
   }
+  if (provider === "claude-code") {
+    const off = claudeDisabledMcpServers(root);
+    for (const server of servers) if (off.has(server.name)) server.disabled = true;
+  }
   return servers;
 }
 
@@ -884,13 +963,14 @@ function addMcpServers(inventory, target, coordinate, readers) {
       metadata: { name: server.name, absolutePath },
     }, {
       coordinate,
-      status: server.disabled ? "disabled" : server.approvalRequired ? "uncertain" : "active",
+      // The SDK (T3) and `claude -p` load a project .mcp.json server without asking; only the interactive terminal asks once (audit lot 1, item 10).
+      status: server.disabled ? "disabled" : "active",
       scope: server.scope,
       order: order++,
       reason: server.disabled ? "MCP server is disabled in its configuration."
-        : server.approvalRequired ? "Project MCP server needs approval in Claude Code before it loads."
+        : server.approvalRequired ? "Project MCP server: the SDK and claude -p load it; the interactive terminal asks once before it loads."
           : "MCP server is configured; its tool definitions add context of unknown size.",
-      evidence: server.disabled || server.approvalRequired ? null : { profile: coordinate.provider, source: displayPath(absolutePath), discovery: "provider-mcp-configuration" },
+      evidence: server.disabled ? null : { profile: coordinate.provider, source: displayPath(absolutePath), discovery: "provider-mcp-configuration" },
     });
   }
 }

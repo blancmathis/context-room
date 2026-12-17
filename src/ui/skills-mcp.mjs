@@ -33,20 +33,30 @@ const CSS = `
 `;
 
 const LEVELS = { global: 'Global', root: 'Project root' };
-const STATUS = { configured: 'Configured', disabled: 'Disabled', approval: 'Needs approval', unreadable: 'Cannot be read' };
+// « approval »: a project .mcp.json server. The SDK (T3) and claude -p load it; only the interactive terminal asks once.
+const STATUS = { configured: 'Configured', disabled: 'Disabled', approval: 'Configured · terminal asks once', unreadable: 'Cannot be read' };
 const levelName = (level) => Object.hasOwn(LEVELS, level) ? LEVELS[level] : level + '/';
 const plural = (count, word) => count + ' ' + word + (count === 1 ? '' : 's');
 const sum = (items, key) => items.reduce((total, item) => total + (item[key] || 0), 0);
 export const countItems = (levels) => levels.reduce((total, level) => total + level.items.length, 0);
 
+// An item counts for a provider unless that provider turns it off or keeps another one of the same name.
+const loads = (item, provider) => !(item.disabledFor || []).includes(provider) && !(item.notUsedBy || []).includes(provider);
+
 /** The levels as one provider sees them ('' = every provider): its items, its same-name warnings, its token totals. */
 export function filterLevels(levels = [], provider = '') {
   return levels.map((level) => {
     const items = level.items.filter((item) => !provider || item.providers.includes(provider))
-      .map((item) => ({ ...item, duplicates: item.duplicates.filter((other) => !provider || other.providers.includes(provider)) }));
-    return { level: level.level, items, startupTokens: sum(items, 'startupTokens'), onDemandTokens: sum(items, 'onDemandTokens') };
+      .map((item) => ({ ...item, duplicates: item.duplicates.filter((other) => !provider || other.providers.includes(provider)),
+        counted: provider ? loads(item, provider) : item.providers.some((each) => loads(item, each)) }));
+    const counted = items.filter((item) => item.counted);
+    return { level: level.level, items, startupTokens: sum(counted, 'startupTokens'), onDemandTokens: sum(counted, 'onDemandTokens') };
   }).filter((level) => level.items.length || Object.hasOwn(LEVELS, level.level));
 }
+
+/** Tokens at start for one provider: global and project root only. A subfolder loads only when the agent works there (audit lot 1, item 9). */
+export const startTokens = (levels) => sum(levels.filter((level) => Object.hasOwn(LEVELS, level.level)), 'startupTokens');
+export const SAME_NAME_NOTE = ' Same name: Claude Code keeps a personal skill over a project one, and an MCP server local over project over user. Codex keeps both skills and merges MCP settings field by field, the closest file winning.';
 
 export function createSkillsMcp(anchor, openFile, onClose) {
   const style = document.createElement('style');
@@ -82,18 +92,24 @@ export function createSkillsMcp(anchor, openFile, onClose) {
     const word = skills ? 'skill' : 'server';
     const what = skills ? 'content' : 'settings';
     // A subfolder counts only for an agent that works there: providers walk up from the folder where they start.
-    const scope = (level) => level === 'global' ? 'Every project on this device · ' : level === 'root' ? '' : 'For an agent working in this folder · ';
+    // Claude Code reads a subfolder on demand; Codex reads it only when it starts there (audit lot 1, item 9).
+    const scope = (level) => level === 'global' ? 'Every project on this device · ' : level === 'root' ? ''
+      : provider === 'codex' ? 'Only when Codex starts in this folder · ' : provider === 'claude-code' ? 'On demand, when Claude Code works in this folder · ' : 'For an agent working in this folder · ';
     const doubled = levels.some((level) => level.items.some((item) => item.duplicates.length));
     const note = (skills
       ? (provider
-        ? labels[provider] + ' finds ' + plural(total, 'skill') + ': ' + formatTokenEstimate(sum(levels, 'startupTokens')) + ' tokens at start (names and descriptions), ' + formatTokenEstimate(sum(levels, 'onDemandTokens')) + ' on demand (a body loads when its skill runs).'
+        ? labels[provider] + ' finds ' + plural(total, 'skill') + ': ' + formatTokenEstimate(startTokens(levels)) + ' tokens at start (names and descriptions, global and project root), ' + formatTokenEstimate(sum(levels, 'onDemandTokens')) + ' on demand (a body loads when its skill runs).'
         : plural(total, 'skill file') + '. An agent loads names and descriptions at start; a body loads when its skill runs. Pick a provider to see its own total.')
       : 'Tool definitions come from the running server: their token cost is not measured. Commands, URLs and keys are never shown.')
-      + (doubled ? ' Two with one name: the provider keeps one. Context Room cannot tell which.' : '')
+      + (doubled ? SAME_NAME_NOTE : '')
       + (data.truncated ? ' The list is cut: too many entries.' : '');
+    // « Off » / « Not used », for the chosen provider, or naming each provider in the « All » view.
+    const offChips = (item, key, word) => (item[key] || []).filter((id) => !provider || id === provider)
+      .map((id) => '<i class="sm-dup">' + escapeHtml(provider ? word : word + ' · ' + names([id])[0]) + '</i>').join('');
     const row = (item) => '<li><span class="sm-name">'
       + (item.path ? '<button type="button" class="pp-link" data-sm-open="' + escapeHtml(item.path) + '">' + escapeHtml(item.name) + '</button>' : escapeHtml(item.name))
-      + (item.duplicates.length ? '<i' + (item.duplicates.some((other) => other.same === false) ? ' class="sm-dup"' : '') + '>Duplicate name</i>' : '') + (item.local ? '<i>This project only</i>' : '') + '</span>'
+      + (item.duplicates.length ? '<i' + (item.duplicates.some((other) => other.same === false) ? ' class="sm-dup"' : '') + '>Duplicate name</i>' : '') + (item.local ? '<i>This project only</i>' : '')
+      + offChips(item, 'disabledFor', 'Off') + offChips(item, 'notUsedBy', 'Not used') + (item.mergedFor?.length ? '<i>Settings merged</i>' : '') + '</span>'
       + '<span class="sm-chips">' + names(item.providers).map((label) => '<i>' + escapeHtml(label) + '</i>').join('') + '</span>'
       + '<span class="sm-tok">' + (skills ? formatTokenEstimate(item.startupTokens) + ' at start · ' + formatTokenEstimate(item.onDemandTokens) + ' on demand' : STATUS[item.status] || '') + '</span>'
       + (item.description ? '<small>' + escapeHtml(item.description) + '</small>' : '')

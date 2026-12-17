@@ -31,7 +31,10 @@ export function toolLevelMarkers() {
  * `{ providers, skills, mcp, truncated }`. `skills` and `mcp` are levels `{ level, items }`, global first, then the
  * root, then subfolders. One item per file (skills) or per server and file (MCP), with every provider that reads it.
  * `duplicates` lists the other items one provider sees under the same name; `same` tells if their content is equal
- * (null when unknown). Which one wins is not stated: the provider profiles do not prove it.
+ * (null when unknown). `disabledFor`: providers whose settings turn the item off (skillOverrides, [[skills.config]],
+ * enabled = false, /mcp). `notUsedBy`: providers that keep another item of the same name (Claude Code: a personal
+ * skill over a project one; an MCP server local over project over user). `mergedFor`: providers that merge same-name
+ * MCP servers field by field (Codex, the closest file winning). Codex keeps both of two same-name skills.
  */
 export function skillAndMcpLevels(root, { skip, readers = createContextInventoryReaders(), home = os.homedir() } = {}) {
   const base = real(root);
@@ -48,11 +51,15 @@ export function skillAndMcpLevels(root, { skip, readers = createContextInventory
   const row = (rows, key, make) => {
     if (!rows.has(key)) {
       if (rows.size >= MAX_ROWS) return void (truncated = true);
-      rows.set(key, { ...make(), providers: [], duplicates: [] });
+      rows.set(key, { ...make(), providers: [], duplicates: [], disabledFor: [], notUsedBy: [], mergedFor: [] });
     }
     return rows.get(key);
   };
-  const reads = (item, provider) => { if (item && !item.providers.includes(provider)) item.providers.push(provider); };
+  const reads = (item, provider, off = false) => {
+    if (!item) return;
+    if (!item.providers.includes(provider)) item.providers.push(provider);
+    if (off && !item.disabledFor.includes(provider)) item.disabledFor.push(provider);
+  };
 
   for (const rel of ["", ...agentLevelFolders(root, "all", { skip, markers: toolLevelMarkers() })]) {
     const folder = path.join(root, rel);
@@ -76,7 +83,7 @@ export function skillAndMcpLevels(root, { skip, readers = createContextInventory
               onDemandTokens: text == null ? null : estimateTokens(withoutFrontmatter(text).trim()),
               hash: text == null ? "" : sha(text),
             };
-          }), profile.id);
+          }), profile.id, (location.disabledSkills || []).includes(name));
         }
       }
       // A subfolder is read for MCP only when it holds an MCP file of this provider: the device files are not parsed again for nothing.
@@ -93,7 +100,7 @@ export function skillAndMcpLevels(root, { skip, readers = createContextInventory
           local: server.scope !== "device" && !inProject(file),
           status: server.disabled ? "disabled" : server.approvalRequired ? "approval" : "configured",
           hash: String(server.fingerprint || ""),
-        })), profile.id);
+        })), profile.id, server.disabled);
       }
       // An MCP file that exists but cannot be read or parsed stays visible: « No server here » would be false.
       for (const source of profile.mcp || []) {
@@ -110,11 +117,30 @@ export function skillAndMcpLevels(root, { skip, readers = createContextInventory
   }
 
   const order = (name) => name === "global" ? 0 : name === "root" ? 1 : 2;
-  const levels = (rows) => {
+  const levels = (rows, kind) => {
     const items = [...rows.values()];
     const byName = new Map();
     for (const item of items) byName.set(item.name, [...(byName.get(item.name) || []), item]);
     for (const group of byName.values()) {
+      for (const provider of profiles.map((profile) => profile.id)) {
+        const members = group.filter((item) => item.providers.includes(provider));
+        if (members.length < 2) continue;
+        if (kind === "mcp" && provider === "codex") {
+          for (const item of members) item.mergedFor.push(provider);
+          continue;
+        }
+        if (provider !== "claude-code") continue;
+        // Claude Code: personal skill over project skill (nested ones keep their own /folder:name); MCP local > project > user.
+        const rank = kind === "skills" ? (item) => item.level === "global" ? 2 : item.level === "root" ? 1 : 0
+          : (item) => item.local ? 3 : item.level === "global" ? 1 : 2;
+        const best = Math.max(...members.map(rank));
+        const winners = members.filter((item) => rank(item) === best);
+        if (winners.length !== 1) continue;
+        for (const item of members) {
+          if (item === winners[0] || (kind === "skills" && rank(item) === 0)) continue;
+          item.notUsedBy.push(provider);
+        }
+      }
       for (const item of group) {
         for (const other of group) {
           const shared = other === item ? [] : item.providers.filter((provider) => other.providers.includes(provider));
@@ -129,5 +155,5 @@ export function skillAndMcpLevels(root, { skip, readers = createContextInventory
         .map(({ hash, level: own, ...item }) => item),
     }));
   };
-  return { providers: profiles.map(({ id, label }) => ({ id, label })), skills: levels(skills), mcp: levels(servers), truncated };
+  return { providers: profiles.map(({ id, label }) => ({ id, label })), skills: levels(skills, "skills"), mcp: levels(servers, "mcp"), truncated };
 }

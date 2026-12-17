@@ -313,11 +313,11 @@ test("provider skill discovery follows the exact folder chain for Codex and Open
       skillFolders: [{ absolutePath: path.join(root, ".codex", "skills"), displayPath: path.join(root, ".codex", "skills"), skills: ["legacy-codex"], readOnly: false }],
     });
     const codex = buildContextInventory({ root, projectId: "project-a", locationId: "location-a", folder: "apps/calls" }, { provider: "codex", readers });
-    assert.deepEqual(codex.resources.filter((resource) => resource.kind === "skill" && resource.source === "provider-profile" && resource.metadata.absolutePath.startsWith(stableRoot)).map((resource) => resource.metadata.name).sort(), ["app-agent", "root-agent"]);
+    assert.deepEqual(codex.resources.filter((resource) => resource.kind === "skill" && resource.source === "provider-profile" && resource.metadata.absolutePath.startsWith(stableRoot)).map((resource) => resource.metadata.name).sort(), ["app-agent", "legacy-codex", "root-agent"], "Codex also reads .codex/skills (audit lot 1, item 4)");
     const nestedCodex = codex.applications.find((application) => application.resourceId.includes("app-agent"));
     assert.equal(nestedCodex.scope, "subtree");
     assert.equal(nestedCodex.subtree, "apps");
-    assert.equal(codex.applications.find((application) => application.resourceId.includes("legacy-codex"))?.status, "uncertain");
+    assert.equal(codex.applications.find((application) => application.resourceId.includes("legacy-codex"))?.status, "active", "Codex loads .codex/skills (audit lot 1, item 4)");
 
     const opencode = buildContextInventory({ root, projectId: "project-a", locationId: "location-a", folder: "apps/calls" }, { provider: "opencode", readers });
     assert.deepEqual(opencode.resources.filter((resource) => resource.kind === "skill" && resource.source === "provider-profile" && resource.metadata.absolutePath.startsWith(stableRoot)).map((resource) => resource.metadata.name).sort(), ["app-agent", "claude-compatible", "opencode-native", "root-agent"]);
@@ -468,13 +468,14 @@ test("hook output and MCP tools are reported as unknown context", () => {
   try {
     withHome(home, () => {
       const { effective } = claudeEffective(root, { mode: "claude-md-or-agents-md", modeSource: "default", version: "2.1.289" });
-      assert.deepEqual(effective.mcpServers.map((entry) => entry.resource.metadata.name).sort(), ["approved", "docs"]);
-      const pending = effective.inactive.find((entry) => entry.resource.metadata?.name === "pending");
-      assert.equal(pending.application.status, "uncertain", "a project MCP server is not loaded before approval");
+      assert.deepEqual(effective.mcpServers.map((entry) => entry.resource.metadata.name).sort(), ["approved", "docs", "pending"]);
+      const pending = effective.mcpServers.find((entry) => entry.resource.metadata?.name === "pending");
+      assert.equal(pending.application.status, "active", "the SDK and claude -p load a project MCP server without approval (audit lot 1, item 10)");
+      assert.match(pending.application.reason, /terminal asks once/);
       assert.equal(JSON.stringify(effective.mcpServers).includes("secret"), false, "MCP configuration values never enter the inventory");
       const hook = effective.unknown.find((item) => item.kind === "hook-output");
       assert.deepEqual(hook.events, ["SessionStart"]);
-      assert.deepEqual(effective.unknown.filter((item) => item.kind === "mcp-tools").length, 2);
+      assert.deepEqual(effective.unknown.filter((item) => item.kind === "mcp-tools").length, 3);
     });
   } finally {
     fs.rmSync(base, { recursive: true, force: true });

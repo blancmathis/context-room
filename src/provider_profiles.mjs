@@ -19,8 +19,9 @@ const PROFILES = Object.freeze({
       precedence: "documented",
     }),
     skills: Object.freeze({
-      global: Object.freeze(["~/.agents/skills"]),
-      project: Object.freeze([".agents/skills"]),
+      // ~/.codex/skills is deprecated but still read, with its .system cache; .codex/skills is the older project path (audit lot 1, item 4).
+      global: Object.freeze(["~/.agents/skills", "~/.codex/skills", "~/.codex/skills/.system"]),
+      project: Object.freeze([".agents/skills", ".codex/skills"]),
       admin: Object.freeze(["/etc/codex/skills"]),
       discovery: "cwd-to-repository-root",
       precedence: "documented-discovery-order-only",

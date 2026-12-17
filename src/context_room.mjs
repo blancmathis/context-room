@@ -195,6 +195,7 @@ import {
   ownerReviewScopeSaveBase,
   witnessOwnerReviewScope,
 } from "./review_authority.mjs";
+import { hasAgentConfigPlaceholder, isMaskedAgentConfig, maskAgentConfigPatch, maskAgentConfigSecrets, unmaskAgentConfigSecrets } from "./agent_config_mask.mjs";
 
 export { DOC_METADATA_KINDS, DOC_METADATA_STATUSES, parseDocMetadata } from "./doc_metadata.mjs";
 
@@ -1192,7 +1193,7 @@ export function listMemoryFiles(root = process.cwd(), {
         ...(includeContent ? { content } : {}),
         updatedAt: stats ? stats.mtime.toISOString() : null,
         kind: fileKindForPath(file.path),
-        summary: summarizeContent(content),
+        summary: summarizeContent(maskAgentConfigSecrets(file.path, content)),
         readOnly: isReadOnlyMemoryPath(file.path, settings),
       };
     })
@@ -1231,7 +1232,7 @@ export function listExplorerFiles(root = process.cwd(), { externalRoots = [], sh
       chars: safeContent.length,
       updatedAt: stats.mtime.toISOString(),
       kind: fileKindForPath(rel),
-      summary: sensitive ? sensitiveFileSummary(abs) : summarizeContent(safeContent),
+      summary: sensitive ? sensitiveFileSummary(abs) : summarizeContent(maskAgentConfigSecrets(rel, safeContent)),
       readOnly: visualAsset || sensitive || !allowed,
       sensitive,
       redacted: sensitive,
@@ -27109,20 +27110,20 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       sendJson(res, 200, file);
       return;
     }
-    sendJson(res, 200, readMemoryFile(root, relPath, { readOnly: true, expectedRootIdentity }));
+    sendJson(res, 200, maskedAgentConfigFile(readMemoryFile(root, relPath, { readOnly: true, expectedRootIdentity })));
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/file/diff") {
     const relPath = url.searchParams.get("path") || "";
     if (!relPath) throw sharedRequestError("path is required", 400, "file_path_required");
-    sendJson(res, 200, await readBackgroundFileTask("file-diff", root, { path: relPath }, { expectedRootIdentity }));
+    sendJson(res, 200, maskedAgentConfigDiff(root, await readBackgroundFileTask("file-diff", root, { path: relPath }, { expectedRootIdentity })));
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/file/review-base") {
     const relPath = url.searchParams.get("path") || "";
     if (!relPath) throw sharedRequestError("path is required", 400, "file_path_required");
     const checks = documentChecksRun(root, { path: relPath });
-    const review = await readBackgroundFileTask("review-base", root, { path: relPath }, { expectedRootIdentity });
+    const review = maskedAgentConfigReview(await readBackgroundFileTask("review-base", root, { path: relPath }, { expectedRootIdentity }));
     const reviewable = review?.available && review.changeKind !== "deleted" && /\.md$/i.test(review.path || "");
     sendJson(res, 200, reviewable ? { ...review, ...await documentChecksWithinGrace(checks) } : review);
     return;
@@ -27144,12 +27145,12 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   }
   if (req.method === "POST" && url.pathname === "/api/file") {
     const body = await readJsonBody(req);
-    sendJson(res, 200, writeMemoryFileWithExpectedHash(root, body.path, body.content, body.expectedContentHash, { expectedRootIdentity }));
+    sendJson(res, 200, maskedAgentConfigFile(writeMemoryFileWithExpectedHash(root, body.path, unmaskedAgentConfigWrite(root, body.path, body.content), body.expectedContentHash, { expectedRootIdentity })));
     return;
   }
   if (req.method === "POST" && url.pathname === "/api/file/save-reviewed") {
     const body = await readJsonBody(req);
-    sendJson(res, 200, saveHumanReviewedFile(root, body.path, body.content, { expectedContentHash: body.expectedContentHash, expectedRootIdentity }));
+    sendJson(res, 200, maskedAgentConfigFile(saveHumanReviewedFile(root, body.path, unmaskedAgentConfigWrite(root, body.path, body.content), { expectedContentHash: body.expectedContentHash, expectedRootIdentity })));
     return;
   }
   if (req.method === "POST" && url.pathname === "/api/markdown/create") {
@@ -27302,6 +27303,45 @@ function readProjectVisualAsset(root, relPath) {
     contentHash: createHash("sha256").update(bytes).digest("hex"),
     readOnly: true,
   };
+}
+
+// Agent configuration files (.mcp.json, .codex/config.toml): key names show, secret values never leave the server
+// (audit lot 1, item 1). Hashes, revisions and reverts stay on the raw bytes; only what a client reads is masked.
+// Backups keep the raw bytes too: a rejected new file must come back whole. They sit in the Git-excluded
+// .context-room/memory-webapp-backups/ and keep the file name, so every view masks them.
+function maskedAgentConfigFile(file) {
+  if (!file || !isMaskedAgentConfig(file.path) || typeof file.content !== "string" || !file.content) return file;
+  const content = maskAgentConfigSecrets(file.path, file.content);
+  return { ...file, content, chars: content.length, redacted: true };
+}
+
+function maskedAgentConfigReview(review) {
+  if (!review || !isMaskedAgentConfig(review.path)) return review;
+  return { ...review, baseContent: maskAgentConfigSecrets(review.path, review.baseContent || ""), currentContent: maskAgentConfigSecrets(review.path, review.currentContent || ""), redacted: true };
+}
+
+function maskedAgentConfigDiff(root, diff) {
+  if (!diff || !isMaskedAgentConfig(diff.path) || !diff.patch) return diff;
+  let patch = "";
+  try {
+    const base = /^--- \/dev\/null$/m.test(diff.patch) ? "" : readGitHeadFileContent(root, diff.oldPath || diff.path);
+    patch = maskAgentConfigPatch(diff.path, diff.patch, base, readMemoryFile(root, diff.path, { readOnly: true }).content);
+  } catch {
+    patch = "";
+  }
+  return { ...diff, patch, ...countPatchChanges(patch), redacted: true, ...(patch ? {} : { reason: "The diff of this file holds secret values; Context Room does not show it." }) };
+}
+
+// A masked text sent back: each "[redacted:…]" takes the raw value it stands for, from the disk, the review base or HEAD.
+function unmaskedAgentConfigWrite(root, relPath, content) {
+  if (!isMaskedAgentConfig(relPath) || !hasAgentConfigPlaceholder(content)) return content;
+  const sources = [];
+  for (const read of [() => readMemoryFile(root, relPath, { readOnly: true }).content, () => readReviewBaseFile(root, relPath, { readOnly: true }).baseContent, () => readGitHeadFileContent(root, normalizeRelPath(relPath))]) {
+    try { sources.push(read()); } catch {}
+  }
+  const result = unmaskAgentConfigSecrets(relPath, content, sources);
+  if (result.missing) throw sharedRequestError("This file holds a masked secret value that Context Room cannot match. Type the value again or keep the masked line as it was.", 409, "masked_secret_unknown", { path: normalizeRelPath(relPath) });
+  return result.content;
 }
 
 function isSensitiveProjectFile(relPath) {
