@@ -3,6 +3,7 @@
 // gauges compare against hard limits only. Deterministic, no model calls.
 import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 
 import { CONTEXT_LOSS_LIMITS, codexProjectDocLimit, frontmatterField } from "./context_losses.mjs";
 import { estimateTokens } from "./documentation.mjs";
@@ -15,6 +16,43 @@ function readText(file) {
   } catch {
     return null;
   }
+}
+
+/**
+ * The @path imports of one Claude Code instruction file, recursively (at most 4 hops), each file once.
+ * A path is relative to the importing file; ~ is the home folder. Imports inside code fences or inline code are ignored.
+ * Rows are { path, real, tokens, missing }.
+ */
+export function claudeImports(file, content, home = os.homedir()) {
+  const rows = [];
+  const seen = new Set();
+  try { if (file) seen.add(fs.realpathSync(file)); } catch {}
+  const walk = (from, text, depth) => {
+    if (depth > 4) return;
+    let fenced = false;
+    for (const line of String(text || "").split(/\r?\n/)) {
+      if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; continue; }
+      if (fenced) continue;
+      const bare = line.replace(/`[^`]*`/g, " ");
+      for (const match of bare.matchAll(/(?:^|\s)@((?:~\/|\.{1,2}\/|\/)?[^\s@`]+)/g)) {
+        const raw = match[1].replace(/[),.;:]+$/, "");
+        if (!/[\/.]/.test(raw)) continue;
+        const target = raw.startsWith("~/") ? path.join(home, raw.slice(2)) : path.resolve(path.dirname(from || "."), raw);
+        let real = target;
+        try { real = fs.realpathSync(target); } catch {}
+        if (seen.has(real)) continue;
+        seen.add(real);
+        // Only a regular file is read: an import of /dev/zero or a FIFO must not stop the Hub.
+        let regular = false;
+        try { regular = fs.statSync(real).isFile(); } catch {}
+        const body = regular ? readText(real) : null;
+        rows.push({ path: raw, real, tokens: body == null ? null : estimateTokens(body), ...(body == null ? { missing: true } : {}) });
+        if (body != null) walk(real, body, depth + 1);
+      }
+    }
+  };
+  if (file) walk(file, content, 1);
+  return rows;
 }
 
 function withoutFrontmatter(text) {
@@ -49,8 +87,18 @@ export function contextCost(effective, { root = "", home = os.homedir(), readFil
     if (identity) counted.add(identity);
     const content = text(entry);
     const cost = { mode: "startup", startupTokens: content == null ? null : tokens(content), bytes: content == null ? null : Buffer.byteLength(content) };
-    // Claude Code loads @path imports too; their size is not counted here.
-    if (content != null && provider === "claude-code" && /^@[^\s@]+/m.test(content)) cost.note = "Imported files (@path) are not counted.";
+    // Claude Code loads @path imports too (audit lot 2, item 11): counted here, each file once.
+    if (content != null && provider === "claude-code") {
+      const imports = claudeImports(entry.resource?.metadata?.absolutePath || "", content, home);
+      const added = imports.filter((item) => item.tokens != null && !counted.has(item.real));
+      for (const item of added) counted.add(item.real);
+      if (imports.length) {
+        cost.imports = imports.map(({ path: shown, tokens: count, missing }) => ({ path: shown, tokens: count, ...(missing ? { missing: true } : {}) }));
+        const extra = added.reduce((sum, item) => sum + item.tokens, 0);
+        if (cost.startupTokens != null) cost.startupTokens += extra;
+        cost.note = `Includes ${imports.length} imported file${imports.length === 1 ? "" : "s"} (@path).`;
+      }
+    }
     entries[entry.resource.id] = cost;
     startup.resources += 1;
     if (cost.startupTokens == null) startup.unmeasured += 1;

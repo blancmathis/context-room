@@ -22,6 +22,20 @@ export function agentLevelFolders(root, provider, { skip = (name) => name.starts
   const found = [];
   const queue = [{ rel: "", depth: 0 }];
   let visited = 0;
+  // A linked folder is followed once when its target stays inside the root (audit lot 2, item 13).
+  let rootReal = root;
+  try { rootReal = fs.realpathSync(root); } catch {}
+  const seen = new Set([rootReal]);
+  const insideLink = (abs) => {
+    try {
+      const target = fs.realpathSync(abs);
+      if (seen.has(target) || !fs.statSync(target).isDirectory()) return false;
+      const relative = path.relative(rootReal, target);
+      if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return false;
+      seen.add(target);
+      return true;
+    } catch { return false; }
+  };
   while (queue.length && found.length < limit && visited < MAX_VISITED) {
     const { rel, depth } = queue.shift();
     visited += 1;
@@ -30,7 +44,10 @@ export function agentLevelFolders(root, provider, { skip = (name) => name.starts
     if (rel && markers.some((marker) => fs.existsSync(path.join(root, rel, marker)))) found.push(rel);
     if (depth >= MAX_DEPTH) continue;
     for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
-      if (entry.isDirectory() && !entry.isSymbolicLink() && !skip(entry.name)) queue.push({ rel: rel ? rel + "/" + entry.name : entry.name, depth: depth + 1 });
+      const childAbs = path.join(root, rel, entry.name);
+      const folder = entry.isDirectory() ? (() => { try { const target = fs.realpathSync(childAbs); if (seen.has(target)) return false; seen.add(target); return true; } catch { return false; } })()
+        : entry.isSymbolicLink() && insideLink(childAbs);
+      if (folder && !skip(entry.name)) queue.push({ rel: rel ? rel + "/" + entry.name : entry.name, depth: depth + 1 });
     }
   }
   return found;
@@ -132,6 +149,9 @@ export function groupAgentLevels(results, { root = "", extra = [] } = {}) {
           path: level !== "global" && relPath && !relPath.startsWith("../") && !path.isAbsolute(relPath) ? relPath : "",
           startupTokens: cost.startupTokens ?? null,
           onDemandTokens: cost.onDemandTokens ?? null,
+          // Claude Code @path imports are in startupTokens; they are listed so the level shows where the tokens come from.
+          ...(cost.note ? { note: cost.note } : {}),
+          ...(cost.imports?.length ? { imports: cost.imports } : {}),
         });
       }
     }

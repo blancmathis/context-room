@@ -237,10 +237,14 @@ export function claudeInstructionRuntime(root) {
   const options = {};
   const sources = [];
   for (const file of claudeSettingsFiles(root)) {
+    // Claude Code reads this setting from the user and managed layers only, under cc-plugin-agents-md@builtin since
+    // 2.1.285 (agents-md@builtin before); project and local settings do not change it, even when they do not parse
+    // (audit lot 2, item 16).
+    if (file !== claudeSettingsFiles(root)[0] && file !== claudeSettingsFiles(root)[3]) continue;
     const parsed = readJsonFile(file);
     if (!parsed.exists) continue;
     if (!parsed.value) return { mode: "", modeSource: displayPath(file), ...claudeCodeVersion() };
-    const configured = parsed.value.pluginConfigs?.["agents-md@builtin"]?.options;
+    const configured = parsed.value.pluginConfigs?.["cc-plugin-agents-md@builtin"]?.options || parsed.value.pluginConfigs?.["agents-md@builtin"]?.options;
     for (const key of ["instructionFiles", "projectInstructions"]) {
       if (configured && configured[key] !== undefined) {
         options[key] = configured[key];
@@ -263,12 +267,19 @@ function hasConditionalPaths(absolutePath) {
   } catch { return false; }
 }
 
-export function markdownFilesBelow(directory) {
+/** Markdown files below one folder. A linked folder is followed once (Claude Code follows links in .claude/rules: audit lot 2, item 13). */
+export function markdownFilesBelow(directory, seen = new Set()) {
+  let real;
+  try { real = fs.realpathSync(directory); } catch { return []; }
+  if (seen.has(real) || seen.size > 200) return [];
+  seen.add(real);
   let entries = [];
   try { entries = fs.readdirSync(directory, { withFileTypes: true }); } catch { return []; }
   return entries.filter((entry) => !entry.name.startsWith(".")).sort((left, right) => left.name.localeCompare(right.name, "en")).flatMap((entry) => {
     const absolutePath = path.join(directory, entry.name);
-    if (entry.isDirectory()) return markdownFilesBelow(absolutePath);
+    let linkedDirectory = false;
+    if (entry.isSymbolicLink()) { try { linkedDirectory = fs.statSync(absolutePath).isDirectory(); } catch {} }
+    if (entry.isDirectory() || linkedDirectory) return markdownFilesBelow(absolutePath, seen);
     return entry.name.toLowerCase().endsWith(".md") ? [absolutePath] : [];
   });
 }
@@ -356,10 +367,62 @@ function exactProviderSkillLocations(provider, root, folder) {
   const profile = contextProviderProfile(provider);
   const global = [...(Array.isArray(profile.skills?.global) ? profile.skills.global : [profile.skills?.global].filter(Boolean)), ...(Array.isArray(profile.skills?.admin) ? profile.skills.admin : [profile.skills?.admin].filter(Boolean))].map((item) => expandProviderPath(item, provider));
   const projectLocations = Array.isArray(profile.skills?.project) ? profile.skills.project : [profile.skills?.project].filter(Boolean);
-  return {
-    global,
-    project: chain.flatMap((directory) => projectLocations.map((relative) => ({ directory, relative }))),
-  };
+  if (provider === "claude-code") {
+    // Skills synced from claude.ai (~/.claude/skills/synced) unless syncClaudeAiSkills is false (audit lot 2, item 15).
+    const sync = claudeSettingsFiles(root).map((file) => readJsonFile(file).value?.syncClaudeAiSkills).filter((value) => typeof value === "boolean").at(-1);
+    if (sync !== false) global.push(path.join(claudeHome(), "skills", "synced"));
+  }
+  const project = chain.flatMap((directory) => projectLocations.map((relative) => ({ directory, relative })));
+  // A Git worktree without its own .claude/skills: Claude Code (2.1.277+) takes those of the main checkout (item 14).
+  if (provider === "claude-code" && !fs.existsSync(path.join(root, ".claude", "skills"))) {
+    const main = mainCheckoutOf(root);
+    if (main) project.unshift({ directory: main, relative: ".claude/skills", fromMainCheckout: true });
+  }
+  return { global, project };
+}
+
+/** The main checkout of a linked Git worktree (its .git is a file "gitdir: …/.git/worktrees/<name>"); "" otherwise. */
+export function mainCheckoutOf(root) {
+  try {
+    const marker = path.join(root, ".git");
+    if (!fs.lstatSync(marker).isFile()) return "";
+    const gitdir = path.resolve(root, fs.readFileSync(marker, "utf8").match(/^gitdir:\s*(.+)$/m)?.[1]?.trim() || "");
+    const common = path.resolve(gitdir, fs.readFileSync(path.join(gitdir, "commondir"), "utf8").trim());
+    if (path.basename(common) !== ".git") return "";
+    const main = path.dirname(common);
+    return stablePath(main) === stablePath(root) ? "" : main;
+  } catch { return ""; }
+}
+
+/** Skills of the Claude Code plugins turned on in enabledPlugins (user, project, local, managed): { plugin, folder }. */
+function claudePluginSkillFolders(root) {
+  const enabled = {};
+  for (const file of claudeSettingsFiles(root)) {
+    const value = readJsonFile(file).value?.enabledPlugins;
+    if (value && typeof value === "object" && !Array.isArray(value)) Object.assign(enabled, value);
+  }
+  const installed = readJsonFile(path.join(claudeHome(), "plugins", "installed_plugins.json")).value?.plugins || {};
+  return Object.entries(enabled).filter(([, on]) => on === true).flatMap(([id]) => {
+    const [plugin, marketplace = ""] = String(id).split("@");
+    const records = [].concat(installed[id] || []).filter((item) => item && typeof item.installPath === "string");
+    let install = records.at(-1)?.installPath || "";
+    if (!install && plugin && marketplace) {
+      const base = path.join(claudeHome(), "plugins", "cache", marketplace, plugin);
+      try {
+        const versions = fs.readdirSync(base, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => path.join(base, entry.name));
+        install = versions.sort((left, right) => fs.statSync(left).mtimeMs - fs.statSync(right).mtimeMs).at(-1) || "";
+      } catch {}
+    }
+    return install && plugin ? [{ plugin, folder: path.join(expandHome(install), "skills") }] : [];
+  });
+}
+
+/** Custom commands (.claude/commands/*.md): Claude Code still loads them like skills. */
+function commandNames(folder) {
+  let entries = [];
+  try { entries = fs.readdirSync(folder, { withFileTypes: true }); } catch { return []; }
+  return entries.filter((entry) => !entry.name.startsWith(".") && entry.name.toLowerCase().endsWith(".md") && (entry.isFile() || entry.isSymbolicLink()))
+    .map((entry) => entry.name.slice(0, -3)).sort((left, right) => left.localeCompare(right, "en"));
 }
 
 /** TOML basic or literal string, or a bare boolean, of one `key = value` line; undefined when the line is something else. */
@@ -430,11 +493,20 @@ function defaultListProviderSkillFolders(root, folder, provider) {
     ...locations.global.map((absolutePath, index) => ({ absolutePath, scope: "device", subtree: ".", precedence: index })),
     ...locations.project.map((item, index) => ({
       absolutePath: path.join(item.directory, item.relative),
-      scope: stablePath(item.directory) === stablePath(root) ? "project" : "subtree",
-      subtree: unixPath(path.relative(root, item.directory)) || ".",
+      scope: item.fromMainCheckout || stablePath(item.directory) === stablePath(root) ? "project" : "subtree",
+      subtree: item.fromMainCheckout ? "." : unixPath(path.relative(root, item.directory)) || ".",
       precedence: locations.global.length + index,
+      ...(item.fromMainCheckout ? { fromMainCheckout: true } : {}),
     })),
   ];
+  if (provider === "claude-code") {
+    // Plugin skills (/plugin:name) and custom commands (.claude/commands/*.md) load too (audit lot 2, item 15).
+    for (const { plugin, folder: pluginFolder } of claudePluginSkillFolders(root)) candidates.push({ absolutePath: pluginFolder, scope: "device", subtree: ".", precedence: candidates.length, plugin });
+    candidates.push({ absolutePath: path.join(claudeHome(), "commands"), scope: "device", subtree: ".", precedence: candidates.length, commands: true });
+    for (const directory of folderChain(root, folder)) {
+      candidates.push({ absolutePath: path.join(directory, ".claude", "commands"), scope: stablePath(directory) === stablePath(root) ? "project" : "subtree", subtree: unixPath(path.relative(root, directory)) || ".", precedence: candidates.length, commands: true });
+    }
+  }
   const seen = new Set();
   return candidates.flatMap((candidate) => {
     let absolutePath;
@@ -447,14 +519,17 @@ function defaultListProviderSkillFolders(root, folder, provider) {
     }
     if (seen.has(absolutePath)) return [];
     seen.add(absolutePath);
-    const skills = directSkillNames(absolutePath);
+    const skills = candidate.commands ? commandNames(absolutePath) : directSkillNames(absolutePath);
     if (!skills.length) return [];
-    const disabledSkills = skills.filter((name) => isOff(name, path.join(absolutePath, name, "SKILL.md")));
+    const disabledSkills = skills.filter((name) => isOff(name, candidate.commands ? path.join(absolutePath, name + ".md") : path.join(absolutePath, name, "SKILL.md")));
     return [{
       absolutePath,
       displayPath: displayPath(absolutePath),
       ...(disabledSkills.length ? { disabledSkills } : {}),
-      folderName: path.basename(path.dirname(absolutePath)) + "/skills",
+      folderName: candidate.commands ? ".claude/commands" : candidate.plugin ? `plugin ${candidate.plugin}` : path.basename(path.dirname(absolutePath)) + "/" + path.basename(absolutePath),
+      ...(candidate.plugin ? { plugin: candidate.plugin } : {}),
+      ...(candidate.commands ? { commands: true } : {}),
+      ...(candidate.fromMainCheckout ? { fromMainCheckout: true } : {}),
       skills,
       providers: [provider],
       source: "provider-profile",
@@ -462,8 +537,8 @@ function defaultListProviderSkillFolders(root, folder, provider) {
       subtree: candidate.subtree,
       precedence: candidate.precedence,
       activationProven: true,
-      evidence: { profile: provider, discovery: "exact-skill-location" },
-      readOnly: false,
+      evidence: { profile: provider, discovery: candidate.fromMainCheckout ? "worktree-main-checkout-skills" : candidate.plugin ? "enabled-plugin-skills" : candidate.commands ? "custom-commands" : "exact-skill-location" },
+      readOnly: Boolean(candidate.plugin || candidate.fromMainCheckout),
     }];
   });
 }
@@ -702,7 +777,14 @@ function addLocalInstructions(inventory, target, coordinate, settings, queue, re
   const chain = new Set(folderChain(target.root, target.folderAbsolute));
   const runtime = coordinate.provider === "all" ? {} : readers.readProviderRuntime(coordinate.provider, target.root) || {};
   const exact = readers.listProviderInstructions(target.root, target.folderAbsolute, coordinate.provider, runtime) || [];
-  const legacy = readers.listInstructions(target.root, settings) || [];
+  const profile = coordinate.provider === "all" ? null : contextProviderProfile(coordinate.provider);
+  // Codex reads one instruction file per folder (AGENTS.override.md before AGENTS.md): the exact chain already chose it,
+  // so the legacy listing must not bring back the file it skipped (audit lot 2, item 16).
+  const oneOnly = profile?.instructions?.onePerDirectory
+    ? new Set([...(profile.instructions.projectFiles || []), ...(profile.instructions.globalFiles || [])])
+    : new Set();
+  const legacy = (readers.listInstructions(target.root, settings) || [])
+    .filter((item) => !oneOnly.has(path.basename(item.startupContext?.absolutePath || "")));
   const seen = new Set();
   const ownerDirectory = (item) => stablePath(item.startupContext?.evidence?.directory || path.dirname(item.startupContext.absolutePath));
   const accepted = [...exact, ...legacy].filter((item) => {
@@ -871,22 +953,74 @@ function addProviderConfigs(inventory, target, coordinate) {
   }
 }
 
-function tomlTableNames(content, key) {
-  const names = new Set();
-  const pattern = new RegExp(`^\\s*\\[${key}\\.(?:"([^"]+)"|([A-Za-z0-9_-]+))\\]\\s*$`, "gm");
-  for (const match of String(content || "").matchAll(pattern)) names.add(match[1] || match[2]);
-  return [...names];
+/** Dotted TOML key, quotes kept apart: 'a."b.c".d' gives ["a", "b.c", "d"]. */
+function tomlKeyParts(text) {
+  const parts = [];
+  let current = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      while (j < text.length && text[j] !== ch) j += ch === '"' && text[j] === "\\" ? 2 : 1;
+      current += text.slice(i + 1, j);
+      quoted = true;
+      i = j;
+    } else if (ch === ".") { parts.push(quoted ? current : current.trim()); current = ""; quoted = false; }
+    else current += ch;
+  }
+  parts.push(quoted ? current : current.trim());
+  return parts.filter((part) => part !== "");
 }
 
-function tomlTableDisabled(content, key, name) {
-  const lines = String(content || "").split(/\r?\n/);
-  const start = lines.findIndex((line) => line.trim() === `[${key}.${name}]` || line.trim() === `[${key}."${name}"]`);
-  if (start < 0) return false;
-  for (const line of lines.slice(start + 1)) {
-    if (/^\s*\[/.test(line)) break;
-    if (/^\s*enabled\s*=\s*false\b/.test(line)) return true;
+/**
+ * MCP servers of one Codex config.toml, every TOML form: [mcp_servers.x], [mcp_servers.'x'], x = { … } under
+ * [mcp_servers], dotted x.command = … lines (audit lot 2, item 16). A sub-table header alone ([mcp_servers.x.env])
+ * makes no server. Map name -> { disabled }.
+ */
+export function tomlMcpServers(content, key = "mcp_servers") {
+  const servers = new Map();
+  const ensure = (name) => { if (!servers.has(name)) servers.set(name, { disabled: false }); return servers.get(name); };
+  let table = [];
+  let arrayTable = false;
+  for (const line of String(content || "").split(/\r?\n/)) {
+    const header = line.match(/^\s*(\[\[?)\s*(.+?)\s*\]\]?\s*(?:#.*)?$/);
+    if (header && !line.includes("=")) {
+      arrayTable = header[1] === "[[";
+      table = tomlKeyParts(header[2]);
+      if (!arrayTable && table.length === 2 && table[0] === key) ensure(table[1]);
+      continue;
+    }
+    if (arrayTable) continue;
+    const assignment = line.match(/^\s*((?:"[^"]*"|'[^']*'|[A-Za-z0-9_\-. ])+?)\s*=\s*(.*)$/);
+    if (!assignment) continue;
+    const full = [...table, ...tomlKeyParts(assignment[1])];
+    if (full[0] !== key || full.length < 2) continue;
+    const value = assignment[2].trim();
+    if (table.length < 2) ensure(full[1]);
+    if (!servers.has(full[1])) continue;
+    if (full.length === 2 && value.startsWith("{") && /\benabled\s*=\s*false\b/.test(value)) servers.get(full[1]).disabled = true;
+    if (full.length === 3 && full[2] === "enabled" && /^false\b/.test(value)) servers.get(full[1]).disabled = true;
   }
-  return false;
+  return servers;
+}
+
+/** trust_level of this project in the user Codex config.toml ([projects."<path>"]): "trusted", "untrusted" or "". */
+export function codexProjectTrust(root) {
+  let content = "";
+  try { content = fs.readFileSync(path.join(expandHome(process.env.CODEX_HOME || "~/.codex"), "config.toml"), "utf8"); } catch { return ""; }
+  const wanted = new Set([stablePath(root), path.resolve(root)]);
+  let table = [];
+  let level = "";
+  for (const line of content.split(/\r?\n/)) {
+    const header = line.match(/^\s*\[\s*(.+?)\s*\]\s*(?:#.*)?$/);
+    if (header && !line.includes("=")) { table = tomlKeyParts(header[1]); continue; }
+    const match = line.match(/^\s*((?:"[^"]*"|'[^']*'|[A-Za-z0-9_\-. ])+?)\s*=\s*["']([^"']*)["']/);
+    if (!match) continue;
+    const full = [...table, ...tomlKeyParts(match[1])];
+    if (full.length === 3 && full[0] === "projects" && full[2] === "trust_level" && wanted.has(full[1])) level = match[2];
+  }
+  return level;
 }
 
 /** Servers turned off for this project with Claude Code's /mcp: `projects[<root>].disabledMcpServers` in ~/.claude.json. */
@@ -921,7 +1055,11 @@ function defaultListProviderMcpServers(root, provider) {
     if (source.format === "toml") {
       let content = "";
       try { content = fs.readFileSync(absolutePath, "utf8"); } catch { continue; }
-      for (const name of tomlTableNames(content, source.key)) servers.push({ name, absolutePath, scope, disabled: tomlTableDisabled(content, source.key, name), approvalRequired: false });
+      // Codex skips the .codex/ layer of a project marked untrusted in ~/.codex/config.toml (audit lot 2, item 16).
+      const untrusted = provider === "codex" && scope === "project" && codexProjectTrust(root) === "untrusted";
+      for (const [name, entry] of tomlMcpServers(content, source.key)) {
+        servers.push({ name, absolutePath, scope, disabled: entry.disabled || untrusted, ...(untrusted ? { untrusted: true } : {}), approvalRequired: false });
+      }
       continue;
     }
     const value = readJsonFile(absolutePath).value;
@@ -967,7 +1105,8 @@ function addMcpServers(inventory, target, coordinate, readers) {
       status: server.disabled ? "disabled" : "active",
       scope: server.scope,
       order: order++,
-      reason: server.disabled ? "MCP server is disabled in its configuration."
+      reason: server.untrusted ? "Codex skips this project's .codex/config.toml: the project is untrusted in ~/.codex/config.toml."
+        : server.disabled ? "MCP server is disabled in its configuration."
         : server.approvalRequired ? "Project MCP server: the SDK and claude -p load it; the interactive terminal asks once before it loads."
           : "MCP server is configured; its tool definitions add context of unknown size.",
       evidence: server.disabled ? null : { profile: coordinate.provider, source: displayPath(absolutePath), discovery: "provider-mcp-configuration" },

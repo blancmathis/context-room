@@ -25,7 +25,7 @@ document.head.append(style);
 const LEVEL_NAMES = { global: 'Global', root: 'Project root' };
 // Hooks show their events; « Create … here » makes the instruction file a level lacks.
 const fileDetail = (file) => file.kind === 'hook' ? 'Hook · ' + (file.event ? file.event + ' · ' : '') + (file.path || file.locator) + (file.unproven ? ' · may not run' : '') : (file.kind === 'skill' ? 'Skill · ' : file.kind === 'document' ? 'Doc · ' : '') + (file.path || file.locator);
-const fileCost = (file) => file.kind === 'hook' ? (file.addsOutput ? 'can add its output' : '') : file.kind === 'document' ? formatTokenEstimate(file.onDemandTokens) + ' on request' : formatTokenEstimate(file.startupTokens);
+const fileCost = (file) => file.kind === 'hook' ? (file.addsOutput ? 'can add its output' : '') : file.kind === 'document' ? formatTokenEstimate(file.onDemandTokens) + ' on request' : formatTokenEstimate(file.startupTokens) + (file.imports?.length ? ' incl. ' + file.imports.length + (file.imports.length === 1 ? ' @import' : ' @imports') : '');
 // A subfolder is not loaded at start: Claude Code reads it on demand, Codex only when it starts there (audit lot 1, item 9).
 const subfolderTokens = (named, provider) => named ? ' tokens at start'
   : provider === 'codex' ? ' tokens, only when Codex starts in this folder' : ' tokens, on demand when the agent works in this folder';

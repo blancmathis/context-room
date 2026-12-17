@@ -13,7 +13,16 @@ const SECRET_TABLES = new Set(["env", "headers", "http_headers"]);
 const NAME_TABLES = new Set(["env_http_headers"]);
 const SECRET_KEY = /(token|secret|password|passwd|api[_-]?key|apikey|authorization|bearer|cookie|credential|private[_-]?key|access[_-]?key)/i;
 const NAME_KEY = /(_env_var|^env_vars|^env_key)$/i;
-const PLACEHOLDER = /"\[redacted:([0-9a-f]{8})\]"/g;
+// A whole value becomes "[redacted:xxxxxxxx]" (quotes included); a secret inside a string (a --token= flag, a URL
+// password or query key) becomes [redacted:xxxxxxxx] in place, so the rest of the string stays readable.
+const PLACEHOLDER = /"\[redacted:([0-9a-f]{8})\]"|\[redacted:([0-9a-f]{8})\]/g;
+const ANY_PLACEHOLDER = /\[redacted:[0-9a-f]{8}\]/;
+// Flags of a command line whose value is a secret (--token=x, --api-key x); a flag naming a variable or a file is not.
+const SECRET_FLAG = /(token|secret|password|passwd|api[_-]?key|apikey|auth|credential|private[_-]?key|access[_-]?key|cookie|bearer)/i;
+const NAME_FLAG = /(env|env[_-]?var|var|file|path|type|url)$/i;
+const HEADER_FLAGS = new Set(["-H", "--header"]);
+// URL query keys whose value is a secret (?token=, &key=, &sig=).
+const SECRET_QUERY = /(token|secret|password|passwd|pass|key|auth|signature|^sig$|credential|session)/i;
 
 // One key per process: a fingerprint means nothing outside the process that made it.
 const PROCESS_KEY = randomBytes(32);
@@ -46,10 +55,18 @@ function jsonSpans(text) {
     for (const frame of stack) if (frame.type === "obj" && frame.key != null) keys.push(frame.key);
     return keys;
   };
-  const value = (start, end) => {
+  const value = (start, end, string = false) => {
     const frame = top();
-    if (frame?.type === "obj") { if (secretPath(pathKeys())) spans.push([start, end]); frame.expectKey = false; }
-    else if (frame?.type === "arr") { if (secretPath(pathKeys())) spans.push([start, end]); }
+    if (frame?.type === "obj") frame.expectKey = false;
+    if (frame?.type !== "obj" && frame?.type !== "arr") return;
+    const keys = pathKeys();
+    if (secretPath(keys)) return void spans.push([start, end]);
+    if (!string) { if (frame.type === "arr") frame.flag = null; return; }
+    // The array of an "args" key: a command line (the key of the frame below the array).
+    const parent = stack.at(-2);
+    const args = frame.type === "arr" && parent?.type === "obj" && String(parent.key || "").toLowerCase() === "args";
+    const found = stringSecretSpans(text, start + 1, end - 1, args ? frame : null);
+    if (found === "whole") spans.push([start, end]); else spans.push(...found);
   };
   while (i < text.length) {
     const ch = text[i];
@@ -59,7 +76,7 @@ function jsonSpans(text) {
     if (ch === "{" || ch === "[") {
       const frame = top();
       if (frame?.type === "obj") frame.expectKey = false;
-      stack.push(ch === "{" ? { type: "obj", key: null, expectKey: true } : { type: "arr" });
+      stack.push(ch === "{" ? { type: "obj", key: null, expectKey: true } : { type: "arr", flag: null });
       i += 1; continue;
     }
     if (ch === "}" || ch === "]") { stack.pop(); i += 1; continue; }
@@ -73,7 +90,7 @@ function jsonSpans(text) {
       if (frame?.type === "obj" && frame.expectKey) {
         try { frame.key = JSON.parse(text.slice(i, end)); } catch { frame.key = text.slice(i + 1, end - 1); }
         frame.expectKey = false;
-      } else value(i, end);
+      } else value(i, end, true);
       i = end; continue;
     }
     let j = i;
@@ -116,7 +133,7 @@ function tomlSpans(text) {
       else break;
     }
   };
-  const parseValue = (keys) => {
+  const parseValue = (keys, line = null) => {
     skipBlank(false);
     const start = i;
     const ch = text[i];
@@ -135,13 +152,15 @@ function tomlSpans(text) {
       return;
     }
     if (ch === "[") {
+      // An "args" array is a command line: a secret flag makes the next item secret.
+      const state = String(keys.at(-1) || "").toLowerCase() === "args" ? { flag: null } : null;
       i += 1;
       while (i < text.length) {
         skipBlank(true);
         if (text[i] === "]") { i += 1; break; }
         if (text[i] === ",") { i += 1; continue; }
         const before = i;
-        parseValue(keys);
+        parseValue(keys, state);
         if (i === before) i += 1;
       }
       return;
@@ -156,8 +175,14 @@ function tomlSpans(text) {
         let j = i + 1;
         while (j < text.length && text[j] !== ch && text[j] !== "\n") j += ch === '"' && text[j] === "\\" ? 2 : 1;
         i = Math.min(j + 1, text.length);
+        if (!secretPath(keys)) {
+          const found = stringSecretSpans(text, start + 1, Math.max(start + 1, i - 1), line);
+          if (found === "whole") spans.push([start, i]); else spans.push(...found);
+          return;
+        }
       }
     } else {
+      if (line) line.flag = null;
       while (i < text.length && !/[,\]\}\n#]/.test(text[i])) i += 1;
       let end = i;
       while (end > start && /\s/.test(text[end - 1])) end -= 1;
@@ -187,6 +212,45 @@ function tomlSpans(text) {
   return spans;
 }
 
+/**
+ * Secret parts of one string value (body = text[from, to)): a URL password or token user, a secret URL query value,
+ * and in a command line ("args", with its state) a --flag=value, the item after a bare secret flag, the value of a
+ * -H header, a NAME=value whose name looks secret. "whole" when the whole item is the secret.
+ */
+function stringSecretSpans(text, from, to, line) {
+  const body = text.slice(from, to);
+  const spans = [];
+  if (line) {
+    const flag = line.flag;
+    line.flag = null;
+    if (flag === "value") return "whole";
+    if (flag === "header") {
+      const colon = body.indexOf(":");
+      if (colon < 0) return "whole";
+      let start = colon + 1;
+      while (body[start] === " ") start += 1;
+      return start < body.length ? [[from + start, to, true]] : [];
+    }
+    if (HEADER_FLAGS.has(body)) line.flag = "header";
+    const named = body.match(/^(--?[A-Za-z0-9_.-]+)=([\s\S]+)$/) || body.match(/^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]+)$/);
+    if (named && SECRET_FLAG.test(named[1]) && !NAME_FLAG.test(named[1]) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(named[2])) {
+      return [[from + named[1].length + 1, to, true]];
+    }
+    if (/^--?[A-Za-z0-9_.-]+$/.test(body) && SECRET_FLAG.test(body) && !NAME_FLAG.test(body)) line.flag = "value";
+  }
+  for (const match of body.matchAll(/[a-z][a-z0-9+.-]*:\/\/([^\s\/@"'?#]+)@/gi)) {
+    const userStart = match.index + match[0].indexOf("//") + 2;
+    const colon = match[1].indexOf(":");
+    spans.push(colon < 0 ? [from + userStart, from + userStart + match[1].length, true] : [from + userStart + colon + 1, from + userStart + match[1].length, true]);
+  }
+  for (const match of body.matchAll(/[?&]([^=&#\s"'?]+)=([^&#\s"']*)/g)) {
+    if (!match[2] || !SECRET_QUERY.test(match[1])) continue;
+    const start = match.index + match[0].length - match[2].length;
+    spans.push([from + start, from + start + match[2].length, true]);
+  }
+  return spans.filter(([start, end]) => end > start).sort((left, right) => left[0] - right[0]);
+}
+
 const fingerprint = (raw, key) => createHmac("sha256", key).update(raw).digest("hex").slice(0, 8);
 
 function spansOf(relPath, text) {
@@ -199,30 +263,34 @@ export function maskAgentConfigSecrets(relPath, text, { key = PROCESS_KEY } = {}
   if (!isMaskedAgentConfig(relPath) || !source) return source;
   let out = "";
   let at = 0;
-  for (const [start, end] of spansOf(relPath, source)) {
+  for (const [start, end, inner] of spansOf(relPath, source)) {
     if (start < at) continue;
-    out += source.slice(at, start) + '"[redacted:' + fingerprint(source.slice(start, end), key) + ']"';
+    const id = fingerprint(source.slice(start, end), key);
+    out += source.slice(at, start) + (inner ? "[redacted:" + id + "]" : '"[redacted:' + id + ']"');
     at = end;
   }
   return out + source.slice(at);
 }
 
 /** True when the text holds at least one placeholder. */
-export const hasAgentConfigPlaceholder = (text) => new RegExp(PLACEHOLDER.source).test(String(text ?? ""));
+export const hasAgentConfigPlaceholder = (text) => ANY_PLACEHOLDER.test(String(text ?? ""));
 
 /**
  * A masked text made whole again: each placeholder takes back the raw value with the same fingerprint, read from the
  * raw sources (the file on disk, its review base). `missing` counts placeholders no source explains.
  */
 export function unmaskAgentConfigSecrets(relPath, text, rawSources = [], { key = PROCESS_KEY } = {}) {
-  const values = new Map();
+  const whole = new Map();
+  const inside = new Map();
   for (const raw of rawSources) {
     const source = String(raw ?? "");
     if (!source) continue;
-    for (const [start, end] of spansOf(relPath, source)) values.set(fingerprint(source.slice(start, end), key), source.slice(start, end));
+    for (const [start, end, inner] of spansOf(relPath, source)) (inner ? inside : whole).set(fingerprint(source.slice(start, end), key), source.slice(start, end));
   }
   let missing = 0;
-  const content = String(text ?? "").replace(PLACEHOLDER, (match, id) => {
+  const content = String(text ?? "").replace(PLACEHOLDER, (match, wholeId, innerId) => {
+    const values = wholeId ? whole : inside;
+    const id = wholeId || innerId;
     if (values.has(id)) return values.get(id);
     missing += 1;
     return match;

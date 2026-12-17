@@ -147,6 +147,7 @@ import {
   syncContextRoomGitHooks,
   writeAgentCommand,
   writeFolderWatchRule,
+  checkFolderWatchRule,
   removeWatchedPathByAgent,
   watchFileByAgent,
   CONFIG_FILE,
@@ -1168,6 +1169,8 @@ if (command === "watch") {
     const plan = previewLegacyMutation("watch.set", { root, input: { path: String(watchedPath), mode: file ? "file" : mode }, affected: [CONFIG_FILE] });
     const effect = mode === "off" ? "review-scope-reduction-visible-to-owner" : "reversible-local";
     if (args["dry-run"]) {
+      // A preview fails where the real call fails: the folder must be inside the review scope and exist (audit lot 2, item 16).
+      if (mode !== "off" && !file) checkFolderWatchRule(root, { path: String(watchedPath), mode });
       emitAgentFirstResult("watch.set", { target: agentFirstTarget, data: { ...plan, effect, dryRun: true } }, { format: agentFirstFormat });
       process.exit(0);
     }

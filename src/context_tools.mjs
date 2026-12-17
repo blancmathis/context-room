@@ -67,18 +67,19 @@ export function skillAndMcpLevels(root, { skip, readers = createContextInventory
       for (const location of listed(() => readers.listProviderSkillFolders(root, folder, profile.id))) {
         const level = location.scope === "device" ? "global" : location.scope === "subtree" && location.subtree !== "." ? folderLevel(location.subtree) : "root";
         for (const name of location.skills || []) {
-          const found = path.join(location.absolutePath, name, "SKILL.md");
+          // A custom command is one Markdown file (.claude/commands/<name>.md); a plugin skill is shown as plugin:name.
+          const found = location.commands ? path.join(location.absolutePath, name + ".md") : path.join(location.absolutePath, name, "SKILL.md");
           const file = real(found);
           reads(row(skills, level + "\n" + file, () => {
             const text = readText(file);
             const description = text == null ? "" : String(frontmatterField(text, "description") || "");
             return {
               level,
-              name,
+              name: location.plugin ? `${location.plugin}:${name}` : name,
               description: description.length > MAX_DESCRIPTION ? description.slice(0, MAX_DESCRIPTION - 1) + "…" : description,
               source: shown(found),
               // Only a file inside the project opens in the Hub.
-              path: level === "global" ? "" : inProject(file),
+              path: level === "global" || location.plugin ? "" : inProject(file),
               startupTokens: text == null ? null : estimateTokens(`${frontmatterField(text, "name") || name}: ${description}`),
               onDemandTokens: text == null ? null : estimateTokens(withoutFrontmatter(text).trim()),
               hash: text == null ? "" : sha(text),

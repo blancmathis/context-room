@@ -2087,7 +2087,8 @@ function startupSkillNamesInFolder(abs, containmentRoot = null) {
   }
   const skills = entries
     .filter((entry) => {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) return false;
+      // A linked skill folder counts too; the capability and containment checks below still decide (audit lot 2, item 13).
+      if (!(entry.isDirectory() || entry.isSymbolicLink()) || entry.name.startsWith(".")) return false;
       const skillDir = path.join(abs, entry.name);
       const skillPath = path.join(abs, entry.name, "SKILL.md");
       return Boolean(startupDirectoryCapability(skillDir, displayPath(skillDir), { containmentRoot: containmentRoot || abs }))
@@ -3606,8 +3607,8 @@ function allowCreatedMemoryPath(root, relPath, { expectedRootIdentity = null } =
   writeMemoryWebappSettings(root, { ...settings, allowedPaths, watchAllow }, { expectedRootIdentity });
 }
 
-export function writeFolderWatchRule(root = process.cwd(), { path: relPath, mode = "recursive-live" } = {}, { expectedRootIdentity = null, signAs = "" } = {}) {
-  assertManagedProjectRootIdentity(root, expectedRootIdentity);
+/** The checks of writeFolderWatchRule, without a write: watch set --dry-run fails where the real call fails (audit lot 2, item 16). */
+export function checkFolderWatchRule(root = process.cwd(), { path: relPath, mode = "recursive-live" } = {}, { expectedRootIdentity = null } = {}) {
   const settings = readMemoryWebappSettings(root, { expectedRootIdentity });
   const rulePath = normalizeWatchRulePath(relPath);
   if (!rulePath) throw new Error("Folder watch path must be a safe relative or configured external path");
@@ -3615,6 +3616,12 @@ export function writeFolderWatchRule(root = process.cwd(), { path: relPath, mode
   if (!isAllowedFolderPath(rulePath, settings)) throw new Error(`Folder watch path is not covered by allowedPaths: ${rulePath}`);
   const absPath = resolveMemoryFolderPath(root, rulePath, settings);
   if (!fs.existsSync(absPath) || !fs.statSync(absPath).isDirectory()) throw new Error(`Folder watch path does not exist: ${rulePath}`);
+  return { settings, rulePath };
+}
+
+export function writeFolderWatchRule(root = process.cwd(), { path: relPath, mode = "recursive-live" } = {}, { expectedRootIdentity = null, signAs = "" } = {}) {
+  assertManagedProjectRootIdentity(root, expectedRootIdentity);
+  const { settings, rulePath } = checkFolderWatchRule(root, { path: relPath, mode }, { expectedRootIdentity });
 
   const rule = { path: rulePath, mode };
   if (CURRENT_FILE_WATCH_RULE_MODES.has(mode)) {
@@ -14715,7 +14722,8 @@ export function defaultMemoryWebappSettings() {
 
 export function inferProjectDocumentationSetup(root = process.cwd()) {
   const projectRoot = path.resolve(root);
-  const skillRoots = [".codex/skills/", "skills/"]
+  // Claude Code and Codex project skills enter the first review scope too (audit lot 2, item 5): .claude/skills, .agents/skills.
+  const skillRoots = [".codex/skills/", ".claude/skills/", ".agents/skills/", "skills/"]
     .filter((relPath) => {
       const abs = path.join(projectRoot, relPath.replace(/\/$/, ""));
       return realPathIsWithinRoot(projectRoot, abs) && directoryContainsDocumentation(abs);
@@ -14895,11 +14903,13 @@ export function initializeContextRoomProject(root = process.cwd(), options = {})
       ...defaults.startupContext,
       enabled: inferred.agentInstructionPaths.length > 0,
       projectOnly: true,
-      fileNames: [...new Set([...defaults.startupContext.fileNames, ...inferred.agentInstructionPaths.map((relPath) => path.basename(relPath))])],
+      fileNames: [...new Set([...defaults.startupContext.fileNames, ...inferred.agentInstructionPaths.filter((relPath) => !relPath.startsWith(".claude/rules/")).map((relPath) => path.basename(relPath))])],
       globalPaths: [],
     };
     defaults.startupSkills = {
       ...defaults.startupSkills,
+      // The first init also finds Claude Code project skills (audit lot 2, item 5); an existing project keeps its setting.
+      folderNames: [...new Set([...(defaults.startupSkills.folderNames || []), ".claude/skills"])],
       enabled: true,
       projectOnly: true,
     };
@@ -15179,6 +15189,23 @@ function discoverRootDocumentationFiles(root) {
   }
 }
 
+function linkedFileInsideRoot(root, abs) {
+  try { return fs.lstatSync(abs).isSymbolicLink() && fs.statSync(abs).isFile() && realPathIsWithinRoot(root, abs); } catch { return false; }
+}
+
+function markdownFilesBelowInsideRoot(root, dir, depth = 0, results = []) {
+  if (depth > 6 || results.length >= 500) return results;
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return results; }
+  for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name, "en"))) {
+    if (entry.name.startsWith(".")) continue;
+    const abs = path.join(dir, entry.name);
+    if (entry.isDirectory()) markdownFilesBelowInsideRoot(root, abs, depth + 1, results);
+    else if (entry.name.toLowerCase().endsWith(".md") && (entry.isFile() || linkedFileInsideRoot(root, abs))) results.push(abs);
+  }
+  return results;
+}
+
 function discoverProjectAgentInstructionPaths(root) {
   const found = [];
   let visitedDirectories = 0;
@@ -15195,12 +15222,21 @@ function discoverProjectAgentInstructionPaths(root) {
       if (entry.isDirectory()) {
         if (shouldSkipProjectDiscoveryDirectory(entry.name)) continue;
         visit(path.join(dir, entry.name));
-      } else if (entry.isFile() && PROJECT_AGENT_INSTRUCTION_NAMES.has(entry.name)) {
+      } else if (PROJECT_AGENT_INSTRUCTION_NAMES.has(entry.name) && (entry.isFile() || linkedFileInsideRoot(root, path.join(dir, entry.name)))) {
+        // A linked AGENTS.md (to CLAUDE.md, say) is followed when its target stays inside the project (audit lot 2, item 13).
         found.push(normalizeRelPath(path.relative(root, path.join(dir, entry.name))));
       }
     }
   };
   visit(root);
+  // Claude Code reads .claude/CLAUDE.md and .claude/rules/**.md of the project too (audit lot 2, item 16).
+  const claudeDir = path.join(root, ".claude");
+  for (const candidate of [path.join(claudeDir, "CLAUDE.md"), ...markdownFilesBelowInsideRoot(root, path.join(claudeDir, "rules"))]) {
+    try {
+      const stat = fs.lstatSync(candidate);
+      if (stat.isFile() || (stat.isSymbolicLink() && linkedFileInsideRoot(root, candidate))) found.push(normalizeRelPath(path.relative(root, candidate)));
+    } catch {}
+  }
   return [...new Set(found)].sort((left, right) => left.localeCompare(right, "en"));
 }
 
@@ -20790,7 +20826,7 @@ function hostedReviewDescriptor(review = {}, repositoryId = "", rejectionPrefix 
   };
 }
 
-function hostedReviewResource(resource = {}, { includeContent = false } = {}) {
+function hostedReviewResource(resource = {}, { includeContent = false, path: relPath = "" } = {}) {
   const projected = {
     state: resource.state === "present" ? "present" : "absent",
     mode: ["100644", "100755"].includes(resource.mode || resource.resourceMode) ? (resource.mode || resource.resourceMode) : "absent",
@@ -20799,7 +20835,9 @@ function hostedReviewResource(resource = {}, { includeContent = false } = {}) {
   return {
     ...projected,
     contentHash: /^[a-f0-9]{64}$/.test(String(resource.contentHash || "")) ? String(resource.contentHash) : "",
-    content: resource.state === "present" ? Buffer.from(resource.bytes || Buffer.alloc(0)).toString("utf8") : "",
+    // An agent configuration file (.mcp.json, .codex/config.toml) leaves with its secret values masked; the hash stays the raw one.
+    content: resource.state === "present" ? maskAgentConfigSecrets(relPath, Buffer.from(resource.bytes || Buffer.alloc(0)).toString("utf8")) : "",
+    ...(includeContent && isMaskedAgentConfig(relPath) ? { redacted: true } : {}),
   };
 }
 
@@ -20849,11 +20887,11 @@ function hostedReviewState(root, hostedSharedProvider, { filePath = "" } = {}) {
         fromPath: unit.fromPath || null,
         score: unit.score || null,
         reviewKind: unit.reviewKind,
-        base: hostedReviewResource(unit.base, { includeContent: true }),
-        proposal: hostedReviewResource(unit.head, { includeContent: true }),
-        current: hostedReviewResource(current, { includeContent: true }),
-        ...(unit.fromBase ? { fromBase: hostedReviewResource(unit.fromBase, { includeContent: true }) } : {}),
-        ...(unit.fromHead ? { fromProposal: hostedReviewResource(unit.fromHead, { includeContent: true }) } : {}),
+        base: hostedReviewResource(unit.base, { includeContent: true, path: manifestPath }),
+        proposal: hostedReviewResource(unit.head, { includeContent: true, path: manifestPath }),
+        current: hostedReviewResource(current, { includeContent: true, path: manifestPath }),
+        ...(unit.fromBase ? { fromBase: hostedReviewResource(unit.fromBase, { includeContent: true, path: unit.fromPath || manifestPath }) } : {}),
+        ...(unit.fromHead ? { fromProposal: hostedReviewResource(unit.fromHead, { includeContent: true, path: unit.fromPath || manifestPath }) } : {}),
       };
     }
     return {
