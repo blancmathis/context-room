@@ -17,7 +17,7 @@ Climb it for each concept or mechanism page. Each step makes one part of the pag
 | 7. Limits | What the notion is not; a real wrong idea; rare cases in `<details>`. | "What is easy to get wrong" |
 | 8. Contrast | The nearest notion, in 2 or 3 lines or a Compare section. | Step 7, or its own section |
 | 9. Check | 2 or 3 predictions about new cases. | Check yourself |
-| 10. Remember | 3 lines at most, never a copy of In short. | Remember, then Change this |
+| 10. Remember | Optional: a fact the steps lack, 3 lines at most. | Remember, then Change this |
 
 If you cannot write step 2, you do not understand the notion yet. Read more code, tests or owners first.
 

@@ -15,7 +15,7 @@ context_room:
 <main class="cr-page" data-page-type="mechanism" data-area="REL">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a>&nbsp;› <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a>&nbsp;· <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Mechanism</span> · 6 min · Releases path page 2 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b><span>REL Releases</span></a></li><li><span aria-current="page"><b>2</b><span>Going live</span></span></li><li><a href="component.view.html" title="Release gate"><b>3</b><span>Release gate</span></a></li><li><a href="decision.view.html" title="Approval"><b>4</b><span>Approval</span></a></li></ol><p class="set-path-step"><a href="hub.view.html">‹ Previous</a> <span>2 / 4 · Going live</span> <a href="component.view.html">Next ›</a></p></nav>
+<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Mechanism</span> · 6 min · Releases path page 2 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b><span>REL Releases</span></a></li><li class="set-now"><span aria-current="page"><b>2</b><small class="set-of">/ 4 ·</small><span>Going live</span></span></li><li><a href="component.view.html" title="Release gate"><b>3</b><span>Release gate</span></a></li><li><a href="decision.view.html" title="Approval"><b>4</b><span>Approval</span></a></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>How a change goes live</h1>
@@ -136,6 +136,7 @@ context_room:
     <h2 id="approve-can-release-a-build-you-did-not-see">Approve can release a build you did not see</h2>
     <!-- X can fail when Y: one section per proven defect (run in a copy, or a file:line chain marked traced), its consequence, its fix in Change this. -->
     <p>If the agent pushes while your preview tab is open, Approve in that tab approves the newest build. That build goes live unseen. Traced: <code>slipway:src/gate/approve.ts:41</code> reads the branch, not the build ID of the tab.</p>
+    <p><b>Fix</b> <code>approve</code> takes the build ID of the tab; the checks stay. Test: push, then approve.</p>
   </section>
 
   <section>
@@ -144,10 +145,6 @@ context_room:
     <details data-check="steer"><summary>You want one approval to cover a hotfix too. What do you ask your agent to change?</summary><p><span class="set-nobr">REL-R01</span>, in <code>docs/approval-rule.md#one-approval-one-build</code> and <code>swapLive</code>. <a href="#change-this">Change this</a> holds the request.</p></details>
   </section>
 
-  <section class="set-remember">
-    <h2 id="remember">Remember</h2>
-    <ul><li>One approval, one exact build.</li><li>Approve is the one button that changes what visitors see.</li></ul>
-  </section>
   <section class="set-change">
     <details><summary><h2 id="change-this">Change this</h2><span>9 items: where the approval rule lives, what to keep, which test</span></summary>
     <ul class="cr-list">

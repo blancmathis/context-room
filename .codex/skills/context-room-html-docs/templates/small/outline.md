@@ -15,11 +15,11 @@ From questions.md (references/question-test.md). Kind: learn, find or change. Ta
 
 ## Coverage
 
-One row per entry the actors use (command, route, button, what they read first), in the order of the procedure, per human decision, per mode and per cause of a problem named in the request. Kind: entry, decision (its page holds a decision screen), mode (each value of a switch read on the path) problem (one row per cause), input, state or object. With no switch, one line `Modes: none — why`; with no saved state, `States: none — why`. An entry, decision or mode gives its exact visible name in backticks. Covered in: `page.view.html#anchor`, or `Not covered: reason` with where the reader would look.
+One row per entry the actors use (command, route, button, what they read first), in the order of the procedure (the first cites its doc as path:line), per human decision, per mode and per cause of a problem named in the request. Kind: entry, decision (its page holds a decision screen), mode (each value of a switch read on the path) problem (one row per cause), input, state or object. With no switch, one line `Modes: none — why`; with no saved state, `States: none — why`. An entry, decision or mode gives its exact visible name in backticks. Covered in: `page.view.html#anchor`, or `Not covered: reason` with where the reader would look.
 
 | Kind | Item | Covered in |
 |---|---|---|
-| entry | Agent runs `slipway push` | `index.view.html#the-topic-in-one-picture` |
+| entry | Agent runs `slipway push` (README.md:42) | `index.view.html#the-topic-in-one-picture` |
 | problem | How long a preview stays | Not covered: the retention setting is in the Slipway account, outside this topic |
 
 Modes: none — `slipway push` takes no option on this path.

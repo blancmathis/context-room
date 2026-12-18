@@ -16,7 +16,7 @@ Concept · 4 min · Billing path page 3 of 6   1 [2 Invoices] [3 Refund rule] [4
 Refund rule                                                         ← h1
 When does a family get money back?                                  ← page question = Find key
 You · Agent · Slipway · ✓ live · … waiting · ✕ stopped              ← legend (generated, in the page's words)
-In short · 2-3 content sections · Check yourself · Remember · Change this · Sources of truth · pager
+In short · 2-3 content sections · Check yourself · Remember (optional) · Change this · Sources of truth · pager
 ```
 
 - You write content only. You place empty marker pairs, `<!-- nav NAME -->` then `<!-- /nav -->`; `--write-nav` fills them from `outline.md`. The templates carry them in place.
@@ -28,7 +28,7 @@ In short · 2-3 content sections · Check yourself · Remember · Change this ·
 
 ## Which block on which page
 
-Each template carries the blocks of its type: In short (not on glossary, Find, review), Check yourself (hub: Check this area), Remember (tour, notion and decision pages), Change this (notion and decision pages; hub: Common changes; troubleshooting: Owner per case), Sources of truth, and the generated pager. `data-page-type` on `main` holds the type. The checker reports a missing required block, a dead end and a page not reachable from home.
+Each template carries the blocks of its type: In short (not on glossary, Find, review), Check yourself (hub: Check this area) and Remember, both optional: only a fact the steps lack, Change this (notion and decision pages; hub: Common changes; troubleshooting: Owner per case), Sources of truth, and the generated pager. `data-page-type` on `main` holds the type. The checker reports a missing required block, a dead end and a page not reachable from home.
 
 ## The blocks you write
 

@@ -35,7 +35,7 @@ A picture helps when 3 relations or more must be seen together: who acts on what
 | How do I change it? | `section.set-change` ([writing.md](writing.md)) | one row per key | `concept` |
 | What does the screen look like? | `div.set-wire` (`role="group"`, `aria-label`), the exact interface labels | 8 elements | — |
 | The rare cases? | `details` | closed | `mechanism` |
-| What do I remember? | `section.set-remember` | 3 lines | `tour` |
+| What do I remember? (optional: a fact the steps lack) | `section.set-remember` | 3 lines | `tour` |
 
 **Notes and marks.** `<p class="set-note" data-kind="rule"><b>Rule</b> …</p>`; the first word is real text.
 

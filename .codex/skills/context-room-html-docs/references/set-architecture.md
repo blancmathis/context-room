@@ -27,7 +27,7 @@ A diagram never mixes levels. A node that has its own page carries the exact tit
 ## Paths
 
 - A page sits on 0 or 1 path.
-- **Start path**: Home, Tour, 3 to 5 threshold pages, Project review. 8 pages and 60 minutes at most. Its last Next goes to `index.view.html#areas`.
+- **Start path**: Home, Tour, 3 to 5 threshold pages, Project review. 12 pages and 60 minutes at most. Its last Next goes to `index.view.html#areas`.
 - **Area path**: the hub is page 1, then 6 pages at most. Its last Next goes to the hub's `#check-this-area`.
 - **Off-path page**: Up is the hub. Next is the next off-path page of the area, then "Back to the hub". When Up and Next reach the same page, the pager shows one link.
 - **Threshold notions**: the 3 to 5 ideas without which nothing else makes sense. Readers stall on them. Each gets its own page on the Start path.
@@ -77,7 +77,7 @@ Same file as the small set, plus:
 | Nodes: home map / area map / flow / track / fork | 5 to 9 areas / — / — / — / — | 16 grouped / 12 / 5 / 6 / 3 |
 | New terms | 4 | 6 |
 | Reading time | 5 minutes | 7 minutes |
-| Start path | 6 pages | 8 pages, 60 minutes |
+| Start path | 6 pages | 12 pages, 60 minutes |
 | Area path | hub + 4 | hub + 6 |
 | Glossary entries | — | 40 each |
 

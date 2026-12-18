@@ -15,7 +15,7 @@ context_room:
 <main class="cr-page" data-page-type="component" data-area="REL">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a>&nbsp;› <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a>&nbsp;· <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Component</span> · 3 min · Releases path page 3 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b><span>REL Releases</span></a></li><li><a href="mechanism.view.html" title="Going live"><b>2</b><span>Going live</span></a></li><li><span aria-current="page"><b>3</b><span>Release gate</span></span></li><li><a href="decision.view.html" title="Approval"><b>4</b><span>Approval</span></a></li></ol><p class="set-path-step"><a href="mechanism.view.html">‹ Previous</a> <span>3 / 4 · Release gate</span> <a href="decision.view.html">Next ›</a></p></nav>
+<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Component</span> · 3 min · Releases path page 3 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b><span>REL Releases</span></a></li><li><a href="mechanism.view.html" title="Going live"><b>2</b><span>Going live</span></a></li><li class="set-now"><span aria-current="page"><b>3</b><small class="set-of">/ 4 ·</small><span>Release gate</span></span></li><li><a href="decision.view.html" title="Approval"><b>4</b><span>Approval</span></a></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>The release gate</h1>
@@ -72,10 +72,6 @@ context_room:
     <details data-check="impact"><summary>A teammate may approve now. Which field shows who did?</summary><p><code>approved_by</code>. <a href="#one-release-record">One release record</a>.</p></details>
   </section>
 
-  <section class="set-remember">
-    <h2 id="remember">Remember</h2>
-    <ul><li>The gate is where what visitors see changes.</li><li>It keeps one previous build for Roll back.</li><li>A release record does not change.</li></ul>
-  </section>
   <section class="set-change">
     <details><summary><h2 id="change-this">Change this</h2><span>8 items: where the gate lives and what depends on it</span></summary>
     <ul class="cr-list">

@@ -15,7 +15,7 @@ context_room:
 <main class="cr-page" data-page-type="home">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><span class="set-tools"><a href="find.view.html">Find</a>&nbsp;· <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Home</span> · 2 min · Start path page 1 of 4</p><ol><li><span aria-current="page"><b>1</b><span>Home</span></span></li><li><a href="tour.view.html" title="Tour"><b>2</b><span>Tour</span></a></li><li><a href="concept.view.html" title="Two versions"><b>3</b><span>Two versions</span></a></li><li><a href="review.view.html" title="Project review"><b>4</b><span>Project review</span></a></li></ol><p class="set-path-step"><span>1 / 4 · Home</span> <a href="tour.view.html">Next ›</a></p></nav>
+<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Home</span> · 2 min · Start path page 1 of 4</p><ol><li class="set-now"><span aria-current="page"><b>1</b><small class="set-of">/ 4 ·</small><span>Home</span></span></li><li><a href="tour.view.html" title="Tour"><b>2</b><span>Tour</span></a></li><li><a href="concept.view.html" title="Two versions"><b>3</b><span>Two versions</span></a></li><li><a href="review.view.html" title="Project review"><b>4</b><span>Project review</span></a></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>Slipway: what visitors see and who puts it there</h1>
@@ -49,6 +49,15 @@ context_room:
 <ul class="set-areas">
 <li><b>REL</b> Releases <code>slipway:src/gate/release.ts</code>, <code>slipway:src/approve.ts</code></li>
 <li><b>Serving</b> <code>slipway:src/serve/site.ts</code></li>
+</ul></details>
+<!-- /nav -->
+    <!-- nav changes -->
+<details class="set-code set-changes"><summary>Change this, page by page (4)</summary>
+<ul class="set-areas">
+<li><a href="concept.view.html#change-this">Two versions</a></li>
+<li><a href="mechanism.view.html#change-this">Going live</a> <code>slipway:src/gate/release.ts#swapLive</code></li>
+<li><a href="component.view.html#change-this">Release gate</a> <code>slipway:src/gate/record.ts#ReleaseRecord</code></li>
+<li><a href="decision.view.html#change-this">Approval</a></li>
 </ul></details>
 <!-- /nav -->
   </section>

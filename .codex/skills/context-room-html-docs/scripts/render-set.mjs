@@ -25,9 +25,11 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 
 // a <code> wrapped onto a new line at index i (the first character of the new line) is cut mid-word
 // when a letter or digit comes before and a letter, digit or _ after, or inside an item ID (CHG-|R05); a break after a space, / _ . # : - is fine
-// a <code> that breaks although its whole text fits on one line of its block (whole) is cut, whatever the character
+// a <code> is cut only when it breaks although its whole text fits on one line of its block (whole);
+// a code wider than its column may break anywhere (set.css), so it is no cut
 export function cutsOf(c) {
-  return c.whole && c.breaks.length ? [c.text.slice(0, 40) + " (fits on one line)"] : codeCuts(c.text, c.breaks);
+  if (c.code) return c.whole && c.breaks.length ? [c.text.slice(0, 40) + " (fits on one line)"] : [];
+  return codeCuts(c.text, c.breaks);
 }
 export function codeCuts(text, breaks) {
   return breaks.filter((i) => i > 0 && i < text.length && (/[\p{L}\p{N}]/u.test(text[i - 1]) && /[\p{L}\p{N}_]/u.test(text[i]) || /[A-Z]{3}-$/.test(text.slice(0, i)) && /^[RSDF]\d\d/.test(text.slice(i)) || /(?:^|\s)-{1,2}[\p{L}\p{N}-]*$/u.test(text.slice(0, i)) && /[\p{L}\p{N}]/u.test(text[i]))).map((i) => text.slice(Math.max(0, i - 12), i) + "|" + text.slice(i, i + 12));
@@ -205,7 +207,7 @@ try {
               const bs = blk && getComputedStyle(blk), room = blk ? blk.clientWidth - parseFloat(bs.paddingLeft) - parseFloat(bs.paddingRight) : 0;
               whole = room > 0 && k.getBoundingClientRect().width <= room; k.remove();
             }
-            return { text, breaks, whole };
+            return { text, breaks, whole, code: c.tagName === "CODE" };
           });
           const cur = document.querySelector(".set-path [aria-current] span"), pathLabel = !cur || (cur.getClientRects().length > 0 && cur.getBoundingClientRect().width >= 24 && cur.scrollWidth <= cur.clientWidth + 1);
           const overflowX = de.scrollWidth > w || wide.length > 0;
