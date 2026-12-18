@@ -18,7 +18,14 @@ From questions.md (references/question-test.md). Kind: learn, find or change. Ta
 | Area | Code | Path order | Page | Type | Question | IDs | depends_on | Answers |
 |---|---|---|---|---|---|---|---|---|
 | — | — | Start 1 | `index.view.html` Home | home | What is a preview, and who sees it? | — | {{owner.id}} | — |
-| — | — | Start 2 | `glossary.view.html` Glossary | glossary | What does a word of these pages mean? | — | {{owner.id}} | — |
+| — | — | — | `glossary.view.html` Glossary | glossary | What does a word of these pages mean? | — | {{owner.id}} | — |
+
+## ID registry
+
+One row per ID, when its page is written: an ID is never reused.
+
+| ID | Name | Status | Retired | Replaced by |
+|---|---|---|---|---|
 
 ## Code
 

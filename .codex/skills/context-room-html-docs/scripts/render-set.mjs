@@ -24,9 +24,9 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 
 
 // a <code> wrapped onto a new line at index i (the first character of the new line) is cut mid-word
-// when the characters on both sides are letters, digits or _ (a break at a space, / . # : - is fine)
+// when a letter or digit comes before and a letter, digit or _ after (a break after a space, / _ . # : - is fine)
 export function codeCuts(text, breaks) {
-  return breaks.filter((i) => i > 0 && i < text.length && /[\p{L}\p{N}_]/u.test(text[i - 1]) && /[\p{L}\p{N}_]/u.test(text[i])).map((i) => text.slice(Math.max(0, i - 12), i) + "|" + text.slice(i, i + 12));
+  return breaks.filter((i) => i > 0 && i < text.length && /[\p{L}\p{N}]/u.test(text[i - 1]) && /[\p{L}\p{N}_]/u.test(text[i])).map((i) => text.slice(Math.max(0, i - 12), i) + "|" + text.slice(i, i + 12));
 }
 // rows of the path bar: its visible steps grouped by top (4 px apart or more = a new row)
 export function pathRowsOf(tops) {
@@ -169,22 +169,25 @@ try {
           const closed = [...document.querySelectorAll("details:not([open])")];
           for (const d of closed) d.open = true;
           const lab = (e) => (e.className && typeof e.className === "string" ? "." + e.className.split(" ")[0] : e.tagName.toLowerCase()) + ":" + e.textContent.trim().replace(/\s+/g, " ").slice(0, 28);
-          // a block spills when its right edge passes the page column (or the window); blocks inside a scroller scroll by design
+          // a block spills when its right edge passes the page column (or the window), or the frame it sits in; blocks inside a scroller scroll by design
           const main = document.querySelector("main"), lim = Math.min(w, main ? main.getBoundingClientRect().right : w) + 1;
           const scrolls = (e) => { for (let p = e.parentElement; p && p !== main; p = p.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowX)) return true; return false; };
-          const wide = [...document.querySelectorAll("main *")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right > lim && !e.closest("pre,.cr-diagram-scroll,.cr-table-wrap") && !scrolls(e); }).slice(0, 5).map(lab);
+          const wide = [...document.querySelectorAll("main *")].filter((e) => { const b = e.getBoundingClientRect(); if (!(b.width > 0) || e.closest("pre,.cr-diagram-scroll,.cr-table-wrap") || scrolls(e)) return false; if (b.right > lim) return true;
+            const st = getComputedStyle(e); if (/absolute|fixed/.test(st.position) || st.display === "contents") return false;
+            const f = e.parentElement && e.parentElement.closest("td,th,li,.set-rule,.set-node,.set-band,.set-val,.set-link,.set-note,.set-change,details,section,main"); return !!f && f !== e && b.right > f.getBoundingClientRect().right + 1; }).slice(0, 5).map(lab);
           const pathTops = [...document.querySelectorAll(".set-path li")].filter((li) => li.getClientRects().length).map((li) => li.getBoundingClientRect().top);
           // cut text: a labelled block that overflows, or any block in main that hides what spills (overflow hidden/clip, ellipsis, line clamp); pre and diagram scrollers scroll by design
           const named = new Set(document.querySelectorAll(".set-node,.set-val,.set-state,.set-band,.set-link,.set-if,.set-key,.set-rule>[data-key],.set-change li,.set-legend"));
           const hides = (e) => { const s = getComputedStyle(e); return /hidden|clip/.test(s.overflowX + s.overflowY) || s.textOverflow === "ellipsis" || (s.webkitLineClamp && s.webkitLineClamp !== "none"); };
           const clipped = [...document.querySelectorAll("main *, .set-path *")].filter((e) => (named.has(e) || hides(e)) && !e.closest("pre,.cr-diagram-scroll,[hidden],details:not([open]) > :not(summary)") && e.clientWidth > 1 && e.textContent.trim() && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1)).slice(0, 5).map(lab);
-          // each wrapped <code>: the index of the first character of every new line (a character's top moves down);
-          // a code the CSS lets break anywhere (overflow-wrap:anywhere) breaks on purpose: not a cut
-          const codes = [...document.querySelectorAll("main code")].filter((c) => c.getClientRects().length > 1 && getComputedStyle(c).overflowWrap !== "anywhere").slice(0, 60).map((c) => {
+          // each wrapped code, path tab name, heading, strong or summary: the index of the first character of every new line
+          // (a character's top moves down, inside one text node); a break between two letters is a word cut
+          const codes = [...document.querySelectorAll("main code, .set-path li>*>span, main :is(h1,h2,h3,strong,summary)")].filter((c) => c.getClientRects().length > 1 || c.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(c).lineHeight || 0)).slice(0, 200).map((c) => {
             const text = c.textContent, breaks = [], r = document.createRange();
             let top = null, i = 0;
             const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
             for (let n = walk.nextNode(); n; n = walk.nextNode()) for (let k = 0; k < n.data.length; k++, i++) {
+              if (k === 0) top = null;
               r.setStart(n, k); r.setEnd(n, k + 1);
               const b = r.getBoundingClientRect();
               if (!b.height || /\s/.test(n.data[k])) continue;
@@ -202,7 +205,7 @@ try {
         info.pathRows = pathRowsOf(info.pathTops);
         delete info.pathTops;
         report[name][tag] = info;
-        if (info.overflowX || (tag === "480" && info.pathRows > 2)) failed++;
+        if (info.overflowX || info.cuts.length || (tag === "480" && info.pathRows > 2)) failed++;
       } catch (e) { report[name][tag] = { error: String(e.message || e).split("\n")[0].slice(0, 300) }; failed++; }
     }
     await ctx.close();

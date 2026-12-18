@@ -28,7 +28,7 @@ Column names stay English. Empty cell: `—`. A row whose file does not exist ye
 - `## Code` (optional): `- <area code or name>: repo:path, repo:path`. `<!-- nav code -->` on home writes "Where the code is" from it; the home map keeps meaning, no paths.
 - `## Not covered` (optional): bullets.
 
-Each page with IDs has one `change` question. The checker enforces the tables, targets, registry, terms and frame: `check-set.mjs --rules` lists each code and its fix.
+The checker enforces the tables, targets, registry, terms and frame: `check-set.mjs --rules` lists each code and its fix.
 
 ## Page types
 
@@ -83,7 +83,11 @@ A template shows every block its type may hold. **A block with nothing true to s
 
 ## Every page ends with its sources
 
-Glossary, Find and review excepted, `footer.set-foot` holds `h2#sources-of-truth`: one line per owner, its name as a link, then what it owns. A source outside Context Room is named in plain text. Then one line, exactly `Checked 2026-12-16 at 74f21e4.` (French: `Vérifié le 2026-12-16 à 74f21e4.`): the date and the short sha of the subject's commit, never the enclosing repository's. A copy without `.git`: pass `--commit <sha>`. `--stale recorded` reads it. Then the pager markers.
+Glossary, Find and review excepted, `footer.set-foot` holds `h2#sources-of-truth`: one line per owner, its name as a link, then what it owns. A source outside Context Room is named in plain text. Then one line, exactly `Checked 2026-12-16 at 74f21e4.` (French: `Vérifié le 2026-12-16 à 74f21e4.`): the date and the short sha of the subject's commit, never the enclosing repository's. `--stale recorded` reads it. Then the pager markers.
+
+## A subject with code only
+
+No owner document (an output folder, a copy, no Context Room project): the code owns the rules. `depends_on: []`; each ID is born on its page, its Source a code address; write in the given folder, never `changes submit`; a copy without `.git` passes `--commit <sha>`; `fact-audit.md` sits next to `set/`, never inside.
 
 ## What lives in a page, what stays with the owner
 

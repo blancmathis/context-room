@@ -1,7 +1,5 @@
-/* set.css v3.2: visual language of one page set (references/visuals.md). Hue = who acts (data-role: you, agent, system; person = you).
-   Mark and fill = state (data-state: ok, waiting, stopped); red means stopped. Each code has a shape too, for grey screens.
-   Tints mix inside @supports; the plain values before it apply without color-mix(). No "has" selector.
-   Two widths: text (--tw) and visuals (full width). */
+/* set.css v3.7 (references/visuals.md). Hue = who acts (data-role: you, agent, system); mark and fill = state (data-state: ok, waiting, stopped; red = stopped), each with a shape for grey screens.
+   Tints mix inside @supports, plain values first. No "has" selector. Widths: text (--tw), visuals full. */
 .cr-page{--set-you:#0072b2;--set-agent:#e69f00;--set-system:#64748b;--set-ok:#0a7d5a;--set-stop:#c62828;
   --set-soft:var(--cr-muted);--set-rule:var(--cr-line);--set-fill:var(--cr-surface);--set-okbg:var(--cr-bg);--set-stopink:var(--set-stop);
   --tw:38rem;font-size:16px;line-height:1.5;color:var(--cr-text)}
@@ -99,6 +97,7 @@
 .set-band{grid-row:2;grid-column:var(--col,1)/span var(--span,1);min-width:0;padding:.35em .7em;border:1.5px solid var(--set-rule);border-radius:6px;font-size:.85em;line-height:1.3}
 .set-band[data-new]{background:var(--set-ok)!important;color:#fff}
 .set-band b,.set-branches b{white-space:nowrap}
+:is(.set-band,.set-val)[data-new] code{background:none;color:inherit}
 
 /* steps: a vertical rail links the numbered markers; marker and tag take the role of the actor */
 .set-steps{margin:0;padding:0;list-style:none}
@@ -194,7 +193,10 @@
 .set-guide{margin:0;color:var(--set-soft)}
 .set-path>ol{display:flex;gap:4px;margin:0;padding:0;list-style:none}
 .set-path li{flex:1 1 auto;min-width:0}
-.set-path li>*>span{min-width:0;overflow-wrap:anywhere}
+.set-path li>*>span{min-width:0;overflow-wrap:normal}
+/* set-path-short: names do not fit; others show a number */
+.set-path-short li{flex:0 1 auto}
+.set-path-short li>a>span{display:none}
 .set-path li>*{display:flex;align-items:center;gap:.5em;height:100%;min-height:44px;padding:.3em .5em;border-top:5px solid var(--set-rule);color:var(--set-soft);font-weight:500;line-height:1.2;text-decoration:none}
 .set-path li>[aria-current]{border-top-color:var(--cr-text);background:var(--set-fill);color:var(--cr-text);font-weight:750}
 .set-path li b{flex:none;width:1.6em;height:1.6em;display:grid;place-items:center;border:1.5px solid currentColor;border-radius:99px;font-size:.9em}
@@ -219,13 +221,14 @@
 .set-rel>li{padding:.2em .7em;border:1.5px solid var(--set-rule);border-radius:99px;font-size:.88em}
 .set-rel b{margin-right:.35em;color:var(--set-soft);font-size:.78em;letter-spacing:.05em;text-transform:uppercase}
 
-/* Change this: a keyed card. A request to an agent (here or p.set-ask) sits in a quiet box; one click selects it */
+/* Change this: a keyed card; a request to an agent sits in a quiet box */
 .cr-page .set-change{padding-top:.9em;border-top:2px solid var(--cr-text)}
 .cr-page .set-change ul{display:block;margin:0;padding:0;list-style:none;border:1.5px solid var(--set-rule);border-radius:8px}
 .cr-page .set-change li{display:block;padding:.45em .8em;border:0;border-top:1px solid var(--set-rule);font-size:.92em}
 .cr-page .set-change li:first-child{border-top:0}
 .cr-page .set-change li>.set-key{margin:0 0 .15em}
 .cr-page summary>h2{display:inline}
+.cr-page summary>h2~span{margin-left:.5em;color:var(--set-soft);font-weight:500}
 :is(.set-change [data-key=ask],.set-ask)>code{display:block;padding:.4em .6em;border:1.5px dashed var(--set-soft);background:none;user-select:all}
 
 /* Coverage (Project review), Find filters and Find rows */

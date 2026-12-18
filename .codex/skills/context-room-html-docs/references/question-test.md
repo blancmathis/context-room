@@ -8,10 +8,8 @@ It gets only the user's request, the repository path and this prompt; never the 
 
 ```text
 Read the repository at <path>. The user asked: "<request>".
-Write questions.md with 10 questions a newcomer will ask:
-- 6 "how does it work" questions, covering: before the first step; an empty, double or cut input; two rules at once, which one wins; a failure in the middle, what stays and what is cleaned up; what the person sees, and what decides nothing.
-- 2 "where" or "why" questions.
-- 2 change tasks: "I want to change X: where, which guards exist already, what to undo on failure, which test".
+Write questions.md with 10 questions a newcomer will ask. Each gives a concrete case with its real input values and asks for the exact result: a value, a state, a message, a file, or who acts. Never "what happens with X?".
+Cover: before the first step; an empty, double or cut input; two rules at once, which wins; a failure halfway, what stays and what is cleaned; what the person sees; a limit and its exact bound; 2 "where" or "why"; 2 changes: "I want X: where, which guards exist, what to undo on failure, which test".
 Under each question, a key: 2 to 4 points, each with its proof as path:line.
 ```
 
@@ -25,18 +23,24 @@ It gets only the folder of pages: no `outline.md`, no keys.
 Answer each question from these pages only. For each: the answer, the page#anchor where you found it, and sure / not sure / not found.
 ```
 
-Score each answer against its key: right 1, partial 0.5, wrong or not found 0. Fix each gap in a page, never by rewriting the question. Change a key only when the code contradicts it, and write "key fixed: <proof>". Run the reader once more on the gaps.
+Score each answer against its key, on the scale of a blind test:
+- right (1): every key point, nothing wrong;
+- partial (0.5): one key point or more, nothing wrong on a key point; a wrong detail outside the keys caps it at partial;
+- wrong (0): a key point is wrong;
+- not covered (0): no key point. "Not found" or a guess is never right; a vague word is no key point.
+
+Fix each gap in a page, never in the question. Change a key only when the code contradicts it: "key fixed: <proof>". Then run the reader again on all 10 questions. The score is that last full pass after the last page change; a fix no reader reread keeps its old verdict. It is an upper bound (you chose the fixes): the report says so.
 
 ## 3. selftest.md
 
-In the set folder: one row per question, then the score line. Fixed is the `page.view.html#id` you changed, or `—`.
+In the set folder: one row per question, then the score line. Keys: key points found, x/y. Fixed: the `page.view.html#id` you changed, or `—`.
 
 ```text
-| # | Question | Key points | Answer anchor | Verdict | Fixed |
+| # | Question | Keys | Answer anchor | Verdict | Fixed |
 |---|---|---|---|---|---|
-| 1 | What happens before the first step? | 2/3 | mechanism.view.html#trigger | partial | mechanism.view.html#trigger |
+| 1 | A run stops at step 3: which files stay? | 2/3 | mechanism.view.html#on-failure | partial | mechanism.view.html#on-failure |
 
 Score: 9.5/10 (independent)
 ```
 
-No agent can be launched: write the questions from the request and the code before any page, and end with `Score: x/10 (not independent: <reason>)`. The checker errors on a missing file, fewer than 10 rows, no Score line or a Fixed anchor that does not exist; it warns on "not independent" or a score under 9.
+No agent can be launched: write the questions from the request and the code before any page, and end with `Score: x/10 (not independent: <reason>)`. The checker errors when the file, 10 rows or the Score line is missing, on an unknown verdict, a right without every key, a Score that is not the sum of the verdicts, or an Answer anchor or Fixed anchor that does not exist; it warns on "not independent" or a score under 9.

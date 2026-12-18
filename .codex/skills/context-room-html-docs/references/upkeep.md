@@ -1,6 +1,6 @@
 # Upkeep: gates in detail, tests, readers, delivery
 
-Read on demand: G6 in detail, page and set tests, a deeper agent reader test, anti-patterns, upkeep after delivery. G9 is in SKILL.md; the question test (G5) in [question-test.md](question-test.md). What to check while you write is in [quality.md](quality.md).
+Read on demand: G6 in detail, page and set tests, a deeper agent reader test, anti-patterns, upkeep after delivery. G9 is in SKILL.md; the question test (G5) in [question-test.md](question-test.md). What to check while you write is in [writing.md](writing.md).
 
 ## Gates
 

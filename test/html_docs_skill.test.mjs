@@ -403,7 +403,7 @@ function v3page(row, L) {
 }
 // a valid v3 set; change(file, html) edits a page, rows / outlineExtra edit outline.md
 // a valid selftest.md (references/question-test.md): 10 rows, a Score line
-const SELFTEST = ["# Self-test", "", "| # | Question | Key points | Answer anchor | Verdict | Fixed |", "|---|---|---|---|---|---|",
+const SELFTEST = ["# Self-test", "", "| # | Question | Keys | Answer anchor | Verdict | Fixed |", "|---|---|---|---|---|---|",
   ...Array.from({ length: 10 }, (_, i) => "| " + (i + 1) + " | Q" + (i + 1) + "? | 2/2 | bil-refunds.view.html#bil-r03 | right | — |"), "", "Score: 10/10 (independent)", ""].join("\n");
 function mkV3({ lang = "en", rows, change = (f, s) => s, outlineExtra = "", nav = true, questions, selftest = SELFTEST } = {}) {
   const L = lang === "fr" ? FR : EN, R = rows || ROWS[lang];
@@ -844,7 +844,8 @@ test("v3.1 D2: If, Then, Otherwise have 15 words at most, Why 12 (French x1.2)",
   assert.doesNotMatch(mk({ if: words(15), then: words(15), otherwise: words(15), why: words(12) }).stdout, /rule-cell/);
   const r = mk({ if: words(16), why: words(13) });
   assert.match(r.stdout, /ERROR   bil-refunds\.view\.html: rule-cell: BIL-R03 If has 16 words \(limit 15\)/);
-  assert.match(r.stdout, /ERROR   bil-refunds\.view\.html: rule-cell: BIL-R03 Why has 13 words \(limit 12\)/);
+  assert.match(r.stdout, /warning bil-refunds\.view\.html: rule-why: BIL-R03 Why has 13 words \(limit 12\)/, "v3.7 D5: the Why cap only warns");
+  assert.doesNotMatch(r.stdout, /rule-cell: BIL-R03 Why/);
   assert.doesNotMatch(mk({ then: words(18), why: words(14) }, "fr").stdout, /rule-cell/);
   assert.match(mk({ then: words(19) }, "fr").stdout, /rule-cell: BIL-R03 Alors has 19 words \(limit 18\)/);
 });
@@ -1079,10 +1080,9 @@ test("v3.3: change-code on a concept whose rule card cites code", () => {
   assert.doesNotMatch(fresh(mkV3()).stdout, /change-code/);
 });
 
-test("v3.3: change-question: a notion page that owns IDs is the target of one change question", () => {
-  assert.doesNotMatch(fresh(mkV3()).stdout, /change-question/);
+test("v3.7 D4c: change-question is gone: a page with IDs needs no change question", () => {
   const q = QUESTIONS.filter((l) => !l.startsWith("| How do I move"));
-  assert.match(fresh(mkV3({ questions: q })).stdout, /warning bil-refunds\.view\.html: change-question: no question of kind change targets this pa/);
+  assert.doesNotMatch(fresh(mkV3({ questions: q })).stdout, /change-question/);
 });
 
 test("v3.4: map-code: the home map holds meaning; outline.md ## Code fills <!-- nav code -->", () => {
@@ -1090,7 +1090,7 @@ test("v3.4: map-code: the home map holds meaning; outline.md ## Code fills <!-- 
   assert.match(fresh(mkV3({ change: map(" <code>billy:src/billing/refund.ts</code>") })).stdout, /warning index\.view\.html: map-code: 1 node\(s\) of the home map hold a code path or a not-written line \(Hooks\)/);
   const dir = mkV3({ outlineExtra: "\n## Code\n\n- BIL: billy:src/billing/refund.ts\n", change: map(" catch events") });
   assert.doesNotMatch(fresh(dir).stdout, /map-code/);
-  assert.match(read(dir, "index.view.html"), /<details class="set-code"><summary>Where the code is<\/summary>\n<ul class="set-areas">\n<li><b>BIL<\/b> \w+ <code>billy:src\/billing\/refund\.ts<\/code><\/li>/);
+  assert.match(read(dir, "index.view.html"), /<details class="set-code"><summary>Where the code is<\/summary>\n<ul class="set-areas">\n<li><b>BIL<\/b> \w+ <code>billy:src\/<wbr>billing\/<wbr>refund.<wbr>ts<\/code><\/li>/, "v3.7 D6: a long code path gets <wbr>");
 });
 
 test("v3.3: hub-first-visual: a hub opens with a structure map, not a flow", () => {
@@ -1131,7 +1131,7 @@ test("v3.3: term candidates: CamelCase words, code words and unlinked rule names
   const r = run(mkV3({ change: add }));
   assert.match(r.stdout, /^warning set: term-candidates: \d+ word\(s\) on 2 pages or more, not in ## Terms: .*ReleaseGate \(2\)/m);
   const code = (f, s) => f === INV || f === "bil-hub.view.html" ? s.replace(/<p>(An invoice\.|Bills\.)<\/p>/, "<p>$1 Each <code>worktree</code> keeps a copy.</p>") : s;
-  assert.match(run(mkV3({ change: code })).stdout, /term-candidates: .*worktree \(2\)/);
+  assert.doesNotMatch(run(mkV3({ change: code })).stdout, /worktree/, "v3.7 D4e: a word in <code> is code, not a term");
   assert.match(r.stdout, /term-candidates: .*Refund window/);
   const j = JSON.parse(run(mkV3({ change: add }), "--json").stdout);
   assert.ok(j.termCandidates.includes("ReleaseGate"), JSON.stringify(j.termCandidates));
@@ -1201,6 +1201,8 @@ test("v3.3: render-set exports codeCuts: a break between two word characters is 
   const { codeCuts } = await import("file://" + join(skill, "scripts", "render-set.mjs"));
   assert.deepEqual(codeCuts("slipway:src/approve.ts", [8, 12]), [], "after : and after / are clean breaks");
   assert.deepEqual(codeCuts("slipway:src/approve.ts", [14]), ["ipway:src/ap|prove.ts"]);
+  assert.deepEqual(codeCuts("src/review_screen.mjs", [11]), [], "v3.7 D6: after _ is a clean break");
+  assert.equal(codeCuts("src/review_screen.mjs", [10]).length, 1, "before _ is a cut");
 });
 
 // ---- v3.4
@@ -1241,7 +1243,7 @@ test("v3.4: --repo checks the Decision point symbol, the Also touches files and 
   writeFileSync(join(repo, "src", "billing", "refund.ts"), "// BIL-R03\nexport function canRefund() {}\n");
   writeFileSync(join(repo, "src", "billing", "invoice.ts"), "// BIL-R04\nexport function makeInvoice() {}\n");
   const touch = onPage(REF, (s) => s.replace(/(<li data-key="touches"><span class="set-key">[^<]*<\/span>) none/, "$1 <code>billy:src/billing/invoice.ts</code>"));
-  assert.match(run(mkV3({ change: touch }), "--repo", repo).stdout, /ERROR   bil-refunds\.view\.html: touches-uses: src\/billing\/invoice\.ts \(Also touches\) does not contain canRefund/);
+  assert.match(run(mkV3({ change: touch }), "--repo", repo).stdout, /warning bil-refunds\.view\.html: touches-uses: src\/billing\/invoice\.ts \(Also touches\) does not contain canRefund/);
   writeFileSync(join(repo, "src", "billing", "invoice.ts"), "// BIL-R04\nimport { canRefund } from './refund';\nexport function makeInvoice() {}\n");
   assert.doesNotMatch(run(mkV3({ change: touch }), "--repo", repo).stdout, /touches-uses/);
   writeFileSync(join(repo, "src", "billing", "refund.ts"), "// BIL-R03\nexport function refundable() {}\n");
@@ -1294,18 +1296,41 @@ test("v3.6 D1: selftest: selftest.md is missing, short, has no Score line or fix
   const short = SELFTEST.split("\n").filter((l) => !/^\| 10 \|/.test(l)).join("\n");
   assert.match(run(mkV3({ selftest: short })).stdout, /ERROR   set: selftest: selftest\.md has 9 question row\(s\) \(10 at least\)/);
   assert.match(run(mkV3({ selftest: SELFTEST.replace("Score: 10/10 (independent)", "All good.") })).stdout, /ERROR   set: selftest: selftest\.md has no line "Score: x\/10 \(independent\)"/);
-  const badFix = SELFTEST.replace("| 3 | Q3? | 2/2 | bil-refunds.view.html#bil-r03 | right | — |", "| 3 | Q3? | 1/2 | bil-refunds.view.html#bil-r03 | partial | bil-refunds.view.html#no-such |");
+  const badFix = SELFTEST.replace("| 3 | Q3? | 2/2 | bil-refunds.view.html#bil-r03 | right | — |", "| 3 | Q3? | 1/2 | bil-refunds.view.html#bil-r03 | partial | bil-refunds.view.html#no-such |").replace("10/10", "9.5/10");
   assert.match(run(mkV3({ selftest: badFix })).stdout, /ERROR   set: selftest: selftest\.md fixes bil-refunds\.view\.html#no-such, which does not exist/);
   const goodFix = badFix.replace("#no-such", "#bil-r03");
   assert.doesNotMatch(run(mkV3({ selftest: goodFix })).stdout, /selftest/);
+});
+
+// n rows partial (1/2 keys), the Score their sum
+const partials = (n) => SELFTEST.split("\n").map((l) => { const m = l.match(/^\| (\d+) \|/); return m && +m[1] <= n ? l.replace("| 2/2 |", "| 1/2 |").replace("| right |", "| partial |") : l; }).join("\n").replace("10/10", (10 - n / 2) + "/10");
+
+test("v3.7 D2/D4ab: selftest: the Score is the sum of the verdicts, right needs every key, each answer anchor exists", () => {
+  const out = (s) => run(mkV3({ selftest: s })).stdout;
+  assert.doesNotMatch(out(partials(2)), /selftest/);
+  assert.match(out(SELFTEST.replace("10/10", "9.5/10")), /ERROR   set: selftest: Score 9\.5\/10 is not the sum of the verdicts \(10\/10\)/);
+  assert.match(out(SELFTEST.replace("| 4 | Q4? | 2/2 |", "| 4 | Q4? | 1/2 |")), /ERROR   set: selftest: question 4 is right with 1\/2 keys: right needs every key point/);
+  assert.match(out(SELFTEST.replace("| 5 | Q5? | 2/2 | bil-refunds.view.html#bil-r03 | right |", "| 5 | Q5? | 0/2 | not found | right (Not covered) |")), /ERROR   set: selftest: verdict "right \(Not covered\)" of question 5 is not right, partial, wrong or not covered/);
+  assert.doesNotMatch(out(SELFTEST.replace("| 5 | Q5? | 2/2 | bil-refunds.view.html#bil-r03 | right |", "| 5 | Q5? | 0/2 | — | not covered |").replace("10/10", "9/10")), /selftest/);
+  assert.match(out(SELFTEST.replace("| 6 | Q6? | 2/2 | bil-refunds.view.html#bil-r03 |", "| 6 | Q6? | 2/2 | bil-refunds.view.html#gone |")), /ERROR   set: selftest: selftest\.md answers at bil-refunds\.view\.html#gone, which does not exist/);
+});
+
+test("v3.7 D6: --write-nav puts <wbr> after / _ . - in a long code path, never in nav regions or <pre>", () => {
+  const dir = mkV3({ change: onPage(REF, (s) => s.replace("</main>", "<p>Run <code>billy:src/billing/refund_window.ts</code> once.</p><pre><code>billy:src/billing/refund_window.ts</code></pre></main>")) });
+  run(dir, "--write-nav");
+  const s = readFileSync(join(dir, REF), "utf8");
+  assert.match(s, /<p>Run <code>billy:src\/<wbr>billing\/<wbr>refund_<wbr>window.<wbr>ts<\/code>/);
+  assert.match(s, /<pre><code>billy:src\/billing\/refund_window\.ts<\/code><\/pre>/);
+  run(dir, "--write-nav");
+  assert.equal(readFileSync(join(dir, REF), "utf8"), s, "a second --write-nav changes nothing");
 });
 
 test("v3.6 D1: selftest-score: a test that was not independent or scored under 9 is a warning", () => {
   const notInd = run(mkV3({ selftest: SELFTEST.replace("(independent)", "(not independent: no agent free)") }));
   assert.equal(notInd.status, 0, notInd.stdout);
   assert.match(notInd.stdout, /warning set: selftest-score: the question test was not independent \(not independent: no agent free\)/);
-  assert.match(run(mkV3({ selftest: SELFTEST.replace("10/10", "8.5/10") })).stdout, /warning set: selftest-score: the question test scored 8\.5\/10 \(9 at least\)/);
-  assert.doesNotMatch(run(mkV3({ selftest: SELFTEST.replace("10/10", "9/10") })).stdout, /selftest-score/);
+  assert.match(run(mkV3({ selftest: partials(3) })).stdout, /warning set: selftest-score: the question test scored 8\.5\/10 \(9 at least\)/);
+  assert.doesNotMatch(run(mkV3({ selftest: partials(2) })).stdout, /selftest/);
 });
 
 test("v3.6 D7: tour-missing: a set with a mechanism page and no tour page is an error", () => {
@@ -1356,7 +1381,8 @@ test("v3.6 D9: --rules also prints the labels in both languages, the colours and
   assert.match(r.stdout, /^Colours \(set\.css\)/m);
   assert.match(r.stdout, /^What the reader renders/m);
   assert.match(r.stdout, /pathRows \(rows of the path bar; 2 at most at 480\)/);
-  for (const c of ["selftest", "selftest-score", "tour-missing", "home-code", "details-open", "render-path"]) assert.match(r.stdout, new RegExp("^" + c + "\\s+(error|warning)\\s", "m"), c);
+  assert.doesNotMatch(r.stdout, /^change-question/m);
+  for (const c of ["selftest", "selftest-score", "tour-missing", "home-code", "details-open", "render-path", "rule-why", "render-word", "summary-words"]) assert.match(r.stdout, new RegExp("^" + c + "\\s+(error|warning)\\s", "m"), c);
 });
 
 test("v3.6 D5/D9: render-set exports pathRowsOf and findChromium (newest revision, headless shell first)", async () => {

@@ -20,7 +20,7 @@ Every cap of the set, in one place. French gets the second number, or × 1.2. Th
 
 A budget counts the visible prose of the main content, rule cards included, but not bullet lists, tables, code, anchored answers, Change this, Sources, generated navigation or the hidden answers of Check yourself; never remove a case to fit it.
 
-Above a ceiling: split the page by meaning, or move a fact to the page that owns it. More than 3 end states: a state table, one row per state. Under a floor: check that the case and the Rule are there; never pad. A page under about 150 words with no visual merges into its parent or the glossary.
+Above a ceiling: split the page by meaning (a mechanism by sub-question), or move a fact to the page that owns it. Why and If you change it over their cap only warn: split the rule, never drop a fact. More than 3 end states: a state table, one row per state. Under a floor: check that the case and the Rule are there; never pad. A page under about 150 words with no visual merges into its parent or the glossary.
 
 ## Two layers per notion
 
@@ -97,6 +97,8 @@ Write what the code does now, in a visible block: `<ul class="set-status"><li><b
 
 - When the human must act, give the gesture: "On (screen), press "(label)" (key X)." A command goes in `<code>`, complete, once.
 - A number has a unit and a scale: "3 400 tokens, about 2 % of the window". Never "fast", "many", "often" when a number exists.
+- Each limit, default or rule gives its exact value: a bound its side and unit ("< 6 s", "≤ 120"), a default its value, a message word for word.
+- Two operations follow or compete: say which comes first. A failure halfway: say what is shown, kept and cleaned. Put these in the steps or the rule card, not in a long list.
 - Real names and values of the running case. One Allowed and one Rejected case, with the exact result. A wrong way starts with "Wrong:".
 - Never mix what works today and what is planned in one paragraph or one visual.
 
@@ -105,6 +107,13 @@ Write what the code does now, in a visible block: `<ul class="set-status"><li><b
 - Do not write in a paragraph what a visual shows. The actor tag replaces the subject: `<span class="set-who">Agent</span> pushes`.
 - One Rule note after a visual replaces a paragraph of conclusion.
 - Tags, numbers and chips count as words. A fork branch is "If …", one chip, one sentence; a step heading is number, actor tag, verb of the track node; a table header is one or two words, with the unit; a link card title is the reader's question.
+
+## What the checker does not see
+
+It reads markup, not sense. Check these while you write; the question test finds the rest.
+- **Split answer**: one question answered in two places. Give it one place; the others link there.
+- **Incomplete cases**: a list of refusals, ends or limits misses a case. Walk the code, one case per line.
+- **Missing exact name**: a paraphrase where the reader needs the command, field or file. Write the name.
 
 ## Language
 

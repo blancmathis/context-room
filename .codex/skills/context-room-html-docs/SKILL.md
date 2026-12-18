@@ -13,11 +13,11 @@ Markdown stays the default for exact facts, lists, contracts and procedures. Mak
 
 | Path | When | Start from | Read before you write |
 |---|---|---|---|
-| Small set | One topic, about 15 pages at most, no areas | `templates/small/` | SKILL.md, [small-set.md](references/small-set.md), [writing.md](references/writing.md), [visuals.md](references/visuals.md), [quality.md](references/quality.md), [question-test.md](references/question-test.md), then the templates you copy |
+| Small set | One topic, about 15 pages at most, no areas | `templates/small/` | SKILL.md, [small-set.md](references/small-set.md), [writing.md](references/writing.md), [visuals.md](references/visuals.md), [question-test.md](references/question-test.md), then the templates you copy |
 | Whole project | 2 areas or more, or more than about 15 pages | `templates/` (one area, REL) | The Small set files, then [set-architecture.md](references/set-architecture.md) and [navigation.md](references/navigation.md) |
 | One page | One notion or one mechanism | The project's set: add one row to its `outline.md`. No set: a lone page next to its owner, with no `outline.md`, no frame and no pager; delete the `<!-- nav … -->` markers. The checker checks sets only. | The Small set files |
 
-Read on demand, never by default: [method.md](references/method.md) (a notion is hard to explain, or a reader missed it), [diagram.md](references/diagram.md) (a `cr-diagram`, a guide pattern or a simulation), [upkeep.md](references/upkeep.md) (page and set tests, anti-patterns, upkeep after delivery, the question loop), [trials.md](references/trials.md) (G8, the human round), [medium.md](references/medium.md) (the reader's limits), [evidence.md](references/evidence.md) (why these rules).
+On demand only: [method.md](references/method.md) (a hard notion), [diagram.md](references/diagram.md) (diagrams, patterns), [upkeep.md](references/upkeep.md) (tests, upkeep), [trials.md](references/trials.md) (G8), [medium.md](references/medium.md) (reader limits), [evidence.md](references/evidence.md) (why).
 
 ## Workflow
 
@@ -26,10 +26,10 @@ By default you run to the end without a human. You stop at stage 0 (the outline 
 1. **Readers and questions.** Write who reads, what they know, and their language. Then launch the question author of [question-test.md](references/question-test.md): a fresh agent that gets only the request and the repository. Its 10 questions go to `## Questions` of `outline.md`, each with a target; their keys stay out of the set. No agent can be launched: write the questions from the request and the code before the outline, and mark the test "not independent". For a project, also choose the areas (5 to 9, codes like `BIL`), the project case and 3 to 5 threshold notions. Deduce what you can; write each choice in the report.
 2. **Truth: follow each call to its end.** Read the accepted owners (`context-room docs search`, `docs read`), then the code and tests. For each mechanism, follow each call to its end, helpers and libraries included. For each step, note what it returns on success and on failure, what it writes (files, index, state) and what does not happen. You may run the subject in a throwaway copy only (a temporary folder or a Git worktree), never in the live copy, and never a human gesture on real data (step 8). Write each run in `fact-audit.md`: `Run: <command> → <seen>`. A fact neither followed to its end nor run stays "Not verified". Never guess. When the owner contradicts the code, the page says what the code does now, in a "Doc says / Code does" block ([writing.md](references/writing.md)); never edit the owner silently.
 3. **Outline.** Write `outline.md` ([small-set.md](references/small-set.md); areas: [set-architecture.md](references/set-architecture.md)). Then go on.
-4. **Proposal.** Start `context-room changes begin --scope local|shared` and edit only its `editRoot`. You got an output folder instead: no proposal, write the files there. An exact fact with no owner: write its Markdown owner first, or declare the page its owner. A read-only subject: keep the IDs on the pages, each with its Source.
+4. **Proposal.** Start `context-room changes begin --scope local|shared` and edit only its `editRoot`. An exact fact with no owner: write its Markdown owner first, or declare the page its owner. Code only, or an output folder: [small-set.md](references/small-set.md).
 5. **Write.** Copy the start folder: `set.css` and one template per page. Write the Start path first, then one area at a time. Read each template in full; delete a block that has nothing true to say. Take set blocks from the templates and guide patterns from `context-room docs visual-guide --pattern <id>`; never from memory. Keep the `<!-- nav … -->` markers in pairs and write nothing between them.
 6. **Generate and check.** Run `check-set.mjs <set> --write-nav`, then `check-set.mjs <set>`. Fix every error; read every warning. Render and look at the images. Then G9.
-7. **Question test.** A fresh reader gets only the pages and answers the 10 questions. Score the answers against the keys, fix each gap in a page (never in the question), run the reader once more on the gaps, and write `selftest.md` ([question-test.md](references/question-test.md)). G8, the human round ([trials.md](references/trials.md)), runs once per new set and once per new area; it does not block, and the delivery says whether it ran.
+7. **Question test.** A fresh reader gets only the pages and answers the 10 questions. Score the answers against the keys, fix each gap in a page (never in the question), run the reader again on all 10, and write `selftest.md` ([question-test.md](references/question-test.md)). G8, the human round ([trials.md](references/trials.md)), runs once per new set and once per new area; it does not block, and the delivery says whether it ran.
 8. **Submit.** Run `context-room changes submit`. Report your choices, the "Doc says / Code does" cases, the facts marked "Not verified", the files whose only change is generated, the changed exact rows (old → new), the render result, the gates not run and the 10 riskiest rows of G9. Never accept, reject, verify or trust for the human, and never say the pages are accepted.
 
 | Gate | Pass when |
@@ -38,7 +38,7 @@ By default you run to the end without a human. You stop at stage 0 (the outline 
 | G2 Static | Every `<details>` closed by default, Change this included; no script, no hover: each page answers |
 | G3 One truth | Each exact row has `canonical_for` or a Source; other mentions name the ID |
 | G4 Facts | Each fact followed in the code or run in a copy; else "Not verified" |
-| G5 Question test | `selftest.md`: 10 rows, Score 9/10 or more, independent; else the report says why |
+| G5 Question test | `selftest.md`: 10 rows, Score 9/10 or more on the last full pass, independent; else the report says why |
 | G6 Render | Images made and looked at; no overflow, `cut` or path-bar error; In short on the first 480-px screen |
 | G7 Navigation | Checker clean on paths, hubs, Find, IDs; 2 clicks from home at most |
 | G8 Human round | [trials.md](references/trials.md); once per new set or area; not blocking |
@@ -46,7 +46,7 @@ By default you run to the end without a human. You stop at stage 0 (the outline 
 
 G1 to G7 and G9 pass before submit. Exit 2 of a tool means "not run": say so, never "passed".
 
-**G9 Fact audit.** Sample 5 registry IDs, 5 glossary entries and every value in a visual. A fresh agent with code access, who did not write the set, checks each against the code and adds to `fact-audit.md`: fact, source `file:line`, verdict (right, wrong, not verifiable). Alone: the same list after a pause, marked "solo". Never a verdict without reading the source. Fix wrong rows; an unverifiable row gets "Not verified". Pick the 10 riskiest rows (money, rights, deletion, no test) for the human to spot-check.
+**G9 Fact audit.** A fresh agent with code access who did not write the set (alone: you after a pause, "solo") reads the source of 5 registry IDs, 5 glossary entries and every value in a visual, and adds to `fact-audit.md`: fact, `file:line`, right / wrong / not verifiable; never a verdict unread. Fix wrong rows; unverifiable ones get "Not verified". The 10 riskiest (money, rights, deletion, no test) go to the human.
 
 ## Rules that hold on every page
 
@@ -87,5 +87,4 @@ node $S/scripts/render-set.mjs $SET --out /tmp/render                # 4 images 
 node $S/scripts/check-set.mjs $SET --render /tmp/render
 ```
 
-- `render-set.mjs` finds `playwright-core` in `PLAYWRIGHT_CORE` or upward, and its Chromium; when the pinned revision is missing, it takes the newest one on disk (`PLAYWRIGHT_BROWSERS_PATH`, then the usual caches). It installs nothing: exit 2 prints what is missing. It needs a Context Room runtime (`--runtime`, `CONTEXT_ROOM_RUNTIME` or the installed one). `--only <page>`, `--sample`.
-- `check-set.mjs --rules` lists every code with its fix, the labels that `--write-nav` writes in both languages, the colours and what the reader renders. Other options: `--cites <ID>`, `--stale <ref|recorded>`, `--against <ref>`, `--text <out>`, `--json`, `--allow-placeholders` (templates only). It imports Context Room's `sectionRecords` (`CONTEXT_ROOM_SRC`, a checkout above the script, or the installed runtime); else exit 2.
+`check-set.mjs --rules` lists every code with its fix, the labels of `--write-nav` and what the reader renders; `--help` lists the other options and what `render-set.mjs` needs.

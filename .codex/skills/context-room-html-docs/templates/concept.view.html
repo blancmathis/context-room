@@ -58,7 +58,7 @@ context_room:
       <p data-key="then"><span class="set-key">Then:</span> <span class="set-state" data-state="ok">✓</span> Slipway shows the preview under a grey banner, "Preview c-118, not public".</p>
       <p data-key="otherwise"><span class="set-key">Otherwise:</span> <span class="set-state" data-state="stopped">✕</span> Slipway answers "Not found".</p>
       <p data-key="why"><span class="set-key">Why:</span> A preview can hold a wrong price. You judge it first: <a href="decision.view.html#rel-d01">REL-D01</a>.</p>
-      <p data-key="source"><span class="set-key">Source:</span> <code>slipway:src/preview/access.ts</code> <code>#canOpen</code></p>
+      <p data-key="source"><span class="set-key">Source:</span> <code>slipway:src/<wbr>preview/<wbr>access.<wbr>ts</code> <code>#canOpen</code></p>
     </article>
   </section>
 
@@ -89,11 +89,11 @@ context_room:
   </section>
   <!-- Change this: a keyed card. Lives in: 2 addresses, then "+N". If you change it: 20 words. Example change: one sentence. Ask your agent: one request, 35 words. -->
   <section class="set-change">
-    <details><summary><h2 id="change-this">Change this</h2></summary>
+    <details><summary><h2 id="change-this">Change this</h2><span>where the rule lives and what else moves</span></summary>
     <ul class="cr-list">
-      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>concept.view.html#rel-r02</code>, <code>slipway:src/preview/access.ts</code> <code>#canOpen</code></li>
+      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>concept.<wbr>view.<wbr>html#rel-<wbr>r02</code>, <code>slipway:src/<wbr>preview/<wbr>access.<wbr>ts</code> <code>#canOpen</code></li>
       <li data-key="depends-on"><span class="set-key">Depends on:</span> <a href="decision.view.html#rel-d01">REL-D01</a></li>
-      <li data-key="if-change"><span class="set-key">If you change it:</span> A teammate sees a price before visitors do. Tests: <code>test/preview-access.test.ts</code></li>
+      <li data-key="if-change"><span class="set-key">If you change it:</span> A teammate sees a price before visitors do. Tests: <code>test/<wbr>preview-<wbr>access.<wbr>test.<wbr>ts</code></li>
       <li data-key="plain"><span class="set-key">Example change:</span> one teammate can open a preview too.</li>
       <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In concept.view.html#rel-r02 and slipway:src/preview/access.ts#canOpen, change REL-R02 from you to you and one teammate. Then update tour.view.html#3-slipway-builds-a-preview. Check: slipway test preview.</code></li>
       <!-- nav used-by -->

@@ -66,7 +66,7 @@ context_room:
       <p data-key="then"><span class="set-key">Then:</span> <span class="set-state" data-state="ok">✓</span> Slipway releases that build.</p>
       <p data-key="otherwise"><span class="set-key">Otherwise:</span> <span class="set-state" data-state="waiting">…</span> The build waits. A new push needs a new approval.</p>
       <p data-key="why"><span class="set-key">Why:</span> You approve what you saw, not what comes later.</p>
-      <p data-key="source"><span class="set-key">Source:</span> <code>docs/approval-rule.md#one-approval-one-build</code>, <code>slipway:src/gate/release.ts</code> <code>#swapLive</code></p>
+      <p data-key="source"><span class="set-key">Source:</span> <code>docs/<wbr>approval-<wbr>rule.<wbr>md#one-<wbr>approval-<wbr>one-<wbr>build</code>, <code>slipway:src/<wbr>gate/<wbr>release.<wbr>ts</code> <code>#swapLive</code></p>
     </article>
   </section>
 
@@ -95,7 +95,7 @@ context_room:
     <h2 id="check-yourself">Check yourself</h2>
     <details data-check="prediction"><summary>You approve c-118. Ten minutes later the agent pushes a typo fix. Do visitors get the fix?</summary><p>No. The fix is a new build with a new preview. It needs its own approval: REL-R01.</p></details>
     <details data-check="limit"><summary>Check 2 fails on c-118. What do you see in your review?</summary><p>Nothing to review. Slipway stopped the change and sent the report to the agent.</p></details>
-    <details data-check="steer"><summary>You want one approval to cover a hotfix too. What do you ask your agent to change?</summary><p>REL-R01, in <code>docs/approval-rule.md#one-approval-one-build</code> and <code>swapLive</code>. <a href="#change-this">Change this</a> holds the request.</p></details>
+    <details data-check="steer"><summary>You want one approval to cover a hotfix too. What do you ask your agent to change?</summary><p>REL-R01, in <code>docs/<wbr>approval-<wbr>rule.<wbr>md#one-<wbr>approval-<wbr>one-<wbr>build</code> and <code>swapLive</code>. <a href="#change-this">Change this</a> holds the request.</p></details>
   </section>
 
   <section class="set-remember">
@@ -103,11 +103,11 @@ context_room:
     <ul><li>One approval, one exact build.</li><li>A failed check stops the change before you.</li><li>Approve is the one button that changes what visitors see.</li></ul>
   </section>
   <section class="set-change">
-    <details><summary><h2 id="change-this">Change this</h2></summary>
+    <details><summary><h2 id="change-this">Change this</h2><span>where the approval rule lives, what to keep, which test</span></summary>
     <ul class="cr-list">
-      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>docs/approval-rule.md#one-approval-one-build</code>, <code>slipway:src/gate/release.ts</code> <code>#swapLive</code></li>
-      <li data-key="decides"><span class="set-key">Decision point:</span> <code>slipway:src/gate/release.ts#swapLive</code>, today it releases one approved build</li>
-      <li data-key="touches"><span class="set-key">Also touches:</span> <code>slipway:src/cli/rollback.ts</code>, <code>test/gate.test.ts</code></li>
+      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>docs/<wbr>approval-<wbr>rule.<wbr>md#one-<wbr>approval-<wbr>one-<wbr>build</code>, <code>slipway:src/<wbr>gate/<wbr>release.<wbr>ts</code> <code>#swapLive</code></li>
+      <li data-key="decides"><span class="set-key">Decision point:</span> <code>slipway:src/<wbr>gate/<wbr>release.<wbr>ts#swapLive</code>, today it releases one approved build</li>
+      <li data-key="touches"><span class="set-key">Also touches:</span> <code>slipway:src/<wbr>cli/<wbr>rollback.<wbr>ts</code>, <code>test/gate.test.ts</code></li>
       <li data-key="depends-on"><span class="set-key">Depends on:</span> <a href="decision.view.html#rel-d01">REL-D01</a></li>
       <li data-key="if-change"><span class="set-key">If you change it:</span> Roll back and <code>slipway status</code> read the same approval. Tests: <code>test/gate.test.ts</code></li>
       <li data-key="plain"><span class="set-key">Example change:</span> one approval covers every build of one day.</li>
