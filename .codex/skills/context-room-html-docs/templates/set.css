@@ -1,4 +1,4 @@
-/* set.css v3.7 (references/visuals.md). Hue = who acts (data-role: you, agent, system); mark and fill = state (data-state: ok, waiting, stopped; red = stopped), each with a shape for grey screens.
+/* set.css v3.8 (references/visuals.md). Hue = who acts (data-role: you, agent, system); mark and fill = state (data-state: ok, waiting, stopped; red = stopped), each with a shape for grey screens.
    Tints mix inside @supports, plain values first. No "has" selector. Widths: text (--tw), visuals full. */
 .cr-page{--set-you:#0072b2;--set-agent:#e69f00;--set-system:#64748b;--set-ok:#0a7d5a;--set-stop:#c62828;
   --set-soft:var(--cr-muted);--set-rule:var(--cr-line);--set-fill:var(--cr-surface);--set-okbg:var(--cr-bg);--set-stopink:var(--set-stop);
@@ -64,7 +64,7 @@
 .cr-page :is(.set-node,.set-branches>*,.set-band,.set-facts>*)[data-state=stopped]{border:2px solid var(--set-stop);background:var(--cr-bg)}
 .set-node>:is(.set-who,.set-state){display:table;margin-bottom:.4em}
 .set-node>strong{display:block;font-size:.95em;line-height:1.25}
-:is(.set-node,.set-branches,.set-facts,.set-steps,.set-rule) a[href*="#"]{white-space:nowrap}
+:is(.set-node,.set-branches,.set-facts,.set-steps,.set-rule,.set-change,.cr-table) a[href*="#"]{white-space:nowrap}
 :is(.set-branches,.set-facts,.set-steps) a[href^="#"]{font-weight:700}
 
 /* fact cards: 2 to 4 equal cards, one actor or one fact each */
@@ -290,7 +290,6 @@
   .cr-page article[data-cr-item]>:is(h3,p){grid-column:1;grid-row:auto}
   .set-path li{flex:0 1 auto}
   .set-path li>a>span{display:none}
-  :is(.set-rule,.set-change,.set-node) code{overflow-wrap:anywhere}
   .set-pager a{min-width:36%}
   .set-pager a[rel=next]{flex-basis:100%}
   .cr-page .cr-table-wrap{border:0;overflow:visible}

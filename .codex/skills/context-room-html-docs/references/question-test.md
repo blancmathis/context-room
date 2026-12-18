@@ -29,7 +29,7 @@ Score each answer against its key, on the scale of a blind test:
 - wrong (0): a key point is wrong;
 - not covered (0): no key point. "Not found" or a guess is never right; a vague word is no key point.
 
-Fix each gap in a page, never in the question. Change a key only when the code contradicts it: "key fixed: <proof>". Then run the reader again on all 10 questions. The score is that last full pass after the last page change; a fix no reader reread keeps its old verdict. It is an upper bound (you chose the fixes): the report says so.
+Fix each gap in a page, never in the question. The author writes the keys; change one only when the code contradicts it, and note it in selftest.md under the table: "key fixed: Q<n> <proof>". Then run the reader again on all 10 questions. The score is that last full pass after the last page change; a fix no reader reread keeps its old verdict. It is an upper bound (you chose the fixes): the report says so.
 
 ## 3. selftest.md
 

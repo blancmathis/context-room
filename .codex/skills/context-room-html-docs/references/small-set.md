@@ -50,7 +50,7 @@ A list of cases (refusals, ends, limits) is complete, one case per line.
 
 - One flat folder. Names: lower case, hyphens, suffix `.view.html`. A name never changes after acceptance. Follow the project's convention if it has one; else a topic set goes in a `guide/` folder next to its owners, and a lone page sits next to its owner with the same base name.
 - `context_room.id`: `guide.<notion>` (`guide.home`). The project code is in IDs only: never in file names or `context_room.id`.
-- `depends_on`: 1 to 4 owner document IDs, the same list as in `outline.md`, including each owner you link. Code is no document ID: it stays in Source lines.
+- `depends_on`: the owner document IDs (4 at most), the same list as in `outline.md`, including each owner you link; `[]` when code is the only owner. Code is no document ID: it stays in Source lines.
 - A page that owns its rule rows declares `canonical_for` (one key; two current pages with one key conflict). The templates carry its owner keys pre-filled (`kind`, `scope`, `status`, `last_verified`, `sources` with document paths only): keep all of them.
 
 ## Item IDs
@@ -58,10 +58,6 @@ A list of cases (refusals, ends, limits) is complete, one case per line.
 - `<CODE>-<kind><nn>`: R rule, S state, D decision, F failure, zero-padded (`SLP-R01`, `BIL-R03`). A small set takes a 3-letter project code.
 - Born in the owner: a heading in the Markdown owner or the owning page, and a comment or test name in the code that applies it (`// BIL-R03`). Never changed, never reused.
 - A step gets no ID. Outside its own page, cite a step by its name, never by its number.
-
-## Object grid
-
-In step 2, note for each object the reader acts on: where it lives; what it holds and excludes; when it is created; what changes it; every case where it is refused; its waiting state; what the human sees to decide. A cell you cannot fill is "Not verified".
 
 ## The running case
 

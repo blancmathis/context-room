@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync, execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1090,7 +1090,7 @@ test("v3.4: map-code: the home map holds meaning; outline.md ## Code fills <!-- 
   assert.match(fresh(mkV3({ change: map(" <code>billy:src/billing/refund.ts</code>") })).stdout, /warning index\.view\.html: map-code: 1 node\(s\) of the home map hold a code path or a not-written line \(Hooks\)/);
   const dir = mkV3({ outlineExtra: "\n## Code\n\n- BIL: billy:src/billing/refund.ts\n", change: map(" catch events") });
   assert.doesNotMatch(fresh(dir).stdout, /map-code/);
-  assert.match(read(dir, "index.view.html"), /<details class="set-code"><summary>Where the code is<\/summary>\n<ul class="set-areas">\n<li><b>BIL<\/b> \w+ <code>billy:src\/<wbr>billing\/<wbr>refund.<wbr>ts<\/code><\/li>/, "v3.7 D6: a long code path gets <wbr>");
+  assert.match(read(dir, "index.view.html"), /<details class="set-code"><summary>Where the code is \(1\)<\/summary>\n<ul class="set-areas">\n<li><b>BIL<\/b> \w+ <code>billy:src\/<wbr>billing\/<wbr>refund.<wbr>ts<\/code><\/li>/, "v3.7 D6: a long code path gets <wbr>");
 });
 
 test("v3.3: hub-first-visual: a hub opens with a structure map, not a flow", () => {
@@ -1274,7 +1274,8 @@ test("v3.4: --render: render-overflow is an error for each page that scrolls sid
 test("v3.6 D5: set.css wraps long code under 760 px; the path keeps numbers and the current name there, without :has()", () => {
   const a = readFileSync(join(templates, "set.css"), "utf8"), b = readFileSync(join(templates, "small", "set.css"), "utf8");
   assert.equal(a, b, "both set.css copies are the same");
-  assert.match(a, /:is\(\.set-rule,\s*\.set-change,\s*\.set-node\) code\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.doesNotMatch(a, /overflow-wrap:\s*anywhere/, "v3.8 E3: a soft break only, never anywhere");
+  assert.match(a, /\.cr-page code\s*\{[^}]*overflow-wrap:\s*break-word/);
   assert.match(a, /\.set-path li>a>span\s*\{[^}]*display:\s*none/);
   assert.match(a, /\.set-path li\s*\{[^}]*flex:\s*0 1 auto/);
   assert.doesNotMatch(a, /\.set-path[^{]*:has\(/);
@@ -1474,4 +1475,84 @@ test("v3.6 D4: refused and returns take one item per gesture: a second refused i
   assert.doesNotMatch(ok.stdout, /answer-kinds|answer-anchor|short2/, ok.stdout);
 });
 
+test("v3.8 E1: a page whose outline row has no owner may carry depends_on: []; a missing owner list is still an error", () => {
+  const rows = ROWS.en.map((r) => r[3] === "glossary.view.html" ? [...r.slice(0, 8), "—"] : r);
+  const ok = run(mkV3({ rows, change: onPage("glossary.view.html", (s) => s.replace("  depends_on:\n    - owner.home\n", "  depends_on: []\n").replace('<a href="cr://owner.home">Owner</a>', "The code")) }));
+  assert.doesNotMatch(ok.stdout, /depends_on/, ok.stdout);
+  const bad = run(mkV3({ change: onPage(INV, (s) => s.replace("  depends_on:\n    - owner.billing\n", "")) }));
+  assert.match(bad.stdout, /ERROR   bil-invoices\.view\.html: depends_on missing in the metadata: list its owner document IDs/, bad.stdout);
+});
 
+test("v3.8 E2: --render: render-stale is an error when a page is newer than render.json", () => {
+  const dir = mkV3(), imgs = mkdtempSync(join(tmpdir(), "html-docs-render-"));
+  const names = readdirSync(dir).filter((f) => f.endsWith(".view.html")).map((f) => f.replace(".view.html", ""));
+  const ok = { overflowX: false, wide: [], clipped: [], pathRows: 1 };
+  writeFileSync(join(imgs, "render.json"), JSON.stringify(Object.fromEntries(names.map((n) => [n, { "1280": ok, "480": ok }]))));
+  const old = new Date(Date.now() - 60000), fresh = new Date(Date.now() + 5000);
+  utimesSync(join(imgs, "render.json"), old, old);
+  const r = run(dir, "--render", imgs);
+  assert.match(r.stdout, /render-stale: a page is newer than render\.json/, r.stdout);
+  assert.equal(r.status, 1);
+  utimesSync(join(imgs, "render.json"), fresh, fresh);
+  assert.doesNotMatch(run(dir, "--render", imgs).stdout, /render-stale/);
+});
+
+test("v3.8 E2: a path without extension under bin/ is a code address; render-path also needs a readable current step", () => {
+  const home = (code) => run(mkV3({ change: onPage("index.view.html", (s) => s.replace("<p>Billy.</p>", "<p>Run <code>" + code + "</code>.</p>")) }));
+  assert.match(home("bin/billy").stdout, /home-code: the home page holds 1 code path\(s\) in its own text \(bin\/billy\)/);
+  assert.doesNotMatch(home("docs/billy").stdout, /home-code/);
+  const dir = mkV3(), imgs = mkdtempSync(join(tmpdir(), "html-docs-render-"));
+  const names = readdirSync(dir).filter((f) => f.endsWith(".view.html")).map((f) => f.replace(".view.html", ""));
+  const ok = { overflowX: false, wide: [], clipped: [], pathRows: 1 };
+  writeFileSync(join(imgs, "render.json"), JSON.stringify(Object.fromEntries(names.map((n) => [n, { "1280": ok, "480": n === "index" ? { ...ok, pathLabel: false } : { ...ok, pathLabel: true } }]))));
+  const r = run(dir, "--render", imgs);
+  assert.match(r.stdout, /ERROR   index\.view\.html: render-path: the path bar shows no readable name for the current step at 480/, r.stdout);
+  assert.equal(lines(r, /render-path/).length, 1, r.stdout);
+});
+
+test("v3.8 E3: --write-nav never puts a <wbr> inside an item ID; render-set counts a break inside an ID as a cut", async () => {
+  const dir = mkV3({ change: onPage(INV, (s) => s.replace("<code>docs/billing.md#invoices</code>", "<code>billy:src/billing/CHG-R05-handler/invoice_rules.ts</code>")) });
+  const html = read(dir, INV);
+  assert.doesNotMatch(html, /CHG-<wbr>R05/, "no break inside the ID");
+  assert.match(html, /CHG-R05-<wbr>handler/, "a break after the next hyphen stays");
+  const { codeCuts } = await import("file://" + join(skill, "scripts", "render-set.mjs"));
+  assert.equal(codeCuts("see CHG-R05 now", [8]).length, 1, "CHG-|R05 is a cut");
+  assert.deepEqual(codeCuts("see CHG-R05 now", [4]), [], "a break before the ID is clean");
+  assert.deepEqual(codeCuts("a-b-c-d-e", [2]), [], "a break after a hyphen elsewhere is clean");
+});
+
+test("v3.8 E3: a table without class cr-table is a warning; set.css has no overflow-wrap:anywhere and both copies are equal", () => {
+  const r = run(mkV3({ change: onPage(REF, (s) => s.replace("<p>Short.</p></section>", "<p>Short.</p><table><tr><td>a</td></tr></table></section>")) }));
+  assert.match(r.stdout, /warning bil-refunds\.view\.html: table-class: /, r.stdout);
+  assert.doesNotMatch(run(mkV3()).stdout, /table-class/);
+  const css = readFileSync(join(templates, "set.css"), "utf8");
+  assert.doesNotMatch(css, /overflow-wrap:\s*anywhere/);
+  assert.equal(css, readFileSync(join(templates, "small", "set.css"), "utf8"));
+  assert.ok(Buffer.byteLength(css) <= 24576, "set.css stays inside its limit");
+});
+
+test("v3.8 E4: a thousands group with a plain space is a warning; a non-breaking space and a code span are not", () => {
+  const withNum = (n) => run(mkV3({ change: onPage(REF, (s) => s.replace("<p>Short.</p>", "<p>Short: " + n + " families.</p>")) }));
+  assert.match(withNum("3 600").stdout, /warning bil-refunds\.view\.html: number-space: 3 600 has a plain space/);
+  assert.doesNotMatch(withNum("3&nbsp;600").stdout, /number-space/);
+  assert.doesNotMatch(withNum("3\u202f600").stdout, /number-space/);
+  assert.doesNotMatch(withNum("36 00").stdout, /number-space/);
+  assert.doesNotMatch(run(mkV3({ change: onPage(REF, (s) => s.replace("<p>Short.</p>", "<p>Short: <code>3 600</code>.</p>")) })).stdout, /number-space/);
+});
+
+test("v3.8 E5: a closed block says what it holds: a title-only summary is a warning; Change this starts with its item count", () => {
+  const more = (t) => run(mkV3({ change: onPage(REF, (s) => s.replace("<p>Short.</p></section>", "<p>Short.</p><details><summary>" + t + "</summary><p>x</p></details></section>")) }));
+  assert.match(more("More detail").stdout, /warning bil-refunds\.view\.html: summary-words: <summary> More detail says only its title/);
+  assert.doesNotMatch(more("More detail: 2 cases").stdout, /says only its title/);
+  assert.doesNotMatch(more("What if the day is a Sunday?").stdout, /says only its title/);
+  const change = (phrase) => run(mkV3({ change: onPage(REF, (s) => s.replace('<h2 id="change-this">Change this</h2>', '<details><summary><h2 id="change-this">Change this</h2><span>' + phrase + "</span></summary>").replace(/<\/ul><\/section>\n<footer/, "</ul></details></section>\n<footer")) }));
+  assert.match(change("where it lives").stdout, /summary-words: <summary> Change this where it lives does not say how many items it holds/);
+  const held = +change("99 items: where it lives").stdout.match(/says 99 items but the block holds (\d+)/)[1];
+  assert.ok(held > 0);
+  assert.doesNotMatch(change(held + " items: where it lives").stdout, /summary-words/);
+});
+
+test("v3.8 E7: the Object grid is gone and step 2 starts from each entry the actor uses", () => {
+  assert.doesNotMatch(readFileSync(join(skill, "references", "small-set.md"), "utf8"), /Object grid/);
+  assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /Start from each entry the actor uses \(command, route, button, what they read first\); for each human gesture, read the code that draws the screen/);
+});

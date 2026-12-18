@@ -79,9 +79,12 @@ const RULES = [
   ["tour-missing", "error", "a set with a mechanism page has a tour page: one real case, step by step"],
   ["home-code", "warning", "the home page holds no code path in its own text (the generated Where the code is excepted): name the part, and let its page give the address"],
   ["details-open", "error", "every <details> is closed by default (G2), Change this included: the page answers without opening it"],
-  ["render-path", "error", "(--render) the path bar takes 2 rows at most at 480 (pathRows of the 480 image in render.json): shorten the short names in outline.md, or use the set.css of the skill"],
-  ["render-word", "error", "(--render) no word is cut inside (cuts in render.json): a path breaks only after / _ . - (--write-nav puts <wbr> in long code paths); shorten the label or the short name"],
-  ["summary-words", "warning", "a <summary> says in plain words what its block holds (Change this: <h2> then a short phrase), with no code path"],
+  ["render-path", "error", "(--render) the path bar takes 2 rows at most at 480 (pathRows of the 480 image in render.json) and shows the name of the current step: shorten the short names in outline.md, or use the set.css of the skill"],
+  ["render-word", "error", "(--render) no word is cut inside (cuts in render.json): a path breaks only after / _ . - (--write-nav puts <wbr> in long code paths); an item ID (CHG-R05) never breaks; shorten the label or the short name"],
+  ["summary-words", "warning", "a <summary> says in plain words what its closed block holds, with no code path: Change this = <h2> then a phrase that starts with the item count and names the subjects (the count equals the items); any other summary is a question, or says more than its title"],
+  ["number-space", "warning", "a number with thousands has a non-breaking space (&nbsp; or U+202F), never a plain space: 3 600 never splits over two lines"],
+  ["table-class", "warning", "a <table> has class cr-table, in a cr-table-wrap: its cells start with their key, the header hides on a narrow screen"],
+  ["render-stale", "error", "(--render) a page is newer than render.json: its images are old; run render-set.mjs again"],
   ["orphan-page", "error", "a page off every path has a link from the home page (whole project: from the home page or its hub)"],
 ];
 // --help: the options SKILL.md leaves out
@@ -223,7 +226,7 @@ const ENTRY_BUDGET = { glossary: 35, troubleshooting: 55 };
 const TYPE_WORDS = { home: "home", "home page": "home", hub: "hub", tour: "tour", concept: "concept", mechanism: "mechanism", component: "component", decision: "decision", troubleshooting: "troubleshooting", glossary: "glossary", find: "find", review: "review", accueil: "home", zone: "hub", visite: "tour", "mécanisme": "mechanism", composant: "component", "décision": "decision", "dépannage": "troubleshooting", glossaire: "glossary", trouver: "find", "révision": "review" };
 const ID_RE = /^[A-Z]{3}-[RSDF][0-9]{2}$/, ID_ANY = /\b[A-Z]{3}-[RSDF][0-9]{2}\b/g, CODE_RE = /^[A-Z]{3}$/;
 // a code address: repo:path/file.ext#symbol, or path/file.ext#symbol without the repo (not .md, not .html)
-const CODE_ADDR = /^(?:([A-Za-z0-9][\w.-]*):)?((?:[\w.@-]+\/)*[\w.@-]+\.[A-Za-z0-9]+)(?:#([\w$.-]+))?$/;
+const CODE_ADDR = /^(?:([A-Za-z0-9][\w.-]*):)?((?:[\w.@-]+\/)*[\w.@-]+\.[A-Za-z0-9]+|(?:[\w.@-]+\/)*(?:s?bin|scripts?|cmd)\/[\w.@-]+)(?:#([\w$.-]+))?$/;
 const PAGE_ADDR = /(?<![\w./-])([a-z0-9][\w.-]*\.view\.html)(?:#([\w-]+))?/gi;
 // an owner address written as text: docs/billing.md#invoices (resolved with --repo)
 const MD_ADDR = /(?<![\w./:-])((?:[\w.@-]+\/)*[\w.@-]+\.md)#([\w-]+)/g;
@@ -560,7 +563,7 @@ const fixedHeads = (L) => [L.inShort, L.check, L.remember, L.sources, L.changeTh
 // the width the path bar has at 1280 px in the reader, in px: above it the other steps show their number only
 const PATH_PX = 720;
 // a long code path breaks only after / _ . -: --write-nav puts a <wbr> there (no text added: copy and search see the same path)
-const wbrPath = (h) => h.length >= 24 && !/\s/.test(h) ? h.replace(/([\/_.-])(?=[^\/_.<-])/g, "$1<wbr>") : h;
+const wbrPath = (h) => h.length >= 24 && !/\s/.test(h) ? h.replace(/([\/_.-])(?=[^\/_.<-])/g, (m, s, o) => /[A-Z]{3}$/.test(h.slice(0, o)) && /^-[RSDF]\d\d/.test(h.slice(o)) ? s : s + "<wbr>") : h;
 function genFrame(p, r) {
   const L = p.L, crumbs = [], pr = pathRows(r);
   if (r.file !== "index.view.html") crumbs.push(link("index.view.html", L.home));
@@ -635,7 +638,7 @@ function genCode(p) {
   for (const e of O.code) { const a = areaOf(e.key); if (a && !O.W(a.hub)) continue; out.push("<li><b>" + esc(a ? a.code : e.key) + "</b> " + (a ? esc(a.area) + " " : "") + e.addrs.map((x) => "<code>" + wbrPath(esc(x)) + "</code>").join(", ") + "</li>"); }
   const todo = regionsOf(p.raw).some((r) => r.name === "areas") ? [] : O.areas.filter((a) => !O.W(a.hub));
   if (todo.length) out.push('<li class="set-muted">' + esc(L.notWritten) + ": " + todo.map((a) => esc(a.code + " " + a.area)).join(", ") + "</li>");
-  return out.length ? '<details class="set-code"><summary>' + esc(L.whereCode) + '</summary>\n<ul class="set-areas">\n' + out.join("\n") + "\n</ul></details>" : "";
+  return out.length ? '<details class="set-code"><summary>' + esc(L.whereCode) + ' (' + out.length + ')</summary>\n<ul class="set-areas">\n' + out.join("\n") + "\n</ul></details>" : "";
 }
 // the one-line legend of the roles and states written by hand on the page
 // in the page's own words: the first role tag (set-who) of each role, the first mark (set-state) of each state
@@ -1082,8 +1085,19 @@ function checkV3(p, row, type, h2) {
   // summary-words: a summary says what its block holds, in plain words, with no code path
   for (const s of all(p.main || root, (n) => n.tag === "summary" && !n.gen)) {
     if (codeAddrsIn(s).length) warn(p, "summary-words: a <summary> holds a code path (" + norm(textOf(s)).slice(0, 40) + "): say in plain words what the block holds; the path goes inside");
-    else if (all(s, (n) => n.tag === "h2").length && !norm(s.children.filter((c) => !(isEl(c) && c.tag === "h2")).map(textOf).join(" "))) warn(p, "summary-words: <summary> " + norm(textOf(s)) + " has only its heading: add a short phrase that says what it holds");
+    else {
+      const t = norm(s.children.map(textOf).join(" ")), ph = norm(s.children.filter((c) => !(isEl(c) && c.tag === "h2")).map(textOf).join(" ")), head = all(s, (n) => n.tag === "h2").length > 0;
+      if (head && !ph) warn(p, "summary-words: <summary> " + t + " has only its heading: add a short phrase that says what it holds");
+      else if (head && !/\d/.test(ph)) warn(p, "summary-words: <summary> " + t + " does not say how many items it holds: start the phrase with the count and the subjects (for example \"5 items: where it lives, what depends on it\")");
+      else if (head) { const n = +(ph.match(/^(\d+)\b/) || [])[1], d = s.parent, c = d ? all(d, (x) => x.tag === "li" && !x.attrs["data-cr-item"]).length : 0; if (n && c && n !== c) warn(p, "summary-words: <summary> " + t + " says " + n + " items but the block holds " + c); }
+      else if (!/[?:\d]/.test(t) && t.split(" ").length <= 5) warn(p, "summary-words: <summary> " + t + " says only its title: add what it holds (the count and the subjects)");
+    }
   }
+  // number-space: a thousands group written with a plain space can split across two lines
+  { const txt = p.raw.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(script|style|pre|code)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, "\u0001"), m = txt.match(/(?<![\w.,-])\d{1,3}(?: \d{3})+(?![\w]|[.,]\d)/g);
+    if (m) warn(p, "number-space: " + m.slice(0, 3).join(", ") + " has a plain space between its thousands: write &nbsp; (or U+202F) so the number never splits across two lines"); }
+  // table-class: the narrow-screen rules (labels in each cell, header hidden) belong to class cr-table
+  for (const t of all(p.main || root, (n) => n.tag === "table" && !n.gen && !hasClass(n, "cr-table"))) warn(p, 'table-class: a <table> without class="cr-table" keeps its header and its in-cell labels on a narrow screen (labels twice): use <table class="cr-table"> inside <div class="cr-table-wrap">');
   { const seenHref = new Map(); for (const a of all(p.main || root, (n) => n.tag === "a" && !n.gen && n.attrs.href)) { const h = a.attrs.href.trim(); if (!/#[a-z]{2,6}-[a-z]{0,2}\d{2,}$/i.test(h) || ancestor(a, (x) => hasClass(x, "set-change"))) continue; seenHref.set(h, (seenHref.get(h) || 0) + 1); }
     const twice = [...seenHref].filter(([, n]) => n > 1).map(([h]) => h); if (twice.length) warn(p, "link-twice: " + twice.slice(0, 3).join(", ") + " linked more than once: link each target once"); }
   // terms of outline.md: the first use on a page links to its glossary entry
@@ -1108,7 +1122,7 @@ function checkV3(p, row, type, h2) {
   if (h2(L.sources) && !CHECKED.test(decode(textOf(root)))) warn(p, '"' + L.sources + '" has no line "' + (p.lang === "fr" ? "Vérifié le <date> à <commit sha>" : "Checked <date> at <commit sha>") + '": --stale recorded cannot read it');
   // owners: every Source or owner link is in depends_on, and depends_on matches outline.md
   if (row.type !== "find") {
-    if (!p.deps.length) err(p, "depends_on missing in the metadata: list 1-4 owner document IDs");
+    if (!p.deps.length) { if (row.deps.length) err(p, "depends_on missing in the metadata: list its owner document IDs (outline.md has " + row.deps.join(", ") + "; code only: depends_on: [] on both sides)"); }
     else if (p.deps.length > 4) warn(p, "depends_on lists " + p.deps.length + " owners (1-4)");
   }
   const a1 = [...new Set(p.deps)].sort(), a2 = [...new Set(row.deps)].sort();
@@ -1257,7 +1271,7 @@ for (const p of pages.values()) {
     let id;
     try { id = decodeURIComponent(frag); } catch { err(p, "address " + shown + ": malformed %-escape in the fragment"); return; }
     if (!target.ids.has(id)) { err(p, "anchor not found: " + shown); return; }
-    if (V3) { const why = docsRead(target, id); if (why) err(p, "address " + shown + ": docs read cannot resolve it (" + why + ")"); }
+    if (V3) { const why = docsRead(target, id); if (why) err(p, "address " + shown + ": docs read cannot resolve it (" + why + "); docs read finds headings only: put the id on the heading above a list item, row or card, or link that heading"); }
   };
   for (const a of all(root, (n) => n.tag === "a" && n.attrs.href !== undefined)) {
     const href = a.attrs.href.trim();
@@ -1711,10 +1725,12 @@ if (RENDER) {
   let rj = null;
   try { rj = JSON.parse(readFileSync(join(resolve(RENDER), "render.json"), "utf8")); } catch { /* none */ }
   if (!rj) setWarn.push("render-missing: no render.json in " + RENDER + ": run render-set.mjs");
+  else if (pages.size && Math.max(...[...pages.values()].map((p) => { try { return statSync(join(dir, p.f)).mtimeMs; } catch { return 0; } })) > statSync(join(resolve(RENDER), "render.json")).mtimeMs + 1000) setErrors.push("render-stale: a page is newer than render.json in " + RENDER + ": run render-set.mjs again, then --render (the images show the old pages)");
   else for (const p of pages.values()) { const v = rj[p.f.replace(/\.view\.html$/, "")]; if (!v || Object.values(v).some((x) => !x || x.error)) warn(p, "render-missing: no image of this page in " + RENDER + " (15 pages or less: render all; --sample: the longest page of each type)");
     const over = Object.entries(v || {}).filter(([, x]) => x && x.overflowX);
     if (over.length) err(p, "render-overflow: the page scrolls sideways at " + over.map(([k]) => k).join(", ") + ((over[0][1].wide || []).length ? " (wide: " + over[0][1].wide.slice(0, 3).map((w) => typeof w === "string" ? w : w.sel || w.tag || JSON.stringify(w)).join(", ") + ")" : "") + ": wrap the code or shorten the label, then render again");
     const p480 = v && v["480"] && v["480"].pathRows; if (p480 > 2) err(p, "render-path: the path bar takes " + p480 + " rows at 480 (2 at most): shorten the short names in outline.md or use the set.css of the skill, then render again");
+    else if (v && v["480"] && v["480"].pathLabel === false) err(p, "render-path: the path bar shows no readable name for the current step at 480: shorten the short names in outline.md or use the set.css of the skill, then render again");
     const cut = Object.entries(v || {}).filter(([, x]) => x && (x.clipped || []).length);
     const words = Object.entries(v || {}).filter(([, x]) => x && (x.cuts || []).length);
     if (words.length) err(p, "render-word: a word is cut inside at " + words.map(([k]) => k).join(", ") + " (" + words[0][1].cuts.slice(0, 3).join(", ") + "): a path breaks only after / _ . - (run --write-nav for its <wbr>); shorten the label or the short name, then render again");

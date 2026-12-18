@@ -24,9 +24,9 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 
 
 // a <code> wrapped onto a new line at index i (the first character of the new line) is cut mid-word
-// when a letter or digit comes before and a letter, digit or _ after (a break after a space, / _ . # : - is fine)
+// when a letter or digit comes before and a letter, digit or _ after, or inside an item ID (CHG-|R05); a break after a space, / _ . # : - is fine
 export function codeCuts(text, breaks) {
-  return breaks.filter((i) => i > 0 && i < text.length && /[\p{L}\p{N}]/u.test(text[i - 1]) && /[\p{L}\p{N}_]/u.test(text[i])).map((i) => text.slice(Math.max(0, i - 12), i) + "|" + text.slice(i, i + 12));
+  return breaks.filter((i) => i > 0 && i < text.length && (/[\p{L}\p{N}]/u.test(text[i - 1]) && /[\p{L}\p{N}_]/u.test(text[i]) || /[A-Z]{3}-$/.test(text.slice(0, i)) && /^[RSDF]\d\d/.test(text.slice(i)))).map((i) => text.slice(Math.max(0, i - 12), i) + "|" + text.slice(i, i + 12));
 }
 // rows of the path bar: its visible steps grouped by top (4 px apart or more = a new row)
 export function pathRowsOf(tops) {
@@ -182,7 +182,7 @@ try {
           const clipped = [...document.querySelectorAll("main *, .set-path *")].filter((e) => (named.has(e) || hides(e)) && !e.closest("pre,.cr-diagram-scroll,[hidden],details:not([open]) > :not(summary)") && e.clientWidth > 1 && e.textContent.trim() && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1)).slice(0, 5).map(lab);
           // each wrapped code, path tab name, heading, strong or summary: the index of the first character of every new line
           // (a character's top moves down, inside one text node); a break between two letters is a word cut
-          const codes = [...document.querySelectorAll("main code, .set-path li>*>span, main :is(h1,h2,h3,strong,summary)")].filter((c) => c.getClientRects().length > 1 || c.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(c).lineHeight || 0)).slice(0, 200).map((c) => {
+          const codes = [...document.querySelectorAll("main :is(code,a), .set-path li>*>span, main :is(h1,h2,h3,strong,summary)")].filter((c) => c.getClientRects().length > 1 || c.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(c).lineHeight || 0)).slice(0, 200).map((c) => {
             const text = c.textContent, breaks = [], r = document.createRange();
             let top = null, i = 0;
             const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
@@ -196,16 +196,17 @@ try {
             }
             return { text, breaks };
           });
+          const cur = document.querySelector(".set-path [aria-current] span"), pathLabel = !cur || (cur.getClientRects().length > 0 && cur.getBoundingClientRect().width >= 24 && cur.scrollWidth <= cur.clientWidth + 1);
           const overflowX = de.scrollWidth > w || wide.length > 0;
           for (const d of closed) d.open = false;
-          return { width: w, height: de.scrollHeight, overflowX, wide, clipped, codes, pathTops, background: getComputedStyle(de).getPropertyValue("--cr-bg").trim() || getComputedStyle(document.body).backgroundColor };
+          return { width: w, height: de.scrollHeight, overflowX, wide, clipped, codes, pathTops, pathLabel, background: getComputedStyle(de).getPropertyValue("--cr-bg").trim() || getComputedStyle(document.body).backgroundColor };
         });
         info.cuts = info.codes.flatMap((c) => codeCuts(c.text, c.breaks)).slice(0, 5);
         delete info.codes;
         info.pathRows = pathRowsOf(info.pathTops);
         delete info.pathTops;
         report[name][tag] = info;
-        if (info.overflowX || info.cuts.length || (tag === "480" && info.pathRows > 2)) failed++;
+        if (info.overflowX || info.cuts.length || (tag === "480" && (info.pathRows > 2 || info.pathLabel === false))) failed++;
       } catch (e) { report[name][tag] = { error: String(e.message || e).split("\n")[0].slice(0, 300) }; failed++; }
     }
     await ctx.close();
