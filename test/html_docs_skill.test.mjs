@@ -365,7 +365,8 @@ const QUESTIONS = ["## Questions", "", "| Question | Kind | Target |", "|---|---
 const KINDS = { mechanism: "trigger steps screen returns edge-cases excludes mid-change on-failure limits who", component: "where in-out depends change-safely", concept: "is-isnt example seen-in" };
 const answersOf = (r) => r[9] || (KINDS[r[5]] ? KINDS[r[5]].split(" ").map((k) => k + " n/a: fixture").join("; ") : "—");
 // ## Coverage: one entry covered at an anchor when its page is in the set, else Not covered with a reason
-const coverageOf = (rows) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", rows.some((r) => r[3] === "bil-refunds.view.html") ? "| entry | Family asks for a `refund` | `bil-refunds.view.html#bil-r03` |" : "| entry | Family asks for a `refund` | Not covered: the refund page is not written |", ""];
+const MODES = ["Modes: none — the refund path reads no switch", ""];
+const coverageOf = (rows) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", rows.some((r) => r[3] === "bil-refunds.view.html") ? "| entry | Family asks for a `refund` | `bil-refunds.view.html#bil-r03` |" : "| entry | Family asks for a `refund` | Not covered: the refund page is not written |", "", ...MODES];
 const outlineOf = (rows, extra = "", questions = QUESTIONS, coverage = coverageOf(rows)) => ["# Outline", "", "## Pages", "", "| Area | Code | Path order | Page | Type | Question | IDs | depends_on | Answers |", "|---|---|---|---|---|---|---|---|---|",
   ...rows.map((r) => "| " + [r[0], r[1], r[2], "`" + r[3] + "` " + r[4], r[5], r[6], r[7], r[8], answersOf(r)].join(" | ") + " |"), "", ...questions, ...coverage,
   "## ID registry", "", "| ID | Name | Status | Retired | Replaced by |", "|---|---|---|---|---|", "| BIL-R03 | Refund window | active | — | — |", "| BIL-R04 | Invoice day | active | — | — |", "| BIL-R01 | Refund on request | retired | 2026-11-01 | BIL-R03 |", "",
@@ -404,7 +405,7 @@ function v3page(row, L) {
 // a valid v3 set; change(file, html) edits a page, rows / outlineExtra edit outline.md
 // a valid selftest.md (references/question-test.md): 10 rows, a Score line
 const SELFTEST = ["# Self-test", "", "| # | Question | Keys | Answer anchor | Verdict | Fixed |", "|---|---|---|---|---|---|",
-  ...Array.from({ length: 10 }, (_, i) => "| " + (i + 1) + " | Q" + (i + 1) + "? | 2/2 | bil-refunds.view.html#bil-r03 | right | — |"), "", "Score: 10/10 (independent)", ""].join("\n");
+  ...Array.from({ length: 10 }, (_, i) => "| " + (i + 1) + " | Q" + (i + 1) + "? | 3/3 | bil-refunds.view.html#bil-r03 | right | — |"), "", "Score: 10/10 (independent)", ""].join("\n");
 function mkV3({ lang = "en", rows, change = (f, s) => s, outlineExtra = "", nav = true, questions, selftest = SELFTEST, coverage } = {}) {
   const L = lang === "fr" ? FR : EN, R = rows || ROWS[lang];
   const dir = mkdtempSync(join(tmpdir(), "html-docs-v3-"));
@@ -693,10 +694,11 @@ test("v3: without the app's resolver the checker stops with exit 2 and says why"
   cpSync(checker, join(lone, "check-set.mjs"));
   const env = { ...process.env, HOME: lone };
   delete env.CONTEXT_ROOM_SRC;
-  const r = spawnSync(process.execPath, [join(lone, "check-set.mjs"), mkV3()], { encoding: "utf8", env });
+  env.PATH = lone;
+  const r = spawnSync(process.execPath, [join(lone, "check-set.mjs"), mkV3()], { encoding: "utf8", env, cwd: lone });
   assert.equal(r.status, 2, r.stdout + r.stderr);
   assert.match(r.stderr, /cannot import sectionRecords and findSection from Context Room/);
-  const legacy = spawnSync(process.execPath, [join(lone, "check-set.mjs"), templates, "--allow-placeholders"], { encoding: "utf8", env });
+  const legacy = spawnSync(process.execPath, [join(lone, "check-set.mjs"), templates, "--allow-placeholders"], { encoding: "utf8", env, cwd: lone });
   assert.equal(legacy.status, 2, "the templates are a v3 set too");
 });
 
@@ -1298,23 +1300,23 @@ test("v3.6 D1: selftest: selftest.md is missing, short, has no Score line or fix
   const short = SELFTEST.split("\n").filter((l) => !/^\| 10 \|/.test(l)).join("\n");
   assert.match(run(mkV3({ selftest: short })).stdout, /ERROR   set: selftest: selftest\.md has 9 question row\(s\) \(10 at least\)/);
   assert.match(run(mkV3({ selftest: SELFTEST.replace("Score: 10/10 (independent)", "All good.") })).stdout, /ERROR   set: selftest: selftest\.md has no line "Score: x\/10 \(independent\)"/);
-  const badFix = SELFTEST.replace("| 3 | Q3? | 2/2 | bil-refunds.view.html#bil-r03 | right | — |", "| 3 | Q3? | 1/2 | bil-refunds.view.html#bil-r03 | partial | bil-refunds.view.html#no-such |").replace("10/10", "9.5/10");
+  const badFix = SELFTEST.replace("| 3 | Q3? | 3/3 | bil-refunds.view.html#bil-r03 | right | — |", "| 3 | Q3? | 2/3 | bil-refunds.view.html#bil-r03 | partial | bil-refunds.view.html#no-such |").replace("10/10", "9.5/10");
   assert.match(run(mkV3({ selftest: badFix })).stdout, /ERROR   set: selftest: selftest\.md fixes bil-refunds\.view\.html#no-such, which does not exist/);
   const goodFix = badFix.replace("#no-such", "#bil-r03");
   assert.doesNotMatch(run(mkV3({ selftest: goodFix })).stdout, /selftest/);
 });
 
-// n rows partial (1/2 keys), the Score their sum
-const partials = (n) => SELFTEST.split("\n").map((l) => { const m = l.match(/^\| (\d+) \|/); return m && +m[1] <= n ? l.replace("| 2/2 |", "| 1/2 |").replace("| right |", "| partial |") : l; }).join("\n").replace("10/10", (10 - n / 2) + "/10");
+// n rows partial (2/3 keys), the Score their sum
+const partials = (n) => SELFTEST.split("\n").map((l) => { const m = l.match(/^\| (\d+) \|/); return m && +m[1] <= n ? l.replace("| 3/3 |", "| 2/3 |").replace("| right |", "| partial |") : l; }).join("\n").replace("10/10", (10 - n / 2) + "/10");
 
 test("v3.7 D2/D4ab: selftest: the Score is the sum of the verdicts, right needs every key, each answer anchor exists", () => {
   const out = (s) => run(mkV3({ selftest: s })).stdout;
   assert.doesNotMatch(out(partials(2)), /selftest/);
   assert.match(out(SELFTEST.replace("10/10", "9.5/10")), /ERROR   set: selftest: Score 9\.5\/10 is not the sum of the verdicts \(10\/10\)/);
-  assert.match(out(SELFTEST.replace("| 4 | Q4? | 2/2 |", "| 4 | Q4? | 1/2 |")), /ERROR   set: selftest: question 4 is right with 1\/2 keys: right needs every key point/);
-  assert.match(out(SELFTEST.replace("| 5 | Q5? | 2/2 | bil-refunds.view.html#bil-r03 | right |", "| 5 | Q5? | 0/2 | not found | right (Not covered) |")), /ERROR   set: selftest: verdict "right \(Not covered\)" of question 5 is not right, partial, wrong or not covered/);
-  assert.doesNotMatch(out(SELFTEST.replace("| 5 | Q5? | 2/2 | bil-refunds.view.html#bil-r03 | right |", "| 5 | Q5? | 0/2 | — | not covered |").replace("10/10", "9/10")), /selftest/);
-  assert.match(out(SELFTEST.replace("| 6 | Q6? | 2/2 | bil-refunds.view.html#bil-r03 |", "| 6 | Q6? | 2/2 | bil-refunds.view.html#gone |")), /ERROR   set: selftest: selftest\.md answers at bil-refunds\.view\.html#gone, which does not exist/);
+  assert.match(out(SELFTEST.replace("| 4 | Q4? | 3/3 |", "| 4 | Q4? | 2/3 |")), /ERROR   set: selftest: question 4 is right with 2\/3 keys: right needs every key point/);
+  assert.match(out(SELFTEST.replace("| 5 | Q5? | 3/3 | bil-refunds.view.html#bil-r03 | right |", "| 5 | Q5? | 0/3 | not found | right (Not covered) |")), /ERROR   set: selftest: verdict "right \(Not covered\)" of question 5 is not right, partial, wrong or not covered/);
+  assert.doesNotMatch(out(SELFTEST.replace("| 5 | Q5? | 3/3 | bil-refunds.view.html#bil-r03 | right |", "| 5 | Q5? | 0/3 | — | not covered |").replace("10/10", "9/10")), /selftest/);
+  assert.match(out(SELFTEST.replace("| 6 | Q6? | 3/3 | bil-refunds.view.html#bil-r03 |", "| 6 | Q6? | 3/3 | bil-refunds.view.html#gone |")), /ERROR   set: selftest: selftest\.md answers at bil-refunds\.view\.html#gone, which does not exist/);
 });
 
 test("v3.7 D6: --write-nav puts <wbr> after / _ . - in a long code path, never in nav regions or <pre>", () => {
@@ -1327,11 +1329,11 @@ test("v3.7 D6: --write-nav puts <wbr> after / _ . - in a long code path, never i
   assert.equal(readFileSync(join(dir, REF), "utf8"), s, "a second --write-nav changes nothing");
 });
 
-test("v3.6 D1: selftest-score: a test that was not independent or scored under 9 is a warning", () => {
+test("v3.6 D1 / v3.11 D3: selftest-score: not independent is a warning; a last round under 9 is an error", () => {
   const notInd = run(mkV3({ selftest: SELFTEST.replace("(independent)", "(not independent: no agent free)") }));
   assert.equal(notInd.status, 0, notInd.stdout);
   assert.match(notInd.stdout, /warning set: selftest-score: the question test was not independent \(not independent: no agent free\)/);
-  assert.match(run(mkV3({ selftest: partials(3) })).stdout, /warning set: selftest-score: the question test scored 8\.5\/10 \(9 at least\)/);
+  assert.match(run(mkV3({ selftest: partials(3) })).stdout, /ERROR   set: selftest-score: the question test scored 8\.5\/10 \(9 at least\): fix the pages that missed, then a fresh author writes new questions/);
   assert.doesNotMatch(run(mkV3({ selftest: partials(2) })).stdout, /selftest/);
 });
 
@@ -1578,21 +1580,23 @@ test("v3.9 C2 / v3.10 D3: a mechanism answers screen and edge-cases (refused rea
   assert.match(run(mkV3({ rows: ansRows(INV, ans), change: onSteps(table(3)) })).stdout, /edge-fold: the summary of #edge says 3 cases but the block holds 2/);
 });
 
-test("v3.10 D3: a decision screen has shows, folds, buttons and aids; a Coverage decision is covered on a page with a decision screen", () => {
+test("v3.10 D3 / v3.11 D4: a decision screen has skip, read and aids in reading order (old keys still read); a Coverage decision is covered on a page with a decision screen", () => {
   const screen = (keys) => '<ul class="set-screen" id="scr">' + keys.map((k) => '<li data-key="' + k + '"><b>' + k + ":</b> none.</li>").join("") + "</ul>";
-  const cov = (row) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", row, ""];
-  const miss = run(mkV3({ change: onSteps(screen(["shows", "buttons"])) })).stdout;
-  assert.match(miss, /ERROR   bil-invoices\.view\.html: screen-parts: the decision screen #scr has no folds, aids row/);
-  const full = run(mkV3({ change: onSteps(screen(["shows", "folds", "buttons", "aids"])) })).stdout;
+  const cov = (row) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", row, "", ...MODES];
+  const miss = run(mkV3({ change: onSteps(screen(["read"])) })).stdout;
+  assert.match(miss, /ERROR   bil-invoices\.view\.html: screen-parts: the decision screen #scr has no skip, aids part/);
+  const full = run(mkV3({ change: onSteps(screen(["skip", "read", "aids"])) })).stdout;
   assert.doesNotMatch(full, /screen-parts/, full);
+  assert.doesNotMatch(run(mkV3({ change: onSteps(screen(["folds", "shows", "buttons", "aids"])) })).stdout, /screen-parts/, "old keys read as skip and read");
+  assert.match(run(mkV3({ change: onSteps(screen(["read", "skip", "aids"])) })).stdout, /ERROR   bil-invoices\.view\.html: screen-parts: the decision screen #scr is not in reading order: skip, then read, then aids/);
   const dec = cov("| decision | Family presses `refund` | `bil-refunds.view.html#bil-r03` |");
   assert.match(run(mkV3({ coverage: dec })).stdout, /ERROR   set: outline\.md line \d+: coverage: decision-screen: "Family presses `refund`" is a human decision, and bil-refunds\.view\.html has no decision screen/);
-  assert.doesNotMatch(run(mkV3({ coverage: dec, change: onPage(REF, (s) => s.replace("<p>Short.</p>", "<p>Short.</p>" + screen(["shows", "folds", "buttons", "aids"]))) })).stdout, /decision-screen|screen-parts/);
+  assert.doesNotMatch(run(mkV3({ coverage: dec, change: onPage(REF, (s) => s.replace("<p>Short.</p>", "<p>Short.</p>" + screen(["skip", "read", "aids"]))) })).stdout, /decision-screen|screen-parts/);
   assert.match(run(mkV3({ coverage: cov("| décision | X `refund` | `bil-refunds.view.html#bil-r03` |") })).stdout, /decision-screen/, "the French kind reads too");
 });
 
 test("v3.10 D9: a Coverage entry gives its exact visible name in backticks, found in the text at its anchor", () => {
-  const cov = (row) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", row, ""];
+  const cov = (row) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", row, "", ...MODES];
   assert.match(run(mkV3({ coverage: cov("| entry | Family asks for a refund | `bil-refunds.view.html#bil-r03` |") })).stdout, /warning set: outline\.md line \d+: coverage: coverage-name: "Family asks for a refund" gives no exact name/);
   const wrong = run(mkV3({ coverage: cov("| entry | Family runs `billy refund --now` | `bil-refunds.view.html#bil-r03` |") }));
   assert.match(wrong.stdout, /ERROR   set: outline\.md line \d+: coverage: coverage-name: `billy refund --now` of .* is not in the text at bil-refunds\.view\.html#bil-r03/);
@@ -1648,10 +1652,10 @@ test("v3.10 D5(iv): Change this may cite a test to create as new test: <path>; a
 
 test("v3.9 C3: outline.md needs ## Coverage; each row is covered at an anchor that exists, or Not covered with a reason; Not covered rows reach the review and Find", () => {
   assert.match(run(mkV3({ coverage: [] })).stdout, /ERROR   set: coverage: outline\.md has no ## Coverage table/);
-  const cov = (rows) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", ...rows, ""];
+  const cov = (rows) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", ...rows, "", ...MODES];
   assert.match(run(mkV3({ coverage: cov([]) })).stdout, /ERROR   set: coverage: the ## Coverage table of outline\.md has no row/);
   const bad = run(mkV3({ coverage: cov(["| route | A | `bil-refunds.view.html#bil-r03` |", "| entry | B | `bil-refunds.view.html#nope` |", "| problem | C | Not covered |", "| entry | D | somewhere |", "| entry | E | `gone.view.html#x` |"]) })).stdout;
-  assert.match(bad, /coverage: kind route of "A" \(use entry, decision or problem\)/);
+  assert.match(bad, /coverage: kind route of "A" \(use entry, decision, mode or problem\)/);
   assert.match(bad, /coverage: "B": bil-refunds\.view\.html#nope: anchor not found/);
   assert.match(bad, /coverage: "C" is Not covered with no reason/);
   assert.match(bad, /coverage: "D": somewhere is not page\.view\.html#anchor or Not covered: reason/);
@@ -1705,7 +1709,121 @@ test("v3.9/v3.10: set.css v3.10 in both copies, path names wrap above 760 px, Pl
   assert.match(ref("writing.md"), /the docs or pages to update with it, and the state that survives a run/);
   assert.match(ref("writing.md"), /Code names stay verbatim in `<code>`/);
   const sk = readFileSync(join(skill, "SKILL.md"), "utf8");
-  assert.match(sk, /\(v3\.10\)/);
+  assert.match(sk, /\(v3\.11\)/);
   assert.match(sk, /the code that handles empty or odd input/);
   assert.match(sk, /Coverage table/);
+});
+
+// ---- v3.11 (decision-v3.11.md D1–D8)
+const covRows = (...rows) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", ...rows, ""];
+const ENTRY = "| entry | Family asks for a `refund` | `bil-refunds.view.html#bil-r03` |";
+
+test("v3.11 D1: coverage-mode: a Coverage table names its modes, or says Modes: none with a reason", () => {
+  const none = run(mkV3({ coverage: covRows(ENTRY) }));
+  assert.match(none.stdout, /ERROR   set: coverage-mode: ## Coverage has no row of Kind mode/);
+  assert.notEqual(none.status, 0);
+  assert.match(run(mkV3({ coverage: [...covRows(ENTRY), "Modes: none", ""] })).stdout, /ERROR   set: outline\.md line \d+: coverage-mode: "Modes: none" gives no reason/);
+  assert.doesNotMatch(run(mkV3({ coverage: [...covRows(ENTRY), "Modes : aucun — le remboursement ne lit aucun réglage", ""] })).stdout, /coverage-mode/, "the French line reads too");
+  const mode = (name) => run(mkV3({ coverage: covRows(ENTRY, "| mode | Family asks by mail: `" + name + "` | `bil-refunds.view.html#bil-r03` |") })).stdout;
+  assert.doesNotMatch(mode("refund"), /coverage-mode|coverage-name|kind mode/);
+  assert.match(mode("refund --mail"), /ERROR   set: outline\.md line \d+: coverage: coverage-name: `refund --mail` of .* is not in the text at bil-refunds\.view\.html#bil-r03/);
+  assert.doesNotMatch(run(mkV3({ coverage: covRows(ENTRY, "| mode | none — the refund path reads no switch | — |") })).stdout, /coverage/, "a mode row \"none — why\" reads too");
+});
+
+test("v3.11 D1: coverage-option: a Not covered row never names an option or a form of a covered entry", () => {
+  const nc = (item) => run(mkV3({ coverage: covRows("| entry | Family asks for a `refund`, or with --fast | `bil-refunds.view.html#bil-r03` |", "| problem | " + item + " | Not covered: rare |", ...MODES) })).stdout;
+  assert.match(nc("A refund with --fast twice"), /ERROR   set: outline\.md line \d+: coverage-option: --fast is an option of the covered "refund"/);
+  assert.match(nc("Family runs `refund now`"), /coverage-option: `refund now` is a form of the covered entry "refund"/);
+  assert.doesNotMatch(nc("Pay in two parts"), /coverage-option/);
+});
+
+test("v3.11 D1: coverage-cause: a covered problem row gives one cause and its effect", () => {
+  const p = (item) => run(mkV3({ coverage: covRows(ENTRY, "| problem | " + item + " | `bil-refunds.view.html#bil-r03` |", ...MODES) })).stdout;
+  assert.match(p("A refund was refused"), /warning set: outline\.md line \d+: coverage: coverage-cause: "A refund was refused" gives no cause and effect/);
+  assert.doesNotMatch(p("The window closed after 14 days, so the refund is never paid"), /coverage-cause/);
+  assert.doesNotMatch(p("La fenêtre est close, donc le remboursement n'arrive jamais"), /coverage-cause/);
+});
+
+test("v3.11 D1: tour-start: the first Coverage entry is in the first step of the tour", () => {
+  const steps = (first) => onPage("bil-tour.view.html", (s) => s.replace("</main>", '<ol class="set-steps"><li><p>' + first + '</p></li><li><p>Billy answers.</p></li></ol></main>'));
+  const bad = run(mkV3({ change: steps("Family opens the app.") })).stdout;
+  assert.match(bad, /ERROR   set: outline\.md line \d+: tour-start: the first entry of ## Coverage \(`refund`\) is not in the first step of bil-tour\.view\.html/);
+  assert.doesNotMatch(run(mkV3({ change: steps("Family asks for a <code>refund</code>.") })).stdout, /tour-start/);
+  assert.doesNotMatch(run(mkV3()).stdout, /tour-start/, "a tour without set-steps is not read");
+});
+
+const ROUND = (n, prefix, partial = 0, score) => ["## Round " + n, "", "| # | Question | Keys | Answer anchor | Verdict | Fixed |", "|---|---|---|---|---|---|",
+  ...Array.from({ length: 10 }, (_, i) => "| " + (i + 1) + " | " + prefix + (i + 1) + "? | " + (i < partial ? "2/3" : "3/3") + " | bil-refunds.view.html#bil-r03 | " + (i < partial ? "partial" : "right") + " | — |"), "", "Score: " + (score ?? 10 - partial / 2) + "/10 (independent)", ""].join("\n");
+
+test("v3.11 D3: selftest rounds: each round is checked, a new round asks new questions, 4 rounds at most, the last round needs 9", () => {
+  const out = (s) => run(mkV3({ selftest: "# Self-test\n\n" + s }));
+  const ok = out(ROUND(1, "A", 4) + ROUND(2, "B"));
+  assert.doesNotMatch(ok.stdout, /selftest/, ok.stdout);
+  assert.match(out(ROUND(1, "A", 4) + ROUND(2, "A")).stdout, /ERROR   set: selftest-repeat: round 2: question 1 was already asked in round 1/);
+  assert.match(out(ROUND(1, "A") + ROUND(2, "B", 0, 9)).stdout, /ERROR   set: selftest: round 2: Score 9\/10 is not the sum of the verdicts \(10\/10\): score the first full reader pass/);
+  const low = out(ROUND(1, "A", 4) + ROUND(2, "B", 3));
+  assert.match(low.stdout, /ERROR   set: selftest-score: round 2 scored 8\.5\/10 \(9 at least\): fix the pages that missed, then a fresh author writes new questions and a fresh reader answers them in a new ## Round 3/);
+  assert.notEqual(low.status, 0);
+  const four = ROUND(1, "A", 4) + ROUND(2, "B", 4) + ROUND(3, "C", 4) + ROUND(4, "D", 4);
+  assert.match(out(four).stdout, /ERROR   set: selftest-score: round 4 scored 8\/10 .*after round 4, deliver with a line "Status: not ready/);
+  const ready = out(four + "Status: not ready — the reader misses the mail mode\n");
+  assert.match(ready.stdout, /warning set: selftest-score: round 4 scored 8\/10 \(9 at least\): delivered as not ready/);
+  assert.doesNotMatch(ready.stdout, /ERROR   set: selftest/);
+  assert.match(out(four + ROUND(5, "E")).stdout, /ERROR   set: selftest: selftest\.md has 5 rounds \(4 at most\)/);
+});
+
+test("v3.11 D3: selftest-keys: each key has 3 to 5 points", () => {
+  const two = SELFTEST.replaceAll("| 3/3 |", "| 2/2 |");
+  assert.match(run(mkV3({ selftest: two })).stdout, /warning set: selftest-keys: 10 question\(s\) have fewer than 3 or more than 5 key points/);
+  assert.doesNotMatch(run(mkV3()).stdout, /selftest-keys/);
+});
+
+test("v3.11 D2: selftest-pages: an answer cites 2 pages at most", () => {
+  const three = SELFTEST.replace("| 2 | Q2? | 3/3 | bil-refunds.view.html#bil-r03 |", "| 2 | Q2? | 3/3 | bil-refunds.view.html#bil-r03, bil-tour.view.html, bil-invoices.view.html |");
+  assert.match(run(mkV3({ selftest: three })).stdout, /warning set: selftest-pages: question 2 is answered on 3 pages: one anchor carries the whole short answer/);
+  const two = SELFTEST.replace("| 2 | Q2? | 3/3 | bil-refunds.view.html#bil-r03 |", "| 2 | Q2? | 3/3 | bil-refunds.view.html#bil-r03, bil-tour.view.html |");
+  assert.doesNotMatch(run(mkV3({ selftest: two })).stdout, /selftest-pages/);
+});
+
+test("v3.11 D5: vague-if: \"if any\", \"may be\", \"le cas échéant\" name the entry that creates the item", () => {
+  const w = (html) => run(mkV3({ change: onSteps(html) })).stdout;
+  assert.match(w("<p>The refund file, if any, is kept.</p>"), /warning bil-invoices\.view\.html: vague-if: "The refund file, if any, is kept\."/);
+  assert.match(w("<ul><li>Le reçu est joint le cas échéant.</li></ul>"), /vague-if: "Le reçu est joint le cas échéant\."/);
+  assert.doesNotMatch(w("<p>The refund file, if any, is written by <code>billy refund</code>.</p>"), /vague-if/);
+  assert.doesNotMatch(w("<p>The refund file, if any, is created by the nightly job.</p>"), /vague-if/);
+  assert.match(w("<p>A may be late.</p><p>B may be late.</p><p>C may be late.</p><p>D may be late.</p>"), /vague-if: 1 more sentence\(s\) like these on the page/);
+});
+
+test("v3.11 D6: edge-notice: a refusal that does not block names its function and says before or after the write", () => {
+  const w = (html) => run(mkV3({ change: onSteps(html) })).stdout;
+  const row = (a) => '<div class="cr-table-wrap"><table class="cr-table"><tr><td><span class="set-key">Message:</span> None: does not block</td><td><span class="set-key">Action:</span> ' + a + "</td></tr></table></div>";
+  assert.match(w(row("The second press does nothing.")), /warning bil-invoices\.view\.html: edge-notice: .* does not block, and gives no function in <code> that computes the notice and before or after the write/);
+  assert.doesNotMatch(w(row("<code>refundOnce</code> sees the record before any write.")), /edge-notice/);
+  const li = (t) => '<details><summary>Edge cases (1)</summary><ul><li>' + t + "</li></ul></details>";
+  assert.match(w(li("A badge shows; it does not block.")), /edge-notice/);
+  assert.doesNotMatch(w("<ul><li>A badge shows; it does not block.</li></ul>"), /edge-notice/, "only a refusal row or an Edge cases item");
+});
+
+test("v3.11 D6: touches-entry: Also touches names the entries, not only files", () => {
+  const t = (rest) => run(mkV3({ change: onPage(REF, (s) => s.replace(/(<li data-key="touches"><span class="set-key">[^<]*<\/span>) none/, "$1 " + rest)) })).stdout;
+  assert.match(t("<code>billy:src/billing/invoice.ts</code>, <code>test/refund.test.ts</code>"), /ERROR   bil-refunds\.view\.html: touches-entry: "Also touches" lists files only/);
+  assert.doesNotMatch(t("<code>billy:src/billing/invoice.ts</code>. Entries: <code>billy refund</code>, <kbd>Refund</kbd>"), /touches-entry/);
+  assert.doesNotMatch(t('<code>billy:src/billing/invoice.ts</code>, the "Refund" button'), /touches-entry/);
+  assert.doesNotMatch(run(mkV3()).stdout, /touches-entry/, "none passes");
+});
+
+test("v3.11 D8: the resolver is found from the current folder when the checker is copied outside a checkout", () => {
+  const lone = mkdtempSync(join(tmpdir(), "html-docs-lone-"));
+  cpSync(checker, join(lone, "check-set.mjs"));
+  const env = { ...process.env, HOME: lone, PATH: lone };
+  delete env.CONTEXT_ROOM_SRC;
+  const fromCwd = spawnSync(process.execPath, [join(lone, "check-set.mjs"), mkV3()], { encoding: "utf8", env, cwd: join(skill, "..", "..", "..") });
+  assert.equal(fromCwd.status, 0, fromCwd.stdout + fromCwd.stderr);
+  const none = spawnSync(process.execPath, [join(lone, "check-set.mjs"), mkV3()], { encoding: "utf8", env, cwd: lone });
+  assert.match(none.stderr, /Fix: CONTEXT_ROOM_SRC=<the src folder of a Context Room checkout>/);
+});
+
+test("v3.11: --rules lists every new code", () => {
+  const r = run("--rules").stdout;
+  for (const c of ["coverage-mode", "coverage-option", "coverage-cause", "tour-start", "selftest-repeat", "selftest-keys", "selftest-pages", "vague-if", "edge-notice", "touches-entry"]) assert.match(r, new RegExp("\\b" + c + "\\b"), c);
 });

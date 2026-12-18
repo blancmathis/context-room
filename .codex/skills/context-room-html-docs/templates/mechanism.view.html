@@ -74,10 +74,9 @@ context_room:
     <h2 id="what-you-see-and-what-stays">What you see, and what stays</h2>
     <!-- One short answer per kind of question (outline.md, Answers column). screen: one decision screen per human decision, from the code that draws it. -->
     <ul class="set-screen" id="screen">
-      <li data-key="shows"><b>The review screen shows:</b> the preview address, the two checks ✓ and the changed files.</li>
-      <li data-key="folds"><b>Folds:</b> the check logs, closed until you open them.</li>
-      <li data-key="buttons"><b>Buttons:</b> <code>Approve</code> makes this build live, then the page shows ✓ Live. <code>Send back</code> returns it to the agent with your note.</li>
-      <li data-key="aids"><b>Aids:</b> a "server file" badge marks a risky file. It does not block Approve.</li>
+      <li data-key="skip"><b>You can skip:</b> the check logs, folded. Safe: both checks show ✓, and a new push runs them again.</li>
+      <li data-key="read"><b>You read:</b> the preview address and the changed files. Then press <code>Approve</code>: this build goes live and the page shows ✓ Live. Or press <code>Send back</code>: it returns to the agent with your note.</li>
+      <li data-key="aids"><b>Aids:</b> a "server file" badge marks a risky file. It does not decide: Approve stays open.</li>
     </ul>
     <ul>
       <li id="mid-change"><b>Push during a review:</b> the new push replaces the waiting preview. Both checks run again.</li>
@@ -94,7 +93,7 @@ context_room:
       <tbody>
         <tr><td><span class="set-key">Message:</span> "Check failed", to the agent</td><td><span class="set-key">Cause:</span> A check fails</td><td><span class="set-key">Action:</span> The change stops before you: REL-F01.</td></tr>
         <tr><td><span class="set-key">Message:</span> "Nothing to release"</td><td><span class="set-key">Cause:</span> <code>slipway push</code> with no changed file</td><td><span class="set-key">Action:</span> No preview. Change a file, push again.</td></tr>
-        <tr><td><span class="set-key">Message:</span> None: does not block</td><td><span class="set-key">Cause:</span> Approve pressed twice</td><td><span class="set-key">Action:</span> The second press does nothing. The build is live once.</td></tr>
+        <tr><td><span class="set-key">Message:</span> None: does not block</td><td><span class="set-key">Cause:</span> Approve pressed twice</td><td><span class="set-key">Action:</span> <code>approveBuild</code> finds the approval record before any write, so the second press does nothing. The build is live once.</td></tr>
         <tr><td><span class="set-key">Message:</span> No change number</td><td><span class="set-key">Cause:</span> Push cut halfway</td><td><span class="set-key">Action:</span> Push again.</td></tr>
       </tbody>
     </table></div>
@@ -125,7 +124,7 @@ context_room:
     <ul class="cr-list">
       <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>docs/<wbr>approval-<wbr>rule.<wbr>md#one-<wbr>approval-<wbr>one-<wbr>build</code>, <code>slipway:src/<wbr>gate/<wbr>release.<wbr>ts</code> <code>#swapLive</code></li>
       <li data-key="decides"><span class="set-key">Decision point:</span> <code>slipway:src/<wbr>gate/<wbr>release.<wbr>ts#swapLive</code>, today it releases one approved build</li>
-      <li data-key="touches"><span class="set-key">Also touches:</span> <code>slipway:src/<wbr>cli/<wbr>rollback.<wbr>ts</code>, <code>test/gate.test.ts</code>. Docs: <code>docs/<wbr>release-<wbr>flow.<wbr>md</code>. State kept: the approval record of each build, <code>.slipway/<wbr>approvals.<wbr>json</code></li>
+      <li data-key="touches"><span class="set-key">Also touches:</span> <code>slipway:src/<wbr>cli/<wbr>rollback.<wbr>ts</code>, <code>test/gate.test.ts</code>. Docs: <code>docs/<wbr>release-<wbr>flow.<wbr>md</code>. State kept: the approval record of each build, <code>.slipway/<wbr>approvals.<wbr>json</code>. Entries: <code>slipway push</code>, <code>Roll back</code></li>
       <li data-key="depends-on"><span class="set-key">Depends on:</span> <a href="decision.view.html#rel-d01">REL-D01</a></li>
       <li data-key="if-change"><span class="set-key">If you change it:</span> Roll back and <code>slipway status</code> read the same approval. Tests: <code>test/gate.test.ts</code></li>
       <li data-key="plain"><span class="set-key">Example change:</span> one approval covers every build of one day.</li>

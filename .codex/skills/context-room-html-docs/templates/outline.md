@@ -23,15 +23,18 @@ Fill this table before you write a page, from the questions.md of the question a
 
 ## Coverage
 
-One row per entry the actors use (command, route, button, what they read first), per human decision and per problem named in the request. Kind: entry, decision (a button or choice on a screen: its page holds a decision screen) or problem. An entry or decision gives its exact visible name in backticks; the checker finds it at the anchor. Covered in: `page.view.html#anchor`, or `Not covered: reason` that says, in plain words, where the reader would look. Not covered is only for what lies outside the request. `--write-nav` lists the Not covered rows on the Project review and in Find.
+One row per entry the actors use (command, route, button, what they read first), in the order of the procedure: the first one opens the tour. Then one row per human decision, per mode and per cause of a problem named in the request. Kind: entry, decision (a button or choice on a screen: its page holds a decision screen), mode (each value of a switch read on the path: an option, an environment variable, a settings file, a cache or session type, the origin of a message) or problem (one row per cause: "<cause>, so <effect>"). With no switch, one line `Modes: none — why`. An entry, decision or mode gives its exact visible name in backticks; the checker finds it at the anchor. Covered in: `page.view.html#anchor`, or `Not covered: reason` that says, in plain words, where the reader would look. Not covered is only for what lies outside the request, never an option of a covered entry. `--write-nav` lists the Not covered rows on the Project review and in Find.
 
 | Kind | Item | Covered in |
 |---|---|---|
+| entry | Agent reads `docs/release-flow.md`, then edits | `tour.view.html#1-agent-edits-the-fee` |
 | entry | Agent runs `slipway push` | `mechanism.view.html#1-agent-pushes` |
 | decision | You press `Approve` or `Send back` | `mechanism.view.html#how-a-change-ends` |
 | entry | You press `Roll back` | `troubleshooting.view.html#rel-f04` |
-| problem | A check stopped my change | `troubleshooting.view.html#rel-f01` |
+| problem | A check fails, so the change never reaches you | `troubleshooting.view.html#rel-f01` |
 | problem | Pay for Slipway | Not covered: billing is in the Slipway account settings, outside this project |
+
+Modes: none — `slipway push` takes no option, and the release path reads no setting.
 
 ## Edge cases
 

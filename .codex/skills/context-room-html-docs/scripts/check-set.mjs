@@ -74,8 +74,14 @@ const RULES = [
   ["render-missing", "warning", "(--render) each page has its images in render.json: a set of 15 pages or less renders whole"],
   ["render-overflow", "error", "(--render) no image scrolls sideways and no block spills out of the page column, closed <details> opened for the measure (overflowX in render.json, every width): wrap the code or shorten the label, then render again"],
   ["render-cut", "error", "(--render) no block clips its text (clipped in render.json, at 480 and every width): let the text wrap, shorten it, or split the block, then render again"],
-  ["selftest", "error", "selftest.md exists (references/question-test.md): 10 question rows or more; each verdict right, partial, wrong or not covered; right only with every key (Keys x/x); a line \"Score: x/10 (independent)\" or \"Score: x/10 (not independent: reason)\" equal to the sum of the verdicts; each page#anchor of the Answer anchor and Fixed columns exists"],
-  ["selftest-score", "warning", "the question test was independent and scored 9/10 or more: fix the pages that missed, never the questions, then run the reader once more"],
+  ["selftest", "error", "selftest.md exists (references/question-test.md): one ## Round N per question set, 4 rounds at most; each round has 10 question rows or more; each verdict right, partial, wrong or not covered; right only with every key (Keys x/x); a line \"Score: x/10 (independent)\" or \"Score: x/10 (not independent: reason)\" equal to the sum of the verdicts of its first full pass; each page#anchor of the Answer anchor and Fixed columns exists"],
+  ["selftest-score", "error", "the last round scored 9/10 or more: under 9, fix the pages, then a fresh author writes new questions and a fresh reader answers them in a new round. After round 4, deliver with a line \"Status: not ready — <why>\" (then a warning). Not independent: a warning"],
+  ["selftest-repeat", "error", "a question of a round was already asked in an earlier round: a new round has new questions from a fresh author"],
+  ["selftest-keys", "warning", "each key has 3 to 5 points (Keys x/y, y from 3 to 5), one of them what does not happen or where the item goes"],
+  ["selftest-pages", "warning", "an answer of the selftest cites 2 pages at most: one anchor carries the whole short answer, with links to the detail"],
+  ["vague-if", "warning", "\"when present\", \"if any\", \"may be\" (le cas échéant, éventuel) names the entry that creates the item, in <code>, or says \"created by\": else say for each part kept, cut (to how much) or removed"],
+  ["edge-notice", "warning", "a refusal row that does not block names the function that computes the notice, in <code>, and says before or after the write (or the freeze)"],
+  ["touches-entry", "error", "Also touches names the entries that pass through the Decision point (a command, a button, a route, in <code> or <kbd>), not only files; or says none"],
   ["tour-missing", "error", "a set with a mechanism page has a tour page: one real case, step by step"],
   ["home-code", "warning", "the home page holds no code path in its own text (the generated Where the code is excepted): name the part, and let its page give the address"],
   ["details-open", "error", "every <details> is closed by default (G2), Change this included: the page answers without opening it"],
@@ -86,15 +92,19 @@ const RULES = [
   ["table-class", "warning", "a <table> has class cr-table, in a cr-table-wrap: its cells start with their key, the header hides on a narrow screen"],
   ["render-stale", "error", "(--render) a page is newer than render.json: its images are old; run render-set.mjs again"],
   ["orphan-page", "error", "a page off every path has a link from the home page (whole project: from the home page or its hub)"],
-  ["mechanism-slots", "error", "a mechanism row answers screen and edge-cases in its Answers column (sees reads as screen). screen: the decision screen of each human decision (what it shows, folds, each button, each aid), or n/a: no human decision. edge-cases: the refusal table, message · cause · action, one row per refusal, empty, double, cut or odd input"],
+  ["mechanism-slots", "error", "a mechanism row answers screen and edge-cases in its Answers column (sees reads as screen). screen: the decision screen of each human decision (skip, read, aids), or n/a: no human decision. edge-cases: the refusal table, message · cause · action, one row per refusal, empty, double, cut or odd input"],
   ["edge-fold", "warning", "the edge-cases anchor sits in a closed <details> whose summary gives the count: Edge cases (N), N = its items or table rows"],
-  ["screen-parts", "error", "a decision screen (class set-screen) has 4 rows: shows (what the screen shows), folds (what it folds or hides), buttons (each button and what it does), aids (each reading aid, and what it does not decide); none is an answer"],
+  ["screen-parts", "error", "a decision screen (class set-screen) has 3 parts in reading order, each a data-key: skip (what the person can skip, folded, and why that is safe: how the screen knows it is unchanged or moved), read (what they really read, and each button), aids (each aid and what it does not decide). Old keys read: folds as skip, shows and buttons as read"],
   ["decision-screen", "error", "a Coverage row of Kind decision (a human decision: a button, a choice on a screen) is covered on a page that holds a decision screen (class set-screen)"],
-  ["coverage-name", "error", "a Coverage row of Kind entry or decision gives the exact visible name in backticks (`slipway push`, `Approve`); each name is in the text at its anchor. No backticks: a warning"],
+  ["coverage-name", "error", "a Coverage row of Kind entry, decision or mode gives the exact visible name in backticks (`slipway push`, `Approve`, `--mode fast`); each name is in the text at its anchor. No backticks: a warning"],
+  ["coverage-mode", "error", "## Coverage has a row of Kind mode for each value of a switch read on the requested path (an option --x a|b, an environment variable, a settings file, a cache or session type, the origin of a message), each at its anchor; with no switch, one line \"Modes: none — <why>\""],
+  ["coverage-option", "error", "a Not covered row never names an option or a value of a covered entry: give it a mode row and an anchor"],
+  ["coverage-cause", "warning", "a covered problem row is one cause of the named symptom, with its effect: \"… so <fallback> is never reached\", or what the person sees; one row per cause (each guard that closes before the fallback, each endless wait, each repeat)"],
+  ["tour-start", "error", "the first entry row of ## Coverage (the first command of the documented procedure, a reading included) is in the first step of the tour: Coverage lists the entries in the order of the procedure"],
   ["edge-lost", "error", "each edge case of outline.md ## Edge cases (- page.view.html: case; case) is on its page: at the word cap, split the page, never drop a case"],
   ["change-newtest", "error", "(--repo) a test file cited in Change this exists in the repo, or is written new test: <path> (a test to create, absent from the repo); never a command that cannot run"],
   ["summary-space", "warning", "a <summary> keeps a space between its title and the phrase after it: Edge cases (4) <span>…</span>"],
-  ["coverage", "error", "outline.md has a Coverage table (Kind | Item | Covered in): one row per actor entry and per problem named in the request (Kind entry or problem), covered in page.view.html#anchor that exists, or Not covered: reason. --write-nav lists the Not covered rows on the Project review and in Find"],
+  ["coverage", "error", "outline.md has a Coverage table (Kind | Item | Covered in): one row per actor entry, in the order of the documented procedure, per human decision, per mode and per cause of a problem named in the request (Kind entry, decision, mode or problem), covered in page.view.html#anchor that exists, or Not covered: reason. --write-nav lists the Not covered rows on the Project review and in Find"],
   ["double-escape", "error", "the text shows no escaped entity (&amp;amp;, &amp;#39;; &amp;lt; outside code): write the character, or one entity"],
   ["cr-link-path", "warning", "a cr:// link has a readable path beside it, in <code> (docs/x.md#section): outside the Hub a cr:// link leads nowhere"],
   ["code-count", "error", "Where the code is (N): N is the number of addresses in the block; --write-nav writes it, never by hand (a hand-written block is a warning)"],
@@ -114,7 +124,7 @@ const HELP = `
   --text <out>           the visible text of each page;  --json  the report as JSON
   --allow-placeholders   templates only
   --rules                every message code, its level and its fix
-It imports Context Room's sectionRecords (CONTEXT_ROOM_SRC, a checkout above the script, or the installed runtime); else exit 2.
+It imports Context Room's sectionRecords (CONTEXT_ROOM_SRC, a checkout above the script, its real path or the current folder, the context-room command on PATH, or the installed runtime); else exit 2.
 
 render-set.mjs <set> --out <dir> [--only <page>] [--sample] [--runtime <path>]
   needs playwright-core (PLAYWRIGHT_CORE or upward) and its Chromium; a missing pinned revision takes the newest on disk
@@ -404,6 +414,9 @@ function readOutline(text) {
   for (let i = 0; i < lines.length; i++) {
     const h = lines[i].match(/^#{1,6}\s+(.*)$/);
     if (h) { section = h[1].trim().toLowerCase(); if (/^(self-test|auto-test|autotest)\b/.test(section)) out.hasSelfTest = true; continue; }
+    // ## Coverage: "Modes: none — <why>" when the requested path reads no switch
+    const mn = /^(coverage|couverture)\b/.test(section) && lines[i].match(/^\s*(?:[-*]\s*)?\**modes?\**\s*:\s*(none|aucun)\b\s*[—–:-]*\s*(.*)$/i);
+    if (mn) { out.modesNone = { line: i + 1, reason: mn[2].trim() }; continue; }
     if (/^not covered|^non couvert/.test(section) && /^\s*[-*]\s+\S/.test(lines[i])) { out.notCovered.push(lines[i].replace(/^\s*[-*]\s+/, "").trim()); continue; }
     // ## Terms: "- term, other form -> glossary-id"
     if (/^terms\b|^termes\b/.test(section) && /^\s*[-*]\s+\S/.test(lines[i])) {
@@ -485,7 +498,7 @@ function readOutline(text) {
       for (const r of rows) {
         const kind = (col(r, "kind") || col(r, "type")).toLowerCase(), where = (col(r, "covered in") || col(r, "couvert dans")).replace(/`/g, "").trim();
         const nc = where.match(/^(?:not covered|non couvert)\s*:?\s*(.*)$/i);
-        out.coverage.push({ line: r.line, kind: ({ entry: "entry", "entrée": "entry", entree: "entry", decision: "decision", "décision": "decision", problem: "problem", "problème": "problem", probleme: "problem" })[kind] || null, rawKind: kind, item: col(r, "item") || col(r, "élément") || col(r, "element"), where, notCovered: nc ? nc[1].trim() || null : undefined });
+        out.coverage.push({ line: r.line, kind: ({ entry: "entry", "entrée": "entry", entree: "entry", decision: "decision", "décision": "decision", mode: "mode", problem: "problem", "problème": "problem", probleme: "problem" })[kind] || null, rawKind: kind, item: col(r, "item") || col(r, "élément") || col(r, "element"), where, notCovered: nc ? nc[1].trim() || null : undefined });
       }
     } else if (head.includes("born")) {
       for (const r of rows) out.moves.push({ line: r.line, file: col(r, "page").replace(/`/g, "").trim(), born: col(r, "born"), now: col(r, "now"), date: col(r, "date") });
@@ -915,9 +928,16 @@ async function loadResolver() {
   if (process.env.CONTEXT_ROOM_SRC) cands.push(join(resolve(process.env.CONTEXT_ROOM_SRC), "documentation.mjs"));
   // above the script: only a Context Room checkout (package.json name "context-room"), never another project's src/
   const isCR = (d) => { try { return JSON.parse(readFileSync(join(d, "package.json"), "utf8")).name === "context-room"; } catch { return false; } };
-  for (let d = here; ; d = dirname(d)) { if (isCR(d)) cands.push(join(d, "src", "documentation.mjs")); if (dirname(d) === d) break; }
+  // a tree: each folder up to the root that is a Context Room checkout, or holds an installed runtime
+  const tree = (start) => { for (let d = start; ; d = dirname(d)) { if (isCR(d)) cands.push(join(d, "src", "documentation.mjs")); cands.push(join(d, "runtime", "src", "documentation.mjs")); if (dirname(d) === d) break; } };
+  const real = (d) => { try { return realpathSync(d); } catch { return null; } };
+  tree(here);
+  if (real(here) && real(here) !== here) tree(real(here)); // the skill is often a link into a checkout
+  tree(process.cwd());
+  // the context-room command on PATH, followed to its checkout or runtime
+  for (const d of (process.env.PATH || "").split(process.platform === "win32" ? ";" : ":")) { const bin = d && real(join(d, "context-room")); if (bin) { tree(dirname(bin)); break; } }
   cands.push(join(homedir(), ".local", "share", "context-room", "current", "runtime", "src", "documentation.mjs"));
-  for (const c of cands) {
+  for (const c of [...new Set(cands)]) {
     if (!existsSync(c)) continue;
     try {
       const m = await import(pathToFileURL(c).href);
@@ -925,7 +945,7 @@ async function loadResolver() {
       tried.push(c + ": no sectionRecords/findSection export (update Context Room)");
     } catch (e) { tried.push(c + ": " + String(e.message).split("\n")[0]); }
   }
-  console.error("check-set: cannot import sectionRecords and findSection from Context Room, so addresses cannot be checked the way docs read reads them.\n" + (tried.length ? "Tried:\n  " + tried.join("\n  ") : "No src/documentation.mjs found above " + here + " nor in ~/.local/share/context-room/current/runtime/src/") + "\nSet CONTEXT_ROOM_SRC=<folder with documentation.mjs> or install Context Room.");
+  console.error("check-set: cannot import sectionRecords and findSection from Context Room, so addresses cannot be checked the way docs read reads them.\n" + (tried.length ? "Tried:\n  " + tried.join("\n  ") : "No src/documentation.mjs found above " + here + ", above the current folder, beside the context-room command, nor in ~/.local/share/context-room/current/runtime/src/") + "\nFix: CONTEXT_ROOM_SRC=<the src folder of a Context Room checkout> node check-set.mjs …, or run it from inside a Context Room checkout, or install Context Room (context-room on PATH).");
   process.exit(2);
 }
 const RES = V3 ? await loadResolver() : null;
@@ -1054,6 +1074,13 @@ function checkV3(p, row, type, h2) {
     if (dk && !tk) warn(p, 'change-touches: "' + L.changeKeys.decides + '" without "' + L.changeKeys.touches + '": list the callers and tests (check-set.mjs --uses ' + (p.decides ? p.decides.symbol : "<symbol>") + ' --repo), or write "none"');
     p.touches = tk ? [...new Set(codeAddrsIn(tk).map((c) => c.path))] : [];
     if (p.touches.length > 5) warn(p, 'change-touches: "' + L.changeKeys.touches + '" gives ' + p.touches.length + " files (limit 5): keep the callers that break first");
+    // touches-entry: Also touches names the entries that pass through the Decision point, not only files
+    if (tk && p.touches.length) {
+      const tt = decode(authoredText(tk)).replace(L.changeKeys.touches, "").replace(/^[\s:：]+/, "");
+      const ents = all(tk, (n) => (n.tag === "code" || n.tag === "kbd") && !n.gen).map((n) => ({ tag: n.tag, t: norm(textOf(n)) }))
+        .filter(({ tag, t }) => t && !codeAddr(t) && !t.startsWith("#") && (tag === "kbd" || /\s/.test(t) || t.startsWith("/") || /^[A-Z]/.test(t) || /^--?[a-z]/i.test(t)));
+      if (!/^(none|aucun)/i.test(tt.trim()) && !ents.length && !/["“«][^"”»]{2,40}["”»]/.test(tt)) err(p, 'touches-entry: "' + L.changeKeys.touches + '" lists files only: also name each entry that passes through the Decision point (a command, a button, a route, in <code> or <kbd>), or write none');
+    }
     if (ak && !seen.has("plain")) warn(p, 'change-plain: no "' + L.changeKeys.plain + '" row before "' + L.changeKeys.ask + '": say the example change in one sentence without code');
     // the Decision point says what it checks today, so the example request is not read as the current state
     if (dk && p.decides && decode(authoredText(dk)).replace(L.changeKeys.decides, "").replace(/^[\s:：]+/, "").split(/\s+/).filter((w) => w && !codeAddr(w.replace(/[.,;]+$/, "")) && !/^#/.test(w)).length < 3) warn(p, 'change-today: "' + L.changeKeys.decides + '" gives ' + p.decides.symbol + " only: say what it checks there today (each check, blocking or advisory)");
@@ -1090,12 +1117,33 @@ function checkV3(p, row, type, h2) {
       if (el && (el.tag === "p" || el.tag === "div" && !el.children.some((c) => isEl(c) && c.tag !== "p"))) warn(p, "answer-form: #" + a.anchor + " (" + a.kind + ") is a paragraph: answer in a short form (table row, list item, card)");
     }
   }
-  // D3: a decision screen says what it shows, what it folds, each button and each aid (and what the aid does not decide)
+  // screen-parts: a decision screen reads in the order of the eye: what to skip (and why it is safe), what to read (and each button), the aids (and what they do not decide)
+  const SCREEN_PART = { skip: "skip", folds: "skip", read: "read", shows: "read", buttons: "read", aids: "aids" }, SCREEN_ORDER = ["skip", "read", "aids"];
   for (const sc of all(root, (n) => hasClass(n, "set-screen") && !n.gen)) {
-    const keys = new Set(all(sc, (n) => n.attrs["data-key"] !== undefined).map((n) => n.attrs["data-key"]));
-    const miss = ["shows", "folds", "buttons", "aids"].filter((k) => !keys.has(k));
-    if (miss.length) err(p, "screen-parts: the decision screen" + (sc.attrs.id ? " #" + sc.attrs.id : "") + " has no " + miss.join(", ") + ' row: shows, folds, buttons, aids (each aid and what it does not decide), each a data-key; write "none" when there is none');
+    const seq = all(sc, (n) => n.attrs["data-key"] !== undefined).map((n) => SCREEN_PART[n.attrs["data-key"]]).filter(Boolean);
+    const miss = SCREEN_ORDER.filter((k) => !seq.includes(k)), at = "the decision screen" + (sc.attrs.id ? " #" + sc.attrs.id : "");
+    if (miss.length) err(p, "screen-parts: " + at + " has no " + miss.join(", ") + ' part: skip (what can be skipped, folded, and why that is safe), read (what is really read, and each button), aids (each aid and what it does not decide), each a data-key; write "none" when there is none');
+    else { const firsts = SCREEN_ORDER.map((k) => seq.indexOf(k)); if (!(firsts[0] < firsts[1] && firsts[1] < firsts[2])) err(p, "screen-parts: " + at + " is not in reading order: skip, then read, then aids"); }
   }
+  // edge-notice: a refusal that does not block names the function that computes the notice, and whether it runs before or after the write
+  const edgeLi = (n) => n.tag === "li" && ancestor(n, (d) => { if (d.tag !== "details") return false; const s = all(d, (x) => x.tag === "summary")[0]; return !!s && /^(edge cases|cas limites)/i.test(norm(textOf(s))); });
+  for (const el of all(root, (n) => !n.gen && (n.tag === "tr" || edgeLi(n)))) {
+    const t = norm(el.tag === "tr" ? el.children.map(textOf).filter((x) => x.trim()).join(" · ") : textOf(el));
+    if (!/does not block|doesn't block|does not stop|ne bloque pas/i.test(t)) continue;
+    const hasCode = all(el, (n) => n.tag === "code" && !n.gen).length > 0, when = /\b(before|after|avant|après)\b/i.test(t);
+    if (!hasCode || !when) warn(p, 'edge-notice: "' + t.slice(0, 70) + '" does not block, and gives no ' + [!hasCode && "function in <code> that computes the notice", !when && "before or after the write (or the freeze)"].filter(Boolean).join(" and ") + ": name both");
+  }
+  // vague-if: "when present", "if any", "may be" hide who creates the item and what is kept
+  const btText = (n) => n.gen || ["script", "style", "nav"].includes(n.tag) ? "" : n.tag === "code" || n.tag === "kbd" ? "`" + textOf(n) + "`" : n.text !== undefined ? n.text : n.children.map(btText).join(n.tag === "tr" ? " " : "");
+  const VAGUE = /\b(when present|if present|where present|if any|when available|if available|may (?:be|exist|remain|contain|hold|include|have|appear|stay|already))\b|le cas échéant|si présente?s?\b|s['’]il y en a|s['’]il existe|éventuel|peuvent? (?:exister|rester)/i;
+  let vagueN = 0;
+  for (const el of all(root, (n) => ["p", "li", "td", "dd"].includes(n.tag) && !n.gen && !all(n, (d) => ["p", "li", "ul", "ol", "table", "div", "dl"].includes(d.tag)).length)) {
+    for (const s of decode(btText(el)).replace(/\s+/g, " ").split(/(?<=[.!?;])\s+/)) {
+      if (!VAGUE.test(s) || s.includes("`") || /\b(created|written|made|added|opened|filled|set) by\b|\b(créée?s?|écrite?s?|ajoutée?s?|ouverte?s?)\b.{0,40}\bpar\b/i.test(s)) continue;
+      if (++vagueN <= 3) warn(p, 'vague-if: "' + s.trim().slice(0, 90) + '": name the entry that creates the item, in <code>, or say for each part what is kept, cut (to how much) or removed');
+    }
+  }
+  if (vagueN > 3) warn(p, "vague-if: " + (vagueN - 3) + " more sentence(s) like these on the page");
   for (const el of all(root, (n) => (n.tag === "li" || n.tag === "p") && !n.gen && norm(textOf(n)).startsWith(L.askAgent))) {
     const req = norm(textOf(el)).slice(L.askAgent.length).replace(/^\s*:\s*/, "");
     if (!L.ask.test(req)) warn(p, 'request outside the grammar: "' + req.slice(0, 90) + '". Write: ' + L.grammar);
@@ -1691,13 +1739,18 @@ if (V3) {
     if (!t.ids.has(id)) setErrors.push(at + "question-target: target " + q.target + " of " + name + ": anchor not found");
     else { const why = docsRead(t, id); if (why) setErrors.push(at + "question-target: target " + q.target + " of " + name + ": docs read cannot resolve it (" + why + ")"); }
   }
-  // coverage (## Coverage): each actor entry and each problem named in the request is covered at an anchor, or Not covered with a reason
-  if (!O.hasCoverage) setErrors.push("coverage: outline.md has no ## Coverage table (Kind | Item | Covered in): one row per actor entry and per problem named in the request, covered in page.view.html#anchor or Not covered: reason");
-  else if (!O.coverage.length) setErrors.push("coverage: the ## Coverage table of outline.md has no row: list each actor entry and each problem named in the request");
+  // coverage (## Coverage): each actor entry (in the order of the procedure), human decision, mode and cause of a named problem is covered at an anchor, or Not covered with a reason
+  if (!O.hasCoverage) setErrors.push("coverage: outline.md has no ## Coverage table (Kind | Item | Covered in): one row per actor entry, human decision, mode and cause of a problem named in the request, covered in page.view.html#anchor or Not covered: reason");
+  else if (!O.coverage.length) setErrors.push("coverage: the ## Coverage table of outline.md has no row: list each actor entry, decision, mode and each problem named in the request");
+  const covNames = (s) => [...(s || "").matchAll(/`([^`]+)`/g)].map((x) => x[1].trim()).filter(Boolean);
+  const covOpts = (s) => [...new Set([...(s || "").matchAll(/(?:^|[\s`(\[])(--?[A-Za-z][\w-]*)/g)].map((x) => x[1]))];
+  const hasOpt = (s, o) => new RegExp("(^|[\\s`(\\[=])" + o.replace(/[.*+?^$\x7b}()|[\]\\]/g, "\\$&") + "(?![\\w-])").test(s || "");
+  const covered = []; let modeNone = O.modesNone || null;
   for (const c of O.coverage) {
     const at = "outline.md line " + c.line + ": coverage: ", name = '"' + (c.item || "").slice(0, 60) + '"';
     if (!c.item) setErrors.push(at + "a row has no item");
-    if (!c.kind) setErrors.push(at + "kind " + (c.rawKind || "(empty)") + " of " + name + " (use entry, decision or problem)");
+    if (!c.kind) setErrors.push(at + "kind " + (c.rawKind || "(empty)") + " of " + name + " (use entry, decision, mode or problem)");
+    if (c.kind === "mode" && /^(none|aucun)\b/i.test(c.item || "")) { modeNone = { line: c.line, reason: (c.item || "").replace(/^(none|aucun)\w*/i, "").trim() }; continue; }
     if (c.notCovered === null) { setErrors.push(at + name + " is Not covered with no reason: write Not covered: reason, in plain words, and where the reader would look"); continue; }
     if (c.notCovered) continue;
     const m = c.where.match(/^([\w.-]+\.view\.html)#(.+)$/);
@@ -1705,14 +1758,35 @@ if (V3) {
     const t = pages.get(m[1]);
     if (!t) { if (!O.rowOf.has(m[1])) setErrors.push(at + name + ": " + c.where + ": no such page in outline.md"); continue; }
     if (!t.ids.has(safeDecode(m[2]))) { setErrors.push(at + name + ": " + c.where + ": anchor not found"); continue; }
-    if (c.kind === "decision" && !all(t.root, (n) => hasClass(n, "set-screen") && !n.gen).length) setErrors.push(at + "decision-screen: " + name + " is a human decision, and " + m[1] + " has no decision screen: add a set-screen block (shows, folds, buttons, aids) for it");
-    if (c.kind === "entry" || c.kind === "decision") {
-      const names = [...(c.item || "").matchAll(/`([^`]+)`/g)].map((x) => x[1].trim()).filter(Boolean);
-      if (!names.length) { setWarn.push(at + "coverage-name: " + name + " gives no exact name: write the command, button or route as the person sees it, in backticks"); continue; }
-      const el = all(t.root, (n) => n.attrs.id === safeDecode(m[2]))[0];
-      const scope = el && /^h[1-6]$/.test(el.tag) ? ancestor(el, (n) => ["section", "article", "li", "details"].includes(n.tag)) || el.parent : el;
-      const txt = scope ? norm(textOf(scope)).toLowerCase() : "";
-      for (const nm of names) if (!txt.includes(norm(nm).toLowerCase())) setErrors.push(at + "coverage-name: `" + nm + "` of " + name + " is not in the text at " + c.where + ": write the exact visible name there");
+    if (c.kind === "decision" && !all(t.root, (n) => hasClass(n, "set-screen") && !n.gen).length) setErrors.push(at + "decision-screen: " + name + " is a human decision, and " + m[1] + " has no decision screen: add a set-screen block (skip, read, aids) for it");
+    const el = all(t.root, (n) => n.attrs.id === safeDecode(m[2]))[0];
+    const scope = el && /^h[1-6]$/.test(el.tag) ? ancestor(el, (n) => ["section", "article", "li", "details"].includes(n.tag)) || el.parent : el;
+    const txt = scope ? norm(textOf(scope)) : "";
+    if (c.kind === "problem" && !/\bso\b|→|->|\bnever\b|\bdonc\b|\bjamais\b/i.test(c.item || "")) setWarn.push(at + "coverage-cause: " + name + " gives no cause and effect: write one row per cause, \"<cause>, so <fallback> is never reached\", or what the person sees");
+    if (c.kind === "entry" || c.kind === "decision" || c.kind === "mode") {
+      const names = covNames(c.item);
+      covered.push({ c, names, txt });
+      if (!names.length) { setWarn.push(at + "coverage-name: " + name + " gives no exact name: write the command, button, route or mode as the person sees it, in backticks"); continue; }
+      for (const nm of names) if (!txt.toLowerCase().includes(norm(nm).toLowerCase())) setErrors.push(at + "coverage-name: `" + nm + "` of " + name + " is not in the text at " + c.where + ": write the exact visible name there");
+    }
+  }
+  if (O.coverage.length) {
+    // coverage-mode: each switch read on the requested path has its mode rows; else "Modes: none — why"
+    if (!modeNone && !O.coverage.some((c) => c.kind === "mode")) setErrors.push("coverage-mode: ## Coverage has no row of Kind mode: add one row per value of each switch read on the requested path (an option, an environment variable, a settings file, a cache or session type, the origin of a message), each at its anchor; with no switch, one line \"Modes: none — <why>\"");
+    else if (modeNone && !/[\p{L}\d]{2}/u.test(modeNone.reason || "")) setErrors.push("outline.md line " + modeNone.line + ": coverage-mode: \"Modes: none\" gives no reason: say why the requested path reads no switch");
+    // coverage-option: a Not covered row never names an option or a value of a covered entry
+    const entries = covered.filter((x) => x.c.kind === "entry");
+    for (const c of O.coverage) if (c.notCovered) {
+      const at = "outline.md line " + c.line + ": coverage-option: ";
+      for (const nm of covNames(c.item)) { const e = entries.find((x) => x.names.some((en) => nm.toLowerCase().startsWith(en.toLowerCase() + " "))); if (e) setErrors.push(at + "`" + nm + "` is a form of the covered entry \"" + e.names[0] + "\": give it a row of Kind mode and an anchor, never Not covered"); }
+      for (const o of covOpts(c.item)) { const e = covered.find((x) => hasOpt(x.c.item, o) || hasOpt(x.txt, o)); if (e) setErrors.push(at + o + " is an option of the covered \"" + (e.names[0] || e.c.item) + "\" (" + e.c.where + "): give it a row of Kind mode and an anchor, never Not covered"); }
+    }
+    // tour-start: the first entry of the procedure is in the first step of the tour
+    const first = entries[0], tr = O.rows.find((r) => r.type === "tour" && O.W(r) && pages.get(r.file));
+    if (first && first.names.length && tr) {
+      const ol = all(pages.get(tr.file).root, (n) => n.tag === "ol" && hasClass(n, "set-steps") && !n.gen)[0];
+      const li = ol && all(ol, (n) => n.tag === "li" && n.parent === ol)[0];
+      if (li) { const lt = norm(textOf(li)).toLowerCase(); if (!first.names.some((nm) => lt.includes(norm(nm).toLowerCase()))) setErrors.push("outline.md line " + first.c.line + ": tour-start: the first entry of ## Coverage (`" + first.names[0] + "`) is not in the first step of " + tr.file + ": start the tour with the first command of the documented procedure (a reading included), and list the Coverage entries in that order"); }
     }
   }
   // edge-lost (## Edge cases): a case listed in the outline stays on its page; at the cap the page splits
@@ -1725,30 +1799,48 @@ if (V3) {
   }
   // tour-missing: a mechanism is read after one real case, step by step
   if (O.rows.some((r) => r.type === "mechanism" && O.W(r)) && !O.rows.some((r) => r.type === "tour" && O.W(r))) setErrors.push("tour-missing: the set has a mechanism page and no tour page: write one tour that follows one real case, step by step, before the mechanism");
-  // selftest.md: the independent question test (references/question-test.md)
+  // selftest.md: the independent question test (references/question-test.md), one ## Round N per question set
   if (O.hasPages) {
     let st = null; try { st = readFileSync(join(dir, "selftest.md"), "utf8"); } catch { /* none */ }
     if (st === null) setErrors.push("selftest: no selftest.md: run the question test of references/question-test.md (10 questions, a fresh reader, fixes on the pages), then write its table and Score line");
     else {
-      const rows = st.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("|")).map((l) => l.replace(/^\||\|$/g, "").split("|").map((c) => c.trim()));
-      const head = rows[0] || [], data = rows.slice(1).filter((c) => !c.every((x) => /^:?-{2,}:?$/.test(x) || !x));
-      if (data.length < 10) setErrors.push("selftest: selftest.md has " + data.length + " question row(s) (10 at least): one row per question of the test");
-      let fx = head.findIndex((h) => /fix|correct|corrig/i.test(h)); if (fx < 0) fx = head.length - 1;
-      const col = (re) => head.findIndex((h) => re.test(h)), ax = col(/anchor|ancre/i), kx = col(/^(keys?|clés?)\b|key points|points/i), vx = col(/verdict/i);
-      for (const [x, what] of [[fx, "fixes"], [ax, "answers at"]]) if (x >= 0) for (const c of data) for (const m of (c[x] || "").matchAll(/([\w.-]+\.view\.html)(?:#([\w-]+))?/g)) { const t = pages.get(m[1]); if (!t || (m[2] && !t.ids.has(m[2]))) setErrors.push("selftest: selftest.md " + what + " " + m[0] + ", which does not exist: give a page#anchor of the set"); }
-      // the score is the sum of the verdicts: right 1, partial 0.5, wrong or not covered 0; right needs every key
-      let sum = 0, known = vx >= 0;
-      if (known) for (const c of data) { const v = (c[vx] || "").trim().toLowerCase(), k = (c[kx] || "").match(/(\d+)\s*\/\s*(\d+)/);
-        const pts = /^(partial|partiel)$/.test(v) ? 0.5 : /^(right|juste|correct)$/.test(v) ? 1 : /^(wrong|faux|not covered|non couvert|not found|pas trouvé)$/.test(v) ? 0 : null;
-        if (pts === null) { setErrors.push('selftest: verdict "' + c[vx] + '" of question ' + c[0] + " is not right, partial, wrong or not covered"); known = false; continue; }
-        if (pts === 1 && k && +k[1] < +k[2]) setErrors.push("selftest: question " + c[0] + " is right with " + k[0] + " keys: right needs every key point, else partial");
-        sum += pts; }
-      const sc = st.match(/^\s*(?:\*\*)?Score\s*:?(?:\*\*)?\s*(\d+(?:[.,]\d+)?)\s*\/\s*10\s*\(([^)]*)\)/im);
-      if (!sc) setErrors.push('selftest: selftest.md has no line "Score: x/10 (independent)" or "Score: x/10 (not independent: reason)"');
-      else { const n = parseFloat(sc[1].replace(",", ".")), notInd = /not|non|pas/i.test(sc[2]);
-        if (known && data.length && Math.abs(sum * 10 / data.length - n) > 0.05) setErrors.push("selftest: Score " + n + "/10 is not the sum of the verdicts (" + (Math.round(sum * 100 / data.length) / 10) + "/10): score the last full reader pass, right 1, partial 0.5, wrong or not covered 0");
-        if (notInd) setWarn.push("selftest-score: the question test was not independent (" + sc[2].trim() + "): when an agent is free, give the pages alone to a fresh reader");
-        if (n < 9) setWarn.push("selftest-score: the question test scored " + n + "/10 (9 at least): fix the pages that missed, never the questions, then run the reader once more"); }
+      const parts = []; let cur = { n: 1, head: false, lines: [] };
+      for (const l of st.split("\n")) { const h = l.match(/^\s*#{1,4}\s*(?:round|tour)\s*(\d+)/i); if (h) { parts.push(cur); cur = { n: +h[1], head: true, lines: [] }; } else cur.lines.push(l); }
+      parts.push(cur);
+      const rounds = parts.filter((p) => p.head || p.lines.some((l) => l.trim().startsWith("|")));
+      if (!rounds.length) rounds.push(cur);
+      const multi = rounds.length > 1, notReady = /^\s*(?:[-*]\s*)?\**(?:status|statut)\**\s*:\s*\**\s*(not ready|pas prêt|non prêt)/im.test(st);
+      if (rounds.length > 4) setErrors.push("selftest: selftest.md has " + rounds.length + " rounds (4 at most): after round 4, deliver with a line \"Status: not ready — <why>\"");
+      const asked = new Map(), qn = (s) => norm(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      rounds.forEach((r, ri) => {
+        const pre = "selftest: " + (multi ? "round " + r.n + ": " : ""), last = ri === rounds.length - 1, txt = r.lines.join("\n");
+        const rows = r.lines.map((l) => l.trim()).filter((l) => l.startsWith("|")).map((l) => l.replace(/^\||\|$/g, "").split("|").map((c) => c.trim()));
+        const head = rows[0] || [], data = rows.slice(1).filter((c) => !c.every((x) => /^:?-{2,}:?$/.test(x) || !x));
+        if (data.length < 10) setErrors.push(pre + "selftest.md has " + data.length + " question row(s) (10 at least): one row per question of the test");
+        let fx = head.findIndex((h) => /fix|correct|corrig/i.test(h)); if (fx < 0) fx = head.length - 1;
+        const col = (re) => head.findIndex((h) => re.test(h)), ax = col(/anchor|ancre/i), kx = col(/^(keys?|clés?)\b|key points|points/i), vx = col(/verdict/i), qx = col(/^questions?$/i);
+        for (const [x, what] of [[fx, "fixes"], [ax, "answers at"]]) if (x >= 0) for (const c of data) for (const m of (c[x] || "").matchAll(/([\w.-]+\.view\.html)(?:#([\w-]+))?/g)) { const t = pages.get(m[1]); if (!t || (m[2] && !t.ids.has(m[2]))) setErrors.push(pre + "selftest.md " + what + " " + m[0] + ", which does not exist: give a page#anchor of the set"); }
+        const tag = (code) => code + ": " + (multi ? "round " + r.n + ": " : "");
+        // selftest-pages: one answer, one anchor (two pages at most)
+        if (ax >= 0) for (const c of data) { const ps = new Set([...(c[ax] || "").matchAll(/([\w.-]+\.view\.html)/g)].map((m) => m[1])); if (ps.size > 2) setWarn.push(tag("selftest-pages") + "question " + c[0] + " is answered on " + ps.size + " pages: one anchor carries the whole short answer, with links to the detail; split pages by actor or mode, never by code phase"); }
+        // selftest-repeat: a new round asks new questions
+        if (qx >= 0) for (const c of data) { const q = qn(c[qx] || ""); if (!q) continue; if (asked.has(q) && asked.get(q) !== r.n) setErrors.push(tag("selftest-repeat") + "question " + c[0] + " was already asked in round " + asked.get(q) + ": a fresh author writes new questions for each round"); else if (!asked.has(q)) asked.set(q, r.n); }
+        // the score is the sum of the verdicts: right 1, partial 0.5, wrong or not covered 0; right needs every key
+        let sum = 0, known = vx >= 0, badKeys = 0;
+        if (known) for (const c of data) { const v = (c[vx] || "").trim().toLowerCase(), k = (c[kx] || "").match(/(\d+)\s*\/\s*(\d+)/);
+          if (k && (+k[2] < 3 || +k[2] > 5)) badKeys++;
+          const pts = /^(partial|partiel)$/.test(v) ? 0.5 : /^(right|juste|correct)$/.test(v) ? 1 : /^(wrong|faux|not covered|non couvert|not found|pas trouvé)$/.test(v) ? 0 : null;
+          if (pts === null) { setErrors.push(pre + 'verdict "' + c[vx] + '" of question ' + c[0] + " is not right, partial, wrong or not covered"); known = false; continue; }
+          if (pts === 1 && k && +k[1] < +k[2]) setErrors.push(pre + "question " + c[0] + " is right with " + k[0] + " keys: right needs every key point, else partial");
+          sum += pts; }
+        if (badKeys) setWarn.push(tag("selftest-keys") + badKeys + " question(s) have fewer than 3 or more than 5 key points: give each key 3 to 5 points, one of them what does not happen or where the item goes");
+        const sc = txt.match(/^\s*(?:\*\*)?Score\s*:?(?:\*\*)?\s*(\d+(?:[.,]\d+)?)\s*\/\s*10\s*\(([^)]*)\)/im);
+        if (!sc) setErrors.push(pre + 'selftest.md has no line "Score: x/10 (independent)" or "Score: x/10 (not independent: reason)"');
+        else { const n = parseFloat(sc[1].replace(",", ".")), notInd = /not|non|pas/i.test(sc[2]);
+          if (known && data.length && Math.abs(sum * 10 / data.length - n) > 0.05) setErrors.push(pre + "Score " + n + "/10 is not the sum of the verdicts (" + (Math.round(sum * 100 / data.length) / 10) + "/10): score the first full reader pass of the round, right 1, partial 0.5, wrong or not covered 0");
+          if (last && notInd) setWarn.push("selftest-score: the question test was not independent (" + sc[2].trim() + "): when an agent is free, give the pages alone to a fresh reader");
+          if (last && n < 9) (rounds.length >= 4 && notReady ? setWarn : setErrors).push("selftest-score: " + (multi ? "round " + r.n + " " : "the question test ") + "scored " + n + "/10 (9 at least): " + (rounds.length >= 4 ? (notReady ? "delivered as not ready" : "after round 4, deliver with a line \"Status: not ready — <why>\"") : "fix the pages that missed, then a fresh author writes new questions and a fresh reader answers them in a new ## Round " + (r.n + 1))); }
+      });
     }
   }
   // terms (## Terms): each has its entry in the glossary
