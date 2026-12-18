@@ -38,31 +38,31 @@ context_room:
     <button data-cr-filter="live">✓ live</button>
       <article class="set-case" data-cr-item="stopped">
         <h3 id="rel-f01">REL-F01 Change stopped by a check</h3>
-        <p><b>Message</b> <span class="set-state" data-state="stopped">✕ stopped</span> <code><span class="set-nobr">c-118 stopped: check 2 failed</span></code></p>
-        <p><b>Cause</b> A check failed when Slipway ran the two checks. The change stops before your review (REL-R01).</p>
+        <p><b>Message</b> <span class="set-state" data-state="stopped">✕ stopped</span> <code>c-118 stopped: check 2 failed</code></p>
+        <p><b>Cause</b> A check failed when Slipway ran the two checks. The change stops before your review (<span class="set-nobr">REL-R01</span>).</p>
         <p><b>Do</b> Open the report on the change page. Ask your agent to fix the cause and push again.</p>
-        <p><b>Owner</b> <code><span class="set-nobr">docs/release-flow.md#checks</span></code></p>
+        <p><b>Owner</b> <code>docs/release-flow.md#checks</code></p>
       </article>
       <article class="set-case" data-cr-item="waiting">
         <h3 id="rel-f02">REL-F02 Preview waits</h3>
-        <p><b>Message</b> <span class="set-state" data-state="waiting">… waiting</span> <code><span class="set-nobr">c-118 waiting for approval</span></code></p>
-        <p><b>Cause</b> Slipway waits for your decision (REL-D01). It does not release on a timer.</p>
+        <p><b>Message</b> <span class="set-state" data-state="waiting">… waiting</span> <code>c-118 waiting for approval</code></p>
+        <p><b>Cause</b> Slipway waits for your decision (<span class="set-nobr">REL-D01</span>). It does not release on a timer.</p>
         <p><b>Do</b> Open the preview. Press Approve or <a href="glossary.view.html#send-back">Send back</a>.</p>
-        <p><b>Owner</b> <code>docs/<wbr>approval-rule.md#one-approval-one-build</code></p>
+        <p><b>Owner</b> <code>docs/approval-rule.md#one-approval-one-build</code></p>
       </article>
       <article class="set-case" data-cr-item="live">
         <h3 id="rel-f03">REL-F03 Old fee after approval</h3>
-        <p><b>Message</b> <span class="set-state" data-state="ok">✓ live</span> <code><span class="set-nobr">c-118 live</span></code>, and the page still says 4 EUR.</p>
+        <p><b>Message</b> <span class="set-state" data-state="ok">✓ live</span> <code>c-118 live</code>, and the page still says 4 EUR.</p>
         <p><b>Cause</b> A browser keeps the old page for up to 5 minutes. No rule.</p>
         <p><b>Do</b> Reload the checkout page after 5 minutes. The change page must say "live".</p>
-        <p><b>Owner</b> <code>slipway:src/<wbr>serve/<wbr>cache.ts#MAX_AGE</code></p>
+        <p><b>Owner</b> <code>slipway:src/serve/cache.ts#MAX_AGE</code></p>
       </article>
       <article class="set-case" data-cr-item="live">
         <h3 id="rel-f04">REL-F04 Wrong live version</h3>
         <p><b>Message</b> <span class="set-state" data-state="ok">✓ live</span> None: the checks pass and the price is wrong.</p>
-        <p><b>Cause</b> You approved a build with an error that the checks do not see, for example a wrong price (REL-R01).</p>
+        <p><b>Cause</b> You approved a build with an error that the checks do not see, for example a wrong price (<span class="set-nobr">REL-R01</span>).</p>
         <p><b>Do</b> Press <a href="glossary.view.html#roll-back">Roll back</a> on the change page. Visitors get the previous <a href="glossary.view.html#live-version">live version</a> at once.</p>
-        <p><b>Owner</b> <code>slipway:src/<wbr>gate/<wbr>release.ts#rollBack</code></p>
+        <p><b>Owner</b> <code>slipway:src/gate/release.ts#rollBack</code></p>
       </article>
     <p data-cr-empty hidden>No results</p>
   </section>
@@ -74,8 +74,8 @@ context_room:
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
     <ul>
-      <li><a href="cr://{{owner.id}}">Release flow</a> (<code><span class="set-nobr">docs/release-flow.md</span></code>) owns the checks and their reports.</li>
-      <li><a href="cr://{{owner.id}}">Approval rule</a> (<code><span class="set-nobr">docs/approval-rule.md</span></code>) owns Roll back.</li>
+      <li><a href="cr://{{owner.id}}">Release flow</a> (<code>docs/release-flow.md</code>) owns the checks and their reports.</li>
+      <li><a href="cr://{{owner.id}}">Approval rule</a> (<code>docs/approval-rule.md</code>) owns Roll back.</li>
     </ul>
     <p>Checked 2026-12-16 at 74f21e4.</p>
     <!-- nav pager -->

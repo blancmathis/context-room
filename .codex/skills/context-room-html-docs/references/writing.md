@@ -20,7 +20,7 @@ Every cap of the set, in one place. French gets the second number, or × 1.2. Th
 
 One word counter: the visible words of a page, lists, tables, closed blocks and rule cards included, navigation and hidden answers left out. Above 900 a warning, above 1 200 an error: split the page in two, never cut a fact or an edge case.
 
-At the cap: split the page in two by meaning (a mechanism by sub-question), a new row in outline.md, linked from this page; or move a fact to the page that owns it. `## Edge cases` in outline.md lists each case per page; the checker finds each one on its page. Why and If you change it over their cap only warn: split the rule, never drop a fact. More than 3 end states: a state table, one row per state. Under a floor: check that the case and the Rule are there; never pad. A page under about 150 words with no visual merges into its parent or the glossary.
+At the cap: split the page in two by meaning (a mechanism by sub-question), a new row in outline.md, linked from this page; or move a fact to the page that owns it. `## Edge cases` in outline.md lists each case per page; the checker finds each one on its page. More than 4 on a page: the others move to a When it stops page (troubleshooting template) on the path. Why and If you change it over their cap only warn: split the rule, never drop a fact. More than 3 end states: a state table, one row per state. Under a floor: check that the case and the Rule are there; never pad. A page under about 150 words with no visual merges into its parent or the glossary.
 
 ## Two layers per notion
 
@@ -40,7 +40,7 @@ Shorten sentences, not reasoning. Keep the connectives: because, so, only if, un
 ## Titles and headings
 
 - The page title names the answer or the notion: "How a change goes live", "Refund rule".
-- A content heading states a claim and holds no value: "Why a refund needs the original card". Never "Overview", "Details".
+- A content heading states the fact or asks the reader's question, and holds no value: "Why a refund needs the original card". Never "Overview", "Details". Two pages never share an `h2` (the checker warns): a template slot that repeats the steps is removed.
 - Fixed headings keep their text on every page (table below): an agent reads `#in-short` of each page for a few hundred tokens.
 - An ID heading is an `h3` or `h4` "BIL-R03 Refund window" with `id="bil-r03"`. Only the `h1` of its decision page may repeat it.
 - Every `h2` has an `id`: the slug of its text, lower case, ASCII, hyphens (`ce-qu-on-comprend-souvent-mal`).
@@ -75,7 +75,7 @@ The keyed card that ends a concept, mechanism, component or decision page. Copy 
 | `lives-in` | `owner#section` and `path` `#symbol`, repo-relative |
 | `depends-on` | IDs and pages, with a verb |
 | `decides` | Decision point, the current state first: the one `path#symbol` that applies the rule, then what it checks there today, each check (error on a mechanism or component when the set cites code) |
-| `touches` | Also touches: what calls the Decision point today, and its tests, from `check-set.mjs --uses <symbol> --repo`; 5 files at most, or "none". Then the guards already in place on each other path to this rule (routes, pre-checks, nonces): the agent must keep them. Then the docs or pages to update with it, and the state that survives a run (files, counters, saved state). Then the entries that pass through the same Decision point, each in `<code>` (files alone fail), and the function that computes each notice. Follow each sister entry to its end |
+| `touches` | Also touches, from the trace of the callers: each entry that reaches the Decision point (command, button, route, hook), each in `<code>` or `<kbd>` (files alone fail); the guards already in place on each other path to this rule (routes, pre-checks, nonces): the agent must keep them; each doc of the project that describes the behaviour today, as path#anchor (an error when the page has owners and names none); the state that survives a run; the function that computes each notice. `check-set.mjs --uses <symbol> --repo` completes the list, never replaces it; 5 files at most, or "none". Follow each sister entry to its end |
 | `if-change` | What else moves, and the test command. A test that does not exist yet: `new test: <path>`, never a command that cannot run |
 | `plain` | Example change: one example request in one sentence, no code. It is a wish, never the current state |
 | `ask` | One request in `<code>`, in the grammar below; it names the Decision point symbol, and the owner's gesture when the rule guards a human decision |
@@ -105,13 +105,15 @@ Write what the code does now, in a visible block: `<ul class="set-status"><li><b
 - Two operations follow or compete: say which comes first. A failure halfway: say what is shown, kept and cleaned. Put these in the steps or the rule card, not in a long list.
 - Real names and values of the running case. One Allowed and one Rejected case, with the exact result. A wrong way starts with "Wrong:".
 - Never mix what works today and what is planned in one paragraph or one visual.
-- Refusals of a gesture: one table Message · Cause · Action, from the code, one row per guard; each guard cited in Change this has a row. A notice that does not block says "does not block", names the function that computes it in `<code>`, and says whether it runs before or after the write.
+- Refusals of a gesture: one table Message · Cause · Action, from the code, one row per guard; each guard cited in Change this has a row. What is kept, excluded or makes a gesture fail is visible text; a closed block holds repetitions only. Beyond 5 codes, group them by kind of cause. A notice that does not block says "does not block", names the function that computes it in `<code>`, and says whether it runs before or after the write.
 - After an internal value, say "so …" in visible terms. A mode or filter says what it writes and what it does not write. An exclusion says where the item goes. A size limit says, for each part, what is kept, cut (to how much) or removed. A guard lists every entry that closes it. Never "when present", "if any", "may be": name the entry that creates the item, or say each case. A created object gives its real place, its content, what it does not hold, and what happens to the original. Each If / Then / Otherwise branch gives its result.
-- Multi-step work: one resume table, always: one row per persisted state, waits included: stopped right after · what comes back (what reruns, the object the next step waits for) · the ID each retry reuses. Each row checked in the code, else "Not verified". Coverage: one row of Kind state each; none saved: `States: none — why`.
-- A decision function (code that sorts inputs): one Input → result table on the mechanism page, 6 rows at most, one per input form that changes the result. Coverage: Kind input.
+- Latent defects: in a copy, follow each retry after a saved state and the order of the guards before each fallback, for each entry (hooks and non-human events too). Prove each defect by a run; when the subject cannot run, by a file:line chain marked "Traced". Each proved defect gets a section "X can fail when Y" on the page of its object, with its consequence, and its fix in Change this.
+- A cell or a bullet with two outcomes or more says each as a sentence: "If X, Y." (the checker warns at 3 colons).
+- Multi-step work: one resume table, real saved states only, 4 rows at most, waits included: stopped right after · what comes back (what reruns, the object the next step waits for) · the ID each retry reuses. Each row checked in the code, else "Not verified". Coverage: one row of Kind state each; none saved: `States: none — why`.
+- A decision function (code that sorts inputs): one Input → result table on the mechanism page, 4 rows at most, from the hard forms: double, split, empty right after a transition, concurrent during a wait, invalid, exact threshold. A function that reads a stream has a double or split row. No row that only moves a threshold. Coverage: Kind input.
 - A created object (copy, summary, export, preview): what goes in, what does not and where it goes, and what happens to the original. Coverage: Kind object. Each "excluded", "dropped" or "skipped" says where the item goes.
-- A code name (function, field, flag): define it by its effect at its first use. A mode contrast table runs end to end, from the entry to the last effect.
-- Code in text: `--write-nav` keeps a name under 30 characters on one line and adds `<wbr>` only after `/`. Put a long path on its own line. A troubleshooting Cause names its rule or decision ID, or says "no rule".
+- A code name (function, field, flag): define it by its effect at its first use. Several modes: one contrast table, step by step, from the entry to the last effect; an absent step says so ("no check 2 step in mode Y"). The final gesture of each mode has its own section: what it writes, in one operation or not, what it checks, what invalidates the review.
+- Code in text: set.css keeps a short code whole and breaks one wider than the column; `--write-nav` writes only between its markers. Outside `<code>`, an item ID or a hyphenated term of `## Terms` sits in `<span class="set-nobr">` (an ID link takes the class), unless it opens its block. A troubleshooting Cause names its rule or decision ID, or says "no rule".
 - All modes of the requested flow. Two modes of one flow: a table step × mode. A branch you did not run: describe it from the code and mark it "Not verified".
 
 ## Do not say it twice

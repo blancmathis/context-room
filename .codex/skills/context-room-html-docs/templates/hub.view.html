@@ -15,7 +15,7 @@ context_room:
 <main class="cr-page" data-page-type="hub" data-area="REL">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> <span class="set-tools"><a href="find.view.html">Find</a>&nbsp;· <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Hub</span> · 3 min · Releases path page 1 of 4</p><ol><li><span aria-current="page"><b>1</b><span>REL Releases</span></span></li><li><a href="mechanism.view.html" title="Going live"><b>2</b><span>Going live</span></a></li><li><a href="component.view.html" title="Release gate"><b>3</b><span>Release gate</span></a></li><li><a href="decision.view.html" title="Approval"><b>4</b><span>Approval</span></a></li></ol></nav>
+<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Hub</span> · 3 min · Releases path page 1 of 4</p><ol><li><span aria-current="page"><b>1</b><span>REL Releases</span></span></li><li><a href="mechanism.view.html" title="Going live"><b>2</b><span>Going live</span></a></li><li><a href="component.view.html" title="Release gate"><b>3</b><span>Release gate</span></a></li><li><a href="decision.view.html" title="Approval"><b>4</b><span>Approval</span></a></li></ol><p class="set-path-step"><span>1 / 4 · REL Releases</span> <a href="mechanism.view.html">Next ›</a></p></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>Releases</h1>
@@ -41,16 +41,16 @@ context_room:
     <ul class="set-rel">
       <li><b>gets pushes from</b> the agent's branch (outside Slipway)</li>
       <li><b>decided in</b> <a href="decision.view.html">Why only you approve a release</a></li>
-      <li><b>fails as</b> <a href="troubleshooting.view.html#rel-f01">REL-F01 Change stopped by a check</a></li>
+      <li><b>fails as</b> <a class="set-nobr" href="troubleshooting.view.html#rel-f01">REL-F01 Change stopped by a check</a></li>
     </ul>
   </section>
 
   <section>
     <h2 id="common-changes">Common changes</h2>
     <ul>
-      <li>Let a teammate open previews: <a href="concept.view.html#rel-r02">REL-R02 Preview stays private</a>.</li>
-      <li>Let one approval cover more builds: <a href="mechanism.view.html#rel-r01">REL-R01 One approval, one build</a>.</li>
-      <li>Add a second approver: <a href="decision.view.html#rel-d01">REL-D01 Only you approve a release</a>.</li>
+      <li>Let a teammate open previews: <a class="set-nobr" href="concept.view.html#rel-r02">REL-R02 Preview stays private</a>.</li>
+      <li>Let one approval cover more builds: <a class="set-nobr" href="mechanism.view.html#rel-r01">REL-R01 One approval, one build</a>.</li>
+      <li>Add a second approver: <a class="set-nobr" href="decision.view.html#rel-d01">REL-D01 Only you approve a release</a>.</li>
     </ul>
   </section>
 
@@ -70,7 +70,7 @@ context_room:
   <section>
     <h2 id="recent-changes">Recent changes</h2>
     <ul>
-      <li>2026-11-02 · REL-R01 · one approval for one day → one approval for one build · <code><span class="set-nobr">mechanism.view.html#rel-r01</span></code></li>
+      <li>2026-11-02 · <span class="set-nobr">REL-R01</span> · one approval for one day → one approval for one build · <code>mechanism.view.html#rel-r01</code></li>
     </ul>
   </section>
 
@@ -79,17 +79,17 @@ context_room:
     <p><span class="set-key">After this area you can:</span> say why a built change is not live; follow one change from push to release; name the part to change for a new rule. Answer the questions below: if you can, skip the area.</p>
     <details><summary>The preview of c-118 passed both checks. Nobody approved it. What does a visitor pay?</summary><p>4 EUR. Visitors get the live version. <a href="concept.view.html#two-versions-at-the-same-moment">Two versions</a>.</p></details>
     <details><summary>Check 2 fails. Who sees the report first?</summary><p>The agent. You do not review a stopped change. <a href="mechanism.view.html#how-a-change-ends">How a change ends</a>.</p></details>
-    <details><summary>You approve c-118, then the agent pushes a typo fix. Is the fix live?</summary><p>No. One approval covers one build: REL-R01.</p></details>
-    <details><summary>Can an agent run a release command?</summary><p>No. You release: REL-D01.</p></details>
-    <details><summary>A teammate opens the preview address. What do they get?</summary><p>A not-found page: REL-R02.</p></details>
+    <details><summary>You approve c-118, then the agent pushes a typo fix. Is the fix live?</summary><p>No. One approval covers one build: <span class="set-nobr">REL-R01</span>.</p></details>
+    <details><summary>Can an agent run a release command?</summary><p>No. You release: <span class="set-nobr">REL-D01</span>.</p></details>
+    <details><summary>A teammate opens the preview address. What do they get?</summary><p>A not-found page: <span class="set-nobr">REL-R02</span>.</p></details>
     <details><summary>What does the release gate keep, besides the live version?</summary><p>The version before it, for <a href="glossary.view.html#roll-back">Roll back</a>. <a href="component.view.html#what-it-holds">What it holds</a>.</p></details>
-    <details><summary>The live price is wrong. What is the fastest fix?</summary><p>Roll back on the change page. <a href="troubleshooting.view.html#rel-f04">REL-F04</a>.</p></details>
-    <details><summary>You press <a href="glossary.view.html#send-back">Send back</a>. Is the agent's work lost?</summary><p>No. The agent keeps its branch. <a href="mechanism.view.html#what-is-easy-to-get-wrong">What is easy to get wrong</a>.</p></details>
+    <details><summary>The live price is wrong. What is the fastest fix?</summary><p>Roll back on the change page. <a class="set-nobr" href="troubleshooting.view.html#rel-f04">REL-F04</a>.</p></details>
+    <details><summary>You press <a href="glossary.view.html#send-back">Send back</a>. Is the agent's work lost?</summary><p>No. The agent keeps its branch. <a href="mechanism.view.html#how-a-change-ends">How a change ends</a>.</p></details>
   </section>
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
     <ul>
-      <li><a href="cr://{{owner.id}}">Release flow</a> (<code><span class="set-nobr">docs/release-flow.md</span></code>) owns the steps, the checks and the release gate.</li>
+      <li><a href="cr://{{owner.id}}">Release flow</a> (<code>docs/release-flow.md</code>) owns the steps, the checks and the release gate.</li>
     </ul>
     <p>Checked 2026-12-16 at 74f21e4.</p>
     <!-- nav pager -->

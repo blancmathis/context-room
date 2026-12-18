@@ -15,7 +15,7 @@ context_room:
 <main class="cr-page" data-page-type="decision" data-area="REL">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a>&nbsp;› <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a>&nbsp;· <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Decision</span> · 3 min · Releases path page 4 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b><span>REL Releases</span></a></li><li><a href="mechanism.view.html" title="Going live"><b>2</b><span>Going live</span></a></li><li><a href="component.view.html" title="Release gate"><b>3</b><span>Release gate</span></a></li><li><span aria-current="page"><b>4</b><span>Approval</span></span></li></ol></nav>
+<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Decision</span> · 3 min · Releases path page 4 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b><span>REL Releases</span></a></li><li><a href="mechanism.view.html" title="Going live"><b>2</b><span>Going live</span></a></li><li><a href="component.view.html" title="Release gate"><b>3</b><span>Release gate</span></a></li><li><span aria-current="page"><b>4</b><span>Approval</span></span></li></ol><p class="set-path-step"><a href="component.view.html">‹ Previous</a> <span>4 / 4 · Approval</span></p></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1 id="rel-d01">REL-D01 Why only you approve a release</h1>
@@ -46,7 +46,7 @@ context_room:
       <div class="set-branches">
         <article><span class="set-if">If the agent releases</span><span class="set-label">Not chosen</span><p>A wrong fee reaches visitors before you see it.</p></article>
         <article><span class="set-if">If the checks release</span><span class="set-label">Not chosen</span><p>Checks find a broken page, not a wrong price.</p></article>
-        <article data-state="ok"><span class="set-if">If you release</span><span class="set-state" data-state="ok">✓ In effect</span><p>You see the exact build before visitors do: <a href="mechanism.view.html#rel-r01">REL-R01</a>.</p></article>
+        <article data-state="ok"><span class="set-if">If you release</span><span class="set-state" data-state="ok">✓ In effect</span><p>You see the exact build before visitors do: <a class="set-nobr" href="mechanism.view.html#rel-r01">REL-R01</a>.</p></article>
       </div>
     </div>
     <p class="set-note" data-kind="rule"><b>Rule</b> A person who can judge the price sees it first.</p>
@@ -70,7 +70,7 @@ context_room:
   </section>
 
   <section>
-    <h2 id="what-is-easy-to-get-wrong">What is easy to get wrong</h2>
+    <h2 id="can-my-agent-approve-for-me">Can my agent approve for me?</h2>
     <div class="set-myth">
       <p><b>You may think</b> I can tell my agent to approve for me.</p>
       <p><b>In fact</b> The Approve button is on your preview page. An agent has no command for it.</p>
@@ -84,8 +84,8 @@ context_room:
   <section class="set-change">
     <details><summary><h2 id="change-this">Change this</h2><span>5 items: who decides, where it is set, what else moves</span></summary>
     <ul class="cr-list">
-      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code><span class="set-nobr">decision.view.html#rel-d01</span></code>, <code><span class="set-nobr">slipway:src/cli/commands.ts</span></code> <code><span class="set-nobr">#COMMANDS</span></code></li>
-      <li data-key="if-change"><span class="set-key">If you change it:</span> <a href="mechanism.view.html#rel-r01">REL-R01</a> and <a href="concept.view.html#rel-r02">REL-R02</a> rest on one approver. Tests: <code><span class="set-nobr">test/cli.test.ts</span></code></li>
+      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>decision.view.html#rel-d01</code>, <code>slipway:src/cli/commands.ts</code> <code>#COMMANDS</code></li>
+      <li data-key="if-change"><span class="set-key">If you change it:</span> <a class="set-nobr" href="mechanism.view.html#rel-r01">REL-R01</a> and <a class="set-nobr" href="concept.view.html#rel-r02">REL-R02</a> rest on one approver. Tests: <code>test/cli.test.ts</code></li>
       <li data-key="plain"><span class="set-key">Example change:</span> you or a second reviewer can approve.</li>
       <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In decision.view.html#rel-d01 and slipway:src/cli/commands.ts#COMMANDS, change REL-D01 from you only to you or a second reviewer. Keep REL-R01. Then update mechanism.view.html#how-a-change-ends. Check: slipway test cli.</code></li>
       <!-- nav used-by -->
@@ -97,7 +97,7 @@ context_room:
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
     <ul>
-      <li><a href="cr://{{owner.id}}">Approval rule</a> (<code><span class="set-nobr">docs/approval-rule.md</span></code>) owns who approves, and why agents have no release command.</li>
+      <li><a href="cr://{{owner.id}}">Approval rule</a> (<code>docs/approval-rule.md</code>) owns who approves, and why agents have no release command.</li>
     </ul>
     <p>Checked 2026-12-16 at 74f21e4.</p>
     <!-- nav pager -->

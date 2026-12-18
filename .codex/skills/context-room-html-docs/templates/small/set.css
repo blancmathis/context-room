@@ -17,7 +17,8 @@
 .cr-page :is(p,li,td,dd,summary){color:var(--cr-text)}
 .cr-page [hidden]{display:none!important}
 .cr-page a{color:inherit;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.18em;text-decoration-color:var(--set-soft)}
-.cr-page code{color:inherit;background:var(--set-fill);border-radius:4px;padding:.08em .32em;font-size:.86em;overflow-wrap:break-word}
+.cr-page code{color:inherit;background:var(--set-fill);border-radius:4px;padding:.08em .32em;font-size:.86em;display:inline-block;max-width:100%;overflow-wrap:break-word}
+.cr-page pre code{display:inline}
 .cr-page h1{font-size:clamp(28px,4.4vw,40px);line-height:1.08;margin-bottom:.3em;text-wrap:balance}
 .cr-page h2{font-size:1.3em;margin:0 0 .7em}
 .cr-page h3{font-size:1em;margin:0 0 .3em}
@@ -135,7 +136,6 @@
 .set-rule>[data-key=otherwise]{grid-column:2;border-left:1px solid var(--set-rule)}
 .set-rule>:is([data-key=why],[data-key=source])>.set-key{display:inline}
 .set-rule>[data-key=source]{color:var(--set-soft);font-size:.82em}
-:is(.set-rule,.set-change) code{display:inline-block;max-width:100%}
 .set-node code{font-size:.74em}
 
 /* notes by kind: the first word says the kind. Watch: double bar and "!", no hue */
@@ -151,7 +151,6 @@
 .set-note[data-kind=planned]>b::before{content:"○ "}
 .set-status>li[data-kind=planned]{padding-left:.6em;border-left:4px dashed var(--set-soft);color:var(--set-soft)}
 
-/* wrong idea, then the fact */
 .set-myth{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:26px}
 .set-myth>*{position:relative;margin:0;padding:.6em .8em;border-radius:8px;font-size:.94em}
 .set-myth>:first-child{border:1.5px dotted var(--set-soft);color:var(--set-soft)}
@@ -159,12 +158,10 @@
 .set-myth>:last-child::before{content:"";position:absolute;left:-19px;top:50%;margin-top:-6px;border:6px solid transparent;border-left:9px solid var(--set-soft);border-right:0}
 .set-myth b:first-child{display:block;margin-bottom:.2em;font-size:.7rem;letter-spacing:.07em;text-transform:uppercase}
 
-/* status rows: mark and word, then one line */
 .set-status{margin:0;padding:0;list-style:none;max-width:none!important}
 .set-status>li{display:grid;grid-template-columns:8.2em minmax(0,1fr);gap:.8em;padding:.4em 0;border-top:1px solid var(--set-rule)}
 .set-status>li>b{font-size:.82em;line-height:1.75}
 
-/* depth: details; the summary is one block */
 .cr-page details{border:1.5px solid var(--set-rule);border-radius:8px}
 .cr-page details>summary{position:relative;min-height:40px;padding:.5em .8em .5em 2.7em;cursor:pointer;font-weight:600;list-style:none}
 .cr-page details>summary::-webkit-details-marker{display:none}
@@ -173,7 +170,6 @@
 .cr-page details>:not(summary){margin:0;padding:.1em .8em .7em 2.7em;max-width:none}
 .cr-page details+details{margin-top:.5em!important}
 
-/* remember */
 .cr-page .set-remember{padding:.9em 1.1em 1em;border:2px solid var(--cr-text);border-radius:8px}
 .cr-page .set-remember>ul{margin:0;padding:0;list-style:none;font-weight:600}
 .cr-page .set-remember li{padding-left:1.5em;text-indent:-1.5em}
@@ -189,7 +185,6 @@
 .set-case>p>b:first-child{display:inline-block;width:4.7rem;margin-right:-.28rem;text-indent:0;font-size:.7rem;letter-spacing:.07em;text-transform:uppercase}
 .set-case .set-state{text-indent:0}
 
-/* place in the set */
 .set-crumb{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:.4em;margin:0 0 1em;color:var(--set-soft);font-size:.85em}
 .set-tools{margin-left:auto;padding-left:.8em}
 .set-crumb [aria-current]{color:var(--cr-text);font-weight:650}
@@ -197,6 +192,7 @@
 .set-guide{margin:0;color:var(--set-soft)}
 .set-path>ol{display:flex;gap:4px;margin:0;padding:0;list-style:none}
 .set-path li{flex:1 1 auto;min-width:0}
+.set-path-step{display:none;margin:0}
 .set-path li>*>span{min-width:0;overflow-wrap:normal}
 /* set-path-short: names do not fit on one row: two rows (numbers only under 760 px) */
 .set-path-short>ol{flex-wrap:wrap}
@@ -219,7 +215,6 @@
 .cr-page .cr-table :is(td,th){color:var(--cr-text);font-size:.9em}
 .cr-page td>.set-key{display:none}
 
-/* relation strip: a verb, then a link */
 .set-rel{display:flex;flex-wrap:wrap;gap:6px 8px;margin:0;padding:0;list-style:none;max-width:none!important}
 .set-rel>li{padding:.2em .7em;border:1.5px solid var(--set-rule);border-radius:99px;font-size:.88em}
 .set-rel b{margin-right:.35em;color:var(--set-soft);font-size:.78em;letter-spacing:.05em;text-transform:uppercase}
@@ -245,7 +240,6 @@
 .cr-page li[data-cr-item]:not([data-cr-item~=question]){padding:.1em 0 .1em 1.4em;border:0;font-size:.92em}
 .cr-page li[data-cr-item~=section] a{color:var(--set-soft)}
 
-/* footer and pager */
 .set-foot{padding-top:1em;border-top:1px solid var(--set-rule);font-size:.9em}
 .set-foot>*+*{margin-top:.8em}
 .set-foot>h2{margin-bottom:0;font-size:1.1em}
@@ -303,3 +297,4 @@
   .cr-page .cr-table td{padding:.2em 0;border:0}
   .cr-page td>.set-key{display:inline}
 }
+@media (max-width:639px){.set-path>ol{display:none}.set-path-step,.set-path-step a{display:flex;align-items:center;justify-content:space-between;gap:.5em;min-height:44px}}

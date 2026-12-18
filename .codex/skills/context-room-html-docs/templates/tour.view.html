@@ -15,7 +15,7 @@ context_room:
 <main class="cr-page" data-page-type="tour">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> <span class="set-tools"><a href="find.view.html">Find</a>&nbsp;· <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Tour</span> · 3 min · Start path page 2 of 4</p><ol><li><a href="index.view.html" title="Home"><b>1</b><span>Home</span></a></li><li><span aria-current="page"><b>2</b><span>Tour</span></span></li><li><a href="concept.view.html" title="Two versions"><b>3</b><span>Two versions</span></a></li><li><a href="review.view.html" title="Project review"><b>4</b><span>Project review</span></a></li></ol></nav>
+<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Tour</span> · 3 min · Start path page 2 of 4</p><ol><li><a href="index.view.html" title="Home"><b>1</b><span>Home</span></a></li><li><span aria-current="page"><b>2</b><span>Tour</span></span></li><li><a href="concept.view.html" title="Two versions"><b>3</b><span>Two versions</span></a></li><li><a href="review.view.html" title="Project review"><b>4</b><span>Project review</span></a></li></ol><p class="set-path-step"><a href="index.view.html">‹ Previous</a> <span>2 / 4 · Tour</span> <a href="concept.view.html">Next ›</a></p></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>From an edit of the delivery fee to what visitors see</h1>
@@ -49,16 +49,16 @@ context_room:
     <h2 id="the-steps">The steps</h2>
     <ol class="set-steps">
       <li data-role="agent"><h3 id="1-agent-edits-the-fee"><b class="set-n">1</b> <span class="set-who">Agent</span> edits the fee</h3>
-        <p>It reads <code><span class="set-nobr">docs/release-flow.md</span></code>, then changes one line of <code><span class="set-nobr">checkout.html</span></code>, on its own branch.</p>
+        <p>It reads <code>docs/release-flow.md</code>, then changes one line of <code>checkout.html</code>, on its own branch.</p>
         <span class="set-val">visitors see 4 EUR</span></li>
       <li data-role="agent"><h3 id="2-agent-pushes"><b class="set-n">2</b> <span class="set-who">Agent</span> pushes</h3>
-        <p>It runs <code><span class="set-nobr">slipway push</span></code>. Slipway names the change c-118.</p></li>
+        <p>It runs <code>slipway push</code>. Slipway names the change c-118.</p></li>
       <li data-role="system"><h3 id="3-slipway-builds-a-preview"><b class="set-n">3</b> <span class="set-who">Slipway</span> builds a preview</h3>
         <p>A private copy of the site with the new fee. Visitors still get the <a href="glossary.view.html#live-version">live version</a>.</p></li>
       <li data-role="system"><h3 id="4-slipway-runs-the-checks"><b class="set-n">4</b> <span class="set-who">Slipway</span> runs the checks</h3>
         <p>Every page loads, and the order total adds up. Both checks pass.</p></li>
       <li data-role="you"><h3 id="5-you-approve"><b class="set-n">5</b> <span class="set-who">You</span> approve</h3>
-        <p>You open the preview, read "Delivery: 5 EUR" and press Approve. Why you: REL-D01.</p></li>
+        <p>You open the preview, read "Delivery: 5 EUR" and press Approve. Why you: <span class="set-nobr">REL-D01</span>.</p></li>
       <li data-role="system"><h3 id="6-slipway-releases"><b class="set-n">6</b> <span class="set-who">Slipway</span> releases</h3>
         <p>The approved build becomes the live version.</p>
         <span class="set-val" data-new>visitors see 5 EUR</span></li>
@@ -85,7 +85,7 @@ context_room:
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
     <ul>
-      <li><a href="cr://{{owner.id}}">Release flow</a> (<code><span class="set-nobr">docs/release-flow.md</span></code>) owns the six steps and their order.</li>
+      <li><a href="cr://{{owner.id}}">Release flow</a> (<code>docs/release-flow.md</code>) owns the six steps and their order.</li>
     </ul>
     <p>Checked 2026-12-16 at 74f21e4.</p>
     <!-- nav pager -->

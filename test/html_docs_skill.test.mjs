@@ -395,7 +395,7 @@ function v3page(row, L) {
       "<code>docs/billing.md#invoices</code>, <code>billy:src/billing/invoice.ts#makeInvoice</code>"),
   };
   blocks.decision = blocks.mechanism;
-  blocks.tour = '<section class="set-answer">' + h2(L.inShort) + "<p>" + (fr ? "Court." : "Short.") + "</p></section><section>" + h2(fr ? "Étapes" : "Steps") + "<p>" + (fr ? "Une facture part." : "An invoice goes out.") + "</p></section><section>" + h2(L.check) + "<details><summary>One?</summary><p>a</p></details><details><summary>Two?</summary><p>b</p></details></section>" + '<section class="set-remember">' + h2(L.remember) + "<ul><li>x</li></ul></section>";
+  blocks.tour = '<section class="set-answer">' + h2(L.inShort) + "<p>" + (fr ? "Court." : "Short.") + "</p></section><section>" + h2(fr ? "Une facture, étape par étape" : "One invoice, step by step") + "<p>" + (fr ? "Une facture part." : "An invoice goes out.") + "</p></section><section>" + h2(L.check) + "<details><summary>One?</summary><p>a</p></details><details><summary>Two?</summary><p>b</p></details></section>" + '<section class="set-remember">' + h2(L.remember) + "<ul><li>x</li></ul></section>";
   return ["<!doctype html>", "<!--", "context_room:", "  id: guide." + file.replace(".view.html", ""), ...(dep === "—" ? [] : ["  depends_on:", "    - " + dep]), "-->",
     '<html lang="' + L.lang + '"><head><meta charset="utf-8"><title>' + short + '</title><link rel="stylesheet" href="set.css"></head><body>',
     '<main class="cr-page" data-page-type="' + type + '"' + (code !== "—" ? ' data-area="' + code + '"' : "") + ">", "<!-- nav frame -->", "<!-- /nav -->",
@@ -404,16 +404,18 @@ function v3page(row, L) {
 }
 // a valid v3 set; change(file, html) edits a page, rows / outlineExtra edit outline.md
 // a valid selftest.md (references/question-test.md): 10 rows, a Score line
-const K10 = ["mechanism", "mechanism", "mechanism", "mechanism", "input", "input", "resume", "change", "change", "exact"];
+const K10 = ["gesture", "gesture", "gesture", "mechanism", "mechanism", "mechanism", "input", "defect", "change", "exact"];
 const ROLES = "Roles: author qa-a · reader qa-r · grader qa-g · builder main";
 const SELFTEST = ["# Self-test", "", "| # | Question | Keys | Answer anchor | Verdict | Fixed | Kind |", "|---|---|---|---|---|---|---|",
   ...Array.from({ length: 10 }, (_, i) => "| " + (i + 1) + " | Q" + (i + 1) + "? | 3/3 | bil-refunds.view.html#bil-r03 | right | — | " + K10[i] + " |"), "", ROLES, "", "Score: 10/10 (independent)", ""].join("\n");
-function mkV3({ lang = "en", rows, change = (f, s) => s, outlineExtra = "", nav = true, questions, selftest = SELFTEST, coverage } = {}) {
+const AUDIT = "# Fact audit\n\nRun: `refund`, `billy refund --now` → one refund request, blocking until the bank answers\n";
+function mkV3({ lang = "en", rows, change = (f, s) => s, outlineExtra = "", nav = true, questions, selftest = SELFTEST, coverage, audit = AUDIT } = {}) {
   const L = lang === "fr" ? FR : EN, R = rows || ROWS[lang];
   const dir = mkdtempSync(join(tmpdir(), "html-docs-v3-"));
   cpSync(join(templates, "set.css"), join(dir, "set.css"));
   writeFileSync(join(dir, "outline.md"), outlineOf(R, outlineExtra, questions, coverage));
   if (selftest !== null) writeFileSync(join(dir, "selftest.md"), selftest);
+  if (audit !== null) writeFileSync(join(dir, "fact-audit.md"), audit);
   for (const r of ROWS[lang]) if (R.some((x) => x[3] === r[3])) writeFileSync(join(dir, r[3]), change(r[3], v3page(r, L)));
   if (nav) run(dir, "--write-nav");
   return dir;
@@ -1094,7 +1096,7 @@ test("v3.4: map-code: the home map holds meaning; outline.md ## Code fills <!-- 
   assert.match(fresh(mkV3({ change: map(" <code>billy:src/billing/refund.ts</code>") })).stdout, /warning index\.view\.html: map-code: 1 node\(s\) of the home map hold a code path or a not-written line \(Hooks\)/);
   const dir = mkV3({ outlineExtra: "\n## Code\n\n- BIL: billy:src/billing/refund.ts\n", change: map(" catch events") });
   assert.doesNotMatch(fresh(dir).stdout, /map-code/);
-  assert.match(read(dir, "index.view.html"), /<details class="set-code"><summary>Where the code is \(1\)<\/summary>\n<ul class="set-areas">\n<li><b>BIL<\/b> \w+ <code><span class="set-nobr">billy:src\/billing\/refund\.ts<\/span><\/code><\/li>/, "v3.7 D6: a long code path gets <wbr>");
+  assert.match(read(dir, "index.view.html"), /<details class="set-code"><summary>Where the code is \(1\)<\/summary>\n<ul class="set-areas">\n<li><b>BIL<\/b> \w+ <code>billy:src\/billing\/refund\.ts<\/code><\/li>/, "v3.13: set.css breaks a code, not --write-nav");
 });
 
 test("v3.3: hub-first-visual: a hub opens with a structure map, not a flow", () => {
@@ -1321,11 +1323,12 @@ test("v3.7 D2/D4ab: selftest: the Score is the sum of the verdicts, right needs 
   assert.match(out(SELFTEST.replace("| 6 | Q6? | 3/3 | bil-refunds.view.html#bil-r03 |", "| 6 | Q6? | 3/3 | bil-refunds.view.html#gone |")), /ERROR   set: selftest: selftest\.md answers at bil-refunds\.view\.html#gone, which does not exist/);
 });
 
-test("v3.7 D6 / v3.12: --write-nav puts <wbr> only after / in a long code path, never in nav regions or <pre>", () => {
+test("v3.13: --write-nav writes only between its markers: no <wbr>, no set-nobr in the body", () => {
   const dir = mkV3({ change: onPage(REF, (s) => s.replace("</main>", "<p>Run <code>billy:src/billing/refund_window.ts</code> once.</p><pre><code>billy:src/billing/refund_window.ts</code></pre></main>")) });
   run(dir, "--write-nav");
   const s = readFileSync(join(dir, REF), "utf8");
-  assert.match(s, /<p>Run <code>billy:src\/<wbr>billing\/<wbr>refund_window\.ts<\/code>/);
+  assert.match(s, /<p>Run <code>billy:src\/billing\/refund_window\.ts<\/code> once\.<\/p>/);
+  assert.doesNotMatch(s.replace(/<!-- nav [\s\S]*?<!-- \/nav -->/g, ""), /<wbr>/);
   assert.match(s, /<pre><code>billy:src\/billing\/refund_window\.ts<\/code><\/pre>/);
   run(dir, "--write-nav");
   assert.equal(readFileSync(join(dir, REF), "utf8"), s, "a second --write-nav changes nothing");
@@ -1476,7 +1479,7 @@ test("v3.6 D4 / v3.9: edge-cases (old name refused) and returns take one item pe
   const r = run(mkV3({ rows: ansRows(INV, ans), change: onPage(INV, (s) => s.replace("<p>Short.</p>", '<ul id="short"><li>Short.</li></ul>')) }));
   assert.doesNotMatch(r.stdout, /answer-kinds/, r.stdout);
   assert.match(r.stdout, /second-gesture/, r.stdout);
-  const ok = run(mkV3({ rows: ansRows(INV, "refused #short; refused #short2; " + mechNA("refused")), change: onPage(INV, (s) => s.replace("<p>Short.</p>", '<details id="short"><summary>Edge cases (1)</summary><ul><li>Short.</li></ul></details><details id="short2"><summary>Edge cases (1)</summary><ul><li>Other.</li></ul></details>')) }));
+  const ok = run(mkV3({ rows: ansRows(INV, "refused #short; refused #short2; " + mechNA("refused")), change: onPage(INV, (s) => s.replace("<p>Short.</p>", '<ul id="short"><li>Short.</li></ul><ul id="short2"><li>Other.</li></ul>')) }));
   assert.doesNotMatch(ok.stdout, /answer-kinds|answer-anchor|edge-fold|mechanism-slots/, ok.stdout);
 });
 
@@ -1515,11 +1518,11 @@ test("v3.8 E2: a path without extension under bin/ is a code address; render-pat
   assert.equal(lines(r, /render-path/).length, 1, r.stdout);
 });
 
-test("v3.8 E3: --write-nav never puts a <wbr> inside an item ID; render-set counts a break inside an ID as a cut", async () => {
+test("v3.8 E3 / v3.13: --write-nav puts no <wbr> in a code; render-set counts a break inside an ID as a cut", async () => {
   const dir = mkV3({ change: onPage(INV, (s) => s.replace("<code>docs/billing.md#invoices</code>", "<code>billy:src/billing/CHG-R05-handler/invoice_rules.ts</code>")) });
   const html = read(dir, INV);
   assert.doesNotMatch(html, /CHG-<wbr>R05/, "no break inside the ID");
-  assert.match(html, /\/<wbr>CHG-R05-handler\/<wbr>invoice_rules\.ts/, "v3.12: <wbr> only after /");
+  assert.match(html, /<code>billy:src\/billing\/CHG-R05-handler\/invoice_rules\.ts<\/code>/, "v3.13: set.css breaks a long code");
   const { codeCuts } = await import("file://" + join(skill, "scripts", "render-set.mjs"));
   assert.equal(codeCuts("see CHG-R05 now", [8]).length, 1, "CHG-|R05 is a cut");
   assert.deepEqual(codeCuts("see CHG-R05 now", [4]), [], "a break before the ID is clean");
@@ -1566,20 +1569,18 @@ test("v3.8 E7: the Object grid is gone and step 2 starts from each entry the act
 const notSlots = KINDS.mechanism.split(" ").filter((k) => !["screen", "edge-cases"].includes(k)).map((k) => k + " n/a: x").join("; ");
 const onSteps = (html) => onPage(INV, (s) => s.replace("<p>An invoice.</p>", "<p>An invoice.</p>" + html));
 
-test("v3.9 C2 / v3.10 D3: a mechanism answers screen and edge-cases (refused reads as edge-cases, sees as screen); edge cases sit in a closed block that gives their count", () => {
+test("v3.9 C2 / v3.10 D3: a mechanism answers screen and edge-cases (refused reads as edge-cases, sees as screen); v3.13: edge cases are visible text, 4 at most", () => {
   assert.match(run(mkV3({ rows: ansRows(INV, notSlots) })).stdout, /ERROR   bil-invoices\.view\.html: mechanism-slots: the Answers column of outline\.md answers no screen, edge-cases/);
   assert.match(run(mkV3({ rows: ansRows(INV, notSlots + "; refused n/a: x") })).stdout, /mechanism-slots: .*answers no screen:/);
   assert.doesNotMatch(run(mkV3({ rows: ansRows(INV, notSlots + "; refused n/a: x; sees n/a: x") })).stdout, /mechanism-slots/, "the old name sees reads as screen");
   const ans = "screen n/a: x; edge-cases #edge; " + notSlots;
-  assert.match(run(mkV3({ rows: ansRows(INV, ans), change: onSteps('<ul id="edge"><li>Empty input.</li></ul>') })).stdout, /warning bil-invoices\.view\.html: edge-fold: #edge \(edge-cases\) is not in a closed block/);
-  assert.match(run(mkV3({ rows: ansRows(INV, ans), change: onSteps('<details id="edge"><summary>Edge cases</summary><ul><li>a</li></ul></details>') })).stdout, /edge-fold: the summary of #edge gives no count/);
-  assert.match(run(mkV3({ rows: ansRows(INV, ans), change: onSteps('<details id="edge"><summary>Edge cases (3)</summary><ul><li>a</li><li>b</li></ul></details>') })).stdout, /edge-fold: the summary of #edge says 3 cases but the block holds 2/);
-  const ok = run(mkV3({ rows: ansRows(INV, ans), change: onSteps('<details id="edge"><summary>Edge cases (2)</summary><ul><li>Empty input.</li><li>Sent twice.</li></ul></details>') }));
-  assert.doesNotMatch(ok.stdout, /edge-fold|mechanism-slots|answer-kinds/, ok.stdout);
-  // v3.10 D2: the refusal table counts its body rows
-  const table = (n) => '<details id="edge"><summary>Edge cases (' + n + ') <span>empty, twice</span></summary><table class="cr-table"><thead><tr><th>Message</th><th>Cause</th><th>Action</th></tr></thead><tbody><tr><td><span class="set-key">Message:</span> "Empty"</td><td><span class="set-key">Cause:</span> no line</td><td><span class="set-key">Action:</span> add one</td></tr><tr><td><span class="set-key">Message:</span> none: does not block</td><td><span class="set-key">Cause:</span> sent twice</td><td><span class="set-key">Action:</span> nothing</td></tr></tbody></table></details>';
-  assert.doesNotMatch(run(mkV3({ rows: ansRows(INV, ans), change: onSteps(table(2)) })).stdout, /edge-fold/);
-  assert.match(run(mkV3({ rows: ansRows(INV, ans), change: onSteps(table(3)) })).stdout, /edge-fold: the summary of #edge says 3 cases but the block holds 2/);
+  const ok = run(mkV3({ rows: ansRows(INV, ans), change: onSteps('<ul id="edge"><li>Empty input.</li><li>Sent twice.</li></ul>') }));
+  assert.doesNotMatch(ok.stdout, /edge-fold|edge-many|mechanism-slots|answer-kinds/, ok.stdout);
+  assert.match(run(mkV3({ rows: ansRows(INV, ans), change: onSteps('<details id="edge"><summary>Edge cases (2)</summary><ul><li>a</li><li>b</li></ul></details>') })).stdout, /warning bil-invoices\.view\.html: edge-fold: #edge \(edge-cases\) is in a closed block/);
+  // v3.13: more than 4 cases go to a When it stops page
+  const rows = (n) => '<table class="cr-table" id="edge"><tbody>' + Array.from({ length: n }, (_, i) => '<tr><td><span class="set-key">Message:</span> m' + i + '</td><td><span class="set-key">Cause:</span> c' + i + "</td></tr>").join("") + "</tbody></table>";
+  assert.doesNotMatch(run(mkV3({ rows: ansRows(INV, ans), change: onSteps(rows(4)) })).stdout, /edge-many|edge-fold/);
+  assert.match(run(mkV3({ rows: ansRows(INV, ans), change: onSteps(rows(5)) })).stdout, /warning bil-invoices\.view\.html: edge-many: #edge holds 5 cases \(4 at most\)/);
 });
 
 test("v3.10 D3 / v3.11 D4: a decision screen has skip, read and aids in reading order (old keys still read); a Coverage decision is covered on a page with a decision screen", () => {
@@ -1619,15 +1620,14 @@ test("v3.10 D8: an edge case listed in outline.md ## Edge cases stays on its pag
   assert.match(long, /ERROR   bil-invoices\.view\.html: words: visible words \d+ \(error above 1 200\): split the page in two \(a new row in outline\.md, linked from this page\); never cut a fact or an edge case/);
 });
 
-test("v3.10 D9: a summary keeps a space before its phrase; --write-nav keeps a code option on one line; a break inside an option is a cut", async () => {
+test("v3.10 D9 / v3.13: a summary keeps a space before its phrase; --write-nav leaves a code as written; a break inside an option is a cut", async () => {
   const glued = run(mkV3({ change: onSteps('<details><summary>Edge cases (2)<span>empty, twice</span></summary><p>x</p></details>') })).stdout;
   assert.match(glued, /warning bil-invoices\.view\.html: summary-space: <summary> "Edge cases \(2\)empty, twice" glues its title to the phrase after it/);
   assert.doesNotMatch(run(mkV3({ change: onSteps('<details><summary>Edge cases (2) <span>empty, twice</span></summary><p>x</p></details>') })).stdout, /summary-space/);
   const dir = mkV3({ change: onSteps("<p><code>billy run --cwd . --thread t7 --dry-run</code> <code>billy run --cwd . --thread t7</code></p>") });
   run(dir, "--write-nav");
   const html = readFileSync(join(dir, INV), "utf8");
-  assert.match(html, /<code>billy run <span class="set-nobr">--cwd<\/span> \. <span class="set-nobr">--thread<\/span> t7 <span class="set-nobr">--dry-run<\/span><\/code>/);
-  assert.match(html, /<code><span class="set-nobr">billy run --cwd \. --thread t7<\/span><\/code>/, "v3.12: a code under 30 characters stays on one line");
+  assert.match(html, /<code>billy run --cwd \. --thread t7 --dry-run<\/code> <code>billy run --cwd \. --thread t7<\/code>/, "v3.13: set.css keeps a code whole or breaks it");
   const { codeCuts } = await import("file://" + join(skill, "scripts", "render-set.mjs"));
   assert.equal(codeCuts("run --cwd . --thread t7", [14]).length, 1, "--|thread is a cut");
   assert.deepEqual(codeCuts("run --cwd . --thread t7", [12]), [], "a break before the option is clean");
@@ -1707,12 +1707,12 @@ test("v3.9/v3.10: set.css v3.10 in both copies, path names wrap above 760 px, Pl
   assert.match(css, /\.set-note\[data-kind=planned\]\{[^}]*dashed/);
   assert.match(css, /\.set-status>li\[data-kind=planned\]/);
   const ref = (f) => readFileSync(join(skill, "references", f), "utf8");
-  assert.match(ref("question-test.md"), /mechanism \(4 at least\)[\s\S]*input \(2 at least\)[\s\S]*resume \(1 at least\)[\s\S]*change \(2 at least\)[\s\S]*exact \(1 at most\)[\s\S]*2 or 3 points/, "v3.12 (was v3.10 D1)");
+  assert.match(ref("question-test.md"), /gesture \(3 at least\)[\s\S]*mechanism \(6 at least with gesture\)[\s\S]*input or resume \(2 at most together\)[\s\S]*defect \(1 at least\)[\s\S]*change \(1 at least\)[\s\S]*exact \(1 at most\)[\s\S]*3 or 4 points/, "v3.13 (was v3.10 D1)");
   assert.match(ref("question-test.md"), /Then list where you got lost: page, line/);
-  assert.match(ref("writing.md"), /the docs or pages to update with it, and the state that survives a run/);
+  assert.match(ref("writing.md"), /each doc of the project that describes the behaviour today, as path#anchor[\s\S]*the state that survives a run/);
   assert.match(ref("writing.md"), /Code names stay verbatim in `<code>`/);
   const sk = readFileSync(join(skill, "SKILL.md"), "utf8");
-  assert.match(sk, /\(v3\.12\)/);
+  assert.match(sk, /\(v3\.1[23]\)/);
   assert.match(sk, /the code that handles empty or odd input/);
   assert.match(sk, /Coverage table/);
 });
@@ -1755,14 +1755,20 @@ test("v3.11 D1: tour-start: the first Coverage entry is in the first step of the
   assert.doesNotMatch(run(mkV3()).stdout, /tour-start/, "a tour without set-steps is not read");
 });
 
-const ROUND = (n, prefix, partial = 0, score) => ["## Round " + n, "", "| # | Question | Keys | Answer anchor | Verdict | Fixed | Kind |", "|---|---|---|---|---|---|---|",
-  ...Array.from({ length: 10 }, (_, i) => "| " + (i + 1) + " | " + prefix + (i + 1) + "? | " + (i < partial ? "2/3" : "3/3") + " | bil-refunds.view.html#bil-r03 | " + (i < partial ? "partial" : "right") + " | — | " + K10[i] + " |"), "", ROLES, "", "Score: " + (score ?? 10 - partial / 2) + "/10 (independent)", ""].join("\n");
+const ROUND = (n, prefix, partial = 0, score, anchor = "bil-refunds.view.html#bil-r03") => ["## Round " + n, "", "| # | Question | Keys | Answer anchor | Verdict | Fixed | Kind |", "|---|---|---|---|---|---|---|",
+  ...Array.from({ length: 10 }, (_, i) => "| " + (i + 1) + " | " + prefix + (i + 1) + "? | " + (i < partial ? "2/3" : "3/3") + " | " + anchor + " | " + (i < partial ? "partial" : "right") + " | — | " + K10[i] + " |"), "", ROLES, "", "Score: " + (score ?? 10 - partial / 2) + "/10 (independent)", ""].join("\n");
 
-test("v3.11 D3: selftest rounds: each round is checked, a new round asks new questions, 4 rounds at most, the last round needs 9", () => {
+test("v3.11 D3 / v3.13: selftest rounds: each round is checked, new questions and subjects, 4 rounds at most, the predicted score needs 9", () => {
   const out = (s) => run(mkV3({ selftest: "# Self-test\n\n" + s }));
-  const ok = out(ROUND(1, "A", 4) + ROUND(2, "B"));
+  const ok = out(ROUND(1, "A", 2) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short"));
   assert.doesNotMatch(ok.stdout, /selftest/, ok.stdout);
-  assert.match(out(ROUND(1, "A", 4) + ROUND(2, "A")).stdout, /ERROR   set: selftest-repeat: round 2: question 1 was already asked in round 1/);
+  // v3.13: the predicted score is the lower of the last two rounds; a new round tests new subjects; one family alone is not ready
+  assert.match(out(ROUND(1, "A", 4) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short")).stdout, /ERROR   set: selftest-score: the predicted score is the lower of the last two rounds, 8\/10 \(9 at least\)/);
+  assert.match(out(ROUND(1, "A", 2) + ROUND(2, "B")).stdout, /warning set: selftest-topic: round 2: bil-refunds\.view\.html#bil-r03 was already tested in an earlier round/);
+  const fam = (s, k) => s.replaceAll(ROLES, ROLES.replace("grader qa-g", "grader qa-g (same family)")), two = ROUND(1, "A", 2) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short");
+  assert.match(out(fam(two)).stdout, /ERROR   set: selftest-family: the last rounds were graded by the builder's model family only/);
+  assert.doesNotMatch(out(fam(ROUND(1, "A", 2)) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short")).stdout, /selftest-family/, "one round graded by another family is enough");
+  assert.match(out(ROUND(1, "A", 2) + ROUND(2, "A")).stdout, /ERROR   set: selftest-repeat: round 2: question 1 was already asked in round 1/);
   assert.match(out(ROUND(1, "A") + ROUND(2, "B", 0, 9)).stdout, /ERROR   set: selftest: round 2: Score 9\/10 is not the sum of the verdicts \(10\/10\): score the first full reader pass/);
   const low = out(ROUND(1, "A", 4) + ROUND(2, "B", 3));
   assert.match(low.stdout, /ERROR   set: selftest-score: round 2 scored 8\.5\/10 \(9 at least\): fix the pages that missed, then a fresh author writes new questions and a fresh reader answers them in a new ## Round 3/);
@@ -1775,10 +1781,10 @@ test("v3.11 D3: selftest rounds: each round is checked, a new round asks new que
   assert.match(out(four + ROUND(5, "E")).stdout, /ERROR   set: selftest: selftest\.md has 5 rounds \(4 at most\)/);
 });
 
-test("v3.11 D3 / v3.12: selftest-keys: each key has 2 or 3 points", () => {
-  const four = SELFTEST.replaceAll("| 3/3 |", "| 4/4 |");
-  assert.match(run(mkV3({ selftest: four })).stdout, /warning set: selftest-keys: 10 question\(s\) have fewer than 2 or more than 3 key points/);
-  assert.doesNotMatch(run(mkV3({ selftest: SELFTEST.replaceAll("| 3/3 |", "| 2/2 |") })).stdout, /selftest-keys/);
+test("v3.11 D3 / v3.13: selftest-keys: each key has 3 or 4 points", () => {
+  assert.match(run(mkV3({ selftest: SELFTEST.replaceAll("| 3/3 |", "| 2/2 |") })).stdout, /warning set: selftest-keys: 10 question\(s\) have fewer than 3 or more than 4 key points/);
+  assert.match(run(mkV3({ selftest: SELFTEST.replaceAll("| 3/3 |", "| 5/5 |") })).stdout, /selftest-keys: 10 question/);
+  assert.doesNotMatch(run(mkV3({ selftest: SELFTEST.replaceAll("| 3/3 |", "| 4/4 |") })).stdout, /selftest-keys/);
   assert.doesNotMatch(run(mkV3()).stdout, /selftest-keys/);
 });
 
@@ -1833,17 +1839,18 @@ test("v3.11: --rules lists every new code", () => {
 });
 
 // ---- v3.12 (decision-v3.12.md rules 1–8)
-test("v3.12: selftest-kinds: a Kind column, quotas in proportion, n/a moves a quota to mechanism", () => {
+test("v3.12 / v3.13: selftest-kinds: a Kind column, quotas in proportion, n/a moves a quota to gesture or mechanism", () => {
   const out = (s) => run(mkV3({ selftest: s })).stdout;
   assert.doesNotMatch(out(SELFTEST), /selftest-kinds/);
-  const noCol = SELFTEST.replace("| Fixed | Kind |", "| Fixed |").replace("|---|---|---|---|---|---|---|", "|---|---|---|---|---|---|").replace(/ \| (mechanism|input|resume|change|exact) \|$/gm, " |");
+  const noCol = SELFTEST.replace("| Fixed | Kind |", "| Fixed |").replace("|---|---|---|---|---|---|---|", "|---|---|---|---|---|---|").replace(/ \| (gesture|mechanism|input|resume|defect|change|exact) \|$/gm, " |");
   assert.match(out(noCol), /ERROR   set: selftest-kinds: no Kind column/);
-  const allMech = SELFTEST.replace(/\| (input|resume|change|exact) \|$/gm, "| mechanism |");
-  assert.match(out(allMech), /ERROR   set: selftest-kinds: 0 input \(2 at least\), 0 resume \(1 at least\), 0 change \(2 at least\)/);
-  const noResume = SELFTEST.replace("| resume |", "| mechanism |");
-  assert.match(out(noResume), /selftest-kinds: 0 resume/);
-  assert.doesNotMatch(out(noResume.replace(ROLES, "n/a: resume — a refund is one step\n\n" + ROLES)), /selftest-kinds/);
-  assert.match(out(SELFTEST.replace("| 1 | Q1? | 3/3 | bil-refunds.view.html#bil-r03 | right | — | mechanism |", "| 1 | Q1? | 3/3 | bil-refunds.view.html#bil-r03 | right | — | exact |")), /selftest-kinds: 3 mechanism \(4 at least\), 2 exact \(1 at most\)/);
+  const allMech = SELFTEST.replace(/\| (input|defect|change|exact) \|$/gm, "| mechanism |");
+  assert.match(out(allMech), /ERROR   set: selftest-kinds: 0 defect \(1 at least\), 0 change \(1 at least\)/);
+  const noDefect = SELFTEST.replace("| defect |", "| mechanism |");
+  assert.match(out(noDefect), /selftest-kinds: 0 defect/);
+  assert.doesNotMatch(out(noDefect.replace(ROLES, "n/a: defect — a refund is one step with no guard\n\n" + ROLES)), /selftest-kinds/);
+  assert.match(out(SELFTEST.replace(/\| mechanism \|$/gm, "| input |")), /selftest-kinds: 3 gesture or mechanism \(6 at least\), 4 input or resume \(2 at most\)/);
+  assert.match(out(SELFTEST.replace("| 1 | Q1? | 3/3 | bil-refunds.view.html#bil-r03 | right | — | gesture |", "| 1 | Q1? | 3/3 | bil-refunds.view.html#bil-r03 | right | — | exact |")), /selftest-kinds: 5 gesture or mechanism \(6 at least\), 2 gesture \(3 at least\), 2 exact \(1 at most\)/);
 });
 
 test("v3.12: selftest-roles: an independent round names four roles; the grader is neither the builder nor the author", () => {
@@ -1866,7 +1873,7 @@ test("v3.12: coverage-state: state rows at the resume table, or States: none wit
   assert.doesNotMatch(cov("| input | An empty invoice | `bil-invoices.view.html#steps` |", "| object | The refund note | `bil-refunds.view.html#bil-r03` |"), /coverage-table|kind (input|object)/);
 });
 
-test("v3.12: code-wbr, exclusion-dest, case-rule; --write-nav keeps a short code on one line", () => {
+test("v3.12: code-wbr, exclusion-dest, case-rule; --write-nav leaves a short code as written", () => {
   const add = (html) => run(mkV3({ change: onPage(REF, (s) => s.replace("</main>", html + "</main>")) })).stdout;
   assert.match(add("<p>See <code>a/<wbr>b.ts</code>.</p>"), /warning bil-refunds\.view\.html: code-wbr: <code>a\/b\.ts<\/code> is under 30 characters/);
   assert.match(add("<p>Old rows are dropped.</p>"), /warning bil-refunds\.view\.html: exclusion-dest: "Old rows are dropped\."/);
@@ -1876,7 +1883,7 @@ test("v3.12: code-wbr, exclusion-dest, case-rule; --write-nav keeps a short code
   assert.doesNotMatch(add(card("The window is closed (BIL-R03).")), /case-rule/);
   assert.doesNotMatch(add(card("A browser cache. No rule.")), /case-rule/);
   const dir = mkV3({ change: onPage(REF, (s) => s.replace("</main>", "<p>Run <code>src/a/b.ts</code>.</p></main>")) });
-  assert.match(read(dir, REF), /<code><span class="set-nobr">src\/a\/b\.ts<\/span><\/code>/);
+  assert.match(read(dir, REF), /<code>src\/a\/b\.ts<\/code>/);
 });
 
 test("v3.12: render-set counts a code that breaks although it fits on one line", async () => {
@@ -1886,8 +1893,50 @@ test("v3.12: render-set counts a code that breaks although it fits on one line",
   assert.equal(cutsOf({ text: "see CHG-R05 now", breaks: [8], whole: false }).length, 1);
 });
 
-test("v3.12: --rules lists every new code; SKILL.md says v3.12", () => {
+test("v3.12 / v3.13: --rules lists every new code; SKILL.md says v3.13", () => {
   const r = run("--rules").stdout;
-  for (const c of ["selftest-kinds", "selftest-roles", "coverage-state", "code-wbr", "exclusion-dest", "case-rule"]) assert.match(r, new RegExp("\\b" + c + "\\b"), c);
-  assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /\(v3\.12\)/);
+  for (const c of ["selftest-kinds", "selftest-roles", "coverage-state", "code-wbr", "exclusion-dest", "case-rule", "selftest-topic", "selftest-family", "nobr-name", "heading-repeat", "touches-doc", "edge-many", "coverage-inventory", "entry-run", "off-path", "cell-fragments"]) assert.match(r, new RegExp("\\b" + c + "\\b"), c);
+  assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /\(v3\.13\)/);
+});
+
+test("v3.13: touches-doc, nobr-name, cell-fragments, heading-repeat", () => {
+  const add = (html, f = REF) => run(mkV3({ change: onPage(f, (s) => s.replace("</main>", html + "</main>")) })).stdout;
+  // touches-doc: a page whose owners include a doc names that doc in Also touches
+  const withDoc = (t) => run(mkV3({ change: onPage(REF, (s) => s.replace('</li><li data-key="decides">', ', <code>docs/billing.md#refunds</code></li><li data-key="decides">').replace(/(<li data-key="touches"><span class="set-key">[^<]*<\/span>) none/, "$1 " + t)) })).stdout;
+  assert.match(withDoc("<code>billy:src/billing/refund_window.ts</code>, <kbd>Refund</kbd>"), /ERROR   bil-refunds\.view\.html: touches-doc: "Also touches" names no doc of the project/);
+  assert.doesNotMatch(withDoc("<code>billy:src/billing/refund_window.ts</code>, <code>docs/billing.md#refunds</code>, <kbd>Refund</kbd>"), /touches-doc/);
+  // nobr-name: an item ID inside a sentence may break at its hyphen; one that opens its block cannot
+  assert.doesNotMatch(add(""), /nobr-name/);
+  assert.match(add("<p>See the rule BIL-R03 now.</p>"), /warning bil-refunds\.view\.html: nobr-name: 1 hyphenated name\(s\) outside <code> may break at the hyphen \(BIL-R03\)/);
+  assert.doesNotMatch(add('<p>See the rule <span class="set-nobr">BIL-R03</span> now.</p><p>BIL-R03 opens the block.</p>'), /nobr-name/);
+  // cell-fragments: 3 colons in one bullet are fragments; a code path or a time is not a colon
+  assert.match(add("<ul><li>Message: none. Cause: late. Action: wait.</li></ul>"), /warning bil-refunds\.view\.html: cell-fragments: "Message: none\. Cause: late\. Action: wait\." has 3 colons/);
+  assert.doesNotMatch(add("<ul><li>Run <code>billy:src/a.ts</code> at 10:30: the refund leaves. If late: wait.</li></ul>"), /cell-fragments/);
+  // heading-repeat: two pages never share an h2
+  const both = run(mkV3({ change: (f, s) => [REF, INV].includes(f) ? s.replace("</main>", '<section><h2 id="who-pays">Who pays</h2><p>The family.</p></section></main>') : s })).stdout;
+  assert.match(both, /warning set: heading-repeat: "who pays" heads (bil-refunds|bil-invoices)\.view\.html, (bil-refunds|bil-invoices)\.view\.html/);
+  assert.doesNotMatch(add('<section><h2 id="who-pays">Who pays</h2><p>The family.</p></section>'), /heading-repeat/);
+});
+
+test("v3.13: coverage-inventory, entry-run, off-path; the path bar for phones", () => {
+  // coverage-inventory: each item of ## Inventory in questions.md has a Coverage row
+  const dir = mkV3();
+  writeFileSync(join(dir, "questions.md"), "# Questions\n\n## Inventory\n\n- `refund` — the refund command\n- `billy export` — the export\n");
+  assert.match(run(dir).stdout, /ERROR   set: coverage-inventory: 1 item\(s\) of ## Inventory in questions\.md have no Coverage row \("`billy export` — the export"\)/);
+  writeFileSync(join(dir, "questions.md"), "# Questions\n\n## Inventory\n\n- `refund` — the refund command\n");
+  assert.doesNotMatch(run(dir).stdout, /coverage-inventory/);
+  // entry-run: each entry was run, and fact-audit.md says what it showed
+  assert.doesNotMatch(run(mkV3()).stdout, /entry-run/);
+  assert.match(run(mkV3({ audit: null })).stdout, /ERROR   set: entry-run: no fact-audit\.md next to the set/);
+  assert.doesNotMatch(run(mkV3({ audit: null }), "--allow-placeholders").stdout, /entry-run/);
+  assert.match(run(mkV3({ audit: "# Fact audit\n\nRun: `billy pay` → paid\n" })).stdout, /ERROR   set: entry-run: `refund` has no "Run:" line in fact-audit\.md/);
+  // off-path: a small set (no hub) keeps every fact page on the Start path
+  assert.match(run(mkV3({ rows: ROWS.en.filter((r) => r[5] !== "hub") })).stdout, /ERROR   set: outline\.md line \d+: off-path: bil-tour\.view\.html \(tour\) is off the Start path of a small set/);
+  assert.doesNotMatch(run(mkV3()).stdout, /off-path/, "a set with hubs");
+  // the path frame holds a one-line bar that set.css shows under 640 px
+  assert.match(read(mkV3(), REF), /<p class="set-path-step">[\s\S]*?<\/p>/);
+  const css = readFileSync(join(templates, "set.css"), "utf8");
+  assert.match(css, /\.set-path-step\{display:none/);
+  assert.match(css, /@media \(max-width:639px\)\{\.set-path>ol\{display:none\}\.set-path-step,\.set-path-step a\{display:flex/);
+  assert.match(css, /\.cr-page code\{[^}]*display:inline-block;max-width:100%;overflow-wrap:break-word/, "a long code breaks inside its own box");
 });
