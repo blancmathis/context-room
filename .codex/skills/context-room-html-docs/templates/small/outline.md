@@ -13,6 +13,15 @@ From questions.md (references/question-test.md). Kind: learn, find or change. Ta
 | What must happen before visitors see a change? | find | `index.view.html#the-topic-in-one-picture` |
 | How long does Slipway keep a preview? | find | Not covered |
 
+## Coverage
+
+One row per entry the actors use (command, route, button, what they read first) and per problem named in the request. Kind: entry or problem. Covered in: `page.view.html#anchor`, or `Not covered: reason` with where the reader would look.
+
+| Kind | Item | Covered in |
+|---|---|---|
+| entry | Agent runs `slipway push` | `index.view.html#the-topic-in-one-picture` |
+| problem | How long a preview stays | Not covered: the retention setting is in the Slipway account, outside this topic |
+
 ## Pages
 
 | Area | Code | Path order | Page | Type | Question | IDs | depends_on | Answers |

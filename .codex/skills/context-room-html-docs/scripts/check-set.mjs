@@ -65,7 +65,7 @@ const RULES = [
   ["checked-sha", "error", '"Checked <date> at <sha>" names the subject\'s commit: --commit <sha> for a copy, never the sha of the enclosing repository'],
   ["coverage-place", "error", "the coverage region lives on the Project review only"],
   ["map-code", "warning", "the home map holds no code path and no not-written line: code addresses go in outline.md ## Code, listed under the map by --write-nav (<!-- nav code -->)"],
-  ["answer-kinds", "warning", "a mechanism, component or concept row answers each kind in its Answers column (kind #anchor, or kind n/a: reason). Mechanism: trigger, steps, returns, refused, excludes, mid-change, on-failure, limits, who (left-out reads as excludes, breaks-kept as on-failure); refused and returns may repeat, one item per gesture or command. Component: where, in-out, depends, change-safely. Concept: is-isnt, example, seen-in"],
+  ["answer-kinds", "warning", "a mechanism, component or concept row answers each kind in its Answers column (kind #anchor, or kind n/a: reason). Mechanism: trigger, steps, sees, returns, edge-cases, excludes, mid-change, on-failure, limits, who (left-out reads as excludes, breaks-kept as on-failure, refused as edge-cases); sees, returns and edge-cases may repeat, one item per gesture or command. Component: where, in-out, depends, change-safely. Concept: is-isnt, example, seen-in"],
   ["answer-anchor", "error", "each #anchor of the Answers column exists on its page"],
   ["answer-form", "warning", "an answer anchor is a short form (table row, list item, card, heading), not a paragraph"],
   ["term-candidates", "warning", "a <kbd> word or a quoted label, a CamelCase word or a rule name, in the prose of 2 pages or more and not in ## Terms: add it to ## Terms and the glossary, or say it in plain words"],
@@ -86,6 +86,13 @@ const RULES = [
   ["table-class", "warning", "a <table> has class cr-table, in a cr-table-wrap: its cells start with their key, the header hides on a narrow screen"],
   ["render-stale", "error", "(--render) a page is newer than render.json: its images are old; run render-set.mjs again"],
   ["orphan-page", "error", "a page off every path has a link from the home page (whole project: from the home page or its hub)"],
+  ["mechanism-slots", "error", "a mechanism row answers sees and edge-cases in its Answers column. sees: what the person sees after the gesture (screen, terminal output, notices that do not block), or nothing visible. edge-cases: refusal, empty, double, cut or odd input, one per line"],
+  ["edge-fold", "warning", "the edge-cases anchor sits in a closed <details> whose summary gives the count: Edge cases (N), N = its items"],
+  ["coverage", "error", "outline.md has a Coverage table (Kind | Item | Covered in): one row per actor entry and per problem named in the request (Kind entry or problem), covered in page.view.html#anchor that exists, or Not covered: reason. --write-nav lists the Not covered rows on the Project review and in Find"],
+  ["double-escape", "error", "the text shows no escaped entity (&amp;amp;, &amp;#39;; &amp;lt; outside code): write the character, or one entity"],
+  ["cr-link-path", "warning", "a cr:// link has a readable path beside it, in <code> (docs/x.md#section): outside the Hub a cr:// link leads nowhere"],
+  ["code-count", "error", "Where the code is (N): N is the number of addresses in the block; --write-nav writes it, never by hand (a hand-written block is a warning)"],
+  ["inshort-term", "warning", "In short uses no undefined term: a <code> name or a term of ## Terms links to its entry, or comes with its plain words in parentheses"],
 ];
 // --help: the options SKILL.md leaves out
 const HELP = `
@@ -217,7 +224,7 @@ const SIMPLIFIED = /Simplified\s?:|Simplifié\s?:/i;
 const RULE_KEYS = ["if", "then", "otherwise", "why", "source"];
 const CHANGE_KEYS = ["lives-in", "decides", "touches", "depends-on", "used-by", "if-change", "plain", "ask"];
 // the kinds of question a notion page answers, one anchor each (outline.md, Answers column)
-const ANSWER_KINDS = { mechanism: ["trigger", "steps", "returns", "refused", "excludes", "mid-change", "on-failure", "limits", "who"], component: ["where", "in-out", "depends", "change-safely"], concept: ["is-isnt", "example", "seen-in"] };
+const ANSWER_KINDS = { mechanism: ["trigger", "steps", "sees", "returns", "edge-cases", "excludes", "mid-change", "on-failure", "limits", "who"], component: ["where", "in-out", "depends", "change-safely"], concept: ["is-isnt", "example", "seen-in"] };
 const EXCEPT = { en: /(?<![\p{L}\p{N}])(except|unless|but not|apart from|other than)(?![\p{L}\p{N}])/iu, fr: /(?<![\p{L}\p{N}])(sauf|hormis|excepté|à part|à moins)(?![\p{L}\p{N}])/iu };
 const Q_KINDS = { learn: "learn", find: "find", change: "change", apprendre: "learn", trouver: "find", changer: "change" };
 const SET_VISUAL = new Set(["set-flow", "set-fork", "set-facts", "set-steps", "set-track", "set-wire"]);
@@ -385,7 +392,7 @@ function repoNames() {
 function cells(line) { return line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, "|").trim()); }
 const list = (s) => isEmpty(s) ? [] : s.split(/[,;]/).map((x) => x.replace(/`/g, "").trim()).filter((x) => x && !isEmpty(x));
 function readOutline(text) {
-  const out = { rows: [], registry: [], moves: [], notCovered: [], questions: [], terms: [], code: [], cited: [], errors: [], hasPages: false, hasQuestions: false, hasSelfTest: false };
+  const out = { rows: [], registry: [], moves: [], notCovered: [], questions: [], terms: [], code: [], cited: [], coverage: [], errors: [], hasPages: false, hasQuestions: false, hasCoverage: false, hasSelfTest: false };
   const lines = text.split(/\r?\n/);
   let section = "";
   for (let i = 0; i < lines.length; i++) {
@@ -427,7 +434,7 @@ function readOutline(text) {
         for (const item of isEmpty(col(r, "answers")) ? [] : col(r, "answers").split(";").map((s) => s.replace(/`/g, "").trim()).filter(Boolean)) {
           const am = item.match(/^([a-z][a-z-]*)\s*:?\s*(?:#([\w-]+)|(n\/a\b.*))$/i);
           if (!am) out.errors.push(where(r) + 'answer-kinds: "' + item + '": write kind #anchor or kind n/a: reason');
-          else row.answers.push({ kind: ({ "left-out": "excludes", "breaks-kept": "on-failure" })[am[1].toLowerCase()] || am[1].toLowerCase(), anchor: am[2] || null });
+          else row.answers.push({ kind: ({ "left-out": "excludes", "breaks-kept": "on-failure", refused: "edge-cases" })[am[1].toLowerCase()] || am[1].toLowerCase(), anchor: am[2] || null });
         }
         if (!row.file || !row.file.endsWith(".view.html")) { out.errors.push(where(r) + 'Page must read "`file.view.html` Short name"'); continue; }
         if (!row.short) out.errors.push(where(r) + "page " + row.file + " has no short name after the file name");
@@ -459,6 +466,14 @@ function readOutline(text) {
       // ## Questions table: Question | Kind | Target
       out.hasQuestions = true;
       for (const r of rows) { out.questions.push({ line: r.line, question: col(r, "question"), kind: col(r, "kind").toLowerCase(), target: col(r, "target").replace(/`/g, "").trim() }); for (const m of r.c.join(" ").match(ID_ANY) || []) out.cited.push({ id: m, line: r.line }); }
+    } else if (head.includes("covered in") || head.includes("couvert dans")) {
+      // ## Coverage table: Kind (entry, problem) | Item | Covered in (page.view.html#anchor or Not covered: reason)
+      out.hasCoverage = true;
+      for (const r of rows) {
+        const kind = (col(r, "kind") || col(r, "type")).toLowerCase(), where = (col(r, "covered in") || col(r, "couvert dans")).replace(/`/g, "").trim();
+        const nc = where.match(/^(?:not covered|non couvert)\s*:?\s*(.*)$/i);
+        out.coverage.push({ line: r.line, kind: ({ entry: "entry", "entrée": "entry", entree: "entry", problem: "problem", "problème": "problem", probleme: "problem" })[kind] || null, rawKind: kind, item: col(r, "item") || col(r, "élément") || col(r, "element"), where, notCovered: nc ? nc[1].trim() || null : undefined });
+      }
     } else if (head.includes("born")) {
       for (const r of rows) out.moves.push({ line: r.line, file: col(r, "page").replace(/`/g, "").trim(), born: col(r, "born"), now: col(r, "now"), date: col(r, "date") });
     }
@@ -635,10 +650,11 @@ function genAreas(p) {
 // home: "Where the code is", one line per written area from outline.md ## Code; unwritten areas in one line (unless the areas region has it)
 function genCode(p) {
   const L = p.L, out = [], areaOf = (k) => O.areas.find((a) => a.code === k || a.area === k);
-  for (const e of O.code) { const a = areaOf(e.key); if (a && !O.W(a.hub)) continue; out.push("<li><b>" + esc(a ? a.code : e.key) + "</b> " + (a ? esc(a.area) + " " : "") + e.addrs.map((x) => "<code>" + wbrPath(esc(x)) + "</code>").join(", ") + "</li>"); }
+  let n = 0;
+  for (const e of O.code) { const a = areaOf(e.key); if (a && !O.W(a.hub)) continue; n += e.addrs.length; out.push("<li><b>" + esc(a ? a.code : e.key) + "</b> " + (a ? esc(a.area) + " " : "") + e.addrs.map((x) => "<code>" + wbrPath(esc(x)) + "</code>").join(", ") + "</li>"); }
   const todo = regionsOf(p.raw).some((r) => r.name === "areas") ? [] : O.areas.filter((a) => !O.W(a.hub));
   if (todo.length) out.push('<li class="set-muted">' + esc(L.notWritten) + ": " + todo.map((a) => esc(a.code + " " + a.area)).join(", ") + "</li>");
-  return out.length ? '<details class="set-code"><summary>' + esc(L.whereCode) + ' (' + out.length + ')</summary>\n<ul class="set-areas">\n' + out.join("\n") + "\n</ul></details>" : "";
+  return out.length ? '<details class="set-code"><summary>' + esc(L.whereCode) + ' (' + n + ')</summary>\n<ul class="set-areas">\n' + out.join("\n") + "\n</ul></details>" : "";
 }
 // the one-line legend of the roles and states written by hand on the page
 // in the page's own words: the first role tag (set-who) of each role, the first mark (set-state) of each state
@@ -671,7 +687,9 @@ function genCoverage(p) {
     return "<li>" + (O.W(g.hub) ? link(g.hub.file, g.label) : esc(g.label)) + ": " + st + " (" + L.pagesOf(k, n) + ")</li>";
   });
   let out = '<ul class="set-coverage">\n' + li.join("\n") + "\n</ul>";
-  if (O.notCovered.length) out += "\n<p>" + key(L, L.notCovered) + " " + O.notCovered.map(esc).join("; ") + "</p>";
+  const gaps = O.coverage.filter((c) => c.notCovered);
+  if (O.notCovered.length || gaps.length) out += "\n<p>" + key(L, L.notCovered) + (O.notCovered.length ? " " + O.notCovered.map(esc).join("; ") : "") + "</p>";
+  if (gaps.length) out += '\n<ul class="set-uncovered">\n' + gaps.map((c) => "<li>" + esc(c.item) + " <small>" + esc(c.notCovered) + "</small></li>").join("\n") + "\n</ul>";
   // core flows and questions whose page is planned but not written
   const todo = O.rows.filter((x) => !O.W(x) && ["tour", "mechanism"].includes(x.type)).map((x) => x.question);
   for (const q of O.questions) { const m = q.target.match(/^([\w.-]+\.view\.html)/); if (m && O.rowOf.has(m[1]) && !pages.has(m[1]) && !todo.includes(q.question)) todo.push(q.question); }
@@ -718,6 +736,9 @@ function genFind(p, r) {
     for (const x of rows) for (const e of findEntries(x)) out.push('<li data-cr-item="' + tag + " " + e.kind + '"><a href="' + e.href + '">' + esc(e.text) + "</a>" + (e.kind === "question" ? ' <span class="set-muted">· ' + esc(labelOf(x)) + "</span>" : "") + "</li>");
     out.push("</ul>");
   }
+  // the gestures and problems the set does not cover: a reader who looks for them here learns it
+  const gaps = O.coverage.filter((c) => c.notCovered);
+  if (gaps.length) out.push('<h2 id="' + slug(L.notCovered) + '">' + esc(L.notCovered) + "</h2>", "<ul>", ...gaps.map((c) => '<li data-cr-item="project question">' + esc(c.item) + ' <span class="set-muted">· ' + esc(c.notCovered) + "</span></li>"), "</ul>");
   out.push("</section>");
   return out.join("\n");
 }
@@ -905,13 +926,13 @@ const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function firstUse(p, re) {
   let found = null;
   const skip = (n) => /^h[1-6]$/.test(n.tag) || ["nav", "footer", "code", "pre", "kbd", "script", "style", "summary"].includes(n.tag) || (n.tag === "a" && hasClass(n, "set-link")) || hasClass(n, "set-change") || hasClass(n, "set-key") || n === p.questionEl;
-  const go = (n, a) => {
+  const go = (n, a, ans) => {
     if (found || n.gen) return;
-    if (n.text !== undefined) { const m = decode(n.text).match(re); if (m) found = { a, match: m[0] }; return; }
+    if (n.text !== undefined) { const s = decode(n.text), m = s.match(re); if (m) found = { a, match: m[0], inAnswer: ans, after: s.slice(m.index + m[0].length) }; return; }
     if (skip(n)) return;
-    for (const c of n.children) go(c, n.tag === "a" ? n : a);
+    for (const c of n.children) go(c, n.tag === "a" ? n : a, ans || hasClass(n, "set-answer"));
   };
-  go(p.main || p.root, null);
+  go(p.main || p.root, null, false);
   return found;
 }
 // a word of code address in plain text ("In docs/a.md#b and app:src/a.ts#f, change …")
@@ -1031,13 +1052,22 @@ function checkV3(p, row, type, h2) {
     const kinds = ANSWER_KINDS[row.type], given = new Set(row.answers.map((a) => a.kind));
     const unknown = row.answers.filter((a) => !kinds.includes(a.kind)).map((a) => a.kind);
     if (unknown.length) err(p, "answer-kinds: unknown kind " + unknown.join(", ") + " for a " + row.type + " (kinds: " + kinds.join(", ") + ")");
-    const miss = kinds.filter((k) => !given.has(k));
+    const slots = row.type === "mechanism" ? ["sees", "edge-cases"].filter((k) => !given.has(k)) : [];
+    if (slots.length) err(p, "mechanism-slots: the Answers column of outline.md answers no " + slots.join(", ") + ": sees = what the person sees after each gesture (screen, terminal output, notices that do not block), or nothing visible; edge-cases = refusal, empty, double, cut or odd input, one per line, in a closed block Edge cases (N)");
+    const miss = kinds.filter((k) => !given.has(k) && !slots.includes(k));
     if (miss.length) warn(p, "answer-kinds: the Answers column of outline.md answers no " + miss.join(", ") + ': give "kind #anchor" or "kind n/a: reason"');
     for (const a of row.answers) {
       if (!a.anchor) continue;
       const el = all(root, (n) => n.attrs.id === a.anchor && !n.gen)[0];
       if (!el) err(p, "answer-anchor: #" + a.anchor + " (" + a.kind + ") is not on this page");
-      else if (el.tag === "p" || el.tag === "div" && !el.children.some((c) => isEl(c) && c.tag !== "p")) warn(p, "answer-form: #" + a.anchor + " (" + a.kind + ") is a paragraph: answer in a short form (table row, list item, card)");
+      if (el && a.kind === "edge-cases") {
+        const d = el.tag === "details" ? el : ancestor(el, (n) => n.tag === "details"), s = d && d.children.find((c) => isEl(c) && c.tag === "summary");
+        const m = s && norm(textOf(s)).match(/\((\d+)\)/), c = d ? all(d, (x) => x.tag === "li").length : 0;
+        if (!d) warn(p, "edge-fold: #" + a.anchor + " (edge-cases) is not in a closed block: put the cases in <details><summary>Edge cases (N)</summary>, one per line");
+        else if (!m) warn(p, "edge-fold: the summary of #" + a.anchor + " gives no count: write Edge cases (N)");
+        else if (c && +m[1] !== c) warn(p, "edge-fold: the summary of #" + a.anchor + " says " + m[1] + " cases but the block holds " + c);
+      }
+      if (el && (el.tag === "p" || el.tag === "div" && !el.children.some((c) => isEl(c) && c.tag !== "p"))) warn(p, "answer-form: #" + a.anchor + " (" + a.kind + ") is a paragraph: answer in a short form (table row, list item, card)");
     }
   }
   for (const el of all(root, (n) => (n.tag === "li" || n.tag === "p") && !n.gen && norm(textOf(n)).startsWith(L.askAgent))) {
@@ -1107,7 +1137,10 @@ function checkV3(p, row, type, h2) {
       const u = firstUse(p, new RegExp("(?<![\\p{L}\\p{N}_-])(?:" + t.forms.map(reEsc).join("|") + ")(?![\\p{L}\\p{N}_-])", "iu"));
       if (!u) continue;
       const [path, fr] = u.a ? (u.a.attrs.href || "").split("#") : [];
-      if (!(gl && path && basename(path) === gl.file && safeDecode(fr || "") === t.id)) warn(p, 'term-link: first use of "' + u.match + '" has no link to ' + (gl ? gl.file : "the glossary") + "#" + t.id);
+      const linked = gl && path && basename(path) === gl.file && safeDecode(fr || "") === t.id;
+      // In short: a term the reader may not know links to its entry or comes with its plain words (inshort-term)
+      if (!u.a && u.inAnswer && !/^\s*\(/.test(u.after)) warn(p, 'inshort-term: "' + u.match + '" in "' + p.L.inShort + '" is a term of outline.md with no link and no plain words: link it to ' + (gl ? gl.file : "the glossary") + "#" + t.id + ", or add its plain words in parentheses");
+      else if (!linked) warn(p, 'term-link: first use of "' + u.match + '" has no link to ' + (gl ? gl.file : "the glossary") + "#" + t.id);
     }
   }
   for (const m of new Set(decode(authoredText(root)).match(ID_ANY) || [])) {
@@ -1183,6 +1216,30 @@ for (const p of pages.values()) {
   if (bytes > 750000) err(p, "file over 750 000 bytes (the reader refuses it)");
   if (bytes > 40000 && !(V3 && row && row.type === "find")) warn(p, "page over 40 000 bytes");
   if (!ALLOW_PH && raw.includes("{{")) err(p, "placeholder {{ left in the page");
+  // double-escape: an entity escaped twice shows as "&amp;" or "&#39;" to the reader (in code, only &#…; is wrong)
+  {
+    const bad = new Set();
+    const walk = (n, inCode) => { for (const c of n.children || []) {
+      if (c.text !== undefined) for (const m of c.text.matchAll(inCode ? /&amp;#(?:\d+|x[0-9a-f]+);/gi : /&amp;(?:amp|lt|gt|quot|apos|nbsp|#\d+|#x[0-9a-f]+);/gi)) bad.add(m[0]);
+      else if (isEl(c) && !["script", "style"].includes(c.tag)) walk(c, inCode || ["code", "pre", "kbd"].includes(c.tag));
+    } };
+    walk(root, false);
+    if (bad.size) err(p, "double-escape: the text shows " + [...bad].join(", ") + " to the reader: write the character, or one entity (&amp; not &amp;amp;)");
+  }
+  // cr-link-path: a cr:// link opens only in the Hub; a reader elsewhere needs the path, in <code>, beside it
+  {
+    const lone = all(root, (n) => n.tag === "a" && !n.gen && /^cr:\/\//i.test(n.attrs.href || "")).filter((a) => {
+      const box = ancestor(a, (n) => ["li", "p", "td", "dd", "dt", "article", "figcaption", "blockquote"].includes(n.tag));
+      return !(box && all(box, (n) => n.tag === "code" && /[\/]|\.\w{1,5}\b/.test(textOf(n))).length);
+    });
+    if (lone.length) warn(p, "cr-link-path: " + lone.length + " cr:// link(s) with no readable path beside them (" + lone.slice(0, 3).map((a) => '"' + norm(textOf(a)).slice(0, 30) + '"').join(", ") + "): add the path in <code> (docs/x.md#section)");
+  }
+  // code-count: Where the code is (N), N = the addresses in the block
+  for (const d of all(root, (n) => n.tag === "details" && (hasClass(n, "set-code") || (n.children.find((c) => isEl(c) && c.tag === "summary") && norm(textOf(n.children.find((c) => isEl(c) && c.tag === "summary"))).startsWith(L.whereCode))))) {
+    const s = d.children.find((c) => isEl(c) && c.tag === "summary"), m = s && norm(textOf(s)).match(/\((\d+)\)/), n = all(d, (x) => x.tag === "code").length;
+    if (!d.gen) warn(p, "code-count: " + L.whereCode + " is written by hand: put <!-- nav code --> <!-- /nav --> and run --write-nav");
+    if (m && +m[1] !== n) err(p, "code-count: " + L.whereCode + " says (" + m[1] + ") but the block holds " + n + " addresses: run --write-nav");
+  }
 
   // metadata
   const meta = p.meta;
@@ -1342,6 +1399,15 @@ for (const p of pages.values()) {
     const w = wordCount(a.children.filter((c) => !(isEl(c) && /^h[1-6]$/.test(c.tag))).map(textOf).join(" "));
     const nl = all(a, (n) => n.tag === "a").length;
     if (nl > 3) warn(p, 'answer-links: "' + L.inShort + '" has ' + nl + " links (limit 3)");
+    // a code name in In short is a term the reader may not know: a link, or its plain words in parentheses
+    const bare = [];
+    const walk = (n, inA) => n.children.forEach((c, i) => {
+      if (!isEl(c) || c.gen || /^h[1-6]$/.test(c.tag)) return;
+      if (c.tag === "code" && !inA) { const nx = n.children[i + 1]; if (!/^\s*\(/.test(nx && nx.text !== undefined ? decode(nx.text) : "")) bare.push(norm(textOf(c))); }
+      else walk(c, inA || c.tag === "a");
+    });
+    walk(a, false);
+    if (bare.length) warn(p, 'inshort-term: "' + L.inShort + '" names ' + bare.map((x) => "<code>" + x + "</code>").join(", ") + " with no link and no plain words: link it to the page or entry that defines it, or add its plain words in parentheses");
     if (w > capOf("answer", lang)) err(p, 'answer-long: "' + L.inShort + '" has ' + w + " words (limit " + capOf("answer", lang) + "): keep the answer, move the detail into the page");
   }
   // rule cards: a heading "ID Name", five keyed rows, a state mark on Then and Otherwise, words per cell
@@ -1596,6 +1662,21 @@ if (V3) {
     const id = safeDecode(m[2]);
     if (!t.ids.has(id)) setErrors.push(at + "question-target: target " + q.target + " of " + name + ": anchor not found");
     else { const why = docsRead(t, id); if (why) setErrors.push(at + "question-target: target " + q.target + " of " + name + ": docs read cannot resolve it (" + why + ")"); }
+  }
+  // coverage (## Coverage): each actor entry and each problem named in the request is covered at an anchor, or Not covered with a reason
+  if (!O.hasCoverage) setErrors.push("coverage: outline.md has no ## Coverage table (Kind | Item | Covered in): one row per actor entry and per problem named in the request, covered in page.view.html#anchor or Not covered: reason");
+  else if (!O.coverage.length) setErrors.push("coverage: the ## Coverage table of outline.md has no row: list each actor entry and each problem named in the request");
+  for (const c of O.coverage) {
+    const at = "outline.md line " + c.line + ": coverage: ", name = '"' + (c.item || "").slice(0, 60) + '"';
+    if (!c.item) setErrors.push(at + "a row has no item");
+    if (!c.kind) setErrors.push(at + "kind " + (c.rawKind || "(empty)") + " of " + name + " (use entry or problem)");
+    if (c.notCovered === null) { setErrors.push(at + name + " is Not covered with no reason: write Not covered: reason, in plain words, and where the reader would look"); continue; }
+    if (c.notCovered) continue;
+    const m = c.where.match(/^([\w.-]+\.view\.html)#(.+)$/);
+    if (!m) { setErrors.push(at + name + ": " + (c.where || "(empty)") + " is not page.view.html#anchor or Not covered: reason"); continue; }
+    const t = pages.get(m[1]);
+    if (!t) { if (!O.rowOf.has(m[1])) setErrors.push(at + name + ": " + c.where + ": no such page in outline.md"); continue; }
+    if (!t.ids.has(safeDecode(m[2]))) setErrors.push(at + name + ": " + c.where + ": anchor not found");
   }
   // tour-missing: a mechanism is read after one real case, step by step
   if (O.rows.some((r) => r.type === "mechanism" && O.W(r)) && !O.rows.some((r) => r.type === "tour" && O.W(r))) setErrors.push("tour-missing: the set has a mechanism page and no tour page: write one tour that follows one real case, step by step, before the mechanism");

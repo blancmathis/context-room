@@ -9,7 +9,7 @@ It gets only the user's request, the repository path and this prompt; never the 
 ```text
 Read the repository at <path>. The user asked: "<request>".
 Write questions.md with 10 questions a newcomer will ask. Each gives a concrete case with its real input values and asks for the exact result: a value, a state, a message, a file, or who acts. Never "what happens with X?".
-Cover: before the first step; an empty, double or cut input; two rules at once, which wins; a failure halfway, what stays and what is cleaned; what the person sees; a limit and its exact bound; 2 "where" or "why"; 2 changes: "I want X: where, which guards exist, what to undo on failure, which test".
+Cover: before the first step; an empty, double or cut input; two rules at once, which wins; a failure halfway, what stays and what is cleaned; what the person sees; a limit and its exact bound; 2 "where" or "why"; each problem and each actor named in the request, one question at least; 2 changes: "I want X: where, which guards exist, what to undo on failure, which test", taken from the named problems, or, if none is named, from the 2 gestures used most.
 Under each question, a key: 2 to 4 points, each with its proof as path:line.
 ```
 
@@ -20,7 +20,8 @@ Put the 10 questions in `## Questions` of `outline.md`, each with its target `pa
 It gets only the folder of pages: no `outline.md`, no keys.
 
 ```text
-Answer each question from these pages only. For each: the answer, the page#anchor where you found it, and sure / not sure / not found.
+Answer each question from these pages only, in full. For each: the answer, the page#anchor where you found it, and sure / not sure / not found.
+Then list where you got lost: page, line, and what you looked for.
 ```
 
 Score each answer against its key, on the scale of a blind test:

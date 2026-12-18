@@ -1,4 +1,4 @@
-/* set.css v3.8 (references/visuals.md). Hue = who acts (data-role: you, agent, system); mark and fill = state (data-state: ok, waiting, stopped; red = stopped), each with a shape for grey screens.
+/* set.css v3.9 (references/visuals.md). Hue = who acts (data-role: you, agent, system); mark and fill = state (data-state: ok, waiting, stopped; red = stopped), each with a shape for grey screens.
    Tints mix inside @supports, plain values first. No "has" selector. Widths: text (--tw), visuals full. */
 .cr-page{--set-you:#0072b2;--set-agent:#e69f00;--set-system:#64748b;--set-ok:#0a7d5a;--set-stop:#c62828;
   --set-soft:var(--cr-muted);--set-rule:var(--cr-line);--set-fill:var(--cr-surface);--set-okbg:var(--cr-bg);--set-stopink:var(--set-stop);
@@ -76,7 +76,7 @@
 .cr-page .set-facts>[data-not]{border:1.5px dotted var(--cr-text);background:none}
 .set-state+.set-label{margin-top:.3rem}
 
-/* flow strip: nodes on one line, a real verb on each arrow. Home map: each node is a group, its areas in ul.set-areas */
+/* flow strip: nodes on a line, a verb on each arrow */
 .set-flow{display:flex;align-items:stretch}
 .set-flow>.set-node{flex:1 1 0}
 .set-verb{position:relative;flex:none;align-self:center;min-width:3.4em;margin:0 3px 0 2px;padding:0 .45em .3em;border-bottom:2px solid var(--set-soft);color:var(--set-soft);font-size:.72rem;font-weight:700;line-height:1.2;text-align:center;transform:translateY(-.5em)}
@@ -88,7 +88,7 @@
 .set-areas b{margin-right:.4em;font:700 .8em ui-monospace,SFMono-Regular,Menlo,monospace}
 .set-areas span{display:block;color:var(--set-soft);font-size:.9em}
 
-/* track: numbered steps on a line, and a band under them that shows what stays and what changes */
+/* track: steps on a line, a band of what stays and changes */
 .set-track{display:grid;grid-template-columns:repeat(var(--n,6),minmax(0,1fr));gap:8px}
 .set-track>.set-node{position:relative;grid-row:1;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto 1fr;align-items:center;gap:.4em .45em;padding:.5em .55em}
 .set-track>.set-node>.set-who{grid-column:1/-1;justify-self:start;align-self:start;margin:0;padding:.1em .45em;font-size:.62rem;letter-spacing:0}
@@ -99,7 +99,7 @@
 .set-band b,.set-branches b{white-space:nowrap}
 :is(.set-band,.set-val)[data-new] code{background:none;color:inherit}
 
-/* steps: a vertical rail links the numbered markers; marker and tag take the role of the actor */
+/* steps: a rail links the markers; marker and tag take the role */
 .set-steps{margin:0;padding:0;list-style:none}
 .set-steps>li{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:1em;padding:0 0 1.15em 2.9em}
 .set-steps>li::before{content:"";position:absolute;left:.95em;top:2em;bottom:0;border-left:2px solid var(--set-rule)}
@@ -111,7 +111,7 @@
 .set-steps .set-val{grid-column:2;grid-row:1;justify-self:end;padding:.1em .5em;border:1px solid var(--set-rule);border-radius:4px;background:var(--cr-bg)}
 .set-steps .set-val[data-new]{border-color:var(--set-ok);background:var(--set-ok);color:#fff}
 
-/* fork: one source, 2 to 4 branches, each with its condition and, at its end, the ID of its rule */
+/* fork: one source, 2 to 4 branches */
 .set-fork{display:grid;justify-items:center}
 .set-from{position:relative;max-width:32em;padding:.6em .9em;border:2px solid var(--cr-text);border-radius:8px;background:var(--cr-surface);font-size:.94em}
 .set-from::after{content:"";position:absolute;left:50%;top:calc(100% + 2px);height:15px;border-left:2px solid var(--set-soft)}
@@ -127,7 +127,7 @@
 .set-if{display:inline-block;padding:.12em .7em;border:2px solid var(--cr-text);border-radius:6px;background:var(--cr-bg);font-size:.88em;font-weight:700}
 .set-if kbd{margin-left:.3em;padding:0 .3em;border:1px solid var(--set-soft);border-radius:3px;font:600 .8em ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--set-soft)}
 
-/* rule card: If on top, Then and Otherwise side by side with their state marks, Why, Source */
+/* rule card: If, then Then and Otherwise side by side, Why, Source */
 .set-rule{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border:1.5px solid var(--cr-text);border-radius:8px;background:var(--cr-surface)}
 .set-rule>*{grid-column:1/-1;margin:0;padding:.45em .8em;border-top:1px solid var(--set-rule);font-size:.94em}
 .cr-page .set-rule>:is(h3,h4){margin:0;border:0;border-radius:7px 7px 0 0;background:var(--set-fill);font-size:1em}
@@ -146,6 +146,10 @@
 .set-note[data-kind=watch]>b::before{content:"! "}
 .set-note[data-kind=example]{border:1.5px dotted var(--set-soft);border-radius:8px;background:none}
 .set-note[data-kind=unverified]{border:1.5px dashed var(--set-soft);border-radius:8px;background:none;color:var(--set-soft)}
+/* planned: not in the code today. Label "○", muted dashed edge */
+.set-note[data-kind=planned]{border-left:5px dashed var(--set-soft);color:var(--set-soft)}
+.set-note[data-kind=planned]>b::before{content:"○ "}
+.set-status>li[data-kind=planned]{padding-left:.6em;border-left:4px dashed var(--set-soft);color:var(--set-soft)}
 
 /* wrong idea, then the fact */
 .set-myth{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:26px}
@@ -160,7 +164,7 @@
 .set-status>li{display:grid;grid-template-columns:8.2em minmax(0,1fr);gap:.8em;padding:.4em 0;border-top:1px solid var(--set-rule)}
 .set-status>li>b{font-size:.82em;line-height:1.75}
 
-/* depth: details. The summary is one block, so code inside it stays in the sentence */
+/* depth: details; the summary is one block */
 .cr-page details{border:1.5px solid var(--set-rule);border-radius:8px}
 .cr-page details>summary{position:relative;min-height:40px;padding:.5em .8em .5em 2.7em;cursor:pointer;font-weight:600;list-style:none}
 .cr-page details>summary::-webkit-details-marker{display:none}
@@ -194,15 +198,14 @@
 .set-path>ol{display:flex;gap:4px;margin:0;padding:0;list-style:none}
 .set-path li{flex:1 1 auto;min-width:0}
 .set-path li>*>span{min-width:0;overflow-wrap:normal}
-/* set-path-short: names do not fit; others show a number */
-.set-path-short li{flex:0 1 auto}
-.set-path-short li>a>span{display:none}
+/* set-path-short: names do not fit on one row: two rows (numbers only under 760 px) */
+.set-path-short>ol{flex-wrap:wrap}
 .set-path li>*{display:flex;align-items:center;gap:.5em;height:100%;min-height:44px;padding:.3em .5em;border-top:5px solid var(--set-rule);color:var(--set-soft);font-weight:500;line-height:1.2;text-decoration:none}
 .set-path li>[aria-current]{border-top-color:var(--cr-text);background:var(--set-fill);color:var(--cr-text);font-weight:750}
 .set-path li b{flex:none;width:1.6em;height:1.6em;display:grid;place-items:center;border:1.5px solid currentColor;border-radius:99px;font-size:.9em}
 .set-path li>[aria-current] b{background:var(--cr-text);border-color:var(--cr-text);color:var(--cr-bg)}
 
-/* link cards: the reader's question, then type, page name and minutes */
+/* link cards: question, type, name, minutes */
 .set-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .set-link{display:grid;align-content:start;gap:.25em;min-height:44px;padding:.7em 2.2em .75em .9em;border:1.5px solid var(--set-rule);border-radius:8px;background:var(--cr-surface);text-decoration:none!important;position:relative}
 .set-link::after{content:"→";position:absolute;right:.8em;top:.6em;color:var(--set-soft);font-weight:700}
@@ -212,7 +215,7 @@
 .set-link[data-primary],.set-link:last-child:nth-child(odd){grid-column:1/-1}
 .set-link[data-primary]>strong{font-size:1.15em}
 
-/* table (3 items or more, 2 to 4 columns): the key in each cell is for agents and narrow screens */
+/* table: cell keys are for agents and narrow screens */
 .cr-page .cr-table :is(td,th){color:var(--cr-text);font-size:.9em}
 .cr-page td>.set-key{display:none}
 

@@ -63,7 +63,7 @@ Shorten sentences, not reasoning. Keep the connectives: because, so, only if, un
 
 Where a human must tell an agent where to act, write the address as text in `<code>`:
 - page and section `bil-refunds.view.html#bil-r03`; owner and section `docs/billing.md#refunds`; code `hicharlie:src/billing/refund.ts` `#canRefund` (path and symbol in two neighbouring `<code>`).
-- Between pages: a relative `href`, with `#anchor` for a section. To an owner: `href="cr://owner.id"`. To code or the web: no link; name the source in text.
+- Between pages: a relative `href`, with `#anchor` for a section. To an owner: `href="cr://owner.id"`, with its path beside it in `<code>` (`docs/x.md`): outside the Hub the link leads nowhere. To code or the web: no link; name the source in text.
 - A link says its type and time: "How a change goes live (mechanism, 3 min)". Never "here", "read more". One link per item ID on a page, outside Change this.
 
 ## Change this
@@ -75,7 +75,7 @@ The keyed card that ends a concept, mechanism, component or decision page. Copy 
 | `lives-in` | `owner#section` and `path` `#symbol`, repo-relative |
 | `depends-on` | IDs and pages, with a verb |
 | `decides` | Decision point, the current state first: the one `path#symbol` that applies the rule, then what it checks there today, each check (error on a mechanism or component when the set cites code) |
-| `touches` | Also touches: what calls the Decision point today, and its tests, from `check-set.mjs --uses <symbol> --repo`; 5 files at most, or "none". Then the guards already in place on each other path to this rule (routes, pre-checks, nonces): the agent must keep them |
+| `touches` | Also touches: what calls the Decision point today, and its tests, from `check-set.mjs --uses <symbol> --repo`; 5 files at most, or "none". Then the guards already in place on each other path to this rule (routes, pre-checks, nonces): the agent must keep them. Then the docs or pages to update with it, and the state that survives a run (files, counters, saved state) |
 | `if-change` | What else moves, and the test command |
 | `plain` | Example change: one example request in one sentence, no code. It is a wish, never the current state |
 | `ask` | One request in `<code>`, in the grammar below; it names the Decision point symbol, and the owner's gesture when the rule guards a human decision |
@@ -117,4 +117,4 @@ It reads markup, not sense. Check these while you write; the question test finds
 
 ## Language
 
-One language per set, in `<html lang>`. Say what the system does, not how the code is built: "The Hub keeps the accepted text", not "The `acceptedStore` module persists a blob". No history of the writing, no praise. `check-set.mjs --rules` lists the labels that `--write-nav` writes, in English and French.
+One language per set, in `<html lang>`: every sentence, label and summary. Code names stay verbatim in `<code>`, never translated. In short uses no term the reader has not met: link it to its entry, or add its plain words in parentheses (`inshort-term`). Say what the system does, not how the code is built: "The Hub keeps the accepted text", not "The `acceptedStore` module persists a blob". No history of the writing, no praise. `check-set.mjs --rules` lists the labels that `--write-nav` writes, in English and French.

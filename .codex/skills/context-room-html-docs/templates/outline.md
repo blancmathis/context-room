@@ -21,6 +21,18 @@ Fill this table before you write a page, from the questions.md of the question a
 | How do I add a second approver? | change | `decision.view.html#change-this` |
 | How do I pay for Slipway? | find | Not covered |
 
+## Coverage
+
+One row per entry the actors use (command, route, button, what they read first) and per problem named in the request. Kind: entry or problem. Covered in: `page.view.html#anchor`, or `Not covered: reason` that says, in plain words, where the reader would look. `--write-nav` lists the Not covered rows on the Project review and in Find.
+
+| Kind | Item | Covered in |
+|---|---|---|
+| entry | Agent runs `slipway push` | `mechanism.view.html#1-agent-pushes` |
+| entry | You press Approve or Send back | `mechanism.view.html#how-a-change-ends` |
+| entry | You press Roll back | `troubleshooting.view.html#rel-f04` |
+| problem | A check stopped my change | `troubleshooting.view.html#rel-f01` |
+| problem | Pay for Slipway | Not covered: billing is in the Slipway account settings, outside this project |
+
 ## Pages
 
 | Area | Code | Path order | Page | Type | Question | IDs | depends_on | Answers |
@@ -32,7 +44,7 @@ Fill this table before you write a page, from the questions.md of the question a
 | — | — | — | `glossary.view.html` Glossary | glossary | What does a word of these pages mean? | — | {{owner.id}} | — |
 | — | — | — | `find.view.html` Find | find | Which page answers my question? | — | — | — |
 | Releases | REL | REL 1 | `hub.view.html` Releases | hub | What does the release area do, and where do I start? | — | {{owner.id}} | — |
-| Releases | REL | REL 2 | `mechanism.view.html` Going live | mechanism | What happens between an agent's push and a new live version? | REL-R01 | {{owner.id}} | trigger #1-agent-pushes; steps #one-change-from-push-to-live; returns #returns; refused #refused; excludes #excludes; mid-change #mid-change; on-failure #on-failure; limits #limits; who #who |
+| Releases | REL | REL 2 | `mechanism.view.html` Going live | mechanism | What happens between an agent's push and a new live version? | REL-R01 | {{owner.id}} | trigger #1-agent-pushes; steps #one-change-from-push-to-live; sees #sees; returns #returns; edge-cases #edge-cases; excludes #excludes; mid-change #mid-change; on-failure #on-failure; limits #limits; who #who |
 | Releases | REL | REL 3 | `component.view.html` Release gate | component | What does the release gate hold, and what touches it? | — | {{owner.id}} | where #what-it-holds; in-out #in-out; depends #depends; change-safely #change-this |
 | Releases | REL | REL 4 | `decision.view.html` Approval | decision | Why can an agent not release its own change? | REL-D01 | {{owner.id}} | — |
 | Releases | REL | — | `troubleshooting.view.html` Stuck change | troubleshooting | A change is stuck. What do you check first? | REL-F01, REL-F02, REL-F03, REL-F04 | {{owner.id}} | — |

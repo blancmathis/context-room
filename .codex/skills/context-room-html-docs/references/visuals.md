@@ -46,7 +46,7 @@ A picture helps when 3 relations or more must be seen together: who acts on what
 | Watch (`data-kind=watch`) | A trap to know before acting. Neutral ink, double left bar and "!", no hue |
 | Not verified (`data-kind=unverified`) | A fact with no checked source |
 | "Simplified:" (first word) | A layer that leaves something out: say what, link the full rule |
-| ✓ Works · ○ Planned · ? Not verified (`ul.set-status`) | What the product does today |
+| ✓ Works · ○ Planned · ? Not verified (`ul.set-status`; a planned row or note takes `data-kind="planned"`: label "○", muted dashed edge) | What the product does today, apart from what is planned |
 
 **Track.** A band (`set-band`) shows a fact that holds across steps: `--col` is the first step, `--span` the count, `data-new` marks the change. Its text makes sense alone.
 
