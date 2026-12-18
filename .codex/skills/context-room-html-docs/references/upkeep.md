@@ -1,14 +1,12 @@
 # Upkeep: gates in detail, tests, readers, delivery
 
-Read on demand: G6 and G9 in detail, page and set tests, the full agent reader test (G5), anti-patterns, upkeep after delivery. What to check while you write is in [quality.md](quality.md).
+Read on demand: G6 in detail, page and set tests, a deeper agent reader test, anti-patterns, upkeep after delivery. G9 is in SKILL.md; the question test (G5) in [question-test.md](question-test.md). What to check while you write is in [quality.md](quality.md).
 
 ## Gates
 
 The gate table is in SKILL.md. Details:
 
 **G6 Render.** Look at each image of a set of 15 pages or less; above, `--sample`. A `cut` line in the output is a code cut mid-word: shorten the address or split path and `#symbol` into two `<code>`. Exit 2 means "not rendered": say so, never "passed".
-
-**G9 Fact audit.** Draw a sample: 5 IDs of the registry, 5 glossary entries, every value shown in a visual. A fresh agent with code access, who did not write the set, checks each against the code and writes `fact-audit.md` in the set folder: fact, source file:line, verdict (right, wrong, not verifiable). Alone: make the same list after a pause and mark it "solo". Never fill a verdict table without reading the source. For each closed word (only, never, all…), enumerate the cases from the code, or write "Simplified:". Fix wrong rows; give unverifiable rows "Not verified". The delivery lists the 10 riskiest rows (money, rights, deletion, rows with no test) for the human to spot-check.
 
 ## Page tests
 
@@ -47,9 +45,9 @@ Answer yes or no. Repair each no.
 
 A small set (no areas) skips tests 2 to 4 and Find.
 
-## The agent reader test (G5)
+## A deeper agent reader test (optional)
 
-It measures what the pages teach, not what you know.
+It measures what the pages teach, not what you know. The question test of [question-test.md](question-test.md) is the required one.
 
 1. Run `check-set.mjs <set> --text <out>`. Each link shows its target as `text [-> target]`.
 2. A separate agent writes the questions from the owners and the code, never from the pages. Never one model as writer, question author and judge.

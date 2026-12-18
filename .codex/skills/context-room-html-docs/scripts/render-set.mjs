@@ -3,7 +3,8 @@
 // Usage: node render-set.mjs <set folder> [--out <folder>] [--runtime <folder>] [--only <page name>] [--sample]
 // --sample: home, Find and the longest page of each other type. A set of 15 pages or less renders whole: --sample is ignored.
 // Images per page: <name>-1280.png, <name>-480.png, <name>-grey.png (1280 px, no colour), <name>-dark.png (1280 px, dark theme).
-// render.json holds, for each image: width, height, horizontal overflow, clipped labels, code cut mid-word, background.
+// render.json holds, for each image: width, height, horizontal overflow (closed <details> opened; a block past the column counts),
+// clipped labels, code cut mid-word, pathRows (rows of the path bar; more than 2 at 480 fails), background.
 // Two needs, both on this machine:
 //   1. a Context Room runtime: --runtime, or CONTEXT_ROOM_RUNTIME, or ~/.local/share/context-room/current/runtime;
 //   2. playwright-core with its Chromium. The runtime does not ship it. The script looks in PLAYWRIGHT_CORE
@@ -26,6 +27,29 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 // when the characters on both sides are letters, digits or _ (a break at a space, / . # : - is fine)
 export function codeCuts(text, breaks) {
   return breaks.filter((i) => i > 0 && i < text.length && /[\p{L}\p{N}_]/u.test(text[i - 1]) && /[\p{L}\p{N}_]/u.test(text[i])).map((i) => text.slice(Math.max(0, i - 12), i) + "|" + text.slice(i, i + 12));
+}
+// rows of the path bar: its visible steps grouped by top (4 px apart or more = a new row)
+export function pathRowsOf(tops) {
+  let n = 0, last = -Infinity;
+  for (const t of [...tops].sort((a, b) => a - b)) { if (t > last + 4) n++; last = t; }
+  return n;
+}
+// the newest Chromium already on disk, for a playwright-core that wants another revision: the folders
+// chromium_headless_shell-<rev> and chromium-<rev> under each root, newest revision first, headless shell first
+export function findChromium(roots) {
+  const NAMES = new Set(["chrome-headless-shell", "headless_shell", "chrome", "Chromium", "chrome-headless-shell.exe", "chrome.exe"]);
+  const find = (d, depth) => {
+    let es = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch { return null; }
+    for (const e of es) if (!e.isDirectory() && NAMES.has(e.name)) return path.join(d, e.name);
+    if (depth) for (const e of es) if (e.isDirectory()) { const f = find(path.join(d, e.name), depth - 1); if (f) return f; }
+    return null;
+  };
+  const dirs = [];
+  for (const root of roots.filter(Boolean)) { let es = []; try { es = fs.readdirSync(root); } catch { continue; }
+    for (const n of es) { const m = n.match(/^chromium(_headless_shell)?-(\d+)$/); if (m) dirs.push({ dir: path.join(root, n), rev: +m[2], shell: !!m[1] }); } }
+  dirs.sort((a, b) => b.rev - a.rev || b.shell - a.shell);
+  for (const d of dirs) { const f = find(d.dir, 4); if (f) return f; }
+  return null;
 }
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(path.resolve(process.argv[1]));
 if (isMain) await main();
@@ -76,6 +100,11 @@ if (!pwDir) skip("playwright-core not found. Tried:\n  " + pw.tries.join("\n  ")
 const { chromium } = await import(pathToFileURL(path.join(pwDir, "index.mjs")).href);
 let browser;
 try { browser = await chromium.launch({ headless: true }); } catch (e) {
+  // the pinned revision is missing: take the newest Chromium already on disk (PLAYWRIGHT_BROWSERS_PATH, then the usual caches)
+  const exe = findChromium([process.env.PLAYWRIGHT_BROWSERS_PATH, path.join(os.homedir(), "Library/Caches/ms-playwright"), path.join(os.homedir(), ".cache/ms-playwright"), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "ms-playwright")]);
+  if (exe) { try { browser = await chromium.launch({ headless: true, executablePath: exe }); console.log("Chromium: " + exe); } catch { /* fall through */ } }
+}
+if (!browser) try { browser = await chromium.launch({ headless: true }); } catch (e) {
   const msg = String(e.message || e), first = msg.split("\n")[0];
   let ver = "?"; try { ver = JSON.parse(fs.readFileSync(path.join(pwDir, "package.json"), "utf8")).version; } catch { /* none */ }
   // a missing or wrong-revision browser: give the one command that installs the revision this playwright-core wants
@@ -136,8 +165,15 @@ try {
         await body.screenshot({ path: path.join(out, name + "-" + tag + ".png") });
         const info = await body.evaluate(() => {
           const de = document.documentElement, w = de.clientWidth;
+          // closed <details> are opened for the measure, then closed again: what they hide must fit too
+          const closed = [...document.querySelectorAll("details:not([open])")];
+          for (const d of closed) d.open = true;
           const lab = (e) => (e.className && typeof e.className === "string" ? "." + e.className.split(" ")[0] : e.tagName.toLowerCase()) + ":" + e.textContent.trim().replace(/\s+/g, " ").slice(0, 28);
-          const wide = [...document.querySelectorAll("main *")].filter((e) => !e.closest("pre,.cr-diagram-scroll") && e.getBoundingClientRect().right > w + 1).slice(0, 5).map(lab);
+          // a block spills when its right edge passes the page column (or the window); blocks inside a scroller scroll by design
+          const main = document.querySelector("main"), lim = Math.min(w, main ? main.getBoundingClientRect().right : w) + 1;
+          const scrolls = (e) => { for (let p = e.parentElement; p && p !== main; p = p.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowX)) return true; return false; };
+          const wide = [...document.querySelectorAll("main *")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right > lim && !e.closest("pre,.cr-diagram-scroll,.cr-table-wrap") && !scrolls(e); }).slice(0, 5).map(lab);
+          const pathTops = [...document.querySelectorAll(".set-path li")].filter((li) => li.getClientRects().length).map((li) => li.getBoundingClientRect().top);
           // cut text: a labelled block that overflows, or any block in main that hides what spills (overflow hidden/clip, ellipsis, line clamp); pre and diagram scrollers scroll by design
           const named = new Set(document.querySelectorAll(".set-node,.set-val,.set-state,.set-band,.set-link,.set-if,.set-key,.set-rule>[data-key],.set-change li,.set-legend"));
           const hides = (e) => { const s = getComputedStyle(e); return /hidden|clip/.test(s.overflowX + s.overflowY) || s.textOverflow === "ellipsis" || (s.webkitLineClamp && s.webkitLineClamp !== "none"); };
@@ -157,12 +193,16 @@ try {
             }
             return { text, breaks };
           });
-          return { width: w, height: de.scrollHeight, overflowX: de.scrollWidth > w, wide, clipped, codes, background: getComputedStyle(de).getPropertyValue("--cr-bg").trim() || getComputedStyle(document.body).backgroundColor };
+          const overflowX = de.scrollWidth > w || wide.length > 0;
+          for (const d of closed) d.open = false;
+          return { width: w, height: de.scrollHeight, overflowX, wide, clipped, codes, pathTops, background: getComputedStyle(de).getPropertyValue("--cr-bg").trim() || getComputedStyle(document.body).backgroundColor };
         });
         info.cuts = info.codes.flatMap((c) => codeCuts(c.text, c.breaks)).slice(0, 5);
         delete info.codes;
+        info.pathRows = pathRowsOf(info.pathTops);
+        delete info.pathTops;
         report[name][tag] = info;
-        if (info.overflowX) failed++;
+        if (info.overflowX || (tag === "480" && info.pathRows > 2)) failed++;
       } catch (e) { report[name][tag] = { error: String(e.message || e).split("\n")[0].slice(0, 300) }; failed++; }
     }
     await ctx.close();
@@ -178,7 +218,7 @@ const reportFile = path.join(out, "render.json");
 let merged = report;
 if ((only || sample) && fs.existsSync(reportFile)) { try { merged = { ...JSON.parse(fs.readFileSync(reportFile, "utf8")), ...report }; } catch { /* unreadable: written anew */ } }
 fs.writeFileSync(reportFile, JSON.stringify(merged, null, 1));
-for (const [name, v] of Object.entries(report)) console.log(name.padEnd(18) + VARIANTS.map(([tag]) => tag + " " + (v[tag] ? v[tag].error ? "FAILED" : v[tag].width + "x" + v[tag].height + (v[tag].overflowX ? " OVERFLOW" : "") + (v[tag].clipped.length ? " clipped:" + v[tag].clipped.length : "") + (v[tag].cuts.length ? " cut:" + v[tag].cuts.length : "") : "-")).join("  "));
+for (const [name, v] of Object.entries(report)) console.log(name.padEnd(18) + VARIANTS.map(([tag]) => tag + " " + (v[tag] ? v[tag].error ? "FAILED" : v[tag].width + "x" + v[tag].height + (v[tag].overflowX ? " OVERFLOW" : "") + (v[tag].clipped.length ? " clipped:" + v[tag].clipped.length : "") + (v[tag].cuts.length ? " cut:" + v[tag].cuts.length : "") + (tag === "480" && v[tag].pathRows ? " path:" + v[tag].pathRows + (v[tag].pathRows > 2 ? " PATH-ROWS" : "") : "") : "-")).join("  "));
 for (const [name, v] of Object.entries(report)) for (const [tag, x] of Object.entries(v)) for (const c of (x && x.cuts) || []) console.log("cut     " + name + "-" + tag + ": " + c);
 console.log("\nImages: " + out + " (" + pages.length + " pages x " + VARIANTS.length + "). Look at each image: the script cannot judge order, contrast or sense.");
 process.exit(failed ? 1 : 0);

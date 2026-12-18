@@ -194,6 +194,7 @@
 .set-guide{margin:0;color:var(--set-soft)}
 .set-path>ol{display:flex;gap:4px;margin:0;padding:0;list-style:none}
 .set-path li{flex:1 1 auto;min-width:0}
+.set-path li>*>span{min-width:0;overflow-wrap:anywhere}
 .set-path li>*{display:flex;align-items:center;gap:.5em;height:100%;min-height:44px;padding:.3em .5em;border-top:5px solid var(--set-rule);color:var(--set-soft);font-weight:500;line-height:1.2;text-decoration:none}
 .set-path li>[aria-current]{border-top-color:var(--cr-text);background:var(--set-fill);color:var(--cr-text);font-weight:750}
 .set-path li b{flex:none;width:1.6em;height:1.6em;display:grid;place-items:center;border:1.5px solid currentColor;border-radius:99px;font-size:.9em}
@@ -220,7 +221,7 @@
 
 /* Change this: a keyed card. A request to an agent (here or p.set-ask) sits in a quiet box; one click selects it */
 .cr-page .set-change{padding-top:.9em;border-top:2px solid var(--cr-text)}
-.cr-page .set-change>ul{display:block;margin:0;padding:0;list-style:none;border:1.5px solid var(--set-rule);border-radius:8px}
+.cr-page .set-change ul{display:block;margin:0;padding:0;list-style:none;border:1.5px solid var(--set-rule);border-radius:8px}
 .cr-page .set-change li{display:block;padding:.45em .8em;border:0;border-top:1px solid var(--set-rule);font-size:.92em}
 .cr-page .set-change li:first-child{border-top:0}
 .cr-page .set-change li>.set-key{margin:0 0 .15em}
@@ -284,10 +285,9 @@
   .set-status>li{grid-template-columns:minmax(0,1fr);gap:0}
   .cr-page article[data-cr-item]{grid-template-columns:minmax(0,1fr)}
   .cr-page article[data-cr-item]>:is(h3,p){grid-column:1;grid-row:auto}
-  .set-path li{flex:1 1 0}
-  .set-path li:not(:has(span)){display:none}
+  .set-path li{flex:0 1 auto}
+  .set-path li>a>span{display:none}
   :is(.set-rule,.set-change,.set-node) code{overflow-wrap:anywhere}
-  .set-path li span{overflow-wrap:anywhere}
   .set-pager a{min-width:36%}
   .set-pager a[rel=next]{flex-basis:100%}
   .cr-page .cr-table-wrap{border:0;overflow:visible}

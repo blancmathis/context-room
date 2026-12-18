@@ -37,7 +37,7 @@ const RULES = [
   ["rule-cap", "error", "own IDs per page: concept 2 R, mechanism 3 R, component 3 R, decision 1 D and no R: split by meaning"],
   ["fork-id", "warning", "a fork on a page with rule IDs ends the branch that a rule details with the ID as a link"],
   ["fork-branches", "warning", "a fork has 3 branches at most: more than 3 end states go in a state table (one row per state, none left out); more cases need a branching-decision (references/diagram.md)"],
-  ["budget", "warning", "A budget counts the visible words of the main content, rule cards included, but not anchored answers, Change this, Sources, generated navigation or the hidden answers of Check yourself; never remove a case to fit it."],
+  ["budget", "warning", "A budget counts the visible prose of the main content, rule cards included, but not bullet lists, tables, code, anchored answers, Change this, Sources, generated navigation or the hidden answers of Check yourself; never remove a case to fit it."],
   ["closed-word", "warning", 'only, never, always, all, the two, none (seul, jamais, toujours, tous, les deux, aucun) in a rule card or a Rule note, code left out: enumerate the cases, write the exception visibly in the same card (except, unless; sauf), or start with "Simplified:". An exception inside <details> does not count'],
   ["unstyled-role / unstyled-state", "error", "use the data-role and data-state values set.css styles: you (person), agent, system; ok, waiting, stopped"],
   ["legend-authored", "warning", "never write a legend: --write-nav writes it in <!-- nav legend -->"],
@@ -65,19 +65,55 @@ const RULES = [
   ["checked-sha", "error", '"Checked <date> at <sha>" names the subject\'s commit: --commit <sha> for a copy, never the sha of the enclosing repository'],
   ["coverage-place", "error", "the coverage region lives on the Project review only"],
   ["map-code", "warning", "the home map holds no code path and no not-written line: code addresses go in outline.md ## Code, listed under the map by --write-nav (<!-- nav code -->)"],
-  ["answer-kinds", "warning", "a mechanism, component or concept row answers each kind in its Answers column (kind #anchor, or kind n/a: reason). Mechanism: trigger, steps, returns, refused, excludes, mid-change, breaks-kept, limits, who (left-out reads as excludes). Component: where, in-out, depends, change-safely. Concept: is-isnt, example, seen-in"],
+  ["answer-kinds", "warning", "a mechanism, component or concept row answers each kind in its Answers column (kind #anchor, or kind n/a: reason). Mechanism: trigger, steps, returns, refused, excludes, mid-change, on-failure, limits, who (left-out reads as excludes, breaks-kept as on-failure); refused and returns may repeat, one item per gesture or command. Component: where, in-out, depends, change-safely. Concept: is-isnt, example, seen-in"],
   ["answer-anchor", "error", "each #anchor of the Answers column exists on its page"],
   ["answer-form", "warning", "an answer anchor is a short form (table row, list item, card, heading), not a paragraph"],
   ["term-candidates", "warning", "a word in <code> or a quoted label, a CamelCase word or a rule name, in the prose of 2 pages or more and not in ## Terms: add it to ## Terms and the glossary, or say it in plain words"],
   ["hub-first-visual", "warning", "a hub opens with a structure map of the area (set-facts), not a flow or steps"],
   ["link-twice", "warning", "a page links each item ID (#bil-r03) once, outside Change this"],
   ["render-missing", "warning", "(--render) each page has its images in render.json: a set of 15 pages or less renders whole"],
-  ["render-overflow", "error", "(--render) no image scrolls sideways (overflowX in render.json): wrap the code or shorten the label, then render again"],
+  ["render-overflow", "error", "(--render) no image scrolls sideways and no block spills out of the page column, closed <details> opened for the measure (overflowX in render.json, every width): wrap the code or shorten the label, then render again"],
   ["render-cut", "error", "(--render) no block clips its text (clipped in render.json, at 480 and every width): let the text wrap, shorten it, or split the block, then render again"],
-  ["self-test", "error", "outline.md has a ## Self-test section: one line per question of ## Questions, ok or fixed, after reading only its target"],
+  ["selftest", "error", "selftest.md exists (references/question-test.md): a table of 10 question rows or more, a line \"Score: x/10 (independent)\" or \"Score: x/10 (not independent: reason)\", and each page#anchor of its fix column exists"],
+  ["selftest-score", "warning", "the question test was independent and scored 9/10 or more: fix the pages that missed, never the questions, then run the reader once more"],
+  ["tour-missing", "error", "a set with a mechanism page has a tour page: one real case, step by step"],
+  ["home-code", "warning", "the home page holds no code path in its own text (the generated Where the code is excepted): name the part, and let its page give the address"],
+  ["details-open", "error", "every <details> is closed by default (G2), Change this included: the page answers without opening it"],
+  ["render-path", "error", "(--render) the path bar takes 2 rows at most at 480 (pathRows of the 480 image in render.json): shorten the short names in outline.md, or use the set.css of the skill"],
   ["orphan-page", "error", "a page off every path has a link from the home page (whole project: from the home page or its hub)"],
 ];
-if (args.includes("--rules")) { for (const [c, l, t] of RULES) console.log(c.padEnd(32) + l.padEnd(9) + t); console.log("\nOther messages say their fix in full. Exit 1 = errors, 2 = usage or setup."); process.exit(0); }
+// --rules also prints what the references leave out: the labels --write-nav writes, the colours and what the reader renders
+const RULES_MORE = `
+Labels (--write-nav writes them; the checker reads them; one language per set, in <html lang>)
+  Frame          Home · Find · Glossary · Start path page 3 of 6 · Billing path page 3 of 6 | Accueil · Trouver · Glossaire · Parcours de départ page 3 sur 6 · Parcours Facturation page 3 sur 6
+  Fixed headings In short · Check yourself · Remember · Change this · Sources of truth · Checked | En bref · Testez-vous · À retenir · Pour changer ceci · Sources de vérité · Vérifié le
+  Home           Runs on · Data · Learn the project · Find and change · Areas · Not written yet · Project review | Tourne sur · Données · Apprendre le projet · Trouver et modifier · Zones · Pas encore écrit · Révision du projet
+  Page blocks    Not here · What is easy to get wrong · You may think · In fact · Go deeper | Pas ici · Ce qu'on comprend souvent mal · On pourrait croire · En fait · Pour aller plus loin
+  Hub            What the area holds · Common changes · Borders · Recent changes · Check this area · After this area you can | Ce que contient la zone · Changements fréquents · Frontières · Changements récents · Testez cette zone · Après cette zone, vous saurez
+  Change this    Lives in · Decision point · Also touches · Depends on · If you change it · Example change · Ask your agent · Used by | Se trouve dans · Point de décision · Touche aussi · Dépend de · Si vous le changez · Exemple de changement · Demandez à votre agent · Utilisé par
+  Other blocks   More in this area · Coverage · Answer first, then open · Not the same as · Explained in · Where the code is | Plus dans cette zone · Couverture · Répondez d'abord, puis ouvrez · Différent de · Expliqué dans · Où est le code
+  Find           Search a question, a section, an ID, a term · No results | Chercher une question, une section, un ID, un terme · Aucun résultat
+  Rule card      If · Then · Otherwise · Why · Source · Also called | Si · Alors · Sinon · Pourquoi · Source · Aussi appelé
+  Pager          Previous · Up · Next · Back to the hub | Précédent · Remonter · Suivant · Retour à la zone
+  Notes, status  Rule · Watch · Example · Not verified · Simplified · ✓ Works · ○ Planned | Règle · Attention · Exemple · Non vérifié · Simplifié · ✓ Fonctionne · ○ Prévu
+  Legend         You · Agent · System · ✓ done · … waiting · ✕ stopped | Vous · Agent · Système · ✓ fait · … en attente · ✕ arrêté
+
+Colours (set.css)
+  you     blue #0072b2, filled round tag, solid edge     ok       ✓ green #0a7d5a, filled
+  agent   amber #e69f00, hollow dashed tag, dashed edge  waiting  … grey, dotted, no fill
+  system  slate #64748b, tinted square tag, solid edge   stopped  ✕ red #c62828, outline
+  Each colour has a second sign (form, mark, word): the page stays clear in grey. No fourth hue.
+
+What the reader renders
+  cr-* classes get the theme styles. Your <style>, classes, style attributes and inline SVG are kept: use the theme variables
+  (--cr-bg, --cr-text, --cr-muted, --cr-line, --cr-accent, --cr-secondary, --cr-positive, --cr-negative, --cr-code, --cr-radius, --cr-gap), never fixed colours.
+  <img> shows data: images only. https: and mailto: links, iframe, object, embed, on* attributes and forms are removed. Scripts are off.
+  Nothing depends on hover or animation. Under 760 px the grids become one column. set.css declares a plain fallback before each
+  color-mix() and no layout depends on :has() (BOOX tablet, not verified): keep it so when you add a set class.
+
+render-set.mjs: 4 images per page (1280, 480, grey, dark) and render.json: overflowX (page or a block wider than the column,
+closed <details> opened for the measure), clipped (text cut inside a block), cuts (code cut mid-word), pathRows (rows of the path bar; 2 at most at 480).`;
+if (args.includes("--rules")) { for (const [c, l, t] of RULES) console.log(c.padEnd(32) + l.padEnd(9) + t); console.log(RULES_MORE); console.log("\nOther messages say their fix in full. Exit 1 = errors, 2 = usage or setup."); process.exit(0); }
 const flag = (n) => args.includes(n);
 const opt = (n) => { const i = args.indexOf(n); if (i < 0) return null; const v = args[i + 1]; if (!v || v.startsWith("--")) { console.error(n + " needs a value\n" + USAGE); process.exit(2); } return v; };
 const textOut = opt("--text"), CITES = opt("--cites"), STALE = opt("--stale"), REPO = opt("--repo"), AGAINST = opt("--against"), COMMIT = opt("--commit"), USES = opt("--uses"), RENDER = opt("--render");
@@ -155,7 +191,7 @@ const SIMPLIFIED = /Simplified\s?:|Simplifié\s?:/i;
 const RULE_KEYS = ["if", "then", "otherwise", "why", "source"];
 const CHANGE_KEYS = ["lives-in", "decides", "touches", "depends-on", "used-by", "if-change", "plain", "ask"];
 // the kinds of question a notion page answers, one anchor each (outline.md, Answers column)
-const ANSWER_KINDS = { mechanism: ["trigger", "steps", "returns", "refused", "excludes", "mid-change", "breaks-kept", "limits", "who"], component: ["where", "in-out", "depends", "change-safely"], concept: ["is-isnt", "example", "seen-in"] };
+const ANSWER_KINDS = { mechanism: ["trigger", "steps", "returns", "refused", "excludes", "mid-change", "on-failure", "limits", "who"], component: ["where", "in-out", "depends", "change-safely"], concept: ["is-isnt", "example", "seen-in"] };
 const EXCEPT = { en: /(?<![\p{L}\p{N}])(except|unless|but not|apart from|other than)(?![\p{L}\p{N}])/iu, fr: /(?<![\p{L}\p{N}])(sauf|hormis|excepté|à part|à moins)(?![\p{L}\p{N}])/iu };
 const Q_KINDS = { learn: "learn", find: "find", change: "change", apprendre: "learn", trouver: "find", changer: "change" };
 const SET_VISUAL = new Set(["set-flow", "set-fork", "set-facts", "set-steps", "set-track", "set-wire"]);
@@ -273,7 +309,8 @@ const textNoLinks = (n) => n.text !== undefined ? n.text : n.tag === "a" ? "" : 
 function contentWords(n) {
   if (n.gen) return 0;
   if (n.text !== undefined) return wordCount(n.text);
-  if (n.tag === "nav" || n.tag === "footer" || hasClass(n, "set-change") || n.attrs["data-key"] === "source") return 0;
+  // lists of cases, tables and code pointers are left out: the budget counts prose, never the cases (D8)
+  if (["nav", "footer", "ul", "table", "code", "pre"].includes(n.tag) || hasClass(n, "set-change") || n.attrs["data-key"] === "source") return 0;
   if (hasClass(n, "set-key") && n.parent && n.parent.tag === "td") return 0;
   let total = 0;
   for (const c of n.children) { if (n.tag === "details" && n.answer && isEl(c) && c.tag !== "summary") continue; total += contentWords(c); }
@@ -364,7 +401,7 @@ function readOutline(text) {
         for (const item of isEmpty(col(r, "answers")) ? [] : col(r, "answers").split(";").map((s) => s.replace(/`/g, "").trim()).filter(Boolean)) {
           const am = item.match(/^([a-z][a-z-]*)\s*:?\s*(?:#([\w-]+)|(n\/a\b.*))$/i);
           if (!am) out.errors.push(where(r) + 'answer-kinds: "' + item + '": write kind #anchor or kind n/a: reason');
-          else row.answers.push({ kind: am[1].toLowerCase() === "left-out" ? "excludes" : am[1].toLowerCase(), anchor: am[2] || null });
+          else row.answers.push({ kind: ({ "left-out": "excludes", "breaks-kept": "on-failure" })[am[1].toLowerCase()] || am[1].toLowerCase(), anchor: am[2] || null });
         }
         if (!row.file || !row.file.endsWith(".view.html")) { out.errors.push(where(r) + 'Page must read "`file.view.html` Short name"'); continue; }
         if (!row.short) out.errors.push(where(r) + "page " + row.file + " has no short name after the file name");
@@ -509,9 +546,9 @@ function genFrame(p, r) {
   if (crumbs.length || tools.length) out.push('<nav class="set-crumb" aria-label="' + esc(L.crumb) + '">' + crumbs.join(" › ") + (tools.length ? (crumbs.length ? " " : "") + '<span class="set-tools">' + tools.join(" · ") + "</span>" : "") + "</nav>");
   const k = pr ? pr.indexOf(r) + 1 : 0;
   let nav = '<nav class="set-path" aria-label="' + esc(pr ? pathName(r, L) : L.types[r.type]) + '"><p class="set-guide"><span class="set-type">' + esc(L.types[r.type]) + "</span> · " + p.min + " min" + (pr ? " · " + esc(pathName(r, L)) + " " + L.pageOf(k, pr.length) : "") + "</p>";
-  // the current page, the one before and the one after show their names; nothing depends on hover
+  // every step shows its short name; under 760 px set.css keeps the numbers and the name of the current step only; nothing depends on hover
   const name = (x) => "<span>" + esc(labelOf(x)) + "</span>";
-  if (pr) nav += "<ol>" + pr.map((x, i) => x === r ? '<li><span aria-current="page"><b>' + (i + 1) + "</b>" + name(x) + "</span></li>" : Math.abs(i + 1 - k) === 1 ? '<li><a href="' + x.file + '"><b>' + (i + 1) + "</b>" + name(x) + "</a></li>" : '<li><a href="' + x.file + '" title="' + esc(labelOf(x)) + '"><b>' + (i + 1) + "</b></a></li>").join("") + "</ol>";
+  if (pr) nav += "<ol>" + pr.map((x, i) => x === r ? '<li><span aria-current="page"><b>' + (i + 1) + "</b>" + name(x) + "</span></li>" : '<li><a href="' + x.file + '" title="' + esc(labelOf(x)) + '"><b>' + (i + 1) + "</b>" + name(x) + "</a></li>").join("") + "</ol>";
   out.push(nav + "</nav>");
   return out.join("\n");
 }
@@ -1006,6 +1043,10 @@ function checkV3(p, row, type, h2) {
   const v0 = p.visualsList[0];
   if (row.type === "hub" && v0 && ["set-flow", "set-steps", "set-track"].some((k) => hasClass(v0, k))) warn(p, "hub-first-visual: the first visual of a hub is a " + classes(v0).find((k) => /^set-(flow|steps|track)$/.test(k)) + ": open with a structure map (set-facts or a diagram of the parts)");
   if (row.type === "home" && v0) { const bad = all(v0, (n) => hasClass(n, "set-node")).filter((n) => codeAddrsIn(n).length || L.notWritten && norm(textOf(n)).toLowerCase().includes(L.notWritten.toLowerCase())).map((n) => norm(textOf(all(n, (x) => x.tag === "strong")[0] || n)).slice(0, 30)); if (bad.length) warn(p, "map-code: " + bad.length + " node(s) of the home map hold a code path or a not-written line (" + bad.slice(0, 3).join(", ") + "): keep the map for meaning; list code under it with outline.md ## Code and <!-- nav code -->"); }
+  // home-code: the home page names the parts; their pages give the addresses (generated regions, the map and Change this aside)
+  if (row.type === "home") { const TXT = ["p", "li", "td", "dd", "figcaption", "summary"], skip = (n) => n.gen || n.tag === "footer" || hasClass(n, "set-change") || hasClass(n, "set-node");
+    const hits = all(p.main || root, (n) => TXT.includes(n.tag) && !n.gen && !skip(n) && !ancestor(n, (x) => skip(x) || TXT.includes(x.tag))).flatMap((n) => codeAddrsIn(n));
+    if (hits.length) warn(p, "home-code: the home page holds " + hits.length + " code path(s) in its own text (" + [...new Set(hits.map((h) => typeof h === "string" ? h : h.path || h.addr || String(h)))].slice(0, 3).join(", ") + "): name the part and link its page; code addresses go in outline.md ## Code"); }
   { const seenHref = new Map(); for (const a of all(p.main || root, (n) => n.tag === "a" && !n.gen && n.attrs.href)) { const h = a.attrs.href.trim(); if (!/#[a-z]{2,6}-[a-z]{0,2}\d{2,}$/i.test(h) || ancestor(a, (x) => hasClass(x, "set-change"))) continue; seenHref.set(h, (seenHref.get(h) || 0) + 1); }
     const twice = [...seenHref].filter(([, n]) => n > 1).map(([h]) => h); if (twice.length) warn(p, "link-twice: " + twice.slice(0, 3).join(", ") + " linked more than once: link each target once"); }
   // terms of outline.md: the first use on a page links to its glossary entry
@@ -1242,6 +1283,7 @@ for (const p of pages.values()) {
   all(root, (n) => n.attrs["data-state"] !== undefined && !sty.states.has(n.attrs["data-state"])).forEach((n) => badState.add(n.attrs["data-state"]));
   for (const v of badRole) err(p, 'unstyled-role: data-role "' + v + '" has no [data-role=' + v + "] rule in " + sty.from + " (use you, agent, system)");
   for (const v of badState) err(p, 'unstyled-state: data-state "' + v + '" has no [data-state=' + v + "] rule in " + sty.from + " (use ok, waiting, stopped)");
+  if (all(root, (n) => n.tag === "details" && !n.gen && "open" in n.attrs).length) err(p, "details-open: a <details> is open by default: remove open, the page answers without opening it (G2)");
   if (all(root, (n) => hasClass(n, "set-legend") && !n.gen).length) warn(p, "legend-authored: a legend written by hand: remove it, --write-nav writes it in <!-- nav legend -->");
   // In short: 35 words at most (42 in French)
   for (const a of all(root, (n) => hasClass(n, "set-answer") && !n.gen)) {
@@ -1331,7 +1373,7 @@ for (const p of pages.values()) {
   p.content = contentWords(main || root) - (ans.size ? all(main || root, (n) => ans.has(n.attrs.id) && !/^(h[1-6]|section)$/.test(n.tag)).reduce((s, n) => s + contentWords(n), 0) : 0);
   const budget = type && BUDGET[type] ? Math.round((BUDGET[type] + (V3 && type === "hub" ? 30 * all(root, (n) => n.tag === "summary").length : 0)) * (V3 && lang === "fr" ? 1.2 : 1)) : 0;
   p.budget = budget;
-  if (budget && p.content > budget) warn(p, "main content " + p.content + " words (budget for " + type + ": " + budget + "): split the page by meaning or move a fact to the page that owns it; never hide core content in details. " + "A budget counts the visible words of the main content, rule cards included, but not anchored answers, Change this, Sources, generated navigation or the hidden answers of Check yourself; never remove a case to fit it.");
+  if (budget && p.content > budget) warn(p, "main content " + p.content + " words (budget for " + type + ": " + budget + "): split the page by meaning or move a fact to the page that owns it; never hide core content in details. " + "A budget counts the visible prose of the main content, rule cards included, but not bullet lists, tables, code, anchored answers, Change this, Sources, generated navigation or the hidden answers of Check yourself; never remove a case to fit it.");
   if (type && ENTRY_BUDGET[type]) for (const it of all(root, (n) => n.attrs["data-cr-item"] !== undefined && !n.gen)) {
     const w = contentWords(it);
     if (w > ENTRY_BUDGET[type]) warn(p, 'entry "' + norm(textOf(all(it, (n) => /^h[2-4]$/.test(n.tag))[0] || it)).slice(0, 40) + '" has ' + w + " words (budget per " + type + " entry: " + ENTRY_BUDGET[type] + ")");
@@ -1487,7 +1529,6 @@ if (V3) {
   if (idRow.size && !O.registry.length) setErrors.push("outline.md: pages list IDs but there is no ID registry (ID | Name | Status | Retired | Replaced by)");
   else for (const [id, r] of idRow) { const e = reg.get(id); if (!e) setErrors.push("outline.md line " + r.line + ": ID " + id + " is not in the ID registry"); else if (e.status === "retired") setErrors.push("outline.md line " + r.line + ": retired ID " + id + " in use"); }
   // reader questions (## Questions): each has a kind and a target that resolves, or says Not covered
-  if (!O.hasSelfTest) setErrors.push("self-test: outline.md has no ## Self-test section: before you submit, read only the target of each question of ## Questions and write one line per question, ok or fixed");
   if (!O.hasQuestions) setErrors.push("questions: outline.md has no ## Questions table (Question | Kind | Target): list each reader question, with its target, before writing pages");
   for (const q of O.questions) {
     const at = "outline.md line " + q.line + ": ", name = '"' + q.question.slice(0, 60) + '"';
@@ -1506,6 +1547,25 @@ if (V3) {
   }
   // change-question: a notion page that owns IDs is the target of one question of kind change
   for (const r of O.rows) if (NOTION.includes(r.type) && r.ids.length && pages.has(r.file) && !O.questions.some((q) => q.kind === "change" && q.target.split("#")[0] === r.file)) warn(pages.get(r.file), "change-question: no question of kind change targets this page in outline.md ## Questions");
+  // tour-missing: a mechanism is read after one real case, step by step
+  if (O.rows.some((r) => r.type === "mechanism" && O.W(r)) && !O.rows.some((r) => r.type === "tour" && O.W(r))) setErrors.push("tour-missing: the set has a mechanism page and no tour page: write one tour that follows one real case, step by step, before the mechanism");
+  // selftest.md: the independent question test (references/question-test.md)
+  if (O.hasPages) {
+    let st = null; try { st = readFileSync(join(dir, "selftest.md"), "utf8"); } catch { /* none */ }
+    if (st === null) setErrors.push("selftest: no selftest.md: run the question test of references/question-test.md (10 questions, a fresh reader, fixes on the pages), then write its table and Score line");
+    else {
+      const rows = st.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("|")).map((l) => l.replace(/^\||\|$/g, "").split("|").map((c) => c.trim()));
+      const head = rows[0] || [], data = rows.slice(1).filter((c) => !c.every((x) => /^:?-{2,}:?$/.test(x) || !x));
+      if (data.length < 10) setErrors.push("selftest: selftest.md has " + data.length + " question row(s) (10 at least): one row per question of the test");
+      let fx = head.findIndex((h) => /fix|correct|corrig/i.test(h)); if (fx < 0) fx = head.length - 1;
+      for (const c of data) for (const m of (c[fx] || "").matchAll(/([\w.-]+\.view\.html)#([\w-]+)/g)) { const t = pages.get(m[1]); if (!t || !t.ids.has(m[2])) setErrors.push("selftest: selftest.md fixes " + m[0] + ", which does not exist: give the page#anchor of the fix"); }
+      const sc = st.match(/^\s*(?:\*\*)?Score\s*:?(?:\*\*)?\s*(\d+(?:[.,]\d+)?)\s*\/\s*10\s*\(([^)]*)\)/im);
+      if (!sc) setErrors.push('selftest: selftest.md has no line "Score: x/10 (independent)" or "Score: x/10 (not independent: reason)"');
+      else { const n = parseFloat(sc[1].replace(",", ".")), notInd = /not|non|pas/i.test(sc[2]);
+        if (notInd) setWarn.push("selftest-score: the question test was not independent (" + sc[2].trim() + "): when an agent is free, give the pages alone to a fresh reader");
+        if (n < 9) setWarn.push("selftest-score: the question test scored " + n + "/10 (9 at least): fix the pages that missed, never the questions, then run the reader once more"); }
+    }
+  }
   // terms (## Terms): each has its entry in the glossary
   if (O.terms.length) {
     const gl = O.rows.find((x) => x.type === "glossary"), gp = gl && pages.get(gl.file);
@@ -1609,6 +1669,7 @@ if (RENDER) {
   else for (const p of pages.values()) { const v = rj[p.f.replace(/\.view\.html$/, "")]; if (!v || Object.values(v).some((x) => !x || x.error)) warn(p, "render-missing: no image of this page in " + RENDER + " (15 pages or less: render all; --sample: the longest page of each type)");
     const over = Object.entries(v || {}).filter(([, x]) => x && x.overflowX);
     if (over.length) err(p, "render-overflow: the page scrolls sideways at " + over.map(([k]) => k).join(", ") + ((over[0][1].wide || []).length ? " (wide: " + over[0][1].wide.slice(0, 3).map((w) => typeof w === "string" ? w : w.sel || w.tag || JSON.stringify(w)).join(", ") + ")" : "") + ": wrap the code or shorten the label, then render again");
+    const p480 = v && v["480"] && v["480"].pathRows; if (p480 > 2) err(p, "render-path: the path bar takes " + p480 + " rows at 480 (2 at most): shorten the short names in outline.md or use the set.css of the skill, then render again");
     const cut = Object.entries(v || {}).filter(([, x]) => x && (x.clipped || []).length);
     if (cut.length) err(p, "render-cut: text is cut inside a block at " + cut.map(([k]) => k).join(", ") + " (" + cut[0][1].clipped.slice(0, 3).map((w) => typeof w === "string" ? w : w.sel || w.tag || w.text || JSON.stringify(w)).join(", ") + "): let the text wrap, shorten it or split the block, then render again"); }
 }

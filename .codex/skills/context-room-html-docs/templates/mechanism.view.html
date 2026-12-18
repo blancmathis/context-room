@@ -15,7 +15,7 @@ context_room:
 <main class="cr-page" data-page-type="mechanism" data-area="REL">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Mechanism</span> · 4 min · Releases path page 2 of 4</p><ol><li><a href="hub.view.html"><b>1</b><span>REL Releases</span></a></li><li><span aria-current="page"><b>2</b><span>Going live</span></span></li><li><a href="component.view.html"><b>3</b><span>Release gate</span></a></li><li><a href="decision.view.html" title="Approval"><b>4</b></a></li></ol></nav>
+<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Mechanism</span> · 4 min · Releases path page 2 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b><span>REL Releases</span></a></li><li><span aria-current="page"><b>2</b><span>Going live</span></span></li><li><a href="component.view.html" title="Release gate"><b>3</b><span>Release gate</span></a></li><li><a href="decision.view.html" title="Approval"><b>4</b><span>Approval</span></a></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>How a change goes live</h1>
@@ -75,7 +75,7 @@ context_room:
     <!-- One short answer per kind of question (outline.md, Answers column). -->
     <ul>
       <li id="mid-change"><b>Push during a review:</b> the new push replaces the waiting preview. Both checks run again.</li>
-      <li id="breaks-kept"><b>Release fails:</b> visitors keep the old live version.</li>
+      <li id="on-failure"><b>On failure:</b> the new build is dropped and visitors keep the old live version; you get "Release failed" with the step that stopped.</li>
       <li id="returns"><b>Returns:</b> <code>slipway push</code> prints the preview address.</li>
       <li id="excludes"><b>Excludes:</b> server settings. Slipway releases site files.</li>
       <li id="limits"><b>Limit:</b> one waiting preview per branch.</li>
@@ -103,7 +103,7 @@ context_room:
     <ul><li>One approval, one exact build.</li><li>A failed check stops the change before you.</li><li>Approve is the one button that changes what visitors see.</li></ul>
   </section>
   <section class="set-change">
-    <details open><summary><h2 id="change-this">Change this</h2></summary>
+    <details><summary><h2 id="change-this">Change this</h2></summary>
     <ul class="cr-list">
       <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>docs/approval-rule.md#one-approval-one-build</code>, <code>slipway:src/gate/release.ts</code> <code>#swapLive</code></li>
       <li data-key="decides"><span class="set-key">Decision point:</span> <code>slipway:src/gate/release.ts#swapLive</code>, today it releases one approved build</li>

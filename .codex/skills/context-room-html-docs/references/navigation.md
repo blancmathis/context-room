@@ -22,23 +22,13 @@ In short · 2-3 content sections · Check yourself · Remember · Change this ·
 - You write content only. You place empty marker pairs, `<!-- nav NAME -->` then `<!-- /nav -->`; `--write-nav` fills them from `outline.md`. The templates carry them in place.
 - Regions: `frame` (every page, top of `main`), `legend` (right after `</header>`), `pager` (in `footer.set-foot`), `hub` (hub pages: cards of every page of the area), `areas` (home: cards of the written areas, then one pale "Not written yet: …" line), `code` (home, under the map: "Where the code is" from `## Code`), `duration` (optional, inline: "3 pages, about 7 min" for the Start path), `coverage` (Project review only; error elsewhere), `find` (the Find page), `used-by` (inside Change this).
 - `--write-nav` also writes the minutes of links: in `a.set-link` after `.set-type`, in `<small>… · N min` and in "(type, N min)".
-- Top line: Home › area code and name › current page when it is off the path; then Find · Glossary. Guide line: type · minutes · "<path> page k of N". The stepper: one number per page, and the short names of the current, previous and next pages; nothing depends on hover. Off a path: type and minutes only.
+- Top line: Home › area code and name › current page when it is off the path; then Find · Glossary. Guide line: type · minutes · "<path> page k of N". The stepper: one number and one short name per page; under 760 px, the numbers and the name of the current page only; nothing depends on hover. Off a path: type and minutes only.
 - The Start path ends at `index.view.html#areas` when the home has an "Areas" heading, else at home. An area path ends at the hub's `#check-this-area` when it exists, else at the hub.
 - First screen: frame, title, question, In short, top of the first visual.
 
 ## Which block on which page
 
-| Block | Home | Hub | Tour | Concept · Mechanism · Component | Decision | Troubleshooting | Glossary | Find | Review |
-|---|---|---|---|---|---|---|---|---|---|
-| Frame, question under the `h1` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| In short | yes | yes | yes | yes | yes | yes | no | no | no |
-| Check yourself | no | Check this area | yes | yes | optional | no | no | no | the page |
-| Remember | no | no | yes | yes | yes | no | no | no | no |
-| Change this | no | Common changes | no | yes | yes | per case: Owner | no | no | no |
-| Sources of truth | yes | yes | yes | yes | yes | yes | no | no | no |
-| Pager (generated) | Next | yes | yes | yes | yes | yes | yes | yes | yes |
-
-`data-page-type` on `main` holds the type. The checker reports a missing required block, a page without a pager or with no Next and no `data-primary` card (dead end), and a page not reachable from home.
+Each template carries the blocks of its type: In short (not on glossary, Find, review), Check yourself (hub: Check this area), Remember (tour, notion and decision pages), Change this (notion and decision pages; hub: Common changes; troubleshooting: Owner per case), Sources of truth, and the generated pager. `data-page-type` on `main` holds the type. The checker reports a missing required block, a dead end and a page not reachable from home.
 
 ## The blocks you write
 
@@ -48,20 +38,12 @@ In short · 2-3 content sections · Check yourself · Remember · Change this ·
 
 **A request on other pages.** The same quiet box as "Ask your agent": `<p class="set-ask"><code>…</code></p>`. One click selects it; no Copy button.
 
-**The map.** The home map shows areas in groups, named with their glossary word and code, with one verb between groups, no arrows inside a group, and a code address on each node. Flows live on mechanism pages. Cards under the map lead to the hubs, in the same order. Keep the same roles, state words and actor order in the whole set.
+**The map.** The home map shows areas in groups, named with their glossary word and code, with one verb between groups, no arrows inside a group and no code path (the generated "Where the code is" holds them). Flows live on mechanism pages. Cards under the map lead to the hubs, in the same order. Keep the same roles, state words and actor order in the whole set.
 
 ## How links behave
 
-| Link | Result |
-|---|---|
-| `href="other.view.html"`, `href="../area/page.html#anchor"` | Opens that page in the same Hub and scrolls to the anchor. Resolved from the current file; `/docs/x.html` starts at the project root. |
-| `href="#anchor"` | Scrolls in the page. Opens the `<details>` or the tab that hides the target. |
-| `href="cr://document.id#anchor"` or `data-cr-document="document.id"` | Resolves the document by its ID. Survives a file move. |
-| Cmd/Ctrl-click | Opens a new browser tab. |
-| An anchor that does not exist | Shows "Section not found". |
-
-- In running text, link only the first use of a glossary term. Other links go in cards.
-- Links are ink-coloured and underlined. No hue says "link".
+- A relative `href` (with `#anchor`) opens the page in the same Hub and scrolls; `/docs/x.html` starts at the project root. `href="#anchor"` opens the `<details>` or the tab that hides the target. `href="cr://document.id#anchor"` resolves a document by its ID and survives a file move. A missing anchor shows "Section not found".
+- In running text, link only the first use of a glossary term. Other links go in cards. Links are ink-coloured and underlined.
 
 ## Tabs, details and controls
 
@@ -71,16 +53,8 @@ In short · 2-3 content sections · Check yourself · Remember · Change this ·
 - Copy: `<button data-cr-copy="id">` next to a visible `<code id="id">` or `<pre id="id">`.
 - These controls work with scripts off. Never use a script for tabs, search, filters or copy.
 
-## What the reader gives for free
+## What the reader gives for free, and set.css
 
-- **Contents**: an outline of the headings `h1` to `h6`, with search. Zoom, theme, and the reading position kept after a zoom or a tab change.
-- **Related** panel: `depends_on` in both directions and the links of the page, 100 references at most.
-- No search across pages: so a large set has a generated Find page.
-
-## set.css
-
-- Copy `templates/set.css` once into the set folder. Each page links it with `<link rel="stylesheet" href="set.css">`; the reader inlines it. Without the file a page is dense but complete.
-- The reader alone gives `h1` to `p` no margins, muted `p`, browser-coloured links and a `pre` that does not wrap, in a `main` 1120 px wide. `set.css` gives prose its rhythm (lines of 72 characters, wrapping `pre`), the frame and the visual language, in light and dark.
-- Styled `cr-` page parts you may use: `cr-page` (the `main`), `cr-header`, `cr-kicker`, `cr-badge`, `cr-section`, `cr-callout` (`data-tone="positive|warning|negative"`), `cr-card`, `cr-grid`, `cr-grid-3`, `cr-list`, `cr-flow` with `cr-step`, `cr-table-wrap`. The checker warns on an unknown `cr-` class.
-- Never put `cr-footer` on the page footer: the reader shows it as one row of small notes. Use `footer.set-foot`.
+- The reader gives a Contents outline (with search), zoom, theme, and a Related panel (`depends_on` both ways). No search across pages: a large set has a generated Find page.
+- Copy `templates/set.css` once into the set folder; each page links it (`<link rel="stylesheet" href="set.css">`). The `cr-` page parts you may use, and what the reader renders: `check-set.mjs --rules`; the checker warns on an unknown `cr-` class. Never put `cr-footer` on the page footer: use `footer.set-foot`.
 - Add a class only when the whole set needs it; prefix it `set-`, never `cr-`. Never add a hue.

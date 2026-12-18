@@ -18,7 +18,7 @@ Every cap of the set, in one place. French gets the second number, or × 1.2. Th
 | Page words (content) | home 100–180, hub 120–220 (+30 per check question), tour 180–320, concept and component 140–260, mechanism 200–380, decision 150–290 |
 | Entries | glossary 15–35, troubleshooting 30–55, review 10–30 per question |
 
-A budget counts the visible words of the main content, rule cards included, but not anchored answers, Change this, Sources, generated navigation or the hidden answers of Check yourself; never remove a case to fit it.
+A budget counts the visible prose of the main content, rule cards included, but not bullet lists, tables, code, anchored answers, Change this, Sources, generated navigation or the hidden answers of Check yourself; never remove a case to fit it.
 
 Above a ceiling: split the page by meaning, or move a fact to the page that owns it. More than 3 end states: a state table, one row per state. Under a floor: check that the case and the Rule are there; never pad. A page under about 150 words with no visual merges into its parent or the glossary.
 
@@ -43,7 +43,7 @@ Shorten sentences, not reasoning. Keep the connectives: because, so, only if, un
 - A content heading states a claim and holds no value: "Why a refund needs the original card". Never "Overview", "Details".
 - Fixed headings keep their text on every page (table below): an agent reads `#in-short` of each page for a few hundred tokens.
 - An ID heading is an `h3` or `h4` "BIL-R03 Refund window" with `id="bil-r03"`. Only the `h1` of its decision page may repeat it.
-- Every `h2` has an `id`: the slug of its text. Lower case, accents removed, each run of other characters one hyphen, elision included: "Ce qu'on comprend souvent mal" → `ce-qu-on-comprend-souvent-mal`.
+- Every `h2` has an `id`: the slug of its text, lower case, ASCII, hyphens (`ce-qu-on-comprend-souvent-mal`).
 - Test: read only the headings. They give the outline of the answer. No table of contents.
 
 ## Words and terms
@@ -58,7 +58,6 @@ Shorten sentences, not reasoning. Keep the connectives: because, so, only if, un
 - Each line of a rule card and each table cell is a full fact: "Order total is above 100 EUR". Never "yes", "same", "see above". Keys read "Key: value"; French "Clé : valeur".
 - Why names the reason (law, client, decision ID). Source is `owner#section` or a code address.
 - Under a fork that already says If / Then / Otherwise, the card keeps Why and Source; the branch carries the ID.
-- An exact value lives in one place. Elsewhere it appears with its ID: "BIL-R03: refund within 14 days".
 
 ## Addresses and links
 
@@ -69,14 +68,14 @@ Where a human must tell an agent where to act, write the address as text in `<co
 
 ## Change this
 
-The keyed card that ends a concept, mechanism, component or decision page. Copy it from the template: a `<details>` with the `h2` in its `summary`, open on component and mechanism pages only. Keys in the table below, in this order: first what is true today (Lives in, Decision point, Also touches), then the example (Example change, Ask your agent). Each once, except Lives in.
+The keyed card that ends a concept, mechanism, component or decision page. Copy it from the template: a `<details>` with the `h2` in its `summary`, closed on every page type. Keys in the table below, in this order: first what is true today (Lives in, Decision point, Also touches), then the example (Example change, Ask your agent). Each once, except Lives in.
 
 | Key (`data-key`) | Holds |
 |---|---|
 | `lives-in` | `owner#section` and `path` `#symbol`, repo-relative |
 | `depends-on` | IDs and pages, with a verb |
 | `decides` | Decision point, the current state first: the one `path#symbol` that applies the rule, then what it checks there today, each check (error on a mechanism or component when the set cites code) |
-| `touches` | Also touches: what calls the Decision point today, and its tests, from `check-set.mjs --uses <symbol> --repo`; 5 files at most, or "none" |
+| `touches` | Also touches: what calls the Decision point today, and its tests, from `check-set.mjs --uses <symbol> --repo`; 5 files at most, or "none". Then the guards already in place on each other path to this rule (routes, pre-checks, nonces): the agent must keep them |
 | `if-change` | What else moves, and the test command |
 | `plain` | Example change: one example request in one sentence, no code. It is a wish, never the current state |
 | `ask` | One request in `<code>`, in the grammar below; it names the Decision point symbol, and the owner's gesture when the rule guards a human decision |
@@ -105,23 +104,8 @@ Write what the code does now, in a visible block: `<ul class="set-status"><li><b
 
 - Do not write in a paragraph what a visual shows. The actor tag replaces the subject: `<span class="set-who">Agent</span> pushes`.
 - One Rule note after a visual replaces a paragraph of conclusion.
-- A fork branch is "If …", one chip, one sentence; a step heading is number, actor tag, verb of the track node; a table header is one or two words, with the unit; a link card title is the reader's question.
+- Tags, numbers and chips count as words. A fork branch is "If …", one chip, one sentence; a step heading is number, actor tag, verb of the track node; a table header is one or two words, with the unit; a link card title is the reader's question.
 
-## Language and labels
+## Language
 
-One language per set, in `<html lang>`. Say what the system does, not how the code is built: "The Hub keeps the accepted text", not "The `acceptedStore` module persists a blob". No history of the writing, no praise. `--write-nav` and the checker use these labels:
-
-| Block | English | French |
-|---|---|---|
-| Frame | Home · Find · Glossary · Start path page 3 of 6 · Billing path page 3 of 6 | Accueil · Trouver · Glossaire · Parcours de départ page 3 sur 6 · Parcours Facturation page 3 sur 6 |
-| Fixed headings | In short · Check yourself · Remember · Change this · Sources of truth · Checked | En bref · Testez-vous · À retenir · Pour changer ceci · Sources de vérité · Vérifié le |
-| Home | Runs on · Data (optional) · Learn the project · Find and change · Areas · Not written yet · Project review | Tourne sur · Données · Apprendre le projet · Trouver et modifier · Zones · Pas encore écrit · Révision du projet |
-| Page blocks | Not here · What is easy to get wrong · You may think · In fact · Go deeper | Pas ici · Ce qu'on comprend souvent mal · On pourrait croire · En fait · Pour aller plus loin |
-| Hub | What the area holds · Common changes · Borders · Recent changes · Check this area · After this area you can | Ce que contient la zone · Changements fréquents · Frontières · Changements récents · Testez cette zone · Après cette zone, vous saurez |
-| Change this | Lives in · Decision point · Also touches · Depends on · If you change it · Example change · Ask your agent · Used by | Se trouve dans · Point de décision · Touche aussi · Dépend de · Si vous le changez · Exemple de changement · Demandez à votre agent · Utilisé par |
-| Other blocks | More in this area · Coverage · Answer first, then open · Not the same as · Explained in · Where the code is | Plus dans cette zone · Couverture · Répondez d'abord, puis ouvrez · Différent de · Expliqué dans · Où est le code |
-| Find | Search a question, a section, an ID, a term · No results | Chercher une question, une section, un ID, un terme · Aucun résultat |
-| Rule card | If · Then · Otherwise · Why · Source · Also called | Si · Alors · Sinon · Pourquoi · Source · Aussi appelé |
-| Pager | Previous · Up · Next · Back to the hub | Précédent · Remonter · Suivant · Retour à la zone |
-| Notes, status | Rule · Watch · Example · Not verified · Simplified · ✓ Works · ○ Planned | Règle · Attention · Exemple · Non vérifié · Simplifié · ✓ Fonctionne · ○ Prévu |
-| Legend | You · Agent · System · ✓ done · … waiting · ✕ stopped | Vous · Agent · Système · ✓ fait · … en attente · ✕ arrêté |
+One language per set, in `<html lang>`. Say what the system does, not how the code is built: "The Hub keeps the accepted text", not "The `acceptedStore` module persists a blob". No history of the writing, no praise. `check-set.mjs --rules` lists the labels that `--write-nav` writes, in English and French.

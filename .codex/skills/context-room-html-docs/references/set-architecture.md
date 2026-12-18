@@ -42,7 +42,7 @@ A diagram never mixes levels. A node that has its own page carries the exact tit
 
 **Home** (`index.view.html`)
 - In short: what the project is, for whom, what it refuses to do.
-- Optional: one line "Runs on: … Data: …" under In short, when the reader needs it. Project map first: areas in 2 to 4 groups, one verb between groups (HTML blocks, `set-flow`), no code path in a node, parts not covered muted. Under the map, the generated "Where the code is" stays closed and discreet (`<!-- nav code -->`, from `outline.md ## Code`). Then the two doors: "Learn the project" (the Start path, with its duration) and "Find and change" (8 to 12 question cards and Find). Then the area cards, in map order (`areas`, generated). No coverage table.
+- Optional: one line "Runs on: … Data: …" under In short, when the reader needs it. Project map first: areas in 2 to 4 groups, one verb between groups (HTML blocks, `set-flow`), no code path in a node or anywhere in the home text, parts not covered muted. Under the map, the generated "Where the code is" stays closed and discreet (`<!-- nav code -->`, from `outline.md ## Code`). Then the two doors: "Learn the project" (the Start path, with its duration) and "Find and change" (8 to 12 question cards and Find). Then the area cards, in map order (`areas`, generated). No coverage table.
 - Follow a case: 0 to 3 scenario tours. `details#how-these-pages-work`: colour says who acts, a mark says a state, an address goes to an agent as it is.
 
 **Hub** (one per area)
@@ -80,11 +80,8 @@ Same file as the small set, plus:
 | Start path | 6 pages | 8 pages, 60 minutes |
 | Area path | hub + 4 | hub + 6 |
 | Glossary entries | — | 40 each |
-| Page size | 10 to 20 KB | 40 KB (warning), 750 000 bytes (error) |
-| Visible words per page (the checker counts) | — | 900 (warning), 1 200 (error) |
-| Find | — | 300 KB (warning), 600 000 bytes (error) |
 
-No page cap for a set ([medium.md](medium.md)). Split a page when the question needs "and", when it needs two levels of zoom, when a budget is over, or when other pages often link to one section. Keep the summary on the parent.
+Page size, visible words and Find size: the checker counts them (`--rules`). No page cap for a set ([medium.md](medium.md)). Split a page when the question needs "and", when it needs two levels of zoom, when a budget is over, or when other pages often link to one section. Keep the summary on the parent.
 
 ## Files
 
