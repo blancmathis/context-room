@@ -15,7 +15,7 @@ From questions.md (references/question-test.md). Kind: learn, find or change. Ta
 
 ## Coverage
 
-One row per entry the actors use (command, route, button, what they read first) and per problem named in the request. Kind: entry or problem. Covered in: `page.view.html#anchor`, or `Not covered: reason` with where the reader would look.
+One row per entry the actors use (command, route, button, what they read first), per human decision and per problem named in the request. Kind: entry, decision (its page holds a decision screen) or problem. An entry or decision gives its exact visible name in backticks. Covered in: `page.view.html#anchor`, or `Not covered: reason` with where the reader would look.
 
 | Kind | Item | Covered in |
 |---|---|---|

@@ -26,7 +26,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 // a <code> wrapped onto a new line at index i (the first character of the new line) is cut mid-word
 // when a letter or digit comes before and a letter, digit or _ after, or inside an item ID (CHG-|R05); a break after a space, / _ . # : - is fine
 export function codeCuts(text, breaks) {
-  return breaks.filter((i) => i > 0 && i < text.length && (/[\p{L}\p{N}]/u.test(text[i - 1]) && /[\p{L}\p{N}_]/u.test(text[i]) || /[A-Z]{3}-$/.test(text.slice(0, i)) && /^[RSDF]\d\d/.test(text.slice(i)))).map((i) => text.slice(Math.max(0, i - 12), i) + "|" + text.slice(i, i + 12));
+  return breaks.filter((i) => i > 0 && i < text.length && (/[\p{L}\p{N}]/u.test(text[i - 1]) && /[\p{L}\p{N}_]/u.test(text[i]) || /[A-Z]{3}-$/.test(text.slice(0, i)) && /^[RSDF]\d\d/.test(text.slice(i)) || /(?:^|\s)-{1,2}[\p{L}\p{N}-]*$/u.test(text.slice(0, i)) && /[\p{L}\p{N}]/u.test(text[i]))).map((i) => text.slice(Math.max(0, i - 12), i) + "|" + text.slice(i, i + 12));
 }
 // rows of the path bar: its visible steps grouped by top (4 px apart or more = a new row)
 export function pathRowsOf(tops) {

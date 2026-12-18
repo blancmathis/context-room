@@ -37,7 +37,7 @@ const RULES = [
   ["rule-cap", "error", "own IDs per page: concept 2 R, mechanism 3 R, component 3 R, decision 1 D and no R: split by meaning"],
   ["fork-id", "warning", "a fork on a page with rule IDs ends the branch that a rule details with the ID as a link"],
   ["fork-branches", "warning", "a fork has 3 branches at most: more than 3 end states go in a state table (one row per state, none left out); more cases need a branching-decision (references/diagram.md)"],
-  ["budget", "warning", "A budget counts the visible prose of the main content, rule cards included, but not bullet lists, tables, code, anchored answers, Change this, Sources, generated navigation or the hidden answers of Check yourself; never remove a case to fit it."],
+  ["words", "error", "One word counter: the visible words of a page, lists, tables, closed blocks and rule cards included, navigation and hidden answers left out. Above 900 a warning, above 1 200 an error: split the page in two, never cut a fact or an edge case."],
   ["closed-word", "warning", 'only, never, always, all, the two, none (seul, jamais, toujours, tous, les deux, aucun) in a rule card or a Rule note, code left out: enumerate the cases, write the exception visibly in the same card (except, unless; sauf), or start with "Simplified:". An exception inside <details> does not count'],
   ["unstyled-role / unstyled-state", "error", "use the data-role and data-state values set.css styles: you (person), agent, system; ok, waiting, stopped"],
   ["legend-authored", "warning", "never write a legend: --write-nav writes it in <!-- nav legend -->"],
@@ -80,14 +80,20 @@ const RULES = [
   ["home-code", "warning", "the home page holds no code path in its own text (the generated Where the code is excepted): name the part, and let its page give the address"],
   ["details-open", "error", "every <details> is closed by default (G2), Change this included: the page answers without opening it"],
   ["render-path", "error", "(--render) the path bar takes 2 rows at most at 480 (pathRows of the 480 image in render.json) and shows the name of the current step: shorten the short names in outline.md, or use the set.css of the skill"],
-  ["render-word", "error", "(--render) no word is cut inside (cuts in render.json): a path breaks only after / _ . - (--write-nav puts <wbr> in long code paths); an item ID (CHG-R05) never breaks; shorten the label or the short name"],
+  ["render-word", "error", "(--render) no word is cut inside (cuts in render.json): a path breaks only after / _ . - (--write-nav puts <wbr> in long code paths); an item ID (CHG-R05) and an option (--thread) never break (--write-nav keeps an option on one line); shorten the label or the short name"],
   ["summary-words", "warning", "a <summary> says in plain words what its closed block holds, with no code path: Change this = <h2> then a phrase that starts with the item count and names the subjects (the count equals the items); any other summary is a question, or says more than its title"],
   ["number-space", "warning", "a number with thousands has a non-breaking space (&nbsp; or U+202F), never a plain space: 3 600 never splits over two lines"],
   ["table-class", "warning", "a <table> has class cr-table, in a cr-table-wrap: its cells start with their key, the header hides on a narrow screen"],
   ["render-stale", "error", "(--render) a page is newer than render.json: its images are old; run render-set.mjs again"],
   ["orphan-page", "error", "a page off every path has a link from the home page (whole project: from the home page or its hub)"],
-  ["mechanism-slots", "error", "a mechanism row answers sees and edge-cases in its Answers column. sees: what the person sees after the gesture (screen, terminal output, notices that do not block), or nothing visible. edge-cases: refusal, empty, double, cut or odd input, one per line"],
-  ["edge-fold", "warning", "the edge-cases anchor sits in a closed <details> whose summary gives the count: Edge cases (N), N = its items"],
+  ["mechanism-slots", "error", "a mechanism row answers screen and edge-cases in its Answers column (sees reads as screen). screen: the decision screen of each human decision (what it shows, folds, each button, each aid), or n/a: no human decision. edge-cases: the refusal table, message · cause · action, one row per refusal, empty, double, cut or odd input"],
+  ["edge-fold", "warning", "the edge-cases anchor sits in a closed <details> whose summary gives the count: Edge cases (N), N = its items or table rows"],
+  ["screen-parts", "error", "a decision screen (class set-screen) has 4 rows: shows (what the screen shows), folds (what it folds or hides), buttons (each button and what it does), aids (each reading aid, and what it does not decide); none is an answer"],
+  ["decision-screen", "error", "a Coverage row of Kind decision (a human decision: a button, a choice on a screen) is covered on a page that holds a decision screen (class set-screen)"],
+  ["coverage-name", "error", "a Coverage row of Kind entry or decision gives the exact visible name in backticks (`slipway push`, `Approve`); each name is in the text at its anchor. No backticks: a warning"],
+  ["edge-lost", "error", "each edge case of outline.md ## Edge cases (- page.view.html: case; case) is on its page: at the word cap, split the page, never drop a case"],
+  ["change-newtest", "error", "(--repo) a test file cited in Change this exists in the repo, or is written new test: <path> (a test to create, absent from the repo); never a command that cannot run"],
+  ["summary-space", "warning", "a <summary> keeps a space between its title and the phrase after it: Edge cases (4) <span>…</span>"],
   ["coverage", "error", "outline.md has a Coverage table (Kind | Item | Covered in): one row per actor entry and per problem named in the request (Kind entry or problem), covered in page.view.html#anchor that exists, or Not covered: reason. --write-nav lists the Not covered rows on the Project review and in Find"],
   ["double-escape", "error", "the text shows no escaped entity (&amp;amp;, &amp;#39;; &amp;lt; outside code): write the character, or one entity"],
   ["cr-link-path", "warning", "a cr:// link has a readable path beside it, in <code> (docs/x.md#section): outside the Hub a cr:// link leads nowhere"],
@@ -97,7 +103,7 @@ const RULES = [
 // --help: the options SKILL.md leaves out
 const HELP = `
 
-  --write-nav            fill the nav regions from outline.md (and put <wbr> in long code paths)
+  --write-nav            fill the nav regions from outline.md (and put <wbr> in long code paths, keep each --option on one line)
   --repo <path>          check code addresses, symbols, owners and tests against the subject's repository
   --commit <sha>         the subject's commit, for a copy without .git ("Checked <date> at <sha>")
   --uses <symbol>        the files that use a symbol, for "Also touches" (with --repo)
@@ -224,7 +230,7 @@ const SIMPLIFIED = /Simplified\s?:|Simplifié\s?:/i;
 const RULE_KEYS = ["if", "then", "otherwise", "why", "source"];
 const CHANGE_KEYS = ["lives-in", "decides", "touches", "depends-on", "used-by", "if-change", "plain", "ask"];
 // the kinds of question a notion page answers, one anchor each (outline.md, Answers column)
-const ANSWER_KINDS = { mechanism: ["trigger", "steps", "sees", "returns", "edge-cases", "excludes", "mid-change", "on-failure", "limits", "who"], component: ["where", "in-out", "depends", "change-safely"], concept: ["is-isnt", "example", "seen-in"] };
+const ANSWER_KINDS = { mechanism: ["trigger", "steps", "screen", "returns", "edge-cases", "excludes", "mid-change", "on-failure", "limits", "who"], component: ["where", "in-out", "depends", "change-safely"], concept: ["is-isnt", "example", "seen-in"] };
 const EXCEPT = { en: /(?<![\p{L}\p{N}])(except|unless|but not|apart from|other than)(?![\p{L}\p{N}])/iu, fr: /(?<![\p{L}\p{N}])(sauf|hormis|excepté|à part|à moins)(?![\p{L}\p{N}])/iu };
 const Q_KINDS = { learn: "learn", find: "find", change: "change", apprendre: "learn", trouver: "find", changer: "change" };
 const SET_VISUAL = new Set(["set-flow", "set-fork", "set-facts", "set-steps", "set-track", "set-wire"]);
@@ -392,7 +398,7 @@ function repoNames() {
 function cells(line) { return line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, "|").trim()); }
 const list = (s) => isEmpty(s) ? [] : s.split(/[,;]/).map((x) => x.replace(/`/g, "").trim()).filter((x) => x && !isEmpty(x));
 function readOutline(text) {
-  const out = { rows: [], registry: [], moves: [], notCovered: [], questions: [], terms: [], code: [], cited: [], coverage: [], errors: [], hasPages: false, hasQuestions: false, hasCoverage: false, hasSelfTest: false };
+  const out = { rows: [], registry: [], moves: [], notCovered: [], questions: [], terms: [], code: [], cited: [], coverage: [], edges: [], errors: [], hasPages: false, hasQuestions: false, hasCoverage: false, hasSelfTest: false };
   const lines = text.split(/\r?\n/);
   let section = "";
   for (let i = 0; i < lines.length; i++) {
@@ -404,6 +410,13 @@ function readOutline(text) {
       const tm = lines[i].match(/^\s*[-*]\s+(.+?)\s*(?:->|→)\s*`?#?([\w-]+)`?\s*$/);
       if (!tm) out.errors.push("outline.md line " + (i + 1) + ': term-entry: write a term as "- term, other form -> glossary-id"');
       else out.terms.push({ line: i + 1, forms: tm[1].split(",").map((s) => s.replace(/`/g, "").trim()).filter(Boolean), id: tm[2] });
+      continue;
+    }
+    // ## Edge cases: "- page.view.html: case; case" (each case must stay on its page: edge-lost)
+    if (/^edge cases\b|^cas limites\b/.test(section) && /^\s*[-*]\s+\S/.test(lines[i])) {
+      const em = lines[i].match(/^\s*[-*]\s+`?([\w.-]+\.view\.html)`?\s*:\s*(.+)$/);
+      if (!em) out.errors.push("outline.md line " + (i + 1) + ': edge-lost: write an edge case line as "- page.view.html: case; case"');
+      else out.edges.push({ line: i + 1, file: em[1], cases: em[2].split(";").map((s) => s.trim()).filter(Boolean) });
       continue;
     }
     // ## Code: "- <area code or name>: repo:path, repo:path" (listed under the home map by --write-nav)
@@ -434,7 +447,7 @@ function readOutline(text) {
         for (const item of isEmpty(col(r, "answers")) ? [] : col(r, "answers").split(";").map((s) => s.replace(/`/g, "").trim()).filter(Boolean)) {
           const am = item.match(/^([a-z][a-z-]*)\s*:?\s*(?:#([\w-]+)|(n\/a\b.*))$/i);
           if (!am) out.errors.push(where(r) + 'answer-kinds: "' + item + '": write kind #anchor or kind n/a: reason');
-          else row.answers.push({ kind: ({ "left-out": "excludes", "breaks-kept": "on-failure", refused: "edge-cases" })[am[1].toLowerCase()] || am[1].toLowerCase(), anchor: am[2] || null });
+          else row.answers.push({ kind: ({ "left-out": "excludes", "breaks-kept": "on-failure", refused: "edge-cases", sees: "screen" })[am[1].toLowerCase()] || am[1].toLowerCase(), anchor: am[2] || null });
         }
         if (!row.file || !row.file.endsWith(".view.html")) { out.errors.push(where(r) + 'Page must read "`file.view.html` Short name"'); continue; }
         if (!row.short) out.errors.push(where(r) + "page " + row.file + " has no short name after the file name");
@@ -472,7 +485,7 @@ function readOutline(text) {
       for (const r of rows) {
         const kind = (col(r, "kind") || col(r, "type")).toLowerCase(), where = (col(r, "covered in") || col(r, "couvert dans")).replace(/`/g, "").trim();
         const nc = where.match(/^(?:not covered|non couvert)\s*:?\s*(.*)$/i);
-        out.coverage.push({ line: r.line, kind: ({ entry: "entry", "entrée": "entry", entree: "entry", problem: "problem", "problème": "problem", probleme: "problem" })[kind] || null, rawKind: kind, item: col(r, "item") || col(r, "élément") || col(r, "element"), where, notCovered: nc ? nc[1].trim() || null : undefined });
+        out.coverage.push({ line: r.line, kind: ({ entry: "entry", "entrée": "entry", entree: "entry", decision: "decision", "décision": "decision", problem: "problem", "problème": "problem", probleme: "problem" })[kind] || null, rawKind: kind, item: col(r, "item") || col(r, "élément") || col(r, "element"), where, notCovered: nc ? nc[1].trim() || null : undefined });
       }
     } else if (head.includes("born")) {
       for (const r of rows) out.moves.push({ line: r.line, file: col(r, "page").replace(/`/g, "").trim(), born: col(r, "born"), now: col(r, "now"), date: col(r, "date") });
@@ -780,7 +793,9 @@ function fixMinutes(p) {
   })).join("");
 }
 
-const wrapCodes = (raw) => raw.split(/(<!--\s*nav\s+[a-z-]+\s*-->[\s\S]*?<!--\s*\/nav\s*-->|<pre\b[\s\S]*?<\/pre>)/i).map((s, i) => i % 2 ? s : s.replace(/(<code\b[^>]*>)([^<]+)(<\/code>)/gi, (w, a, t, b) => a + wbrPath(t) + b)).join("");
+// an option (--thread) never breaks after its dashes: --write-nav wraps it in a no-break span (copy and search see the same text)
+const nobrOpts = (t) => t.replace(/(^|\s)(--?[A-Za-z][\w.-]*(?:=[^\s<]*)?)/g, (m, s, o) => o.length > 2 ? s + '<span class="set-nobr">' + o + "</span>" : m);
+const wrapCodes = (raw) => raw.split(/(<!--\s*nav\s+[a-z-]+\s*-->[\s\S]*?<!--\s*\/nav\s*-->|<pre\b[\s\S]*?<\/pre>)/i).map((s, i) => i % 2 ? s : s.replace(/(<code\b[^>]*>)([^<]+)(<\/code>)/gi, (w, a, t, b) => a + (/^--?[A-Za-z]/.test(t) && !/\s/.test(t) ? nobrOpts(t) : nobrOpts(wbrPath(t))) + b)).join("");
 // ---- --write-nav: fill every region from outline.md, deterministic
 const navWritten = [], navRefused = new Map();
 const WRITE_NAV_BLOCKED = (list) => { for (const p of list) navRefused.set(p.f, "nav markers unbalanced"); return list.length > 0; };
@@ -1024,7 +1039,12 @@ function checkV3(p, row, type, h2) {
     p.livesSyms = livesRows.flatMap((li) => codeAddrsIn(li)).map((c) => c.symbol).filter(Boolean);
     const ic = seen.get("if-change");
     p.testCites = ic ? [...new Set(codeAddrsIn(ic).map((c) => c.path).concat(decode(authoredText(ic)).split(/\s+/).map((t) => t.replace(/^[("'«]+/, "").replace(/[.,;:)"'»]+$/, "").replace(/^[\w.-]+:(?=[\w.-]*\/)/, "").split("#")[0])).filter((f) => /\.[a-z]{1,4}$/i.test(f) && TEST_FILE(f)))] : [];
+    // D5(iv): "new test: <path>" names a test to create; any other cited test must exist (--repo: change-newtest)
+    const testsIn = (li) => [...new Set(codeAddrsIn(li).map((c) => c.path).concat(decode(authoredText(li)).split(/\s+/).map((t) => t.replace(/^[("'«`]+/, "").replace(/[.,;:)"'»`]+$/, "").replace(/^[\w.-]+:(?=[\w.-]*\/)/, "").split("#")[0])).filter((f) => f && /\.[a-z]{1,4}$/i.test(f) && TEST_FILE(f)))];
+    p.newTests = [...["if-change", "ask"].map((k) => seen.get(k)).filter(Boolean).map((li) => decode(authoredText(li))).join(" ").matchAll(/(?:new test|nouveau test)\s*:\s*`?([^\s`,;)]+)/gi)].map((m) => m[1].replace(/[.]+$/, "").replace(/^[\w.-]+:(?=[\w.-]*\/)/, "").split("#")[0]);
+    p.testCites = p.testCites.filter((f) => !p.newTests.includes(f));
     const ak = seen.get("ask");
+    p.askTests = ak ? testsIn(ak).filter((f) => !p.newTests.includes(f)) : [];
     p.askIds = ak ? [...new Set(decode(authoredText(ak)).match(ID_ANY) || [])] : [];
     // Decision point: one path#symbol; Also touches: callers and tests (5 at most) or "none"; Example change before Ask
     const dk = seen.get("decides"), tk = seen.get("touches");
@@ -1052,8 +1072,8 @@ function checkV3(p, row, type, h2) {
     const kinds = ANSWER_KINDS[row.type], given = new Set(row.answers.map((a) => a.kind));
     const unknown = row.answers.filter((a) => !kinds.includes(a.kind)).map((a) => a.kind);
     if (unknown.length) err(p, "answer-kinds: unknown kind " + unknown.join(", ") + " for a " + row.type + " (kinds: " + kinds.join(", ") + ")");
-    const slots = row.type === "mechanism" ? ["sees", "edge-cases"].filter((k) => !given.has(k)) : [];
-    if (slots.length) err(p, "mechanism-slots: the Answers column of outline.md answers no " + slots.join(", ") + ": sees = what the person sees after each gesture (screen, terminal output, notices that do not block), or nothing visible; edge-cases = refusal, empty, double, cut or odd input, one per line, in a closed block Edge cases (N)");
+    const slots = row.type === "mechanism" ? ["screen", "edge-cases"].filter((k) => !given.has(k)) : [];
+    if (slots.length) err(p, "mechanism-slots: the Answers column of outline.md answers no " + slots.join(", ") + ": screen = the decision screen of each human decision (what it shows, what it folds, each button, each reading aid and what it does not decide), or screen n/a: no human decision; edge-cases = the refusal table (message · cause · action), one row per refusal, empty, double, cut or odd input, in a closed block Edge cases (N)");
     const miss = kinds.filter((k) => !given.has(k) && !slots.includes(k));
     if (miss.length) warn(p, "answer-kinds: the Answers column of outline.md answers no " + miss.join(", ") + ': give "kind #anchor" or "kind n/a: reason"');
     for (const a of row.answers) {
@@ -1062,13 +1082,19 @@ function checkV3(p, row, type, h2) {
       if (!el) err(p, "answer-anchor: #" + a.anchor + " (" + a.kind + ") is not on this page");
       if (el && a.kind === "edge-cases") {
         const d = el.tag === "details" ? el : ancestor(el, (n) => n.tag === "details"), s = d && d.children.find((c) => isEl(c) && c.tag === "summary");
-        const m = s && norm(textOf(s)).match(/\((\d+)\)/), c = d ? all(d, (x) => x.tag === "li").length : 0;
+        const m = s && norm(textOf(s)).match(/\((\d+)\)/), c = d ? all(d, (x) => x.tag === "li").length || all(d, (x) => x.tag === "tr" && !all(x, (y) => y.tag === "th").length).length : 0;
         if (!d) warn(p, "edge-fold: #" + a.anchor + " (edge-cases) is not in a closed block: put the cases in <details><summary>Edge cases (N)</summary>, one per line");
         else if (!m) warn(p, "edge-fold: the summary of #" + a.anchor + " gives no count: write Edge cases (N)");
         else if (c && +m[1] !== c) warn(p, "edge-fold: the summary of #" + a.anchor + " says " + m[1] + " cases but the block holds " + c);
       }
       if (el && (el.tag === "p" || el.tag === "div" && !el.children.some((c) => isEl(c) && c.tag !== "p"))) warn(p, "answer-form: #" + a.anchor + " (" + a.kind + ") is a paragraph: answer in a short form (table row, list item, card)");
     }
+  }
+  // D3: a decision screen says what it shows, what it folds, each button and each aid (and what the aid does not decide)
+  for (const sc of all(root, (n) => hasClass(n, "set-screen") && !n.gen)) {
+    const keys = new Set(all(sc, (n) => n.attrs["data-key"] !== undefined).map((n) => n.attrs["data-key"]));
+    const miss = ["shows", "folds", "buttons", "aids"].filter((k) => !keys.has(k));
+    if (miss.length) err(p, "screen-parts: the decision screen" + (sc.attrs.id ? " #" + sc.attrs.id : "") + " has no " + miss.join(", ") + ' row: shows, folds, buttons, aids (each aid and what it does not decide), each a data-key; write "none" when there is none');
   }
   for (const el of all(root, (n) => (n.tag === "li" || n.tag === "p") && !n.gen && norm(textOf(n)).startsWith(L.askAgent))) {
     const req = norm(textOf(el)).slice(L.askAgent.length).replace(/^\s*:\s*/, "");
@@ -1114,6 +1140,8 @@ function checkV3(p, row, type, h2) {
     if (hits.length) warn(p, "home-code: the home page holds " + hits.length + " code path(s) in its own text (" + [...new Set(hits.map((h) => typeof h === "string" ? h : h.path || h.addr || String(h)))].slice(0, 3).join(", ") + "): name the part and link its page; code addresses go in outline.md ## Code"); }
   // summary-words: a summary says what its block holds, in plain words, with no code path
   for (const s of all(p.main || root, (n) => n.tag === "summary" && !n.gen)) {
+    const glued = s.children.findIndex((c, i) => c.text !== undefined && /\S$/.test(decode(c.text)) && isEl(s.children[i + 1] || {}) && !BLOCK.has(s.children[i + 1].tag) && !/^h[1-6]$/.test(s.children[i + 1].tag) && /^[\p{L}\p{N}]/u.test(norm(textOf(s.children[i + 1]))));
+    if (glued >= 0) warn(p, 'summary-space: <summary> "' + norm(textOf(s)).slice(0, 40) + '" glues its title to the phrase after it: put a space before the <' + s.children[glued + 1].tag + ">");
     if (codeAddrsIn(s).length) warn(p, "summary-words: a <summary> holds a code path (" + norm(textOf(s)).slice(0, 40) + "): say in plain words what the block holds; the path goes inside");
     else {
       const t = norm(s.children.map(textOf).join(" ")), ph = norm(s.children.filter((c) => !(isEl(c) && c.tag === "h2")).map(textOf).join(" ")), head = all(s, (n) => n.tag === "h2").length > 0;
@@ -1491,7 +1519,7 @@ for (const p of pages.values()) {
   p.content = contentWords(main || root) - (ans.size ? all(main || root, (n) => ans.has(n.attrs.id) && !/^(h[1-6]|section)$/.test(n.tag)).reduce((s, n) => s + contentWords(n), 0) : 0);
   const budget = type && BUDGET[type] ? Math.round((BUDGET[type] + (V3 && type === "hub" ? 30 * all(root, (n) => n.tag === "summary").length : 0)) * (V3 && lang === "fr" ? 1.2 : 1)) : 0;
   p.budget = budget;
-  if (budget && p.content > budget) warn(p, "main content " + p.content + " words (budget for " + type + ": " + budget + "): split the page by meaning or move a fact to the page that owns it; never hide core content in details. " + "A budget counts the visible prose of the main content, rule cards included, but not bullet lists, tables, code, anchored answers, Change this, Sources, generated navigation or the hidden answers of Check yourself; never remove a case to fit it.");
+  // v3.10 D8: one counter (visible words, below); p.content and p.budget stay in --json as a guide
   if (type && ENTRY_BUDGET[type]) for (const it of all(root, (n) => n.attrs["data-cr-item"] !== undefined && !n.gen)) {
     const w = contentWords(it);
     if (w > ENTRY_BUDGET[type]) warn(p, 'entry "' + norm(textOf(all(it, (n) => /^h[2-4]$/.test(n.tag))[0] || it)).slice(0, 40) + '" has ' + w + " words (budget per " + type + " entry: " + ENTRY_BUDGET[type] + ")");
@@ -1499,8 +1527,8 @@ for (const p of pages.values()) {
   // lookup pages are not read from top to bottom: entries are limited, not words
   if (type === "glossary" || type === "troubleshooting") { const items = all(root, (n) => n.attrs["data-cr-item"] !== undefined).length || all(root, (n) => n.tag === "h3").length; if (items > 40) warn(p, items + " entries (limit 40): split by area"); }
   else if (type === "find") { if (bytes > 600000) err(p, "Find is " + bytes + " bytes (error above 600 000)"); else if (bytes > 300000) warn(p, "Find is " + bytes + " bytes (keep it under 300 000)"); }
-  else if (p.words > 1200) err(p, "visible words " + p.words + " (error above 1 200)");
-  else if (p.words > 900) warn(p, "visible words " + p.words + " (warning above 900)");
+  else if (p.words > 1200) err(p, "words: visible words " + p.words + " (error above 1 200): split the page in two (a new row in outline.md, linked from this page); never cut a fact or an edge case");
+  else if (p.words > 900) warn(p, "words: visible words " + p.words + " (warning above 900): split the page in two (a new row in outline.md, linked from this page); never cut a fact or an edge case");
 
   if (V3) checkV3(p, row, type, h2);
 }
@@ -1669,14 +1697,31 @@ if (V3) {
   for (const c of O.coverage) {
     const at = "outline.md line " + c.line + ": coverage: ", name = '"' + (c.item || "").slice(0, 60) + '"';
     if (!c.item) setErrors.push(at + "a row has no item");
-    if (!c.kind) setErrors.push(at + "kind " + (c.rawKind || "(empty)") + " of " + name + " (use entry or problem)");
+    if (!c.kind) setErrors.push(at + "kind " + (c.rawKind || "(empty)") + " of " + name + " (use entry, decision or problem)");
     if (c.notCovered === null) { setErrors.push(at + name + " is Not covered with no reason: write Not covered: reason, in plain words, and where the reader would look"); continue; }
     if (c.notCovered) continue;
     const m = c.where.match(/^([\w.-]+\.view\.html)#(.+)$/);
     if (!m) { setErrors.push(at + name + ": " + (c.where || "(empty)") + " is not page.view.html#anchor or Not covered: reason"); continue; }
     const t = pages.get(m[1]);
     if (!t) { if (!O.rowOf.has(m[1])) setErrors.push(at + name + ": " + c.where + ": no such page in outline.md"); continue; }
-    if (!t.ids.has(safeDecode(m[2]))) setErrors.push(at + name + ": " + c.where + ": anchor not found");
+    if (!t.ids.has(safeDecode(m[2]))) { setErrors.push(at + name + ": " + c.where + ": anchor not found"); continue; }
+    if (c.kind === "decision" && !all(t.root, (n) => hasClass(n, "set-screen") && !n.gen).length) setErrors.push(at + "decision-screen: " + name + " is a human decision, and " + m[1] + " has no decision screen: add a set-screen block (shows, folds, buttons, aids) for it");
+    if (c.kind === "entry" || c.kind === "decision") {
+      const names = [...(c.item || "").matchAll(/`([^`]+)`/g)].map((x) => x[1].trim()).filter(Boolean);
+      if (!names.length) { setWarn.push(at + "coverage-name: " + name + " gives no exact name: write the command, button or route as the person sees it, in backticks"); continue; }
+      const el = all(t.root, (n) => n.attrs.id === safeDecode(m[2]))[0];
+      const scope = el && /^h[1-6]$/.test(el.tag) ? ancestor(el, (n) => ["section", "article", "li", "details"].includes(n.tag)) || el.parent : el;
+      const txt = scope ? norm(textOf(scope)).toLowerCase() : "";
+      for (const nm of names) if (!txt.includes(norm(nm).toLowerCase())) setErrors.push(at + "coverage-name: `" + nm + "` of " + name + " is not in the text at " + c.where + ": write the exact visible name there");
+    }
+  }
+  // edge-lost (## Edge cases): a case listed in the outline stays on its page; at the cap the page splits
+  const canon = (s) => norm(s).toLowerCase().replace(/[`"“”«»'’]/g, "").replace(/\s+/g, " ").trim();
+  for (const e of O.edges) {
+    const t = pages.get(e.file);
+    if (!t) { if (!O.rowOf.has(e.file)) setErrors.push("outline.md line " + e.line + ": edge-lost: " + e.file + " is no page of outline.md"); continue; }
+    const txt = canon(textOf(t.root));
+    for (const k of e.cases) if (!txt.includes(canon(k))) setErrors.push("outline.md line " + e.line + ': edge-lost: "' + k + '" is listed for ' + e.file + " in ## Edge cases but is not on the page: at the word cap, split the page in two; never drop a case");
   }
   // tour-missing: a mechanism is read after one real case, step by step
   if (O.rows.some((r) => r.type === "mechanism" && O.W(r)) && !O.rows.some((r) => r.type === "tour" && O.W(r))) setErrors.push("tour-missing: the set has a mechanism page and no tour page: write one tour that follows one real case, step by step, before the mechanism");
@@ -1766,6 +1811,8 @@ if (V3) {
         const txt = readFileSync(abs, "utf8");
         if (!p.livesSyms.some((s) => new RegExp("(?<![\\w$])" + reEsc(s) + "(?![\\w$])").test(txt))) err(p, "change-test: test " + f + " contains none of the symbols of Lives in (" + first3(p.livesSyms) + "): cite the test that runs this code (check-set.mjs --uses <symbol>)");
       }
+      for (const f of new Set([...(p.testCites || []), ...(p.askTests || [])])) if (!existsSync(join(root, f))) err(p, "change-newtest: test " + f + " is not in " + REPO + ": cite a test that exists, or write new test: " + f + " when the change must create it; never a command that cannot run");
+      for (const f of p.newTests || []) if (existsSync(join(root, f))) warn(p, "change-newtest: new test " + f + " already exists in " + REPO + ": cite it as a test");
       for (const id of p.askIds || []) if (!p.ids.has(id.toLowerCase())) err(p, "ask-id: Ask changes " + id + ", which has no heading on this page: ask about an ID of this page");
       if (p.decides) {
         const has = (f) => { const abs = join(root, f); return existsSync(abs) && new RegExp("(?<![\\w$])" + reEsc(p.decides.symbol) + "(?![\\w$])").test(readFileSync(abs, "utf8")); };

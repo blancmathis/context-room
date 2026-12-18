@@ -1,4 +1,4 @@
-/* set.css v3.9 (references/visuals.md). Hue = who acts (data-role: you, agent, system); mark and fill = state (data-state: ok, waiting, stopped; red = stopped), each with a shape for grey screens.
+/* set.css v3.10 (references/visuals.md). Hue = who acts (data-role: you, agent, system); mark and fill = state (data-state: ok, waiting, stopped; red = stopped), each with a shape for grey screens.
    Tints mix inside @supports, plain values first. No "has" selector. Widths: text (--tw), visuals full. */
 .cr-page{--set-you:#0072b2;--set-agent:#e69f00;--set-system:#64748b;--set-ok:#0a7d5a;--set-stop:#c62828;
   --set-soft:var(--cr-muted);--set-rule:var(--cr-line);--set-fill:var(--cr-surface);--set-okbg:var(--cr-bg);--set-stopink:var(--set-stop);
@@ -231,7 +231,8 @@
 .cr-page .set-change li:first-child{border-top:0}
 .cr-page .set-change li>.set-key{margin:0 0 .15em}
 .cr-page summary>h2{display:inline}
-.cr-page summary>h2~span{margin-left:.5em;color:var(--set-soft);font-weight:500}
+.cr-page summary>span{margin-left:.5em;color:var(--set-soft);font-weight:500}
+.set-nobr{white-space:nowrap}
 :is(.set-change [data-key=ask],.set-ask)>code{display:block;padding:.4em .6em;border:1.5px dashed var(--set-soft);background:none;user-select:all}
 
 /* Coverage (Project review), Find filters and Find rows */

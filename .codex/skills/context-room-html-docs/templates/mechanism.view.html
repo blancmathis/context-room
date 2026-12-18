@@ -72,9 +72,14 @@ context_room:
 
   <section>
     <h2 id="what-you-see-and-what-stays">What you see, and what stays</h2>
-    <!-- One short answer per kind of question (outline.md, Answers column). sees: what the person sees after each gesture. -->
+    <!-- One short answer per kind of question (outline.md, Answers column). screen: one decision screen per human decision, from the code that draws it. -->
+    <ul class="set-screen" id="screen">
+      <li data-key="shows"><b>The review screen shows:</b> the preview address, the two checks ✓ and the changed files.</li>
+      <li data-key="folds"><b>Folds:</b> the check logs, closed until you open them.</li>
+      <li data-key="buttons"><b>Buttons:</b> <code>Approve</code> makes this build live, then the page shows ✓ Live. <code>Send back</code> returns it to the agent with your note.</li>
+      <li data-key="aids"><b>Aids:</b> a "server file" badge marks a risky file. It does not block Approve.</li>
+    </ul>
     <ul>
-      <li id="sees"><b>You see:</b> after Approve, the preview page shows ✓ Live. After a failed check, nothing: the report goes to the agent.</li>
       <li id="mid-change"><b>Push during a review:</b> the new push replaces the waiting preview. Both checks run again.</li>
       <li id="on-failure"><b>On failure:</b> visitors keep the old live version; you get "Release failed" and the step.</li>
       <li id="returns"><b>Returns:</b> <code>slipway push</code> prints the preview address.</li>
@@ -82,14 +87,17 @@ context_room:
       <li id="limits"><b>Limit:</b> one waiting preview per branch.</li>
       <li id="who"><b>Who:</b> the agent pushes. You approve. The release gate refuses an unapproved build.</li>
     </ul>
-    <!-- Edge cases: refusal, empty, double, cut or odd input, one per line, closed; (N) = the lines. -->
-    <details id="edge-cases"><summary>Edge cases (4)<span>failed check, empty push, double approve, cut push</span></summary>
-    <ul>
-      <li><b>A check fails:</b> the change stops before you: REL-F01.</li>
-      <li><b>Push with no changed file:</b> <code>slipway push</code> prints "Nothing to release". No preview.</li>
-      <li><b>Approve twice:</b> the second press does nothing. The build is live once.</li>
-      <li><b>Push cut halfway:</b> no change number. Push again.</li>
-    </ul>
+    <!-- Edge cases: the refusal table, from the code: message · cause · action. A notice that does not block says so. Closed; (N) = the rows. -->
+    <details id="edge-cases"><summary>Edge cases (4) <span>failed check, empty push, double approve, cut push</span></summary>
+    <div class="cr-table-wrap"><table class="cr-table">
+      <thead><tr><th>Message</th><th>Cause</th><th>Action</th></tr></thead>
+      <tbody>
+        <tr><td><span class="set-key">Message:</span> "Check failed", to the agent</td><td><span class="set-key">Cause:</span> A check fails</td><td><span class="set-key">Action:</span> The change stops before you: REL-F01.</td></tr>
+        <tr><td><span class="set-key">Message:</span> "Nothing to release"</td><td><span class="set-key">Cause:</span> <code>slipway push</code> with no changed file</td><td><span class="set-key">Action:</span> No preview. Change a file, push again.</td></tr>
+        <tr><td><span class="set-key">Message:</span> None: does not block</td><td><span class="set-key">Cause:</span> Approve pressed twice</td><td><span class="set-key">Action:</span> The second press does nothing. The build is live once.</td></tr>
+        <tr><td><span class="set-key">Message:</span> No change number</td><td><span class="set-key">Cause:</span> Push cut halfway</td><td><span class="set-key">Action:</span> Push again.</td></tr>
+      </tbody>
+    </table></div>
     </details>
   </section>
 

@@ -8,8 +8,10 @@ It gets only the user's request, the repository path and this prompt; never the 
 
 ```text
 Read the repository at <path>. The user asked: "<request>".
-Write questions.md with 10 questions a newcomer will ask. Each gives a concrete case with its real input values and asks for the exact result: a value, a state, a message, a file, or who acts. Never "what happens with X?".
-Cover: before the first step; an empty, double or cut input; two rules at once, which wins; a failure halfway, what stays and what is cleaned; what the person sees; a limit and its exact bound; 2 "where" or "why"; each problem and each actor named in the request, one question at least; 2 changes: "I want X: where, which guards exist, what to undo on failure, which test", taken from the named problems, or, if none is named, from the 2 gestures used most.
+Write questions.md with 10 questions a newcomer will ask, in plain words. Each names a real case and asks for the exact result: a value, a state, a message, a file, or who acts. Never "what happens with X?".
+- One question per gesture or command the request names: what it does, what it returns or creates, when it is refused, who acts.
+- Per problem named in the request: a case where the current code fails, then "where and how to change it". None named: the 2 gestures used most.
+- Edge cases (empty, double, cut or odd input, two rules at once, a failure halfway): half of the questions at most.
 Under each question, a key: 2 to 4 points, each with its proof as path:line.
 ```
 
@@ -30,7 +32,7 @@ Score each answer against its key, on the scale of a blind test:
 - wrong (0): a key point is wrong;
 - not covered (0): no key point. "Not found" or a guess is never right; a vague word is no key point.
 
-Fix each gap in a page, never in the question. The author writes the keys; change one only when the code contradicts it, and note it in selftest.md under the table: "key fixed: Q<n> <proof>". Then run the reader again on all 10 questions. The score is that last full pass after the last page change; a fix no reader reread keeps its old verdict. It is an upper bound (you chose the fixes): the report says so.
+Fix each gap in a page, never in the question. The author writes the keys; change one only when the code contradicts it, and note it in selftest.md under the table: "key fixed: Q<n> <proof>". Then run the reader again on all 10 questions. The score is that last full pass after the last page change; a fix no reader reread keeps its old verdict. It is an upper bound (you chose the fixes): the report says so. Deliver at 9/10 or more. Under 9: fix the pages, then a fresh author writes new questions and a fresh reader, never the one that wrote the pages, answers them.
 
 ## 3. selftest.md
 
