@@ -13,7 +13,7 @@ Then write questions.md with 10 questions a newcomer will ask, in plain words. E
 - mechanism (4 at least): what a gesture or command does, keeps or excludes, where the rest goes, who acts.
 - input (2 at least): one input form of a decision function, and its result.
 - resume (1 at least): a run stopped right after a step: what comes back, which ID is reused.
-- change (2 at least): where and how to change a behaviour, and which guards stay.
+- change (2 at least): where and how to change a behaviour, which guards stay, and which test cases prove it.
 - exact (1 at most): one exact string or value.
 A kind the topic lacks: a line "n/a: <kind> — <why>"; its quota goes to mechanism.
 Under each question, a key: 2 or 3 points, each complete (function, field, value) with its proof as path:line; 1 exact string per key at most. A mechanism key has one point on what is excluded or kept, and where it goes. A latent defect you did not run in a copy is "Not verified" and makes no question.
