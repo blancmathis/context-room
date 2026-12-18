@@ -75,7 +75,7 @@ The keyed card that ends a concept, mechanism, component or decision page. Copy 
 | `lives-in` | `owner#section` and `path` `#symbol`, repo-relative |
 | `depends-on` | IDs and pages, with a verb |
 | `decides` | Decision point, the current state first: the one `path#symbol` that applies the rule, then what it checks there today, each check (error on a mechanism or component when the set cites code) |
-| `touches` | Also touches: what calls the Decision point today, and its tests, from `check-set.mjs --uses <symbol> --repo`; 5 files at most, or "none". Then the guards already in place on each other path to this rule (routes, pre-checks, nonces): the agent must keep them. Then the docs or pages to update with it, and the state that survives a run (files, counters, saved state). Then the entries that pass through the same Decision point, each in `<code>` (files alone fail), and the function that computes each notice |
+| `touches` | Also touches: what calls the Decision point today, and its tests, from `check-set.mjs --uses <symbol> --repo`; 5 files at most, or "none". Then the guards already in place on each other path to this rule (routes, pre-checks, nonces): the agent must keep them. Then the docs or pages to update with it, and the state that survives a run (files, counters, saved state). Then the entries that pass through the same Decision point, each in `<code>` (files alone fail), and the function that computes each notice. Follow each sister entry to its end |
 | `if-change` | What else moves, and the test command. A test that does not exist yet: `new test: <path>`, never a command that cannot run |
 | `plain` | Example change: one example request in one sentence, no code. It is a wish, never the current state |
 | `ask` | One request in `<code>`, in the grammar below; it names the Decision point symbol, and the owner's gesture when the rule guards a human decision |
@@ -90,7 +90,7 @@ Dans <owner>#<section> et <path>#<symbol>, change <ID> « <nom> » de <A> à <B>
 
 The code address, the name, "Keep" and "Then update" are optional. Without an ID: "…, change <what>. … Check: <command>."
 
-- A named problem: follow it in call order to the first point where the flow stops, repeats or misses its fallback. That point is the Decision point. Example change gives the fix in one sentence, then 2 or 3 cases "input → expected state".
+- A named problem: trace it from the human route or screen, in call order, through each layer (route or UI, handler, library), to each point where the flow stops, repeats or misses its fallback; list its refusals by layer. Each guard met before the fallback says "so <fallback> is never reached when <input>". The first such point is the Decision point. Change this names the list of protected routes and the rule. Example change gives the fix in one sentence, then 2 or 3 cases "input → expected state".
 - A gesture only a human may make: Also touches names the registry of protected gestures, and every repo doc found by searching its key phrase.
 - Each agent command that writes state has its own Change this.
 ## When the owner and the code disagree
@@ -107,7 +107,11 @@ Write what the code does now, in a visible block: `<ul class="set-status"><li><b
 - Never mix what works today and what is planned in one paragraph or one visual.
 - Refusals of a gesture: one table Message · Cause · Action, from the code, one row per guard; each guard cited in Change this has a row. A notice that does not block says "does not block", names the function that computes it in `<code>`, and says whether it runs before or after the write.
 - After an internal value, say "so …" in visible terms. A mode or filter says what it writes and what it does not write. An exclusion says where the item goes. A size limit says, for each part, what is kept, cut (to how much) or removed. A guard lists every entry that closes it. Never "when present", "if any", "may be": name the entry that creates the item, or say each case. A created object gives its real place, its content, what it does not hold, and what happens to the original. Each If / Then / Otherwise branch gives its result.
-- Multi-step work: a resume table, one row per step, waits included: step · what reruns · the object the next step waits for or reads · the ID each retry reuses · what remains.
+- Multi-step work: one resume table, always: one row per persisted state, waits included: stopped right after · what comes back (what reruns, the object the next step waits for) · the ID each retry reuses. Each row checked in the code, else "Not verified". Coverage: one row of Kind state each; none saved: `States: none — why`.
+- A decision function (code that sorts inputs): one Input → result table on the mechanism page, 6 rows at most, one per input form that changes the result. Coverage: Kind input.
+- A created object (copy, summary, export, preview): what goes in, what does not and where it goes, and what happens to the original. Coverage: Kind object. Each "excluded", "dropped" or "skipped" says where the item goes.
+- A code name (function, field, flag): define it by its effect at its first use. A mode contrast table runs end to end, from the entry to the last effect.
+- Code in text: `--write-nav` keeps a name under 30 characters on one line and adds `<wbr>` only after `/`. Put a long path on its own line. A troubleshooting Cause names its rule or decision ID, or says "no rule".
 - All modes of the requested flow. Two modes of one flow: a table step × mode. A branch you did not run: describe it from the code and mark it "Not verified".
 
 ## Do not say it twice

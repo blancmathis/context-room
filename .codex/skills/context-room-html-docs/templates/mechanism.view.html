@@ -14,8 +14,8 @@ context_room:
 <body>
 <main class="cr-page" data-page-type="mechanism" data-area="REL">
   <!-- nav frame -->
-<nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Mechanism</span> · 5 min · Releases path page 2 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b><span>REL Releases</span></a></li><li><span aria-current="page"><b>2</b><span>Going live</span></span></li><li><a href="component.view.html" title="Release gate"><b>3</b><span>Release gate</span></a></li><li><a href="decision.view.html" title="Approval"><b>4</b><span>Approval</span></a></li></ol></nav>
+<nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a>&nbsp;› <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a>&nbsp;· <a href="glossary.view.html">Glossary</a></span></nav>
+<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Mechanism</span> · 6 min · Releases path page 2 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b><span>REL Releases</span></a></li><li><span aria-current="page"><b>2</b><span>Going live</span></span></li><li><a href="component.view.html" title="Release gate"><b>3</b><span>Release gate</span></a></li><li><a href="decision.view.html" title="Approval"><b>4</b><span>Approval</span></a></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>How a change goes live</h1>
@@ -35,7 +35,7 @@ context_room:
     <!-- A step that a rule card details ends with the rule ID as a link (step 4). -->
     <ol class="set-steps">
       <li data-role="agent"><h3 id="1-agent-pushes"><b class="set-n">1</b> <span class="set-who">Agent</span> pushes</h3>
-        <p>It runs <code>slipway push</code>. Slipway freezes the files as change c-118.</p><span class="set-val">visitors see 4 EUR</span></li>
+        <p>It runs <code><span class="set-nobr">slipway push</span></code>. Slipway freezes the files as change c-118.</p><span class="set-val">visitors see 4 EUR</span></li>
       <li data-role="system"><h3 id="2-slipway-builds-the-preview"><b class="set-n">2</b> <span class="set-who">Slipway</span> builds the preview</h3>
         <p>A private copy of the site with the change, at its own address.</p></li>
       <li data-role="system"><h3 id="3-slipway-runs-two-checks"><b class="set-n">3</b> <span class="set-who">Slipway</span> runs two checks</h3>
@@ -66,7 +66,7 @@ context_room:
       <p data-key="then"><span class="set-key">Then:</span> <span class="set-state" data-state="ok">✓</span> Slipway releases that build.</p>
       <p data-key="otherwise"><span class="set-key">Otherwise:</span> <span class="set-state" data-state="waiting">…</span> The build waits. A new push needs a new approval.</p>
       <p data-key="why"><span class="set-key">Why:</span> You approve what you saw, not what comes later.</p>
-      <p data-key="source"><span class="set-key">Source:</span> <code>docs/<wbr>approval-<wbr>rule.<wbr>md#one-<wbr>approval-<wbr>one-<wbr>build</code>, <code>slipway:src/<wbr>gate/<wbr>release.<wbr>ts</code> <code>#swapLive</code></p>
+      <p data-key="source"><span class="set-key">Source:</span> <code>docs/<wbr>approval-rule.md#one-approval-one-build</code>, <code><span class="set-nobr">slipway:src/gate/release.ts</span></code> <code><span class="set-nobr">#swapLive</span></code></p>
     </article>
   </section>
 
@@ -75,25 +75,44 @@ context_room:
     <!-- One short answer per kind of question (outline.md, Answers column). screen: one decision screen per human decision, from the code that draws it. -->
     <ul class="set-screen" id="screen">
       <li data-key="skip"><b>You can skip:</b> the check logs, folded. Safe: both checks show ✓, and a new push runs them again.</li>
-      <li data-key="read"><b>You read:</b> the preview address and the changed files. Then press <code>Approve</code>: this build goes live and the page shows ✓ Live. Or press <code>Send back</code>: it returns to the agent with your note.</li>
+      <li data-key="read"><b>You read:</b> the preview address and the changed files. Then press <code><span class="set-nobr">Approve</span></code>: this build goes live and the page shows ✓ Live. Or press <code><span class="set-nobr">Send back</span></code>: it returns to the agent with your note.</li>
       <li data-key="aids"><b>Aids:</b> a "server file" badge marks a risky file. It does not decide: Approve stays open.</li>
     </ul>
     <ul>
       <li id="mid-change"><b>Push during a review:</b> the new push replaces the waiting preview. Both checks run again.</li>
       <li id="on-failure"><b>On failure:</b> visitors keep the old live version; you get "Release failed" and the step.</li>
-      <li id="returns"><b>Returns:</b> <code>slipway push</code> prints the preview address.</li>
+      <li id="returns"><b>Returns:</b> <code><span class="set-nobr">slipway push</span></code> prints the preview address.</li>
       <li id="excludes"><b>Excludes:</b> server settings. Slipway releases site files.</li>
       <li id="limits"><b>Limit:</b> one waiting preview per branch.</li>
       <li id="who"><b>Who:</b> the agent pushes. You approve. The release gate refuses an unapproved build.</li>
     </ul>
+    <h3 id="inputs">Inputs</h3>
+    <!-- One Input → result table per decision function: each input form that changes the result, 6 rows at most. Coverage Kind input. -->
+    <div class="cr-table-wrap"><table class="cr-table">
+      <thead><tr><th>Input</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td><span class="set-key">Input:</span> a build with both checks ✓, approved once</td><td><span class="set-key">Result:</span> it goes live; the page shows ✓ Live</td></tr>
+        <tr><td><span class="set-key">Input:</span> a build with a failed check</td><td><span class="set-key">Result:</span> no review; the report goes to the agent</td></tr>
+        <tr><td><span class="set-key">Input:</span> Approve pressed twice</td><td><span class="set-key">Result:</span> <code><span class="set-nobr">approveBuild</span></code> finds the approval record before any write, so the second press does nothing. Does not block.</td></tr>
+      </tbody>
+    </table></div>
+    <h3 id="resume">Resume</h3>
+    <!-- Resume table: one row per persisted state, checked in the code or Not verified. Coverage Kind state. -->
+    <div class="cr-table-wrap"><table class="cr-table">
+      <thead><tr><th>Stopped right after</th><th>What comes back</th><th>ID reused</th></tr></thead>
+      <tbody>
+        <tr><td><span class="set-key">Stopped right after:</span> the checks</td><td><span class="set-key">What comes back:</span> the next push runs both checks again</td><td><span class="set-key">ID reused:</span> c-118</td></tr>
+        <tr><td><span class="set-key">Stopped right after:</span> your approval</td><td><span class="set-key">What comes back:</span> the approval record stays; the release runs again</td><td><span class="set-key">ID reused:</span> the build of c-118</td></tr>
+        <tr><td><span class="set-key">Stopped right after:</span> the live swap</td><td><span class="set-key">What comes back:</span> visitors keep the old version until the swap ends</td><td><span class="set-key">ID reused:</span> the build of c-118</td></tr>
+      </tbody>
+    </table></div>
     <!-- Edge cases: the refusal table, from the code: message · cause · action. A notice that does not block says so. Closed; (N) = the rows. -->
-    <details id="edge-cases"><summary>Edge cases (4) <span>failed check, empty push, double approve, cut push</span></summary>
+    <details id="edge-cases"><summary>Edge cases (3) <span>failed check, empty push, cut push</span></summary>
     <div class="cr-table-wrap"><table class="cr-table">
       <thead><tr><th>Message</th><th>Cause</th><th>Action</th></tr></thead>
       <tbody>
         <tr><td><span class="set-key">Message:</span> "Check failed", to the agent</td><td><span class="set-key">Cause:</span> A check fails</td><td><span class="set-key">Action:</span> The change stops before you: REL-F01.</td></tr>
-        <tr><td><span class="set-key">Message:</span> "Nothing to release"</td><td><span class="set-key">Cause:</span> <code>slipway push</code> with no changed file</td><td><span class="set-key">Action:</span> No preview. Change a file, push again.</td></tr>
-        <tr><td><span class="set-key">Message:</span> None: does not block</td><td><span class="set-key">Cause:</span> Approve pressed twice</td><td><span class="set-key">Action:</span> <code>approveBuild</code> finds the approval record before any write, so the second press does nothing. The build is live once.</td></tr>
+        <tr><td><span class="set-key">Message:</span> "Nothing to release"</td><td><span class="set-key">Cause:</span> <code><span class="set-nobr">slipway push</span></code> with no changed file</td><td><span class="set-key">Action:</span> No preview. Change a file, push again.</td></tr>
         <tr><td><span class="set-key">Message:</span> No change number</td><td><span class="set-key">Cause:</span> Push cut halfway</td><td><span class="set-key">Action:</span> Push again.</td></tr>
       </tbody>
     </table></div>
@@ -111,8 +130,7 @@ context_room:
   <section>
     <h2 id="check-yourself">Check yourself</h2>
     <details data-check="prediction"><summary>You approve c-118. Ten minutes later the agent pushes a typo fix. Do visitors get the fix?</summary><p>No. The fix is a new build with a new preview. It needs its own approval: REL-R01.</p></details>
-    <details data-check="limit"><summary>Check 2 fails on c-118. What do you see in your review?</summary><p>Nothing to review. Slipway stopped the change and sent the report to the agent.</p></details>
-    <details data-check="steer"><summary>You want one approval to cover a hotfix too. What do you ask your agent to change?</summary><p>REL-R01, in <code>docs/<wbr>approval-<wbr>rule.<wbr>md#one-<wbr>approval-<wbr>one-<wbr>build</code> and <code>swapLive</code>. <a href="#change-this">Change this</a> holds the request.</p></details>
+    <details data-check="steer"><summary>You want one approval to cover a hotfix too. What do you ask your agent to change?</summary><p>REL-R01, in <code>docs/<wbr>approval-rule.md#one-approval-one-build</code> and <code><span class="set-nobr">swapLive</span></code>. <a href="#change-this">Change this</a> holds the request.</p></details>
   </section>
 
   <section class="set-remember">
@@ -122,11 +140,11 @@ context_room:
   <section class="set-change">
     <details><summary><h2 id="change-this">Change this</h2><span>8 items: where the approval rule lives, what to keep, which test</span></summary>
     <ul class="cr-list">
-      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>docs/<wbr>approval-<wbr>rule.<wbr>md#one-<wbr>approval-<wbr>one-<wbr>build</code>, <code>slipway:src/<wbr>gate/<wbr>release.<wbr>ts</code> <code>#swapLive</code></li>
-      <li data-key="decides"><span class="set-key">Decision point:</span> <code>slipway:src/<wbr>gate/<wbr>release.<wbr>ts#swapLive</code>, today it releases one approved build</li>
-      <li data-key="touches"><span class="set-key">Also touches:</span> <code>slipway:src/<wbr>cli/<wbr>rollback.<wbr>ts</code>, <code>test/gate.test.ts</code>. Docs: <code>docs/<wbr>release-<wbr>flow.<wbr>md</code>. State kept: the approval record of each build, <code>.slipway/<wbr>approvals.<wbr>json</code>. Entries: <code>slipway push</code>, <code>Roll back</code></li>
+      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>docs/<wbr>approval-rule.md#one-approval-one-build</code>, <code><span class="set-nobr">slipway:src/gate/release.ts</span></code> <code><span class="set-nobr">#swapLive</span></code></li>
+      <li data-key="decides"><span class="set-key">Decision point:</span> <code>slipway:src/<wbr>gate/<wbr>release.ts#swapLive</code>, today it releases one approved build</li>
+      <li data-key="touches"><span class="set-key">Also touches:</span> <code><span class="set-nobr">slipway:src/cli/rollback.ts</span></code>, <code><span class="set-nobr">test/gate.test.ts</span></code>. Docs: <code><span class="set-nobr">docs/release-flow.md</span></code>. State kept: the approval record of each build, <code><span class="set-nobr">.slipway/approvals.json</span></code>. Entries: <code><span class="set-nobr">slipway push</span></code>, <code><span class="set-nobr">Roll back</span></code></li>
       <li data-key="depends-on"><span class="set-key">Depends on:</span> <a href="decision.view.html#rel-d01">REL-D01</a></li>
-      <li data-key="if-change"><span class="set-key">If you change it:</span> Roll back and <code>slipway status</code> read the same approval. Tests: <code>test/gate.test.ts</code></li>
+      <li data-key="if-change"><span class="set-key">If you change it:</span> Roll back and <code><span class="set-nobr">slipway status</span></code> read the same approval. Tests: <code><span class="set-nobr">test/gate.test.ts</span></code></li>
       <li data-key="plain"><span class="set-key">Example change:</span> one approval covers every build of one day.</li>
       <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In docs/approval-rule.md#one-approval-one-build and slipway:src/gate/release.ts#swapLive, change REL-R01 from one build to every build of one day. Then update mechanism.view.html#rel-r01. Check: slipway test approval.</code></li>
       <!-- nav used-by -->
@@ -138,8 +156,8 @@ context_room:
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
     <ul>
-      <li><a href="cr://{{owner.id}}">Release flow</a> (<code>docs/release-flow.md</code>) owns the build, the two checks and the swap.</li>
-      <li><a href="cr://{{owner.id}}">Approval rule</a> (<code>docs/approval-rule.md</code>) owns what one approval covers, and Roll back.</li>
+      <li><a href="cr://{{owner.id}}">Release flow</a> (<code><span class="set-nobr">docs/release-flow.md</span></code>) owns the build, the two checks and the swap.</li>
+      <li><a href="cr://{{owner.id}}">Approval rule</a> (<code><span class="set-nobr">docs/approval-rule.md</span></code>) owns what one approval covers, and Roll back.</li>
     </ul>
     <p>Checked 2026-12-16 at 74f21e4.</p>
     <!-- nav pager -->

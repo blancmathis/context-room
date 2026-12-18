@@ -22,7 +22,7 @@ context_room:
 <body>
 <main class="cr-page" data-page-type="concept" data-area="REL">
   <!-- nav frame -->
-<nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a> › <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a> · <a href="glossary.view.html">Glossary</a></span></nav>
+<nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a>&nbsp;› <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a>&nbsp;· <a href="glossary.view.html">Glossary</a></span></nav>
 <nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Concept</span> · 3 min · Start path page 3 of 4</p><ol><li><a href="index.view.html" title="Home"><b>1</b><span>Home</span></a></li><li><a href="tour.view.html" title="Tour"><b>2</b><span>Tour</span></a></li><li><span aria-current="page"><b>3</b><span>Two versions</span></span></li><li><a href="review.view.html" title="Project review"><b>4</b><span>Project review</span></a></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
@@ -58,7 +58,7 @@ context_room:
       <p data-key="then"><span class="set-key">Then:</span> <span class="set-state" data-state="ok">✓</span> Slipway shows the preview under a grey banner, "Preview c-118, not public".</p>
       <p data-key="otherwise"><span class="set-key">Otherwise:</span> <span class="set-state" data-state="stopped">✕</span> Slipway answers "Not found".</p>
       <p data-key="why"><span class="set-key">Why:</span> A preview can hold a wrong price. You judge it first: <a href="decision.view.html#rel-d01">REL-D01</a>.</p>
-      <p data-key="source"><span class="set-key">Source:</span> <code>slipway:src/<wbr>preview/<wbr>access.<wbr>ts</code> <code>#canOpen</code></p>
+      <p data-key="source"><span class="set-key">Source:</span> <code><span class="set-nobr">slipway:src/preview/access.ts</span></code> <code><span class="set-nobr">#canOpen</span></code></p>
     </article>
   </section>
 
@@ -73,7 +73,7 @@ context_room:
   <section>
     <h2 id="go-deeper">Go deeper</h2>
     <div class="set-links">
-      <a class="set-link" href="mechanism.view.html"><strong>How does a preview become the live version?</strong><span><span class="set-type">Mechanism</span> 5 min · How a change goes live</span></a>
+      <a class="set-link" href="mechanism.view.html"><strong>How does a preview become the live version?</strong><span><span class="set-type">Mechanism</span> 6 min · How a change goes live</span></a>
     </div>
   </section>
 
@@ -91,9 +91,9 @@ context_room:
   <section class="set-change">
     <details><summary><h2 id="change-this">Change this</h2><span>6 items: where the rule lives and what else moves</span></summary>
     <ul class="cr-list">
-      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>concept.<wbr>view.<wbr>html#rel-<wbr>r02</code>, <code>slipway:src/<wbr>preview/<wbr>access.<wbr>ts</code> <code>#canOpen</code></li>
+      <li data-key="lives-in"><span class="set-key">Lives in:</span> <code><span class="set-nobr">concept.view.html#rel-r02</span></code>, <code><span class="set-nobr">slipway:src/preview/access.ts</span></code> <code><span class="set-nobr">#canOpen</span></code></li>
       <li data-key="depends-on"><span class="set-key">Depends on:</span> <a href="decision.view.html#rel-d01">REL-D01</a></li>
-      <li data-key="if-change"><span class="set-key">If you change it:</span> A teammate sees a price before visitors do. Tests: <code>test/<wbr>preview-<wbr>access.<wbr>test.<wbr>ts</code></li>
+      <li data-key="if-change"><span class="set-key">If you change it:</span> A teammate sees a price before visitors do. Tests: <code><span class="set-nobr">test/preview-access.test.ts</span></code></li>
       <li data-key="plain"><span class="set-key">Example change:</span> one teammate can open a preview too.</li>
       <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In concept.view.html#rel-r02 and slipway:src/preview/access.ts#canOpen, change REL-R02 from you to you and one teammate. Then update tour.view.html#3-slipway-builds-a-preview. Check: slipway test preview.</code></li>
       <!-- nav used-by -->
@@ -105,8 +105,8 @@ context_room:
   <footer class="set-foot">
     <h2 id="sources-of-truth">Sources of truth</h2>
     <ul>
-      <li><a href="cr://{{owner.id}}">Release flow</a> (<code>docs/release-flow.md</code>) owns what a preview is and when Slipway builds one.</li>
-      <li><a href="cr://{{owner.id}}">Approval rule</a> (<code>docs/approval-rule.md</code>) owns what replaces the live version.</li>
+      <li><a href="cr://{{owner.id}}">Release flow</a> (<code><span class="set-nobr">docs/release-flow.md</span></code>) owns what a preview is and when Slipway builds one.</li>
+      <li><a href="cr://{{owner.id}}">Approval rule</a> (<code><span class="set-nobr">docs/approval-rule.md</span></code>) owns what replaces the live version.</li>
     </ul>
     <p>Checked 2026-12-16 at 74f21e4.</p>
     <!-- nav pager -->
