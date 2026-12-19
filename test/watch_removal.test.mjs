@@ -127,6 +127,14 @@ test("an agent reduce keeps only the listed watched files in one notice, and nev
   room.restoreWatchRemoval(root, notices[0].id);
   assert.deepEqual(watched(), before);
   assert.equal(tampered(root), false);
+
+  // The CLI: context-room agent reduce --keep <file>.
+  const keepFile = path.join(root, "keep.txt");
+  fs.writeFileSync(keepFile, "# kept\na.md\ndocs/x.md\nextra.md\n");
+  const cli = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "bin", "context-room.mjs");
+  const out = JSON.parse(execFileSync(process.execPath, [cli, "agent", "reduce", "--root=" + root, "--keep=" + keepFile], { encoding: "utf8" }));
+  assert.equal(out.removedCount, 2);
+  assert.deepEqual(watched().filter((item) => !before.includes(item)), []);
 });
 
 test("human watch routes sign the change they make, so the owner's own edit is never reported as tampering (#10)", async (t) => {
