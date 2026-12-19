@@ -3794,6 +3794,61 @@ export function removeWatchedPathByAgent(root = process.cwd(), relPath = "", { a
   return { path: clean, removed: true, notice: { id: notice.id, path: notice.path, actor: notice.actor, at: notice.at, held } };
 }
 
+// Mathis, 2026-12-19 (« 5. B »): an agent may reduce a project's watched scope to a list it keeps. Reduce only: the
+// exact watched entries (`watchAllow`) not kept leave review, in one signed write with ONE « Restore » notice; nothing is
+// ever added, folder rules stay as they are (only the owner changes them), agent instruction files stay reviewed, and
+// the changes that already waited stay in To review until the owner restores or keeps them out.
+export function reduceWatchedPathsByAgent(root = process.cwd(), keepPaths = [], { actor = "agent", expectedRootIdentity = null } = {}) {
+  assertManagedProjectRootIdentity(root, expectedRootIdentity);
+  const clean = (item) => normalizeRelPath(String(item || "")).replace(/\/$/, "");
+  const keep = new Set(keepPaths.map(clean).filter(Boolean));
+  if (!keep.size) throw watchRemovalError("invalid-path", "The keep list is empty: reduce keeps at least one path");
+  const config = readMemoryWebappSettings(root, { expectedRootIdentity });
+  const always = new Set(listProjectAgentInstructionPaths(root));
+  const kept = [...keep];
+  const removable = (entry) => entry && !keep.has(entry) && !always.has(entry) && !kept.some((item) => item.startsWith(entry + "/"));
+  const queue = buildAgentReviewQueue(root, { readOnly: true }).queue.map((item) => normalizeRelPath(item.path));
+  const id = randomUUID();
+  const notice = { id, path: "", actor: String(actor || "agent"), at: new Date().toISOString(), held: [] };
+  let configAfter = config;
+  let removed = [];
+  let changed;
+  try {
+    changed = changeOwnerReviewScope(root, (scope, removals) => {
+      removed = [...new Set([...(scope.watchAllow || []), ...(config.watchAllow || [])].map(clean))].filter(removable);
+      if (!removed.length) return { scope, watchRemovals: removals };
+      let previous = { watchAllow: [], watchRules: [], ruleFiles: [] };
+      let nextScope = scope;
+      configAfter = config;
+      for (const entry of removed) {
+        const fromScope = withoutWatchedPath(nextScope, entry);
+        const fromConfig = withoutWatchedPath(configAfter, entry);
+        nextScope = fromScope.settings;
+        configAfter = fromConfig.settings;
+        previous = mergeWatchPrevious(previous, mergeWatchPrevious(fromConfig.previous, fromScope.previous));
+      }
+      notice.path = removed.length + " watched files #" + id.slice(0, 6);
+      notice.held = queue.filter((itemPath) => removed.some((entry) => itemPath === entry || itemPath.startsWith(entry + "/")));
+      notice.previous = previous;
+      return { scope: nextScope, watchRemovals: [...removals, notice] };
+    }, { actor: notice.actor });
+  } catch (error) {
+    if (error.code === "review_authority_unavailable") throw watchRemovalError("review-authority-unavailable", "This project has no signed review scope yet: open it in the Hub once, then try again");
+    throw error;
+  }
+  if (!removed.length) return { removed: false, removedCount: 0, kept: kept.length, notice: null };
+  try {
+    writeMemoryWebappSettings(root, configAfter, { expectedRootIdentity });
+  } catch (error) {
+    const before = changed.before || {};
+    changeOwnerReviewScope(root, () => ({ scope: before.scope || {}, watchRemovals: before.watchRemovals || [] }), { actor: notice.actor });
+    throw error;
+  }
+  invalidateBackgroundCaches(root, { explicit: true });
+  appendContextRoomEvent("watch-rule.changed", { locationId: path.resolve(root), resource: { path: notice.path }, data: { action: "agent-reduce", actor: notice.actor, removed: removed.length, held: notice.held.length } });
+  return { removed: true, removedCount: removed.length, kept: kept.length, notice: { id: notice.id, path: notice.path, actor: notice.actor, at: notice.at, held: notice.held.length } };
+}
+
 // « Restore » (a human gesture): the path is watched again as before the removal, in the config and the signed scope.
 // No accepted version and no receipt change.
 export function restoreWatchRemoval(root = process.cwd(), id = "", { actor = "human-ui", expectedRootIdentity = null } = {}) {

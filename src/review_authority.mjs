@@ -1031,7 +1031,7 @@ function normalizeWatchRemovals(values = []) {
       actor: String(raw.actor || "agent").slice(0, 120),
       at: String(raw.at || ""),
       // The files of the removed path that still waited for review: they stay in « To review » until the notice goes.
-      held: normalizePathList(raw.held || []).slice(0, 500),
+      held: normalizePathList(raw.held || []).slice(0, 5000),
     });
   }
   return [...byPath.values()].slice(-200);

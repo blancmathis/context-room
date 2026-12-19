@@ -149,6 +149,7 @@ import {
   writeFolderWatchRule,
   checkFolderWatchRule,
   removeWatchedPathByAgent,
+  reduceWatchedPathsByAgent,
   watchFileByAgent,
   CONFIG_FILE,
   WATCH_RULE_MODES,
@@ -2568,6 +2569,22 @@ if (command === "agent") {
       process.exit(0);
     } catch (error) {
       failAgentFirstCommand("agent.unwatch", error, { format: agentFirstFormat });
+    }
+  }
+  if (action === "reduce") {
+    if (!args.keep || args.keep === true) {
+      console.error("Usage: context-room agent reduce --root . --keep keep.txt (one path per line; every other watched file leaves review, one Restore notice for the owner)");
+      process.exit(2);
+    }
+    try {
+      const keep = fs.readFileSync(path.resolve(String(args.keep)), "utf8").split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
+      const result = reduceWatchedPathsByAgent(root, keep, { actor: cliAgentName() });
+      writeStdout(JSON.stringify({ ...result, ownerNotice: result.removed ? "The Hub shows the owner one Restore notice for this reduction." : "" }, null, 2));
+      process.exit(0);
+    } catch (error) {
+      if (error.code === "invalid-path") failAgentFirstCommand("agent.reduce", new ContextRoomCliError("invalid-path", error.message, { exitCode: 2 }), { format: agentFirstFormat });
+      if (error.code === "review-authority-unavailable") failAgentFirstCommand("agent.reduce", new ContextRoomCliError("review-authority-unavailable", error.message, { exitCode: 4 }), { format: agentFirstFormat });
+      failAgentFirstCommand("agent.reduce", error, { format: agentFirstFormat });
     }
   }
   if (action === "open" || action === "scroll" || action === "highlight") {

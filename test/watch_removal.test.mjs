@@ -92,6 +92,43 @@ test("a folder removal holds its waiting files until the owner keeps it out; fil
   assert.equal(tampered(root), false);
 });
 
+// Mathis, 2026-12-19 (« 5. B »): an agent may reduce a project's watched scope to a keep list; it may never widen it.
+test("an agent reduce keeps only the listed watched files in one notice, and never widens the scope", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "context-room-watch-reduce-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, "docs"), { recursive: true });
+  for (const name of ["a.md", "b.md", "c.md", "extra.md", "docs/x.md", "AGENTS.md"]) fs.writeFileSync(path.join(root, name), "# " + name + "\n");
+  execFileSync("git", ["init"], { cwd: root, stdio: "ignore" });
+  room.initializeContextRoomProject(root, { title: "Reduce", allowedPaths: ["a.md", "b.md", "c.md", "extra.md", "docs/"], watchAllow: ["a.md", "b.md", "c.md", "docs/"] });
+  const watched = () => room.effectiveMemoryWebappSettings(root, { readOnly: true }).watchAllow.map((item) => item.replace(/\/$/, "")).sort();
+  const before = watched();
+  assert.equal(before.includes("extra.md"), false);
+
+  // extra.md is listed but not watched: reduce never adds it. docs/ stays because a kept file lives under it.
+  const result = room.reduceWatchedPathsByAgent(root, ["a.md", "docs/x.md", "extra.md"], { actor: "Claude Code" });
+  assert.equal(result.removed, true);
+  assert.equal(result.removedCount, 2);
+  const after = watched();
+  assert.deepEqual(after.filter((item) => !before.includes(item)), [], "reduce never widens the signed scope");
+  assert.deepEqual(after.filter((item) => ["a.md", "b.md", "c.md", "extra.md", "docs"].includes(item)), ["a.md", "docs"]);
+  assert.equal(tampered(root), false);
+  const notices = room.listWatchRemovals(root);
+  assert.equal(notices.length, 1, "one notice for the whole reduction");
+  assert.deepEqual(notices[0].held.sort(), ["b.md", "c.md"]);
+  assert.ok(queued(root).includes("b.md"), "waiting changes stay in To review until the owner answers");
+  assert.ok(queued(root).includes("AGENTS.md"), "agent instruction files stay reviewed");
+
+  // A second reduce with the same list removes nothing more and adds nothing.
+  assert.equal(room.reduceWatchedPathsByAgent(root, ["a.md", "docs/x.md", "extra.md"]).removed, false);
+  assert.deepEqual(watched(), after);
+  assert.throws(() => room.reduceWatchedPathsByAgent(root, []), { code: "invalid-path" });
+
+  // Restore (owner) puts every removed file back in one gesture.
+  room.restoreWatchRemoval(root, notices[0].id);
+  assert.deepEqual(watched(), before);
+  assert.equal(tampered(root), false);
+});
+
 test("human watch routes sign the change they make, so the owner's own edit is never reported as tampering (#10)", async (t) => {
   const root = makeProject(t);
   const { server, ownerMutationNonce } = room.createMemoryServer({ root });
