@@ -8,7 +8,7 @@ One topic, 15 pages at most. A whole project adds areas, hubs, Find and the Proj
 - To add a page, copy its type from `templates/`, remove `data-area` and add its row to `outline.md`.
 - A set with a mechanism page has a tour page: one real case, step by step.
 - No hub, no Find, no Project review, no `data-area`. Area and Code are `—`.
-- One Start path, 12 pages at most: one page per actor gesture or created object, its first h2 the question it answers; an object page is linked from the step where the object appears. Every fact page is on it; glossary and troubleshooting may sit off it, with Up = home. A page outside the request is removed or reduced to a link. The last page of the path holds "Check yourself"; its Next goes back home.
+- One Start path: one page per tour step that creates an object or passes a gate (a floor, not a ceiling; 2 actor steps per page at most, checked), its first h2 the question it answers; an object page is linked from the step where the object appears. Every fact page is on it; glossary and troubleshooting may sit off it, with Up = home. A page outside the request is removed or reduced to a link. The last page of the path holds "Check yourself"; its Next goes back home.
 - Home: In short, one picture of the topic, "Start here" cards. No Find-and-change door, no Areas, no Coverage.
 - A question marked Not covered shows on no page: list it in the report.
 - Above about 15 pages, or with a second area, move to the whole-project shape. IDs keep their code.

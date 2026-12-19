@@ -42,7 +42,7 @@ Each template carries the blocks of its type: In short (not on glossary, Find, r
 
 ## How links behave
 
-- A relative `href` (with `#anchor`) opens the page in the same Hub and scrolls; `/docs/x.html` starts at the project root. `href="#anchor"` opens the `<details>` or the tab that hides the target. `href="cr://document.id#anchor"` resolves a document by its ID and survives a file move. A missing anchor shows "Section not found".
+- A relative `href` (with `#anchor`) opens the page in the same Hub and scrolls; `/docs/x.html` starts at the project root. `href="#anchor"` opens the `<details>` or the tab that hides the target. A missing anchor shows "Section not found".
 - In running text, link only the first use of a glossary term. Other links go in cards. Links are ink-coloured and underlined.
 
 ## Tabs, details and controls

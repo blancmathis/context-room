@@ -119,7 +119,7 @@ test("rule 1: only an h2 without id is an error; an h3 without id is silent", ()
   assert.equal(r.status, 1);
   assert.match(r.stdout, /a\.view\.html: h2 "No id here" has no id/);
   assert.doesNotMatch(r.stdout, /h3 "Quiet"/);
-  assert.match(r.stdout, /warning a\.view\.html: id odd-id differs from the slug of its text \(another\)/);
+  assert.match(r.stdout, /ERROR   a\.view\.html: heading-id: id odd-id differs from the slug of its text \(another\)/);
 });
 
 test("rule 2: a missing link is an error inside the set folder, a warning outside it", () => {
@@ -366,7 +366,8 @@ const KINDS = { mechanism: "trigger steps screen returns edge-cases excludes mid
 const answersOf = (r) => r[9] || (KINDS[r[5]] ? KINDS[r[5]].split(" ").map((k) => k + " n/a: fixture").join("; ") : "—");
 // ## Coverage: one entry covered at an anchor when its page is in the set, else Not covered with a reason
 const MODES = ["Modes: none — the refund path reads no switch", "States: none — a refund is one step and saves no state", ""];
-const coverageOf = (rows) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", rows.some((r) => r[3] === "bil-refunds.view.html") ? "| entry | Family asks for a `refund` (docs/billing.md:12) | `bil-refunds.view.html#bil-r03` |" : "| entry | Family asks for a `refund` (docs/billing.md:12) | Not covered: the refund page is not written |", "", ...MODES];
+const BRANCH = "| branch | `canRefund`, `makeInvoice` | Not covered: the fixture functions have no branch |";
+const coverageOf = (rows) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", rows.some((r) => r[3] === "bil-refunds.view.html") ? "| entry | Family asks for a `refund` (docs/billing.md:12) | `bil-refunds.view.html#bil-r03` |" : "| entry | Family asks for a `refund` (docs/billing.md:12) | Not covered: the refund page is not written |", BRANCH, "", ...MODES];
 const outlineOf = (rows, extra = "", questions = QUESTIONS, coverage = coverageOf(rows)) => ["# Outline", "", "## Pages", "", "| Area | Code | Path order | Page | Type | Question | IDs | depends_on | Answers |", "|---|---|---|---|---|---|---|---|---|",
   ...rows.map((r) => "| " + [r[0], r[1], r[2], "`" + r[3] + "` " + r[4], r[5], r[6], r[7], r[8], answersOf(r)].join(" | ") + " |"), "", ...questions, ...coverage,
   "## ID registry", "", "| ID | Name | Status | Retired | Replaced by |", "|---|---|---|---|---|", "| BIL-R03 | Refund window | active | — | — |", "| BIL-R04 | Invoice day | active | — | — |", "| BIL-R01 | Refund on request | retired | 2026-11-01 | BIL-R03 |", "",
@@ -375,7 +376,7 @@ const h2 = (t, id) => '<h2 id="' + (id || slugify(t)) + '">' + t + "</h2>";
 function v3page(row, L) {
   const [, code, , file, short, type, question, , dep] = row;
   const fr = L.lang === "fr";
-  const sources = dep === "—" ? "" : h2(L.sources) + '<ul><li><a href="cr://' + dep + '">Owner</a> (<code>docs/owner.md</code>) ' + (fr ? "possède ceci." : "owns this.") + "</li></ul><p>" + (fr ? "Vérifié le 2026-12-16 à 74f21e4." : "Checked 2026-12-16 at 74f21e4.") + "</p>";
+  const sources = dep === "—" ? "" : h2(L.sources) + '<ul><li>Owner (<code>docs/owner.md</code>) ' + (fr ? "possède ceci." : "owns this.") + "</li></ul><p>" + (fr ? "Vérifié le 2026-12-16 à 74f21e4." : "Checked 2026-12-16 at 74f21e4.") + "</p>";
   const notion = (body, ask, lives) => '<section class="set-answer">' + h2(L.inShort) + "<p>" + (fr ? "Court." : "Short.") + "</p></section>" + body +
     "<section>" + h2(L.check) + '<details><summary>One?</summary><p>a</p></details><details data-check="impact"><summary>Two?</summary><p>b</p></details></section>' +
     '<section class="set-remember">' + h2(L.remember) + "<ul><li>x</li></ul></section>" +
@@ -404,10 +405,10 @@ function v3page(row, L) {
 }
 // a valid v3 set; change(file, html) edits a page, rows / outlineExtra edit outline.md
 // a valid selftest.md (references/question-test.md): 10 rows, a Score line
-const K10 = ["start", "gesture", "gesture", "mechanism", "mechanism", "mechanism", "input", "defect", "change", "exact"];
+const K10 = ["demand", "demand", "demand", "demand", "branch", "branch", "branch", "resume", "change", "defect"];
 const ROLES = "Roles: author qa-a · reader qa-r · grader qa-g · builder main";
 const SELFTEST = ["# Self-test", "", "| # | Question | Keys | Answer anchor | Verdict | Fixed | Kind | Coverage |", "|---|---|---|---|---|---|---|---|",
-  ...Array.from({ length: 10 }, (_, i) => "| " + (i + 1) + " | Q" + (i + 1) + "? | 3/3 | bil-refunds.view.html#bil-r03 | right | — | " + K10[i] + " | `refund` |"), "", ROLES, "", "Score: 10/10 (independent)", ""].join("\n");
+  ...Array.from({ length: 10 }, (_, i) => "| " + (i + 1) + " | Q" + (i + 1) + "? | 3/3 | bil-refunds.view.html#bil-r03 | right | — | " + K10[i] + " | C1 |"), "", ROLES, "", "Score: 10/10 (independent)", ""].join("\n");
 const AUDIT = "# Fact audit\n\nRun: `refund`, `billy refund --now` → one refund request, blocking until the bank answers\n";
 function mkV3({ lang = "en", rows, change = (f, s) => s, outlineExtra = "", nav = true, questions, selftest = SELFTEST, coverage, audit = AUDIT } = {}) {
   const L = lang === "fr" ? FR : EN, R = rows || ROWS[lang];
@@ -1338,7 +1339,7 @@ test("v3.6 D1 / v3.11 D3: selftest-score: not independent is a warning; a last r
   const notInd = run(mkV3({ selftest: SELFTEST.replace("(independent)", "(not independent: no agent free)") }));
   assert.equal(notInd.status, 0, notInd.stdout);
   assert.match(notInd.stdout, /warning set: selftest-score: the question test was not independent \(not independent: no agent free\)/);
-  assert.match(run(mkV3({ selftest: partials(3) })).stdout, /ERROR   set: selftest-score: the predicted score is 8\.5\/10, the mean of the first passes of 10 new questions over 1 round\(s\) \(9 at least\): fix the pages that missed, then a fresh author writes new questions from Coverage and a fresh reader answers them in a new ## Round 2/);
+  assert.match(run(mkV3({ selftest: partials(3) })).stdout, /ERROR   set: selftest-score: the predicted score is 8\.5\/10, the median of the round scores of 1 round\(s\) \(9 at least\): fix the pages that missed, then a fresh author writes new questions on the same profile and a fresh reader answers them in a new ## Round 2/);
   assert.doesNotMatch(run(mkV3({ selftest: partials(2) })).stdout, /selftest/);
 });
 
@@ -1585,7 +1586,7 @@ test("v3.9 C2 / v3.10 D3: a mechanism answers screen and edge-cases (refused rea
 
 test("v3.10 D3 / v3.11 D4: a decision screen has skip, read and aids in reading order (old keys still read); a Coverage decision is covered on a page with a decision screen", () => {
   const screen = (keys) => '<ul class="set-screen" id="scr">' + keys.map((k) => '<li data-key="' + k + '"><b>' + k + ":</b> none.</li>").join("") + "</ul>";
-  const cov = (row) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", row, "", ...MODES];
+  const cov = (row) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", row, BRANCH, "", ...MODES];
   const miss = run(mkV3({ change: onSteps(screen(["read"])) })).stdout;
   assert.match(miss, /ERROR   bil-invoices\.view\.html: screen-parts: the decision screen #scr has no skip, aids part/);
   const full = run(mkV3({ change: onSteps(screen(["skip", "read", "aids"])) })).stdout;
@@ -1599,7 +1600,7 @@ test("v3.10 D3 / v3.11 D4: a decision screen has skip, read and aids in reading 
 });
 
 test("v3.10 D9: a Coverage entry gives its exact visible name in backticks, found in the text at its anchor", () => {
-  const cov = (row) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", row, "", ...MODES];
+  const cov = (row) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", row, BRANCH, "", ...MODES];
   assert.match(run(mkV3({ coverage: cov("| entry | Family asks for a refund | `bil-refunds.view.html#bil-r03` |") })).stdout, /warning set: outline\.md line \d+: coverage: coverage-name: "Family asks for a refund" gives no exact name/);
   const wrong = run(mkV3({ coverage: cov("| entry | Family runs `billy refund --now` | `bil-refunds.view.html#bil-r03` |") }));
   assert.match(wrong.stdout, /ERROR   set: outline\.md line \d+: coverage: coverage-name: `billy refund --now` of .* is not in the text at bil-refunds\.view\.html#bil-r03/);
@@ -1655,10 +1656,10 @@ test("v3.10 D5(iv): Change this may cite a test to create as new test: <path>; a
 
 test("v3.9 C3: outline.md needs ## Coverage; each row is covered at an anchor that exists, or Not covered with a reason; Not covered rows reach the review and Find", () => {
   assert.match(run(mkV3({ coverage: [] })).stdout, /ERROR   set: coverage: outline\.md has no ## Coverage table/);
-  const cov = (rows) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", ...rows, "", ...MODES];
+  const cov = (rows) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", ...rows, ...(rows.length ? [BRANCH] : []), "", ...MODES];
   assert.match(run(mkV3({ coverage: cov([]) })).stdout, /ERROR   set: coverage: the ## Coverage table of outline\.md has no row/);
   const bad = run(mkV3({ coverage: cov(["| route | A | `bil-refunds.view.html#bil-r03` |", "| entry | B | `bil-refunds.view.html#nope` |", "| problem | C | Not covered |", "| entry | D | somewhere |", "| entry | E | `gone.view.html#x` |"]) })).stdout;
-  assert.match(bad, /coverage: kind route of "A" \(use entry, decision, mode, problem, input, state or object\)/);
+  assert.match(bad, /coverage: kind route of "A" \(use entry, decision, mode, problem, input, state, object, branch or refusal\)/);
   assert.match(bad, /coverage: "B": bil-refunds\.view\.html#nope: anchor not found/);
   assert.match(bad, /coverage: "C" is Not covered with no reason/);
   assert.match(bad, /coverage: "D": somewhere is not page\.view\.html#anchor or Not covered: reason/);
@@ -1670,14 +1671,15 @@ test("v3.9 C3: outline.md needs ## Coverage; each row is covered at an anchor th
   assert.match(read(dir, "find.view.html"), /<h2 id="not-covered">Not covered<\/h2>[\s\S]*<li data-cr-item="project question">Pay in two parts/);
 });
 
-test("v3.9 C5: double-escape, cr-link-path and code-count", () => {
+test("v3.9 C5 / v3.15: double-escape, cr-link and code-count", () => {
   const dbl = run(mkV3({ change: onSteps("<p>Tom &amp;amp; Jerry, &amp;#39;x&amp;#39; and <code>a &amp;lt; b</code>.</p>") })).stdout;
   assert.match(dbl, /ERROR   bil-invoices\.view\.html: double-escape: the text shows &amp;amp;, &amp;#39;/);
   assert.doesNotMatch(dbl, /double-escape: .*&amp;lt;/);
   assert.match(run(mkV3({ change: onSteps("<p><code>x &amp;#39; y</code></p>") })).stdout, /double-escape: the text shows &amp;#39;/);
   assert.doesNotMatch(run(mkV3({ change: onSteps("<p>Tom &amp; Jerry, <code>a &lt; b</code>.</p>") })).stdout, /double-escape/);
-  assert.doesNotMatch(run(mkV3({})).stdout, /cr-link-path/);
-  assert.match(run(mkV3({ change: onPage(REF, (s) => s.replace(" (<code>docs/owner.md</code>)", "")) })).stdout, /warning bil-refunds\.view\.html: cr-link-path: 1 cr:\/\/ link\(s\) with no readable path beside them \("Owner"\)/);
+  assert.doesNotMatch(run(mkV3({})).stdout, /cr-link/);
+  // v3.15: a cr:// link is never written: a page of the set by its relative href, an owner outside as plain text with its path
+  assert.match(run(mkV3({ change: onPage(REF, (s) => s.replace("Owner (<code>docs/owner.md</code>)", '<a href="cr://owner.billing">Owner</a> (<code>docs/owner.md</code>)')) })).stdout, /warning bil-refunds\.view\.html: cr-link: 1 cr:\/\/ link\(s\)/);
   const hand = run(mkV3({ change: onPage("index.view.html", (s) => s.replace("<p>Billy.</p>", '<p>Billy.</p><details class="set-code"><summary>Where the code is (5)</summary><ul><li><code>billy:src/a.ts</code></li></ul></details>')) })).stdout;
   assert.match(hand, /warning index\.view\.html: code-count: Where the code is is written by hand/);
   assert.match(hand, /ERROR   index\.view\.html: code-count: Where the code is says \(5\) but the block holds 1 addresses/);
@@ -1707,21 +1709,21 @@ test("v3.9/v3.10: set.css v3.10 in both copies, path names wrap above 760 px, Pl
   assert.match(css, /\.set-note\[data-kind=planned\]\{[^}]*dashed/);
   assert.match(css, /\.set-status>li\[data-kind=planned\]/);
   const ref = (f) => readFileSync(join(skill, "references", f), "utf8");
-  assert.match(ref("question-test.md"), /gesture \(3 at least\)[\s\S]*mechanism \(6 at least with gesture\)[\s\S]*input or resume \(2 at most together\)[\s\S]*defect \(1 at least\)[\s\S]*change \(1 at least\)[\s\S]*exact \(1 at most\)[\s\S]*3 or 4 points/, "v3.13 (was v3.10 D1)");
+  assert.match(ref("question-test.md"), /demand \(4\)[\s\S]*branch \(3\)[\s\S]*resume \(1\)[\s\S]*change \(2\)[\s\S]*a key: 3 points/, "v3.15 (was v3.10 D1)");
   assert.match(ref("question-test.md"), /Then list where you got lost: page, line/);
   assert.match(ref("writing.md"), /each doc of the project that describes the behaviour today, as path#anchor[\s\S]*the state that survives a run/);
   assert.match(ref("writing.md"), /Code names stay verbatim in `<code>`/);
   const sk = readFileSync(join(skill, "SKILL.md"), "utf8");
-  assert.match(sk, /\(v3\.1[234]\)/);
-  assert.match(ref("question-test.md"), /mean of the first passes of every new question[\s\S]*Kind recheck[\s\S]*never a new section/, "v3.14");
+  assert.match(sk, /\(v3\.1[2345]\)/);
+  assert.match(ref("question-test.md"), /median of the round scores[\s\S]*Kind recheck[\s\S]*never a new section/, "v3.15");
   assert.match(ref("writing.md"), /It ends with a Fix line: the function to change/, "v3.14");
-  assert.match(ref("small-set.md"), /One Start path, 12 pages at most: one page per actor gesture or created object/, "v3.14");
+  assert.match(ref("small-set.md"), /One Start path: one page per tour step that creates an object or passes a gate/, "v3.15");
   assert.match(sk, /the code that handles empty or odd input/);
   assert.match(sk, /Coverage table/);
 });
 
 // ---- v3.11 (decision-v3.11.md D1–D8)
-const covRows = (...rows) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", ...rows, "", "States: none — a refund is one step and saves no state", ""];
+const covRows = (...rows) => ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", ...rows, BRANCH, "", "States: none — a refund is one step and saves no state", ""];
 const ENTRY = "| entry | Family asks for a `refund` (docs/billing.md:12) | `bil-refunds.view.html#bil-r03` |";
 
 test("v3.11 D1: coverage-mode: a Coverage table names its modes, or says Modes: none with a reason", () => {
@@ -1758,16 +1760,17 @@ test("v3.11 D1: tour-start: the first Coverage entry is in the first step of the
   assert.doesNotMatch(run(mkV3()).stdout, /tour-start/, "a tour without set-steps is not read");
 });
 
-const ROUND = (n, prefix, partial = 0, score, anchor = "bil-refunds.view.html#bil-r03", words = 380) => ["## Round " + n, "", "| # | Question | Keys | Answer anchor | Verdict | Fixed | Kind | Coverage |", "|---|---|---|---|---|---|---|---|",
-  ...Array.from({ length: 10 }, (_, i) => "| " + (i + 1) + " | " + prefix + (i + 1) + "? | " + (i < partial ? "2/3" : "3/3") + " | " + anchor + " | " + (i < partial ? "partial" : "right") + " | — | " + K10[i] + " | `refund` |"), "", ROLES, "", ...(words ? ["Words: " + words, ""] : []), "Score: " + (score ?? 10 - partial / 2) + "/10 (independent)", ""].join("\n");
+const ROUND = (n, prefix, partial = 0, score, anchor = "bil-refunds.view.html#bil-r03", words = 0) => ["## Round " + n, "", "| # | Question | Keys | Answer anchor | Verdict | Fixed | Kind | Coverage |", "|---|---|---|---|---|---|---|---|",
+  ...Array.from({ length: 10 }, (_, i) => "| " + (i + 1) + " | " + prefix + (i + 1) + "? | " + (i < partial ? "2/3" : "3/3") + " | " + anchor + " | " + (i < partial ? "partial" : "right") + " | — | " + K10[i] + " | C1 |"), "", ROLES, "", ...(words ? ["Words: " + words, ""] : []), "Score: " + (score ?? 10 - partial / 2) + "/10 (independent)", ""].join("\n");
 
 test("v3.11 D3 / v3.13: selftest rounds: each round is checked, new questions and subjects, 4 rounds at most, the predicted score needs 9", () => {
   const out = (s) => run(mkV3({ selftest: "# Self-test\n\n" + s }));
   const ok = out(ROUND(1, "A", 2) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short"));
   assert.doesNotMatch(ok.stdout, /selftest/, ok.stdout);
-  // v3.14: the predicted score is the mean of the first passes of every new question; a new round tests new subjects; one family alone is not ready
-  assert.doesNotMatch(out(ROUND(1, "A", 4) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short")).stdout, /selftest-score/, "8 then 10: the mean is 9");
-  assert.match(out(ROUND(1, "A", 4) + ROUND(2, "B", 4, undefined, "bil-refunds.view.html#in-short")).stdout, /ERROR   set: selftest-score: the predicted score is 8\/10, the mean of the first passes of 20 new questions over 2 round\(s\)/);
+  // v3.15: the predicted score is the median of the round scores (PREDICTION in check-set.mjs); a new round tests new subjects; one family alone is not ready
+  assert.doesNotMatch(out(ROUND(1, "A", 4) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short")).stdout, /selftest-score/, "8 then 10: the median is 9");
+  assert.doesNotMatch(out(ROUND(1, "A") + ROUND(2, "B", 8, undefined, "bil-refunds.view.html#in-short") + ROUND(3, "C", 1, undefined, "bil-tour.view.html")).stdout, /selftest-score/, "10, 6, 9.5: the median is 9.5, the mean would be 8.5");
+  assert.match(out(ROUND(1, "A", 4) + ROUND(2, "B", 4, undefined, "bil-refunds.view.html#in-short")).stdout, /ERROR   set: selftest-score: the predicted score is 8\/10, the median of the round scores of 2 round\(s\)/);
   assert.match(out(ROUND(1, "A", 2) + ROUND(2, "B")).stdout, /warning set: selftest-topic: round 2: bil-refunds\.view\.html#bil-r03 was already tested in an earlier round/);
   const fam = (s, k) => s.replaceAll(ROLES, ROLES.replace("grader qa-g", "grader qa-g (same family)")), two = ROUND(1, "A", 2) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short");
   assert.match(out(fam(two)).stdout, /ERROR   set: selftest-family: the last rounds were graded by the builder's model family only/);
@@ -1775,20 +1778,19 @@ test("v3.11 D3 / v3.13: selftest rounds: each round is checked, new questions an
   assert.match(out(ROUND(1, "A", 2) + ROUND(2, "A")).stdout, /ERROR   set: selftest-repeat: round 2: question 1 was already asked in round 1: a fresh author writes new questions from Coverage/);
   assert.match(out(ROUND(1, "A") + ROUND(2, "B", 0, 9)).stdout, /ERROR   set: selftest: round 2: Score 9\/10 is not the sum of the verdicts \(10\/10\): score the first full reader pass/);
   const low = out(ROUND(1, "A", 4) + ROUND(2, "B", 3));
-  assert.match(low.stdout, /ERROR   set: selftest-score: the predicted score is 8\.25\/10, the mean of the first passes of 20 new questions over 2 round\(s\) \(9 at least\): fix the pages that missed, then a fresh author writes new questions from Coverage and a fresh reader answers them in a new ## Round 3/);
+  assert.match(low.stdout, /ERROR   set: selftest-score: the predicted score is 8\.25\/10, the median of the round scores of 2 round\(s\) \(9 at least\): fix the pages that missed, then a fresh author writes new questions on the same profile and a fresh reader answers them in a new ## Round 3/);
   assert.notEqual(low.status, 0);
   const four = ROUND(1, "A", 4) + ROUND(2, "B", 4) + ROUND(3, "C", 4) + ROUND(4, "D", 4);
   assert.match(out(four).stdout, /ERROR   set: selftest-score: the predicted score is 8\/10, .*after round 4, deliver with a line "Status: not ready/);
   const ready = out(four + "Status: not ready — the reader misses the mail mode\n");
-  assert.match(ready.stdout, /warning set: selftest-score: the predicted score is 8\/10, the mean of the first passes of 40 new questions over 4 round\(s\) \(9 at least\): delivered as not ready/);
+  assert.match(ready.stdout, /warning set: selftest-score: the predicted score is 8\/10, the median of the round scores of 4 round\(s\) \(9 at least\): delivered as not ready/);
   assert.doesNotMatch(ready.stdout, /ERROR   set: selftest/);
   assert.match(out(four + ROUND(5, "E")).stdout, /ERROR   set: selftest: selftest\.md has 5 rounds \(4 at most\)/);
 });
 
-test("v3.11 D3 / v3.13: selftest-keys: each key has 3 or 4 points", () => {
-  assert.match(run(mkV3({ selftest: SELFTEST.replaceAll("| 3/3 |", "| 2/2 |") })).stdout, /warning set: selftest-keys: 10 question\(s\) have fewer than 3 or more than 4 key points/);
-  assert.match(run(mkV3({ selftest: SELFTEST.replaceAll("| 3/3 |", "| 5/5 |") })).stdout, /selftest-keys: 10 question/);
-  assert.doesNotMatch(run(mkV3({ selftest: SELFTEST.replaceAll("| 3/3 |", "| 4/4 |") })).stdout, /selftest-keys/);
+test("v3.15: selftest-keys: each key has 3 points", () => {
+  assert.match(run(mkV3({ selftest: SELFTEST.replaceAll("| 3/3 |", "| 2/2 |") })).stdout, /warning set: selftest-keys: 10 question\(s\) have no key of 3 points: 3 points, one on what is excluded, refused or kept/);
+  assert.match(run(mkV3({ selftest: SELFTEST.replaceAll("| 3/3 |", "| 4/4 |") })).stdout, /selftest-keys: 10 question/);
   assert.doesNotMatch(run(mkV3()).stdout, /selftest-keys/);
 });
 
@@ -1843,18 +1845,19 @@ test("v3.11: --rules lists every new code", () => {
 });
 
 // ---- v3.12 (decision-v3.12.md rules 1–8)
-test("v3.12 / v3.13: selftest-kinds: a Kind column, quotas in proportion, n/a moves a quota to gesture or mechanism", () => {
-  const out = (s) => run(mkV3({ selftest: s })).stdout;
-  assert.doesNotMatch(out(SELFTEST), /selftest-kinds/);
-  const noCol = SELFTEST.replace("| Fixed | Kind |", "| Fixed |").replace("|---|---|---|---|---|---|---|---|", "|---|---|---|---|---|---|---|").replace(/ \| (start|gesture|mechanism|input|resume|defect|change|exact) \| (?=`refund` \|$)/gm, " | ");
-  assert.match(out(noCol), /ERROR   set: selftest-kinds: no Kind column/);
-  const allMech = SELFTEST.replace(/\| (input|defect|change|exact) \| (?=`refund` \|$)/gm, "| mechanism | ");
-  assert.match(out(allMech), /ERROR   set: selftest-kinds: 0 defect \(1 at least\), 0 change \(1 at least\)/);
-  const noDefect = SELFTEST.replace("| defect |", "| mechanism |");
-  assert.match(out(noDefect), /selftest-kinds: 0 defect/);
-  assert.doesNotMatch(out(noDefect.replace(ROLES, "n/a: defect — a refund is one step with no guard\n\n" + ROLES)), /selftest-kinds/);
-  assert.match(out(SELFTEST.replace(/\| mechanism \| (?=`refund` \|$)/gm, "| input | ")), /selftest-kinds: 3 gesture or mechanism \(6 at least\), 4 input or resume \(2 at most\)/);
-  assert.match(out(SELFTEST.replace("| 2 | Q2? | 3/3 | bil-refunds.view.html#bil-r03 | right | — | gesture |", "| 2 | Q2? | 3/3 | bil-refunds.view.html#bil-r03 | right | — | exact |")), /selftest-kinds: 5 gesture or mechanism \(6 at least\), 2 gesture \(3 at least\), 2 exact \(1 at most\)/);
+test("v3.15: selftest-profile: a Kind column, 4 demand, 3 branch, 1 resume, 2 change (defect counts as change); n/a: resume moves its quota to branch; 2 questions at most on input, state or problem rows", () => {
+  const out = (s, o = {}) => run(mkV3({ selftest: s, ...o })).stdout;
+  assert.doesNotMatch(out(SELFTEST), /selftest-profile/);
+  const noCol = SELFTEST.replace("| Fixed | Kind |", "| Fixed |").replace("|---|---|---|---|---|---|---|---|", "|---|---|---|---|---|---|---|").replace(/ \| (demand|branch|resume|change|defect) \| (?=C1 \|$)/gm, " | ");
+  assert.match(out(noCol), /ERROR   set: selftest-profile: no Kind column/);
+  assert.match(out(SELFTEST.replace(/\| (branch|resume|change|defect) \| (?=C1 \|$)/gm, "| demand | ")), /ERROR   set: selftest-profile: 10 demand \(want 4\), 0 branch \(want 3\), 0 resume \(want 1\), 0 change \(want 2\)/);
+  assert.match(out(SELFTEST.replace("| demand | C1 |", "| gesture | C1 |")), /selftest-profile: question\(s\) 1 have no kind of the profile; 3 demand \(want 4\)/);
+  const noResume = SELFTEST.replace("| resume |", "| branch |");
+  assert.match(out(noResume), /selftest-profile: 4 branch \(want 3\), 0 resume \(want 1\)/);
+  assert.doesNotMatch(out(noResume.replace(ROLES, "n/a: resume — a refund is one step and saves no state\n\n" + ROLES)), /selftest-profile/);
+  const iso = (n) => out(SELFTEST.replace(/\| C1 \|$/gm, (m, i) => m).split("\n").map((l) => { const k = l.match(/^\| (\d+) \|/); return k && +k[1] <= n ? l.replace(/\| C1 \|$/, "| C2 |") : l; }).join("\n"), { coverage: [...covRows(ENTRY, "| problem | Pay in two parts, so the family asks the bank | Not covered: payment plans are set in the bank app |"), MODES[0], ""] });
+  assert.match(iso(3), /ERROR   set: selftest-profile: 3 questions test rows of Kind input, state or problem \(2 at most\)/);
+  assert.doesNotMatch(iso(2), /selftest-profile/);
 });
 
 test("v3.12: selftest-roles: an independent round names four roles; the grader is neither the builder nor the author", () => {
@@ -1866,7 +1869,7 @@ test("v3.12: selftest-roles: an independent round names four roles; the grader i
 });
 
 test("v3.12: coverage-state: state rows at the resume table, or States: none with a reason; input rows sit in a table", () => {
-  const cov = (...rows) => run(mkV3({ coverage: ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", ENTRY, ...rows, "", ...MODES.slice(0, 1), ""] })).stdout;
+  const cov = (...rows) => run(mkV3({ coverage: ["## Coverage", "", "| Kind | Item | Covered in |", "|---|---|---|", ENTRY, ...rows, BRANCH, "", ...MODES.slice(0, 1), ""] })).stdout;
   assert.match(cov(), /ERROR   set: coverage-state: ## Coverage has no row of Kind state/);
   assert.match(run(mkV3({ coverage: [...covRows(ENTRY).slice(0, -3), "", "States: none", ""] })).stdout, /coverage-state: "States: none" gives no reason/);
   const st = cov("| state | Stop after the check | `bil-refunds.view.html#bil-r03` |");
@@ -1892,15 +1895,19 @@ test("v3.12: code-wbr, exclusion-dest, case-rule; --write-nav leaves a short cod
 
 test("v3.12: render-set counts a code that breaks although it fits on one line", async () => {
   const { cutsOf } = await import("file://" + join(skill, "scripts", "render-set.mjs"));
-  assert.deepEqual(cutsOf({ text: "src/a/b.ts", breaks: [4], whole: true, code: true }), ["src/a/b.ts (fits on one line)"]);
-  assert.deepEqual(cutsOf({ text: "src/a/b.ts", breaks: [4], whole: false, code: true }), []);
+  assert.deepEqual(cutsOf({ text: "slipway:src/gate/release-x.ts", breaks: [8], whole: true, code: true }), ["slipway:src/gate/release-x.ts (fits on one line)"]);
+  assert.deepEqual(cutsOf({ text: "slipway:src/gate/release.ts", breaks: [8], whole: false, code: true }), [], "v3.15: a code longer than 24 characters, wider than its column, may break");
+  assert.deepEqual(cutsOf({ text: "src/a/b.ts", breaks: [4], whole: false, code: true }), ["src/|a/b.ts (short word)"], "v3.15: a short code word never breaks");
+  assert.equal(cutsOf({ text: "see well-known", breaks: [9], whole: false }).length, 0, "a hyphen in prose may break");
+  assert.equal(cutsOf({ text: "REL-R01", breaks: [4], whole: false, link: true }).length, 1, "a short word in a link never breaks");
   assert.equal(cutsOf({ text: "see CHG-R05 now", breaks: [8], whole: false }).length, 1);
 });
 
-test("v3.12 / v3.13 / v3.14: --rules lists every new code; SKILL.md says v3.14", () => {
+test("v3.12 to v3.15: --rules lists every new code; SKILL.md says v3.15", () => {
   const r = run("--rules").stdout;
-  for (const c of ["selftest-kinds", "selftest-roles", "coverage-state", "code-wbr", "exclusion-dest", "case-rule", "selftest-topic", "selftest-family", "nobr-name", "heading-repeat", "touches-doc", "edge-many", "coverage-inventory", "entry-run", "off-path", "cell-fragments", "selftest-coverage", "selftest-growth", "slot-repeat", "defect-fix", "coverage-start", "mode-final", "label-value"]) assert.match(r, new RegExp("\\b" + c + "\\b"), c);
-  assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /\(v3\.14\)/);
+  for (const c of ["selftest-profile", "coverage-branch", "coverage-object", "refusal-cited", "tour-steps", "heading-id", "cr-link", "selftest-keys", "selftest-roles", "coverage-state", "code-wbr", "exclusion-dest", "case-rule", "selftest-topic", "selftest-family", "nobr-name", "heading-repeat", "touches-doc", "edge-many", "coverage-inventory", "entry-run", "off-path", "cell-fragments", "selftest-coverage", "slot-repeat", "defect-fix", "coverage-start", "mode-final", "label-value"]) assert.match(r, new RegExp("\\b" + c + "\\b"), c);
+  assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /\(v3\.15\)/);
+  assert.doesNotMatch(run("--rules").stdout, /selftest-kinds|selftest-growth|cr-link-path/, "v3.15 removes them");
 });
 
 test("v3.13: touches-doc, nobr-name, cell-fragments, heading-repeat", () => {
@@ -1948,7 +1955,7 @@ test("v3.13: coverage-inventory, entry-run, off-path; the path bar for phones", 
 
 // ---- v3.14 (decision-v3.14.md)
 const addRow = (s, row) => s.replace(/(\| 10 \| [^\n]*\n)/, (m) => m + row + "\n");
-test("v3.14: selftest: a recheck repeats a missed question and never counts; a Coverage column; Words per round; start quota", () => {
+test("v3.14 / v3.15: selftest: a recheck repeats a missed question and never counts; a Coverage column cites a row by number; no word count", () => {
   const out = (s) => run(mkV3({ selftest: "# Self-test\n\n" + s })).stdout;
   const r2 = (row) => ROUND(1, "A", 2) + addRow(ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short"), row);
   const rc = (q) => "| 11 | " + q + " | 3/3 | bil-refunds.view.html#in-short | right | — | recheck | `refund` |";
@@ -1958,13 +1965,12 @@ test("v3.14: selftest: a recheck repeats a missed question and never counts; a C
   // selftest-coverage
   const so = (s) => run(mkV3({ selftest: s })).stdout;
   assert.match(so(SELFTEST.replace("| Kind | Coverage |", "| Kind | Notes |")), /ERROR   set: selftest-coverage: no Coverage column/);
-  assert.match(so(SELFTEST.replace(/(\| 2 \| Q2\? [^\n]*)`refund` \|/, (m, a) => a + "`taxes` |")), /ERROR   set: selftest-coverage: question\(s\) 2 cite no ## Coverage row/);
-  // start quota
-  assert.match(so(SELFTEST.replace("| right | — | start |", "| right | — | gesture |")), /selftest-kinds: .*0 start \(1 at least\)/);
-  // selftest-growth
-  assert.match(out(ROUND(1, "A", 2) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short", 400)), /warning set: selftest-growth: round 2 read 400 words, 5 % more than round 1 \(3 % at most\)/);
-  assert.match(out(ROUND(1, "A", 2) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short", 0)), /warning set: selftest-growth: a round has no line "Words: N"/);
-  assert.match(out(ROUND(1, "A", 2, undefined, undefined, 200) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short", 200)), /warning set: selftest-growth: the set has \d+ words, \d+ % more than at round 2/);
+  assert.match(so(SELFTEST.replace(/(\| 2 \| Q2\? [^\n]*)C1 \|/, (m, a) => a + "`taxes` |")), /ERROR   set: selftest-coverage: question\(s\) 2 cite no ## Coverage row/);
+  // v3.15: by number; a number with no row is an error; "outside Coverage" is a gap (warning)
+  assert.match(so(SELFTEST.replace(/(\| 2 \| Q2\? [^\n]*)C1 \|/, (m, a) => a + "C9 |")), /ERROR   set: selftest-coverage: question\(s\) 2 cite no ## Coverage row: give its number \(C12\)/);
+  assert.match(so(SELFTEST.replace(/(\| 2 \| Q2\? [^\n]*)C1 \|/, (m, a) => a + "outside Coverage |")), /warning set: selftest-coverage: question\(s\) 2 test a fact outside Coverage: a gap/);
+  // v3.15: no constant word count: a Words line is no longer read
+  assert.doesNotMatch(out(ROUND(1, "A", 2) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short", 400)), /selftest-growth/);
 });
 
 test("v3.14: coverage-start, mode-final, the Warnings by code line", () => {
@@ -2004,4 +2010,31 @@ test("v3.14: the home lists each Change this; --render makes a split number an e
   const ok = { overflowX: false, wide: [], clipped: [], pathRows: 1 };
   writeFileSync(join(imgs, "render.json"), JSON.stringify(Object.fromEntries(names.map((n) => [n, { "1280": ok, "480": ok }]))));
   assert.match(run(sp, "--render", imgs).stdout, /ERROR   bil-refunds\.view\.html: render-word: the number 12 000 can split between its digit groups/);
+});
+
+// v3.15: the coverage rules are checked, never text alone
+const tpl15 = (fn, audit) => {
+  const p = mkdtempSync(join(tmpdir(), "html-docs-v315-")), d = join(p, "set");
+  cpSync(templates, d, { recursive: true });
+  if (audit) writeFileSync(join(p, "fact-audit.md"), "Run: `docs/release-flow.md` → read\nRun: `slipway push` → c-118\n- Run: `Roll back` → previous build live\n" + audit);
+  fn((f, a, b) => { const s = readFileSync(join(d, f), "utf8"); assert.ok(s.includes(a), f + ": " + a); writeFileSync(join(d, f), s.replace(a, b)); });
+  return run(d, "--allow-placeholders").stdout;
+};
+test("v3.15: coverage-branch, coverage-object, refusal-cited, tour-steps and Run: after a dash", () => {
+  assert.match(tpl15(() => {}, "Refusal: `swapLive` \"stops\" src/gate.ts:4\n"), /0 errors, 0 warnings/, "the template, a dash before Run: and a quoted refusal are clean");
+  assert.match(tpl15((s) => s("outline.md", "| branch | `swapLive`: If", "| branch | `otherFn`: If")), /warning set: coverage-branch: 1 function\(s\) cited in a step or a Change this have no branch row in ## Coverage \(`swapLive`\)/);
+  assert.match(tpl15((s) => s("mechanism.view.html", "If the build has no approval record, <code>swapLive</code> stops.", "With no approval record, <code>swapLive</code> stops.")), /warning set: outline\.md line \d+: coverage: coverage-branch: "`swapLive`: If the build[^"]*" is not, at mechanism\.view\.html#approve-writes-the-approval-then-swaps, a sentence "If X, Y\." with the exact name/);
+  assert.match(tpl15((s) => s("mechanism.view.html", "What do you check before you approve?</h2>", "What you check before you approve</h2>")), /ERROR   set: outline\.md line \d+: coverage: coverage-object: "The preview[^"]*" sits under the h2 "What you check before you approve": an object row needs an h2 that asks the reader's question/);
+  assert.match(tpl15((s) => s("outline.md", "| branch | `ReleaseRecord` |", "| refusal | `E_NOPE` \"Not approved\" | `mechanism.view.html#excludes` |\n| branch | `ReleaseRecord` |")), /warning set: outline\.md line \d+: refusal-cited: `E_NOPE` is not on mechanism\.view\.html/);
+  assert.match(tpl15(() => {}, "Refusal: `swapLive` \"the swap stops for good\" src/gate.ts:4\n"), /warning set: fact-audit\.md: refusal-cited: the message of `swapLive` is not quoted word for word in the set \("the swap stops for good"\)/);
+  assert.match(tpl15(() => {}, "Refusal: `E_GONE` \"Build gone\" src/gate.ts:9\n"), /warning set: fact-audit\.md: refusal-cited: `E_GONE` is not in the set/);
+  const link = ' See <a href="concept.view.html">Two versions</a>.</p>';
+  assert.match(tpl15((s) => { s("tour.view.html", "on its own branch.</p>", "on its own branch." + link); s("tour.view.html", "names the change c-118.</p>", "names the change c-118." + link); }), /warning set: tour-steps: concept\.view\.html carries 3 actor steps of the tour tour\.view\.html \(2 at most\)/);
+  assert.match(tpl15((s) => s("tour.view.html", "on its own branch.</p>", "on its own branch." + link)), /0 errors, 0 warnings/, "2 actor steps on one page are fine");
+});
+
+test("v3.15: --write-nav counts the pages off the path once", () => {
+  const r = run(join(templates, "small"), "--allow-placeholders");
+  assert.match(r.stdout, /0 errors, 0 warnings/);
+  assert.match(readFileSync(join(templates, "small", "index.view.html"), "utf8"), /<p class="set-muted">Off the path \(1\): <a href="glossary\.view\.html">Glossary<\/a><\/p>/);
 });

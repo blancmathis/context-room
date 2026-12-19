@@ -28,8 +28,15 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 // a <code> is cut only when it breaks although its whole text fits on one line of its block (whole);
 // a code wider than its column may break anywhere (set.css), so it is no cut
 export function cutsOf(c) {
-  if (c.code) return c.whole && c.breaks.length ? [c.text.slice(0, 40) + " (fits on one line)"] : [];
-  return codeCuts(c.text, c.breaks);
+  const short = shortCuts(c.text, c.breaks, c.code || c.link);
+  if (c.code) return short.length ? short : c.whole && c.breaks.length ? [c.text.slice(0, 40) + " (fits on one line)"] : [];
+  const cc = codeCuts(c.text, c.breaks);
+  return cc.length ? cc : short;
+}
+// a short code word (24 characters at most, with - . _ or /; in a code or a link, any of them; elsewhere . _ or /) never breaks
+export function shortCuts(text, breaks, any) {
+  return breaks.filter((i) => { const a = text.slice(0, i).search(/\S+$/), w = a < 0 ? "" : text.slice(a, i) + text.slice(i).match(/^\S*/)[0];
+    return w.length <= 24 && (any ? /[-._/]/ : /[._/]/).test(w) && /[\p{L}\p{N}]/u.test(w); }).map((i) => text.slice(Math.max(0, i - 12), i) + "|" + text.slice(i, i + 12) + " (short word)");
 }
 export function codeCuts(text, breaks) {
   return breaks.filter((i) => i > 0 && i < text.length && (/[\p{L}\p{N}]/u.test(text[i - 1]) && /[\p{L}\p{N}_]/u.test(text[i]) || /[A-Z]{3}-$/.test(text.slice(0, i)) && /^[RSDF]\d\d/.test(text.slice(i)) || /(?:^|\s)-{1,2}[\p{L}\p{N}-]*$/u.test(text.slice(0, i)) && /[\p{L}\p{N}]/u.test(text[i]))).map((i) => text.slice(Math.max(0, i - 12), i) + "|" + text.slice(i, i + 12));
@@ -207,7 +214,7 @@ try {
               const bs = blk && getComputedStyle(blk), room = blk ? blk.clientWidth - parseFloat(bs.paddingLeft) - parseFloat(bs.paddingRight) : 0;
               whole = room > 0 && k.getBoundingClientRect().width <= room; k.remove();
             }
-            return { text, breaks, whole, code: c.tagName === "CODE" };
+            return { text, breaks, whole, code: c.tagName === "CODE", link: c.tagName === "A" };
           });
           const cur = document.querySelector(".set-path [aria-current] span"), pathLabel = !cur || (cur.getClientRects().length > 0 && cur.getBoundingClientRect().width >= 24 && cur.scrollWidth <= cur.clientWidth + 1);
           const overflowX = de.scrollWidth > w || wide.length > 0;

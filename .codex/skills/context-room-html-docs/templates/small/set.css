@@ -65,6 +65,8 @@
 .cr-page :is(.set-node,.set-branches>*,.set-band,.set-facts>*)[data-state=stopped]{border:2px solid var(--set-stop);background:var(--cr-bg)}
 .set-node>:is(.set-who,.set-state){display:table;margin-bottom:.4em}
 .set-node>strong{display:block;font-size:.95em;line-height:1.25}
+.cr-page .set-node{min-width:min-content}
+.cr-page .set-node code{white-space:nowrap}
 :is(.set-node,.set-branches,.set-facts,.set-steps,.set-rule,.set-change,.cr-table) a[href*="#"]{white-space:nowrap}
 :is(.set-branches,.set-facts,.set-steps) a[href^="#"]{font-weight:700}
 
