@@ -1,6 +1,6 @@
 # Self-test: Slipway
 
-The question author lists the gestures, branches and saved states from the code, writes 10 questions on one profile (4 demand, 3 branch, 1 resume, 2 change; defect counts as change), then cites the Coverage row of each, by number; a fresh reader gets only the pages; a grader gets only the keys and the answers (references/question-test.md). Each key has 3 points, one on what is excluded, refused or kept. A round scores its first full pass; the predicted score is the median of the rounds. Under 9: fix the pages, then a new author and a new reader write the next round; a missed question comes back as Kind recheck.
+The question author lists the gestures, branches and saved states from the code, writes 10 questions on one profile (4 demand, 3 branch, 1 resume, 2 change; defect counts as change), then cites the Coverage row of each, by number; a fresh reader gets only the pages; a grader gets only the keys and the answers (references/question-test.md). Each key has 3 points, one on what is excluded, refused or kept. A round scores its first full pass; round 1 gives the indicative score (it ranks sets, it does not predict the blind score). After a miss: fix the pages, then a new author and a new reader write the next round; a missed question comes back as Kind recheck.
 
 ## Round 1
 

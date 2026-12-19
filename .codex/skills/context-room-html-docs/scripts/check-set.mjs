@@ -21,8 +21,9 @@ const USAGE = "Usage: check-set.mjs <folder> [--json] [--text <out-folder>] [--a
 const args = process.argv.slice(2);
 const VALUE_OPTS = ["--text", "--cites", "--stale", "--repo", "--against", "--commit", "--uses", "--render"];
 // --rules: every message code, its level and its fix. The references do not repeat these lines.
-// the predicted score of the selftest: change it here only, after the calibration on frozen sets
-const PREDICTION = { name: "the median of the round scores", of: (ns) => { const s = [...ns].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; } };
+// the indicative score of the selftest: change it here only. Calibration on frozen sets (2026-12-19): round 1 ranks sets
+// best, but no statistic of the rounds predicts the blind score; the selftest finds gaps, it never says ready
+const PREDICTION = { name: "round 1", of: (ns) => ns[0] };
 const PROFILE = { demand: 4, branch: 3, resume: 1, change: 2 };
 const RULES = [
   ["questions", "error", "outline.md has a ## Questions table (Question | Kind | Target); each row has a question and a kind: learn, find, change"],
@@ -78,13 +79,13 @@ const RULES = [
   ["render-overflow", "error", "(--render) no image scrolls sideways and no block spills out of the page column, closed <details> opened for the measure (overflowX in render.json, every width): wrap the code or shorten the label, then render again"],
   ["render-cut", "error", "(--render) no block clips its text (clipped in render.json, at 480 and every width): let the text wrap, shorten it, or split the block, then render again"],
   ["selftest", "error", "selftest.md exists (references/question-test.md): one ## Round N per question set, 4 rounds at most; each round has 10 question rows or more; each verdict right, partial, wrong or not covered; right only with every key (Keys x/x); a line \"Score: x/10 (independent)\" or \"Score: x/10 (not independent: reason)\" equal to the sum of the verdicts of its first full pass; each page#anchor of the Answer anchor and Fixed columns exists"],
-  ["selftest-score", "error", "the predicted score (" + PREDICTION.name + ", each the first pass of its new questions; rechecks left out) is 9/10 or more: under 9, fix the pages, then a fresh author writes new questions on the same profile and a fresh reader answers them in a new round. After round 4, deliver with a line \"Status: not ready — <why>\" (then a warning). Not independent: a warning"],
+  ["selftest-score", "warning", "the selftest finds gaps; it never says a set is ready. The indicative score (" + PREDICTION.name + ", its first pass) is a note: it ranks sets, it does not predict the blind score. After a round with a miss, fix the pages; a new round asks new questions on the same profile (4 at most). Not independent: a warning"],
   ["selftest-repeat", "error", "a question of an earlier round comes back only as Kind recheck, and only when that round missed it (not right): it checks the fix and never counts in the score"],
   ["selftest-coverage", "error", "each row cites, in a Coverage column, the ## Coverage row it tests by its number (C12: row 12 of the table, or its # column), after the question is written; \"outside Coverage\" is a gap (a warning): add the row at its anchor, or Not covered: reason"],
   ["selftest-keys", "warning", "each key has 3 points (Keys x/3), one on what is excluded, refused or kept; an exact name is worth 1 point at most; partial only when the core is right"],
   ["selftest-profile", "error", "each round asks 10 new questions on one profile (Kind column): 4 demand (the steps of a gesture, what an object holds and leaves out, the effect of a gesture, a refusal), 3 branch (a gesture of the path with one variant: limit ±1, double or split input, empty after a transition, concurrent arrival, lost source), 1 resume (a stop right after a saved step), 2 change (move a step check, borrow a gesture of the other mode, or fix a latent defect: where, a fix that keeps each mode, 3 test cases or more; defect counts as change). Rows of Kind input, state or problem: 2 questions at most. No saved state: a line \"n/a: resume — <why>\" moves its question to branch"],
   ["selftest-topic", "warning", "a new round tests new subjects: an answer anchor of an earlier round is a repeated subject (rechecks excepted); the author gets the anchors already tested"],
-  ["selftest-family", "error", "a round whose grader is marked (same family) as the builder is not enough alone for ready: the last two rounds need one grader of another family, or deliver with \"Status: not ready — <why>\""],
+  ["selftest-family", "error", "a round whose grader is marked (same family) as the builder is not enough alone: the last two rounds need one grader of another family; when none is free, mark the round not independent"],
   ["selftest-roles", "error", "an independent round names its agents: \"Roles: author <a> · reader <r> · grader <g> · builder <b>\"; author, reader and grader are three fresh agents; the grader is neither the builder nor the author"],
   ["selftest-pages", "warning", "an answer of the selftest cites 2 pages at most: one anchor carries the whole short answer, with links to the detail"],
   ["vague-if", "warning", "\"when present\", \"if any\", \"may be\" (le cas échéant, éventuel) names the entry that creates the item, in <code>, or says \"created by\": else say for each part kept, cut (to how much) or removed"],
@@ -1943,8 +1944,8 @@ if (V3) {
       parts.push(cur);
       const rounds = parts.filter((p) => p.head || p.lines.some((l) => l.trim().startsWith("|")));
       if (!rounds.length) rounds.push(cur);
-      const multi = rounds.length > 1, notReady = /^\s*(?:[-*]\s*)?\**(?:status|statut)\**\s*:\s*\**\s*(not ready|pas prêt|non prêt)/im.test(st);
-      if (rounds.length > 4) setErrors.push("selftest: selftest.md has " + rounds.length + " rounds (4 at most): after round 4, deliver with a line \"Status: not ready — <why>\"");
+      const multi = rounds.length > 1;
+      if (rounds.length > 4) setErrors.push("selftest: selftest.md has " + rounds.length + " rounds (4 at most): deliver after round 4 with the gaps still open in the report");
       const asked = new Map(), right = new Map(), tested = new Map(), scored = [], qn = (s) => norm(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
       const covItems = O.coverage.map((c) => norm(c.item || "").toLowerCase()), modes = O.coverage.filter((c) => c.kind === "mode").length;
       rounds.forEach((r, ri) => {
@@ -2008,12 +2009,10 @@ if (V3) {
             else { const same = [["grader", "builder"], ["grader", "author"], ["reader", "builder"], ["author", "builder"], ["reader", "author"], ["reader", "grader"]].filter(([a, b]) => who[a] === who[b]);
               if (same.length) setErrors.push(tag("selftest-roles") + same.map(([a, b]) => a + " = " + b).join(", ") + ": author, reader and grader are three fresh agents; the grader gets the keys and the answers only, from another model family when one is free"); } }
           if (last && notInd) setWarn.push("selftest-score: the question test was not independent (" + sc[2].trim() + "): when an agent is free, give the pages alone to a fresh reader");
-          if (last && !notInd && !notReady && scored.slice(-2).every((x) => x.same)) setErrors.push("selftest-family: the last rounds were graded by the builder's model family only: a round graded by another family is needed for ready, or deliver with \"Status: not ready — <why>\""); }
+          if (last && !notInd && scored.slice(-2).every((x) => x.same)) setErrors.push("selftest-family: the last rounds were graded by the builder's model family only: a round graded by another family is needed; when none is free, mark the round not independent"); }
       });
-      // selftest-score: the predicted score is PREDICTION.of the round scores (first passes of the new questions; rechecks left out)
-      const R = rounds.length;
-      if (scored.length) { const pred = Math.round(PREDICTION.of(scored.map((x) => x.n)) * 100) / 100;
-        if (pred < 9) (R >= 4 && notReady ? setWarn : setErrors).push("selftest-score: the predicted score is " + pred + "/10, " + PREDICTION.name + " of " + scored.length + " round(s) (9 at least): " + (R >= 4 ? (notReady ? "delivered as not ready" : "after round 4, deliver with a line \"Status: not ready — <why>\"") : "fix the pages that missed, then a fresh author writes new questions on the same profile and a fresh reader answers them in a new ## Round " + (rounds[R - 1].n + 1))); }
+      // selftest-score: the indicative score is PREDICTION.of the round scores (first passes of the new questions; rechecks left out), a note only
+      if (scored.length) notes.push("selftest: indicative score " + Math.round(PREDICTION.of(scored.map((x) => x.n)) * 100) / 100 + "/10 (" + PREDICTION.name + "; it ranks sets, it does not predict the blind score)");
     }
   }
   // terms (## Terms): each has its entry in the glossary

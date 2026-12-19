@@ -1298,7 +1298,7 @@ test("v3.6 D5: --write-nav gives every step of a path its short name, not only t
 
 
 test("v3.6 D1: selftest: selftest.md is missing, short, has no Score line or fixes an anchor that does not exist (errors)", () => {
-  assert.doesNotMatch(run(mkV3()).stdout, /selftest/);
+  assert.doesNotMatch(run(mkV3()).stdout, /(ERROR|warning) +set: selftest/);
   const r0 = run(mkV3({ selftest: null }));
   assert.equal(r0.status, 1, r0.stdout);
   assert.match(r0.stdout, /ERROR   set: selftest: no selftest\.md: run the question test of references\/question-test\.md/);
@@ -1308,7 +1308,7 @@ test("v3.6 D1: selftest: selftest.md is missing, short, has no Score line or fix
   const badFix = SELFTEST.replace("| 3 | Q3? | 3/3 | bil-refunds.view.html#bil-r03 | right | — |", "| 3 | Q3? | 2/3 | bil-refunds.view.html#bil-r03 | partial | bil-refunds.view.html#no-such |").replace("10/10", "9.5/10");
   assert.match(run(mkV3({ selftest: badFix })).stdout, /ERROR   set: selftest: selftest\.md fixes bil-refunds\.view\.html#no-such, which does not exist/);
   const goodFix = badFix.replace("#no-such", "#bil-r03");
-  assert.doesNotMatch(run(mkV3({ selftest: goodFix })).stdout, /selftest/);
+  assert.doesNotMatch(run(mkV3({ selftest: goodFix })).stdout, /(ERROR|warning) +set: selftest/);
 });
 
 // n rows partial (2/3 keys), the Score their sum
@@ -1316,11 +1316,11 @@ const partials = (n) => SELFTEST.split("\n").map((l) => { const m = l.match(/^\|
 
 test("v3.7 D2/D4ab: selftest: the Score is the sum of the verdicts, right needs every key, each answer anchor exists", () => {
   const out = (s) => run(mkV3({ selftest: s })).stdout;
-  assert.doesNotMatch(out(partials(2)), /selftest/);
+  assert.doesNotMatch(out(partials(2)), /(ERROR|warning) +set: selftest/);
   assert.match(out(SELFTEST.replace("10/10", "9.5/10")), /ERROR   set: selftest: Score 9\.5\/10 is not the sum of the verdicts \(10\/10\)/);
   assert.match(out(SELFTEST.replace("| 4 | Q4? | 3/3 |", "| 4 | Q4? | 2/3 |")), /ERROR   set: selftest: question 4 is right with 2\/3 keys: right needs every key point/);
   assert.match(out(SELFTEST.replace("| 5 | Q5? | 3/3 | bil-refunds.view.html#bil-r03 | right |", "| 5 | Q5? | 0/3 | not found | right (Not covered) |")), /ERROR   set: selftest: verdict "right \(Not covered\)" of question 5 is not right, partial, wrong or not covered/);
-  assert.doesNotMatch(out(SELFTEST.replace("| 5 | Q5? | 3/3 | bil-refunds.view.html#bil-r03 | right |", "| 5 | Q5? | 0/3 | — | not covered |").replace("10/10", "9/10")), /selftest/);
+  assert.doesNotMatch(out(SELFTEST.replace("| 5 | Q5? | 3/3 | bil-refunds.view.html#bil-r03 | right |", "| 5 | Q5? | 0/3 | — | not covered |").replace("10/10", "9/10")), /(ERROR|warning) +set: selftest/);
   assert.match(out(SELFTEST.replace("| 6 | Q6? | 3/3 | bil-refunds.view.html#bil-r03 |", "| 6 | Q6? | 3/3 | bil-refunds.view.html#gone |")), /ERROR   set: selftest: selftest\.md answers at bil-refunds\.view\.html#gone, which does not exist/);
 });
 
@@ -1335,12 +1335,14 @@ test("v3.13: --write-nav writes only between its markers: no <wbr>, no set-nobr 
   assert.equal(readFileSync(join(dir, REF), "utf8"), s, "a second --write-nav changes nothing");
 });
 
-test("v3.6 D1 / v3.11 D3: selftest-score: not independent is a warning; a last round under 9 is an error", () => {
+test("v3.6 D1 / v3.15: selftest-score: not independent is a warning; the indicative score is round 1, a note, never an error", () => {
   const notInd = run(mkV3({ selftest: SELFTEST.replace("(independent)", "(not independent: no agent free)") }));
   assert.equal(notInd.status, 0, notInd.stdout);
   assert.match(notInd.stdout, /warning set: selftest-score: the question test was not independent \(not independent: no agent free\)/);
-  assert.match(run(mkV3({ selftest: partials(3) })).stdout, /ERROR   set: selftest-score: the predicted score is 8\.5\/10, the median of the round scores of 1 round\(s\) \(9 at least\): fix the pages that missed, then a fresh author writes new questions on the same profile and a fresh reader answers them in a new ## Round 2/);
-  assert.doesNotMatch(run(mkV3({ selftest: partials(2) })).stdout, /selftest/);
+  const low = run(mkV3({ selftest: partials(3) }));
+  assert.match(low.stdout, /note    selftest: indicative score 8\.5\/10 \(round 1; it ranks sets, it does not predict the blind score\)/);
+  assert.doesNotMatch(low.stdout, /(ERROR|warning) +set: selftest/);
+  assert.doesNotMatch(run(mkV3({ selftest: partials(2) })).stdout, /(ERROR|warning) +set: selftest/);
 });
 
 test("v3.6 D7: tour-missing: a set with a mechanism page and no tour page is an error", () => {
@@ -1715,7 +1717,7 @@ test("v3.9/v3.10: set.css v3.10 in both copies, path names wrap above 760 px, Pl
   assert.match(ref("writing.md"), /Code names stay verbatim in `<code>`/);
   const sk = readFileSync(join(skill, "SKILL.md"), "utf8");
   assert.match(sk, /\(v3\.1[2345]\)/);
-  assert.match(ref("question-test.md"), /median of the round scores[\s\S]*Kind recheck[\s\S]*never a new section/, "v3.15");
+  assert.match(ref("question-test.md"), /it never says a set is ready\. The indicative score is round 1[\s\S]*Kind recheck[\s\S]*never a new section/, "v3.15");
   assert.match(ref("writing.md"), /It ends with a Fix line: the function to change/, "v3.14");
   assert.match(ref("small-set.md"), /One Start path: one page per tour step that creates an object or passes a gate/, "v3.15");
   assert.match(sk, /the code that handles empty or odd input/);
@@ -1763,28 +1765,21 @@ test("v3.11 D1: tour-start: the first Coverage entry is in the first step of the
 const ROUND = (n, prefix, partial = 0, score, anchor = "bil-refunds.view.html#bil-r03", words = 0) => ["## Round " + n, "", "| # | Question | Keys | Answer anchor | Verdict | Fixed | Kind | Coverage |", "|---|---|---|---|---|---|---|---|",
   ...Array.from({ length: 10 }, (_, i) => "| " + (i + 1) + " | " + prefix + (i + 1) + "? | " + (i < partial ? "2/3" : "3/3") + " | " + anchor + " | " + (i < partial ? "partial" : "right") + " | — | " + K10[i] + " | C1 |"), "", ROLES, "", ...(words ? ["Words: " + words, ""] : []), "Score: " + (score ?? 10 - partial / 2) + "/10 (independent)", ""].join("\n");
 
-test("v3.11 D3 / v3.13: selftest rounds: each round is checked, new questions and subjects, 4 rounds at most, the predicted score needs 9", () => {
+test("v3.11 D3 / v3.15: selftest rounds: each round is checked, new questions and subjects, 4 rounds at most, the indicative score is round 1", () => {
   const out = (s) => run(mkV3({ selftest: "# Self-test\n\n" + s }));
   const ok = out(ROUND(1, "A", 2) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short"));
-  assert.doesNotMatch(ok.stdout, /selftest/, ok.stdout);
-  // v3.15: the predicted score is the median of the round scores (PREDICTION in check-set.mjs); a new round tests new subjects; one family alone is not ready
-  assert.doesNotMatch(out(ROUND(1, "A", 4) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short")).stdout, /selftest-score/, "8 then 10: the median is 9");
-  assert.doesNotMatch(out(ROUND(1, "A") + ROUND(2, "B", 8, undefined, "bil-refunds.view.html#in-short") + ROUND(3, "C", 1, undefined, "bil-tour.view.html")).stdout, /selftest-score/, "10, 6, 9.5: the median is 9.5, the mean would be 8.5");
-  assert.match(out(ROUND(1, "A", 4) + ROUND(2, "B", 4, undefined, "bil-refunds.view.html#in-short")).stdout, /ERROR   set: selftest-score: the predicted score is 8\/10, the median of the round scores of 2 round\(s\)/);
+  assert.doesNotMatch(ok.stdout, /(ERROR|warning) +set: selftest/, ok.stdout);
+  // v3.15 (calibration 2026-12-19): the indicative score is round 1 (PREDICTION in check-set.mjs), a note; a new round tests new subjects; one family alone is not enough
+  assert.match(out(ROUND(1, "A", 4) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short")).stdout, /note    selftest: indicative score 8\/10 \(round 1;/, "8 then 10: round 1 is 8");
+  assert.doesNotMatch(out(ROUND(1, "A", 4) + ROUND(2, "B", 4, undefined, "bil-refunds.view.html#in-short")).stdout, /(ERROR|warning) +set: selftest-score/, "no threshold");
   assert.match(out(ROUND(1, "A", 2) + ROUND(2, "B")).stdout, /warning set: selftest-topic: round 2: bil-refunds\.view\.html#bil-r03 was already tested in an earlier round/);
   const fam = (s, k) => s.replaceAll(ROLES, ROLES.replace("grader qa-g", "grader qa-g (same family)")), two = ROUND(1, "A", 2) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short");
   assert.match(out(fam(two)).stdout, /ERROR   set: selftest-family: the last rounds were graded by the builder's model family only/);
   assert.doesNotMatch(out(fam(ROUND(1, "A", 2)) + ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short")).stdout, /selftest-family/, "one round graded by another family is enough");
   assert.match(out(ROUND(1, "A", 2) + ROUND(2, "A")).stdout, /ERROR   set: selftest-repeat: round 2: question 1 was already asked in round 1: a fresh author writes new questions from Coverage/);
   assert.match(out(ROUND(1, "A") + ROUND(2, "B", 0, 9)).stdout, /ERROR   set: selftest: round 2: Score 9\/10 is not the sum of the verdicts \(10\/10\): score the first full reader pass/);
-  const low = out(ROUND(1, "A", 4) + ROUND(2, "B", 3));
-  assert.match(low.stdout, /ERROR   set: selftest-score: the predicted score is 8\.25\/10, the median of the round scores of 2 round\(s\) \(9 at least\): fix the pages that missed, then a fresh author writes new questions on the same profile and a fresh reader answers them in a new ## Round 3/);
-  assert.notEqual(low.status, 0);
   const four = ROUND(1, "A", 4) + ROUND(2, "B", 4) + ROUND(3, "C", 4) + ROUND(4, "D", 4);
-  assert.match(out(four).stdout, /ERROR   set: selftest-score: the predicted score is 8\/10, .*after round 4, deliver with a line "Status: not ready/);
-  const ready = out(four + "Status: not ready — the reader misses the mail mode\n");
-  assert.match(ready.stdout, /warning set: selftest-score: the predicted score is 8\/10, the median of the round scores of 4 round\(s\) \(9 at least\): delivered as not ready/);
-  assert.doesNotMatch(ready.stdout, /ERROR   set: selftest/);
+  assert.doesNotMatch(out(four).stdout, /selftest-score|not ready/, "four rounds under 9: no error, no status line");
   assert.match(out(four + ROUND(5, "E")).stdout, /ERROR   set: selftest: selftest\.md has 5 rounds \(4 at most\)/);
 });
 
@@ -1959,7 +1954,7 @@ test("v3.14 / v3.15: selftest: a recheck repeats a missed question and never cou
   const out = (s) => run(mkV3({ selftest: "# Self-test\n\n" + s })).stdout;
   const r2 = (row) => ROUND(1, "A", 2) + addRow(ROUND(2, "B", 0, undefined, "bil-refunds.view.html#in-short"), row);
   const rc = (q) => "| 11 | " + q + " | 3/3 | bil-refunds.view.html#in-short | right | — | recheck | `refund` |";
-  assert.doesNotMatch(out(r2(rc("A1?"))), /selftest/, "a recheck of a missed question is fine");
+  assert.doesNotMatch(out(r2(rc("A1?"))), /(ERROR|warning) +set: selftest/, "a recheck of a missed question is fine");
   assert.match(out(r2(rc("A3?"))), /ERROR   set: selftest-repeat: round 2: question 11 rechecks a question round 1 got right/);
   assert.match(out(r2(rc("Z9?"))), /ERROR   set: selftest-repeat: round 2: question 11 is a recheck of no earlier question/);
   // selftest-coverage
