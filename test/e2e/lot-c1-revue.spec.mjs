@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { buildDocQaReport, createMemoryServer, initializeContextRoomProject, writeDocReviewDecision, writeGlobalContextRoomPreferences } from "../../src/context_room.mjs";
 import { contextHubHostRoot, registerContextHubProject } from "../../src/context_hub.mjs";
 
-// T-c1 lot L2 (2026-12-09): the review screen of a project just added to the Hub. One card at the bottom decides,
+// T-c1 lot L2 (2026-12-09): the review screen of a project just added to the Hub. One card decides the file,
 // wherever the file is opened from. Each test runs on its own temporary Hub; ~/.context-room is never read.
 test.use({ serviceWorkers: "block", viewport: { width: 1280, height: 800 } });
 
@@ -130,6 +130,41 @@ test("@daily F7: while « Remove X? » waits, nothing says Saving; Cancel gives 
   } finally {
     await hub.close();
   }
+});
+
+test("@layout a paragraph replacement keeps local decisions separate from the whole file across widths", async ({ page }) => {
+  const hub = await freshProjectHub();
+  try {
+    const guide = path.join(hub.folder, "docs/guide.md");
+    const text = "# Guide\n\nWait thirty seconds before trying again.\n";
+    fs.writeFileSync(guide, text);
+    writeDocReviewDecision(hub.folder, "docs/guide.md", { status: "verified" });
+    const updated = "# Guide\n\nDouble the delay after each failed attempt, up to five minutes.\n";
+    fs.writeFileSync(guide, updated);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(hub.file("docs/guide.md"));
+    const card = page.locator("#reviewFlowBar");
+    const pair = page.locator('.external-review-doc [data-compare="review"]');
+    await expect(pair.locator(".del.external-review-line")).toContainText("Wait thirty seconds");
+    await expect(pair.locator(".add.external-review-line")).toContainText("Double the delay");
+    await expect(pair).toHaveAttribute("data-before", "Accepted");
+    await expect(pair).toHaveAttribute("data-after", "Proposed");
+    await expect(card).toHaveClass(/review-side/);
+    const before = pair.locator(".del.external-review-line");
+    const after = pair.locator(".add.external-review-line");
+    expect((await before.boundingBox()).x).toBeLessThan((await after.boundingBox()).x);
+    const panel = await page.locator("#viewer .file-panel").boundingBox();
+    expect(panel.x + panel.width).toBeLessThanOrEqual((await card.boundingBox()).x + 1);
+    await expect(page.getByRole("group", { name: "Review this change" })).toHaveCount(1);
+    await expect(card.locator("[data-review-flow=accept]")).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(card).not.toHaveClass(/review-side/);
+    await expect(card).toBeInViewport();
+    await expect.poll(async () => (await before.boundingBox()).x - (await after.boundingBox()).x).toBe(0);
+    expect((await before.boundingBox()).y).toBeLessThan((await after.boundingBox()).y);
+    expect(fs.readFileSync(guide, "utf8")).toBe(updated);
+    expect(await hub.queued("docs/guide.md")).toBe(true);
+  } finally { await hub.close(); }
 });
 
 test("@daily P1-4: Reject on an accepted doc changed by an agent, opened by URL, brings back the accepted text", async ({ page }) => {

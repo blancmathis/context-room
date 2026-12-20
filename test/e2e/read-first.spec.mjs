@@ -52,6 +52,31 @@ test('@smoke a Markdown document opens for reading, and a click edits it where i
   } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
 });
 
+test("Edit document uses the same editor and is unavailable while a file awaits review", async ({ page }) => {
+  const f = await assistantFixture();
+  try {
+    const rel = "docs/Original.md";
+    const file = path.join(f.root, rel);
+    fs.appendFileSync(file, "\n## Notes\n\nOne.\n\n## More\n\nTwo.\n\n## End\n\nThree.\n");
+    acceptDocs(f.root);
+    await page.goto(f.url);
+    await page.waitForFunction(() => Boolean(state.ownerMutationNonce && state.projectId));
+    await awaitAccepted(page);
+    await page.evaluate(path => selectFile(path), rel);
+    const edit = page.getByRole("button", { name: "Edit document", exact: true });
+    await edit.click();
+    await expect(page.locator("#docEditor")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(edit).toBeVisible();
+    fs.appendFileSync(file, "\nA change on disk.\n");
+    await expect.poll(async () => {
+      await page.evaluate(() => refreshFromDisk());
+      return page.locator(".external-review-doc").count();
+    }).toBe(1);
+    await expect(edit).toHaveCount(0);
+  } finally { try { if (!page.isClosed()) await page.goto("about:blank"); } finally { await f.close(); } }
+});
+
 test('@smoke the reader reaches any section in one click and never writes the document', async ({ page }) => {
   const f = await assistantFixture();
   try {

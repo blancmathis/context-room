@@ -1,5 +1,10 @@
 import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
+import { registerContextHubProject } from "../../src/context_hub.mjs";
+import { initializeContextRoomProject } from "../../src/context_room.mjs";
+import { lotHub } from "./lot-t-hub.mjs";
 
 function fixture() {
   const fixturePath = process.env.CONTEXT_ROOM_E2E_FIXTURE;
@@ -131,7 +136,140 @@ test("@smoke two cleanup triggers share one load", async ({ page }) => {
   await expect(page.locator('dialog[aria-label="Review cleanup"]')).toHaveCount(1);
 });
 
-test("@smoke Documents on a project row reveals that project's documentation map", async ({ page }) => {
+test("@smoke home opens documents, resumes the last file and jumps to reviews", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await page.goto(hub.origin + "/?hub=1&view=hub&explorer=collapsed");
+    const find = page.locator("#hubFind");
+    const last = page.locator("#hubRecent button");
+    const project = page.locator("#contextHubHomeProjectList").getByRole("button", { name: "Documents · Field Notes" });
+    await expect(project).toBeInViewport();
+    await expect(last).toHaveCount(0);
+    await find.click();
+    await expect(page.locator("#contextHubProjectPickerSearch")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(find).toBeFocused();
+    await project.click();
+    await expect(page.locator("#projectPageHead h2")).toHaveText("Field Notes");
+    await expect(page.locator("[data-pp-options]")).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("[data-pp-tools]")).toBeHidden();
+    const guide = page.locator('[data-pd-open="docs/guide.md"]');
+    await expect(guide.locator("strong")).toHaveText("Field guide");
+    await guide.click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe("docs/guide.md");
+    await page.locator("#brandHome").click();
+    await expect(last.locator("strong")).toHaveText("Field guide");
+    await expect(last).toContainText("guide.md");
+    await expect(last).toContainText("Field Notes");
+    await expect(last).toBeInViewport();
+    await expect(project).toBeInViewport();
+    const jump = page.locator("[data-hub-jump]");
+    await expect(jump).toBeInViewport();
+    await expect(jump).toHaveText("5 to review");
+    await last.click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe("docs/guide.md");
+    await page.locator("#brandHome").click();
+    await jump.click();
+    await expect(page.locator("#reviewQueueHeading")).toBeFocused();
+    await expect(page.locator("#reviewQueueHeading")).toBeInViewport();
+    await page.getByRole("button", { name: "Enter review · Field Notes" }).click();
+    await expect(page.locator("#reviewFlowBar")).toContainText("Field Notes");
+    await expect(page.locator("#reviewFlowBar progress")).toHaveAttribute("value", "1");
+    await expect(page.locator("#reviewFlowBar progress")).toHaveAttribute("max", "4");
+    expect(await page.evaluate(() => currentReviewFlow().items.map(item => item.projectId))).toEqual(Array(4).fill(hub.notes.id));
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@smoke Add document writes only in the project where the form opened", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    await page.goto(hub.page(hub.notes.id));
+    await page.locator("[data-pp-add]").click();
+    const title = page.locator("#markdownCreateTitle");
+    await expect(title).toBeFocused();
+    await title.fill("Field observations");
+    const rel = "docs/field-observations.md";
+    await expect(page.locator("#markdownCreatePathPreview")).toHaveText(rel);
+    const create = page.locator("#createStructuredMarkdown");
+    await page.evaluate(id => { state.activeProjectLocationId = id; }, hub.trial.id);
+    await create.click();
+    await expect(page.locator("#newDocumentError")).toContainText("project changed");
+    for (const project of [hub.notes, hub.trial]) expect(fs.existsSync(path.join(project.folder, rel))).toBe(false);
+    await page.evaluate(id => { state.activeProjectLocationId = id; }, hub.notes.id);
+    await create.click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe(rel);
+    expect(new URL(page.url()).searchParams.get("project")).toBe(hub.notes.id);
+    expect(fs.readFileSync(path.join(hub.notes.folder, rel), "utf8")).toContain("Field observations");
+    expect(fs.existsSync(path.join(hub.trial.folder, rel))).toBe(false);
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily the compact directory reveals every project and keeps keyboard focus on the next name", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    for (const title of ["Aster", "Birch", "Cedar", "Elm", "Fir"]) {
+      const folder = path.join(path.dirname(hub.notes.folder), title);
+      fs.mkdirSync(path.join(folder, "docs"), { recursive: true });
+      initializeContextRoomProject(folder, { title, allowedPaths: ["docs/"], watchAllow: ["docs/"] });
+      registerContextHubProject(folder, { title });
+    }
+    await page.setViewportSize({ width: 320, height: 690 });
+    await page.goto(hub.origin + "/?hub=1&view=hub&explorer=collapsed");
+    const list = page.locator("#contextHubHomeProjectList");
+    const toggle = page.locator("#hubShowProjects");
+    await expect(toggle).toHaveText("All 7 projects");
+    await expect(list.locator("li:visible")).toHaveCount(5);
+    await toggle.press("Enter");
+    await expect(list.locator("li:visible")).toHaveCount(7);
+    await expect(list.locator("li").nth(5).locator("button").first()).toBeFocused();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await toggle.click();
+    await expect(list.locator("li:visible")).toHaveCount(5);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await list.getByRole("button", { name: "Documents · Old Trial" }).click();
+    await expect(page.locator("#projectPageHead h2")).toHaveText("Old Trial");
+    await expect(page.locator("#projectDocsHeading")).toBeInViewport();
+    await page.locator("[data-pp-home]").click();
+    await expect(page.locator("#hubFind")).toBeInViewport();
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@daily a relocated Git folder explains the problem without offering a false confirmation", async ({ page }) => {
+  const hub = await lotHub();
+  try {
+    const folder = hub.trial.folder;
+    execFileSync("git", ["init", "-q", folder]);
+    registerContextHubProject(folder, { title: "Old Trial" });
+    fs.renameSync(folder + "/.git", folder + "/archive");
+    fs.symlinkSync(folder + "/archive", folder + "/.git");
+    await page.goto(hub.origin + "/?hub=1&view=hub&explorer=collapsed");
+    const problem = page.locator("#reviewQueue .hub-access", { hasText: "Old Trial" });
+    await expect(problem.locator("summary")).toContainText("Git folder moved");
+    await page.locator("#contextHubHomeProjectList").getByRole("button", { name: "See details · Old Trial" }).click();
+    await expect(page.locator("#projectPageHead h2")).toHaveText("Old Trial");
+    await expect(page.locator("#projectPageHead")).toContainText("Project unavailable");
+    await expect(problem).toBeInViewport();
+    await expect(page.locator("#reviewQueue")).toContainText("Context Room needs the original Git folder");
+    await expect(page.locator("#reviewQueueTools")).toBeHidden();
+    await expect(page.locator("#status")).not.toContainText(folder);
+    await problem.locator("summary").click();
+    await expect(problem.locator("p")).toContainText(folder);
+    await expect(page.getByRole("button", { name: "Confirm location" })).toHaveCount(0);
+    await expect(page.locator("#projectTrust")).toBeHidden();
+    await expect(page.locator("#reviewQueue")).not.toContainText("Everything is reviewed");
+  } finally {
+    await hub.close();
+  }
+});
+
+test("@smoke the project name opens its documents even without a documentation map", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openHub(page);
   // The home project rows show only while the Explorer is collapsed.

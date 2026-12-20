@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { NOTEBOOK_WEB_ASSETS } from "../src/notebook_web_assets.mjs";
 import { homeReviewGroups } from "../src/ui/app.mjs";
+import { lastDocument } from "../src/ui/hub-home.mjs";
 import { prepareAndroidWeb } from "../scripts/prepare-android-web.mjs";
 
 test("Android incremental web packaging removes obsolete bundles and retains sibling assets", () => {
@@ -529,15 +530,32 @@ test("project links keep the Explorer hierarchy quiet instead of looking like we
   assert.match(html, /\.global-project-tree-entry \{[^}]*text-decoration: none;/);
 });
 
-test("the global home lists projects in a stable order with three destinations and Cmd+K", () => {
+test("Resume chooses the last readable document in a visible project, at its exact location", () => {
+  const local = { projectKey: "a", id: "desktop", worktrees: [{ id: "desktop", available: true }, { id: "offline", available: false }] };
+  const last = { projectKey: "a", projectId: "desktop", path: "docs/guide.md" };
+  const entries = [
+    { ...last, projectKey: "hidden" },
+    { ...last, projectKey: "shared" },
+    { ...last, projectId: "offline" },
+    { ...last, projectId: "gone" },
+    last,
+    { ...last, path: "older.md" },
+  ];
+  assert.equal(lastDocument(entries, [local, { projectKey: "shared", mode: "shared", id: "desktop" }]), last);
+  assert.equal(lastDocument(entries, []), undefined);
+  assert.equal(lastDocument([], [local]), undefined);
+  assert.equal(lastDocument([last], [{ projectKey: "a", id: "desktop", available: true }]), last);
+});
+
+test("the global home puts document search, projects and Resume before reviews and keeps Cmd+K", () => {
   const html = renderAppHtml();
   const script = extractInlineAppScript(html);
   const orderSource = script.slice(script.indexOf("function contextHubPrioritizedProjects"), script.indexOf("function globalProjectExplorerPageKey"));
-  assert.match(html, /id="notebookSpacePanel"[\s\S]*id="notebookSpaceRow"[\s\S]*id="reviewQueuePanel"[\s\S]*id="contextHubProjectsPanel"[\s\S]*id="contextHubHomeProjectList"/);
+  assert.match(html, /id="notebookSpacePanel"[\s\S]*id="notebookSpaceRow"[\s\S]*id="hubFind"[\s\S]*id="hubRecent"[\s\S]*id="contextHubProjectsPanel"[\s\S]*id="contextHubHomeProjectList"[\s\S]*id="reviewQueuePanel"/);
   assert.doesNotMatch(orderSource, /localReviewCount|sharedProposalCount|lastOpenedAt|\.current/);
   assert.match(orderSource, /priorityRank[\s\S]*title/);
-  assert.match(script, /function renderContextHubHomeProjects\(\)[\s\S]*local inspected[\s\S]*data-context-hub-project-destination="' \+ id/);
-  assert.match(script, /destination\("context", "Context"\) \+ destination\("review", "To review"\) \+ destination\("documents", "Documents"\)/);
+  assert.ok(script.includes('importUi("/assets/hub-home.mjs")'));
+  assert.match(script, /function renderUncheckedLocations\(projects\)[\s\S]*contextHubLocationsToConfirm\(project\)/);
   assert.match(script, /\(event\.metaKey \|\| event\.ctrlKey\)[\s\S]{0,80}event\.key\.toLowerCase\(\) === "k"[\s\S]{0,120}openContextHubProjectPicker\(null, \{ purpose: "open" \}\)/);
   assert.match(script, /function selectContextHubProjectPickerChoice[\s\S]*purpose === "open"[\s\S]*openContextHubProjectDestination\(projectKey, "open"\)/);
   // T-c1 L6 (P2-16, F11): an unchecked project keeps the known total and is named « not checked ».
@@ -7279,7 +7297,9 @@ test("explorer folder context menu offers creation without broadening the folder
 });
 
 test("explorer new file creates markdown directly before opening it", () => {
-  const html = renderAppHtml();
+  const shell = renderAppHtml();
+  assert.match(shell, /importUi\("\/assets\/new-document\.mjs"\)/);
+  const html = shell + fs.readFileSync(new URL("../src/ui/new-document.mjs", import.meta.url), "utf8");
   const createMarkdownFn = html.match(/async function createMarkdownFromContextMenu\(\) \{[\s\S]*?\n\}/)?.[0] || "";
 
   assert.match(html, /id="newDocPage" class="settings-page workspace-page" hidden/);
@@ -7587,8 +7607,8 @@ test("rendered app supports selectable file themes and colored markdown reading"
   assert.doesNotMatch(html, /@keyframes starDrift|@keyframes nebulaPulse|@keyframes workbenchGridDrift/);
   assert.match(html, /QUIET NATIVE WORKBENCH/);
   assert.match(html, /--native-titlebar-height:\s*54px/);
-  assert.match(html, /:root\[data-file-theme="context-room"\]\[data-color-mode="dark"\]\s*\{[^}]*--accent:\s*#69c7d4;[^}]*--surface-sidebar:\s*#141615;/);
-  assert.match(html, /:root\[data-file-theme="context-room"\]\[data-color-mode="light"\]\s*\{[^}]*--accent:\s*#176f7b;[^}]*--surface-sidebar:\s*#f0f2ef;/);
+  assert.match(html, /:root\[data-file-theme="context-room"\]\[data-color-mode="dark"\]\s*\{[^}]*--accent:\s*#f8d51c;[^}]*--surface-sidebar:\s*#1a1a19;[^}]*--file-bg:\s*#141313;/);
+  assert.match(html, /:root\[data-file-theme="context-room"\]\[data-color-mode="light"\]\s*\{[^}]*--accent:\s*#795300;[^}]*--surface-sidebar:\s*#f3f2ef;[^}]*--file-bg:\s*#faf9f7;/);
   assert.match(html, /grid-template-columns:\s*var\(--explorer-width\) minmax\(0, 1fr\)/);
   assert.match(html, /font-family:\s*-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif/);
   assert.match(html, /aside\s*\{[^}]*background:\s*var\(--surface-sidebar\)/);
@@ -9179,7 +9199,8 @@ test("disk changes stay pending for review instead of silently reloading the ope
   assert.match(html, /function focusFirstExternalReviewChange\(\)/);
   assert.match(html, /function focusExternalReviewChange\(blockId\)/);
   assert.match(html, /function closestExternalReviewChangeElement\(\)/);
-  assert.match(html, /target\.scrollIntoView\(\{ behavior: matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches \? "instant" : "smooth", block: "center", inline: "nearest" \}\)/);
+  assert.match(html, /target\.offsetHeight > pane\.clientHeight \? "start" : "center"/);
+  assert.match(html, /target\.scrollIntoView\(\{ behavior: matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches \? "instant" : "smooth", block, inline: "nearest" \}\)/);
   assert.match(html, /\.external-review-block\.attention/);
   assert.match(html, /@keyframes externalReviewAttention/);
   assert.match(html, /if \(syncEditorDirtyState\(\)\) \{\s*const conflictDetected = await checkSelectedFileConflict\(\);\s*if \(conflictDetected \|\| syncEditorDirtyState\(\)\) return;\s*\}/);

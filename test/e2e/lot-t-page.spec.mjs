@@ -17,10 +17,10 @@ test("@daily the Trust banner says what Trust does, leads to Documents to review
   try {
     await openNotes(page, hub);
     const offer = page.locator("#projectTrust");
-    await expect(offer).toContainText("No file is accepted yet, so agents get none.", { timeout: 30_000 });
+    await expect(offer).toContainText("No files are approved for agents yet.", { timeout: 30_000 });
     // One sentence and the button (T-c1, P2-4): the dialog shows the list before anything is accepted.
-    await expect(offer.locator("p")).toHaveText("No file is accepted yet, so agents get none.");
-    await expect(offer.getByRole("button", { name: "Trust the current versions…" })).toBeVisible();
+    await expect(offer.locator("p")).toHaveText("First review No files are approved for agents yet. Review them one by one below or preview the list.");
+    await expect(offer.getByRole("button", { name: "Preview files to trust…" })).toBeVisible();
 
     // The dialog names each file it leaves out, with its own reason (the list is the server's; here a made one).
     const preview = { offered: true, reason: "", count: 1, items: [{ path: "docs/guide.md", contentHash: "0".repeat(64) }], revision: "r", excluded: [
@@ -30,7 +30,7 @@ test("@daily the Trust banner says what Trust does, leads to Documents to review
     ] };
     let answer = preview;
     await page.route("**/api/context-hub/trust-current?*", (route) => route.request().method() === "GET" ? route.fulfill({ json: answer }) : route.fallback());
-    await offer.getByRole("button", { name: "Trust the current versions…" }).click();
+    await offer.getByRole("button", { name: "Preview files to trust…" }).click();
     const dialog = page.getByRole("dialog", { name: "Trust the current versions?" });
     await expect(dialog.getByRole("list", { name: "1 file to trust" })).toContainText("docs/guide.md");
     await expect(dialog).toContainText("3 files are left out");
@@ -42,13 +42,13 @@ test("@daily the Trust banner says what Trust does, leads to Documents to review
 
     // Too many files: the way out is the list of documents to review, not another folder.
     answer = { offered: false, reason: "too_many_files", count: 6000, maxFiles: 5000, items: [], excluded: [], revision: null };
-    await offer.getByRole("button", { name: "Trust the current versions…" }).click();
+    await offer.getByRole("button", { name: "Preview files to trust…" }).click();
     await expect(page.locator("#status")).toContainText("Shorten Documents to review in Settings");
     await expect(page.locator("#status")).not.toContainText("smaller folder");
     await page.unroute("**/api/context-hub/trust-current?*");
 
     // The direct link: Settings opens on « Documents to review » of this project.
-    await offer.getByRole("button", { name: "Documents to review" }).click();
+    await offer.getByRole("button", { name: "Review settings" }).click();
     await expect(page.locator("#settingsPage")).toBeVisible();
     // T-c1 L5 (P1-17): a checklist writes the hidden #watchAllow field; the checklist has the focus.
     await expect(page.locator("#watchScopePicker")).toBeVisible({ timeout: 30_000 });
@@ -72,7 +72,7 @@ test("@daily « All docs » comes first on the project page: its filter is on sc
     await filter.click();
     // What is typed next filters the docs.
     await page.keyboard.type("plan");
-    await expect(page.locator("#projectDocs [data-pd-open] strong")).toHaveText(["plan.md"]);
+    await expect(page.locator("#projectDocs [data-pd-open] strong")).toHaveText(["Plan for the spring"]);
   } finally {
     await hub.close();
   }
@@ -110,8 +110,8 @@ test("@daily « All docs » lists HTML pages, finds them, and shows a doc writte
     await expect(docs.getByRole("heading", { name: "All docs · 4" })).toBeVisible({ timeout: 30_000 });
     await expect(docs.locator("[data-pd-others]")).toHaveCount(0);
     await docs.locator("[data-pd-filter]").fill("launch");
-    await expect(docs.locator("[data-pd-open] strong")).toHaveText(["index.html"]);
-    await expect(docs.locator("[data-pd-open] small")).toContainText("Launch page");
+    await expect(docs.locator("[data-pd-open] strong")).toHaveText(["Launch page"]);
+    await expect(docs.locator("[data-pd-open] small")).toContainText("index.html");
     await expect(docs.locator("[data-pd-open]")).toHaveAccessibleDescription("To review");
     await expect(docs.getByRole("heading")).toHaveText("1 match of 4");
     await docs.locator("[data-pd-filter]").fill("");
@@ -122,7 +122,7 @@ test("@daily « All docs » lists HTML pages, finds them, and shows a doc writte
     fs.writeFileSync(path.join(hub.notes.folder, "docs", "fresh.md"), "# Fresh from an agent\n");
     await page.goBack();
     await expect(page.locator("#projectPageHead h2")).toHaveText("Field Notes");
-    await expect(docs.getByRole("button", { name: /^fresh\.md/ })).toBeVisible({ timeout: 30_000 });
+    await expect(docs.getByRole("button", { name: /^Fresh from an agent/ })).toBeVisible({ timeout: 30_000 });
     await expect(docs.getByRole("heading", { name: "All docs · 5" })).toBeVisible();
   } finally {
     await hub.close();

@@ -224,7 +224,7 @@ test("@daily L10 one number to review: the page, the API, the sidebar, the back 
     await expect(page.locator(".pp-count")).toHaveText(notes.toReviewCount + " to review");
     // The hidden project is not in the total, on the back link or on the home.
     const total = hubState.projects.filter((project) => project.projectKey !== trial.projectKey).reduce((sum, project) => sum + project.toReviewCount, 0);
-    await expect(page.locator("[data-pp-home]")).toHaveText("‹ To review · " + total);
+    await expect(page.locator("[data-pp-home]")).toHaveAttribute("title", "All projects · " + total + " to review");
     await page.locator("[data-pp-home]").click();
     await expect(page.locator("#reviewSummary .review-summary-item").first()).toHaveText(total + "to review", { timeout: 30_000 });
     await expect(page.locator('.global-project-row[data-global-project-key="' + notes.projectKey + '"] .sr-only')).toContainText(notes.toReviewCount + " to review");

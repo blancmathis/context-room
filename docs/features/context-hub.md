@@ -87,7 +87,31 @@ If that snapshot becomes stale, terminal, unavailable, or recovery-required duri
 
 ## Home
 
-The Hub home starts with the review queue. Notes that belong to no project
+The local Hub home gives you three ways to start.
+
+- Open a project by name to read its documents. The Explorer lists projects.
+  When it is closed, the list moves to the page. A narrow screen shows the first
+  five and a button for the full list. **Search projects, files or text** works
+  across projects.
+- **Resume** reopens the most recent file in this browser from a visible local
+  project whose original location is available. If there is no such entry in
+  the recent history, the shortcut stays hidden. It uses the same history as
+  **Go to** and makes no extra file reads.
+- **To review** jumps to the changes below. A count beside a project opens
+  that project's reviews directly. **Enter review** on a group starts with
+  the first visible file and keeps the review in that project. Proposals
+  still open separately.
+
+A project page puts document titles first and keeps filenames searchable.
+Use **Add document** on a local project to name a Markdown file, check its
+path in `docs/` and create it. The form stays tied to that location. An editable
+document with a table of contents includes **Edit document**. You can also
+click the text to start typing. **Manage** opens project options.
+**Agent tools** opens **What agents load** and, for local projects, **Skills & MCP**.
+**Projects** returns to the full list. A new project with no accepted versions
+offers **Preview files to trust…**. Opening the preview makes no review decision.
+
+Notes that belong to no project
 stay in the Explorer: when at least one exists, the Projects list ends with the
 row **No project · N notes**. It opens them, most recently changed first, the
 first with **Resume**. **New note** is in that panel, in Go to (⌘K, "New note"),
@@ -98,29 +122,24 @@ confirmation. The space is not a project: it has no Context, To review or
 Shared, and the project list does not show it. Moves between the space and a
 project use `POST /api/context-hub/notebooks/move` with a preview revision.
 
-The project list follows. Each row shows the project, its location,
-an attention pill, and three destinations: Context (agent environment), To review
-(Review Queue filtered to the project), and Documents (the project's documentation map, with its files in Explorer).
-
-The order is the manual project order, then the title. The ⋯ menu of a project row in the Explorer moves it to the top, up or down; Settings › Project priority does the same by drag. Attention, opening a project,
-and refreshes never reorder the list. The header shows local coverage, for example
-`1/7 local inspected`.
+Project order follows the manual order, then the title. In the Explorer,
+use a project's ⋯ menu to move it to the top, up or down. On a computer,
+hover or focus the row to reveal the menu. You can also drag projects in
+Settings › Project priority. Opening a project, new reviews and refreshes
+preserve the order.
 
 ⌘K (Ctrl+K) opens "Go to": type, then press Enter. It lists projects, then Files (name or path matches) and In text (a word inside a file, with a short excerpt) from every local project, ignoring case and accents. Enter on a file opens it in its project. The server answers from `GET /api/context-hub/document-search?scope=all`, a read-only index that also covers files not reviewed yet.
 
-The active project and the Review Queue filter are separate scopes. Opening a
-project, in Explorer, with ⌘K or with Back and Forward, does not change the
-filter. Only To review, the queue's Project filter, and opening a review set it.
-A link that names a project (`?project=`) filters the queue to that project once;
-a reload keeps the filter the tab had.
+Opening a project shows its own changes. **Projects** restores the cross-project
+queue. A review-type filter stays visible under **Filter and clean up** while it
+is active. The review count beside a project opens its queue with all types shown.
 
 When the reviews of a project are fully known, the header also says what changed
 since this browser last left Context Room: new, updated, and no longer pending
 reviews, by project. Local reviews have no date, so the comparison uses each
 review's identity and revision, stored in the browser only.
 
-On wide screens Projects and Project inspection share one side column, so the
-Review Queue starts right under Notebooks. When the Hub stops answering for 8 s
+When the Hub stops answering for 8 s
 (longer than the browser's own 3 to 5 s reconnect delay),
 the dock status reads "Hub unreachable · reconnecting…" with a red dot, until
 the event stream is back ("Hub reconnected"). If the browser gives up after an
@@ -134,8 +153,13 @@ Registry and Shared-binding mutations use private journals and exact capability 
 
 An unavailable worktree remains identifiable as a registered location. Context Room does not reinterpret another path as that location.
 
-Project rows show `Unavailable · reason` for a missing folder, changed folder identity,
-denied access, or unavailable project configuration. Shared-only rows name the absence
+Open an **Unavailable** project to see what happened. When the Hub cannot
+check a folder, the review queue names the project. Expand the message to see
+the location. **Confirm location** only appears for a location the Hub has
+identified as eligible for confirmation. A moved or linked Git folder cannot
+be confirmed here. Restore access to the original folder, then refresh.
+
+Shared-only rows name the absence
 of a local folder. An available worktree represents a logical project before any
 unavailable location, including a previously selected location.
 
@@ -188,6 +212,12 @@ The global queue also includes submitted local proposals and changed image asset
 A selection keeps the exact version that was checked: its content, mode and accepted dependencies. If a refresh brings a newer version, the row shows "Changed since selected" and the selection actions skip it until it is selected again. Accepting a selection is all-or-nothing before the first write: if any selected file changed, nothing is accepted and the changed files are listed. Once writes start, accepted files stay accepted and each file that fails is listed with its reason. A failure to record the review event after a decision is saved is a warning, not a failed decision.
 
 A click on a local file in the review queue starts the review in a row from that file. The row covers the pending local files of every project in a fixed order: instructions and hooks, then memory, then docs, then provider files; the files before the clicked one come last. A bar shows the position, why the file matters and what accepting does. Accept (A), Request changes (R) and Later (L) decide the open file and move to the next one; a held key makes one decision only. Each decision is the same human decision as in the file view. The order is frozen at the start; a file that changes meanwhile is marked and decided on the version shown. The end summary counts accepted, changes requested, later and not reached files. Shared and local proposals stay a separate step.
+
+For a paragraph replacement, the reader shows the two versions side by side
+on a wide screen and in sequence on a narrow one. A small edit can appear
+within one line. The controls beside the text apply to **this change**.
+The card on the right, or at the bottom on smaller screens, applies to the
+**whole file**. **Later** keeps it in the queue.
 
 ## Action-changing errors
 

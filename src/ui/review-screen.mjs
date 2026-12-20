@@ -14,25 +14,6 @@ html[data-reading-size] .external-review-doc.review-rendered { font-size: var(--
 .review-rendered .external-review-line::before { font: 650 15px/1.8 system-ui; }
 .external-review-block-controls { position: sticky; top: 8px; display: flex; gap: 6px; align-items: center; padding: 4px; border-radius: 12px; background: var(--field); }
 .external-review-block-controls .external-choice { display: inline-flex; align-items: center; justify-content: center; min-width: 38px; min-height: 32px; padding: 0 10px; }
-.review-flow-bar { position: fixed; left: 50%; bottom: 16px; z-index: 40; transform: translateX(-50%); display: grid; gap: 8px; width: min(720px, calc(100vw - 24px)); max-height: 46dvh; overflow: auto; overflow-wrap: anywhere; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 6px 24px #0002; }
-.review-flow-bar[hidden] { display: none; }
-.review-flow-where { font-size: 14px; }
-.review-flow-detail::before { content: "· "; }
-.review-flow-why, .review-flow-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
-.review-flow-help { display: inline-block; margin-left: 6px; }
-.review-flow-help summary { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 50%; list-style: none; cursor: pointer; }
-.review-flow-help summary::-webkit-details-marker { display: none; }
-.review-flow-note { color: var(--text); }
-.review-flow-failures summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
-.review-flow-failures ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
-.review-flow-actions kbd { margin-left: 6px; font-size: var(--fs); color: var(--muted); }
-.review-flow-actions .primary kbd { color: inherit; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; }
-.review-flow-gap { flex: 1 1 auto; }
-.review-flow-bar .review-flow-actions button { min-height: 48px; border-radius: 10px; font-size: 14px; }
-.review-flow-actions button:not(.primary,.quiet-button) { border: 0; background: var(--field); color: var(--text); font-weight: 600; }
-.review-flow-actions button[data-review-flow=reject] { color: var(--danger-fg); }
-.review-flow-actions button:not(.primary):hover { background: var(--native-hover); }
-.review-flow-busy { color: var(--muted); font-size: 12px; }
 body:has(.review-flow-bar:not([hidden])) .review-workspace { box-sizing: border-box; padding-bottom: var(--review-card-space, 160px); }
 body:has(.review-flow-bar:not([hidden])) :is(.external-review-doc, #docReader) { padding-bottom: 24px; }
 @media (pointer: coarse) { :is(.external-review-block-controls .external-choice, .review-flow-help summary) { min-width: 44px; min-height: 44px; } }
@@ -145,7 +126,7 @@ export function createReviewScreen(app) {
       '</div>';
     }
     return '<div class="external-review-block change pending" data-external-review-block="' + id + '">' +
-      app.renderExternalReviewRows(block.rows, { finalLineStart: options.finalLineStart }) +
+      app.renderExternalReviewRows(block.rows, { finalLineStart: options.finalLineStart, compare: true, review: app.activeExternalChange?.()?.source === "review" }) +
       '<div class="external-review-block-controls" role="group" aria-label="Review this change">' +
         '<button class="file-action primary external-choice icon" type="button" data-external-block-decision="accept" data-external-block-id="' + id + '" title="Accept this change" aria-label="Accept this change">OK</button>' +
         '<button class="file-action danger-action external-choice icon" type="button" data-external-block-decision="reject" data-external-block-id="' + id + '" title="Reject this change" aria-label="Reject this change">✕</button>' +
@@ -185,11 +166,13 @@ export function createReviewScreen(app) {
         + escapeHtml(item.projectTitle || "Project") + ' <span class="review-flow-detail">' + escapeHtml(lever.label) + (state ? ' · ' + escapeHtml(state) : "") + '</span>'
         // P2-7 (T-c1): the same « Why… Effect… » for each file waits behind « ? ».
         + '<details class="review-flow-help"><summary aria-label="Why review this file">?</summary><p class="review-flow-why"><strong>Why</strong> ' + escapeHtml(why) + ' <strong>Effect</strong> ' + escapeHtml(lever.effect) + '</p></details></div>'
+      + '<progress class="review-progress" aria-label="File in review" value="' + (flow.index + 1) + '" max="' + flow.items.length + '"></progress>'
       + (last ? '<p class="review-flow-note review-flow-last" role="status">' + escapeHtml(last) + '</p>' : "")
       + (changed ? '<p class="review-flow-note">Changed since this review started. You decide on the version shown.</p>' : "")
       + (decided ? '<p class="review-flow-note review-flow-decided" role="status"><strong>Decided</strong> ' + escapeHtml(decided) + (acceptButton || rejectButton ? " Decide again to change it." : "") + '</p>' : "")
       + failuresMarkup(flow.failures || [])
-      + '<div class="review-flow-actions">' + acceptButton + rejectButton
+      + '<div class="review-flow-actions"><div class="review-whole-file"><strong>Whole file</strong><code>' + escapeHtml(item.path) + '</code>'
+      + (acceptButton ? '<p>' + escapeHtml(lever.effect) + '</p>' : '') + '</div>' + acceptButton + rejectButton
       + later(decided)
       + '<span class="review-flow-gap"></span>'
       + (flow.index > 0 ? button("previous", "Previous", "P", "Go back to the file before", "quiet-button") : "")
@@ -200,15 +183,22 @@ export function createReviewScreen(app) {
   // Resizing the card during observer delivery causes a loop in WebKit.
   function reserve(bar) {
     const main = document.getElementById("cr-main");
+    const chrome = main.querySelector(".workspace-chrome");
     const place = () => {
-      const { left, width } = main.getBoundingClientRect();
-      bar.style.left = left + width / 2 + "px";
+      const { left, width, top } = main.getBoundingClientRect();
+      const side = !bar.hidden && width >= 1000 && innerHeight >= 580 &&
+        Boolean(main.querySelector("#viewer .review-workspace.no-diff .review-rendered"));
+      bar.classList.toggle("review-side", side);
+      bar.style.left = side ? "auto" : left + width / 2 + "px";
+      bar.style.right = side ? Math.max(0, innerWidth - left - width) + "px" : "";
+      bar.style.top = side ? (chrome?.getBoundingClientRect().bottom ?? top) + "px" : "";
       bar.style.maxWidth = Math.max(0, width - 24) + "px";
-      document.body.style.setProperty("--review-card-space", (bar.hidden ? 0 : Math.ceil(innerHeight - bar.getBoundingClientRect().top + 8)) + "px");
+      document.body.style.setProperty("--review-card-space", (bar.hidden || side ? 0 : Math.ceil(innerHeight - bar.getBoundingClientRect().top + 8)) + "px");
     };
     const observer = new ResizeObserver(() => requestAnimationFrame(place));
-    requestAnimationFrame(place);
     observer.observe(main);
+    if (chrome) observer.observe(chrome);
+    return place;
     observer.observe(bar);
   }
 

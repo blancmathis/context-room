@@ -106,7 +106,7 @@ test("@daily L2 leftovers: after the last Accept the Trust offer leaves at once 
     const head = page.locator("#projectPageHead");
     await expect(head.locator("h2")).toHaveText("Old Trial", { timeout: 30_000 });
     const offer = page.locator("#projectTrust");
-    await expect(offer).toContainText("No file is accepted yet, so agents get none.", { timeout: 30_000 });
+    await expect(offer).toContainText("No files are approved for agents yet.", { timeout: 30_000 });
     await page.locator(".review-item").first().click();
     await expect(page.locator('#reviewFlowBar [data-review-flow="accept"]')).toBeVisible({ timeout: 15_000 });
     await page.keyboard.press("a");
@@ -129,7 +129,7 @@ test("@daily L2 leftovers: after the last Accept the Trust offer leaves at once 
     // Trust on the other project: its banner says it in full, the top bar does not repeat it.
     await page.goto(hub.page(hub.notes.id));
     await expect(head.locator("h2")).toHaveText("Field Notes", { timeout: 30_000 });
-    await offer.getByRole("button", { name: "Trust the current versions…" }).click();
+    await offer.getByRole("button", { name: "Preview files to trust…" }).click();
     await page.getByRole("dialog", { name: "Trust the current versions?" }).getByRole("button", { name: "Trust 4 files" }).click();
     await expect(offer).toContainText("Trusted 4 current versions. Agents now get them.", { timeout: 30_000 });
     await expect(page.locator("#status")).toBeHidden();
@@ -179,7 +179,7 @@ test("P1-18: a project whose folder is gone gets one page that says so, with Hid
     page.on("response", (response) => { if (response.status() >= 400) failed.push(response.status() + " " + new URL(response.url()).pathname); });
     await page.reload();
     await expect(gone).toContainText("Folder not found: " + hub.notes.folder, { timeout: 30_000 });
-    await expect(head).toHaveText("‹ To reviewField Notes");
+    await expect(head).toHaveText("ProjectsField Notes");
     for (const id of ["projectTrust", "reviewQueuePanel", "projectTiles", "projectDocs"]) await expect(page.locator("#" + id)).toBeHidden();
     await expect(page.locator("#globalProjectList")).toContainText("Folder not found");
     // The timers of the page (15 s) pass: nothing is asked of the missing folder.
@@ -213,6 +213,7 @@ test("F10: the keyboard enters Settings and « What agents load », and Escape c
     const head = page.locator("#projectPageHead");
     await expect(head).toContainText("4 to review", { timeout: 30_000 });
 
+    await page.locator("#projectPageHead [data-pp-options]").click();
     await head.getByRole("button", { name: "What agents load" }).click();
     const panel = page.locator("#contextHealthPanel");
     await expect(panel).toBeVisible();
@@ -220,8 +221,11 @@ test("F10: the keyboard enters Settings and « What agents load », and Escape c
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
     await expect(head.getByRole("button", { name: "What agents load" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(head.getByRole("button", { name: "Agent tools" })).toBeFocused();
+    await expect(head.locator("[data-pp-agents]")).toBeHidden();
 
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     const settings = page.locator("#settingsPage");
     await expect(settings).toBeVisible();
     await expect(settings.locator("h2").first()).toBeFocused();
@@ -256,12 +260,14 @@ test("F16: a module that fails to load is asked for once more; after a second fa
     // The module of « Skills & MCP » never comes: one notice, with Reload.
     let tools = 0;
     await page.route("**/assets/ui/skills-mcp.mjs*", (route) => { tools += 1; return route.abort("failed"); });
+    await page.locator("#projectPageHead [data-pp-options]").click();
     await head.getByRole("button", { name: "Skills & MCP" }).click();
     const notice = page.locator("#uiModuleReload");
     await expect(notice).toContainText("A part of Context Room did not load.");
     expect(tools).toBe(2);
     await page.unroute("**/assets/ui/skills-mcp.mjs*");
     await notice.getByRole("button", { name: "Reload" }).click();
+    await page.locator("#projectPageHead [data-pp-options]").click();
     await expect(head.getByRole("button", { name: "Skills & MCP" })).toBeVisible({ timeout: 30_000 });
     await expect(notice).toHaveCount(0);
   } finally {

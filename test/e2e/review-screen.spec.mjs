@@ -4,8 +4,8 @@ import { test, expect } from '@playwright/test';
 import { assistantFixture } from '../fixtures/assistant.mjs';
 import { writeDocReviewDecision } from '../../src/context_room.mjs';
 
-// R-revue (2026-11-30): the review screen has one place to decide a whole file (the card at the
-// bottom: Accept, Reject), « OK / x » on each changed block, no « Accept all / Reject all » on top,
+// R-revue (2026-11-30): the review screen has one place to decide a whole file (the file card
+// with Accept and Reject), « OK / x » on each changed block, no « Accept all / Reject all » on top,
 // and the changed document reads as rendered Markdown. Each test owns its project: it may decide.
 const BASE = '# Other document\n\nIndependent human content.\n';
 const AGENT = '# Other document\n\nA new first line.\n\nIndependent human content.\n\n## New part\n\nRun **make up** first.\n';
@@ -32,7 +32,7 @@ test('a changed doc in review reads as rendered Markdown, with OK / x on each bl
     await openReview(page, f, AGENT);
     const doc = page.locator('.external-review-doc.review-rendered');
     // Rendered: the reading font, no Markdown signs on a new line, bold shown as bold.
-    expect(await doc.evaluate((node) => getComputedStyle(node).fontFamily)).toMatch(/system-ui/);
+    expect(await doc.evaluate((node) => getComputedStyle(node).fontFamily)).toMatch(/^Inter,/);
     const heading = doc.locator('.external-review-line.add', { hasText: 'New part' });
     await expect(heading).toBeVisible();
     expect(await heading.evaluate((node) => node.innerText.trim())).toBe('New part');
@@ -65,7 +65,7 @@ test('a changed doc in review reads as rendered Markdown, with OK / x on each bl
   } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
 });
 
-test('@daily Reject in the bottom card brings back the accepted text and says so', async ({ page }) => {
+test('@daily Reject in the file card brings back the accepted text and says so', async ({ page }) => {
   const f = await assistantFixture();
   try {
     await openReview(page, f, AGENT);
@@ -76,8 +76,18 @@ test('@daily Reject in the bottom card brings back the accepted text and says so
     const reject = bar.locator('[data-review-flow="reject"]');
     expect((await reject.boundingBox()).height).toBeGreaterThanOrEqual(44);
     // The card never covers the last lines of the document.
-    const space = await page.locator('.review-workspace').evaluate((node) => parseFloat(getComputedStyle(node).paddingBottom));
-    expect(space).toBeGreaterThanOrEqual((await bar.boundingBox()).height);
+    const card = await bar.boundingBox();
+    const { bottom, right } = await page.locator('.review-workspace').evaluate((node) => {
+      const style = getComputedStyle(node);
+      return { bottom: parseFloat(style.paddingBottom), right: parseFloat(style.paddingRight) };
+    });
+    if (await bar.evaluate((node) => node.classList.contains('review-side'))) {
+      expect(right).toBeGreaterThanOrEqual(card.width - 1);
+      const file = await page.locator('.file-panel').boundingBox();
+      expect(file.x + file.width).toBeLessThanOrEqual(card.x + 1);
+    } else {
+      expect(bottom).toBeGreaterThanOrEqual(card.height);
+    }
 
     await reject.click();
     await expect.poll(() => fs.readFileSync(path.join(f.root, 'docs/Other.md'), 'utf8'), { timeout: 30_000 }).toBe(BASE);
@@ -87,7 +97,7 @@ test('@daily Reject in the bottom card brings back the accepted text and says so
   } finally { try { if (!page.isClosed()) await page.goto('about:blank'); } finally { await f.close(); } }
 });
 
-test('@daily Accept in the bottom card keeps the new text', async ({ page }) => {
+test('@daily Accept in the file card keeps the new text', async ({ page }) => {
   const f = await assistantFixture();
   try {
     await openReview(page, f, AGENT);

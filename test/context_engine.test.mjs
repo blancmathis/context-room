@@ -35,8 +35,8 @@ test("provider profiles describe Codex, Claude Code, and OpenCode with primary e
   assert.equal(codex.instructions.order, "global-then-root-to-folder");
   assert.equal(codex.instructions.deviceRoot, "~/.codex");
   assert.deepEqual(codex.instructions.nativeTargets, ["AGENTS.override.md", "AGENTS.md"]);
-  assert.deepEqual(codex.skills.project, [".agents/skills"]);
-  assert.deepEqual(codex.skills.global, ["~/.agents/skills"]);
+  assert.deepEqual(codex.skills.project, [".agents/skills", ".codex/skills"]);
+  assert.deepEqual(codex.skills.global, ["~/.agents/skills", "~/.codex/skills", "~/.codex/skills/.system"]);
   assert.deepEqual(codex.skills.admin, ["/etc/codex/skills"]);
   assert.equal(codex.hooks.activation, "active-config-layers-and-feature-gate");
   assert.match(codex.evidence[0], /^https:\/\/learn\.chatgpt\.com\//);

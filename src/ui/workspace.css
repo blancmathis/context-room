@@ -1,0 +1,422 @@
+/* Shared by the local Hub and the offline shell. These fonts ship with the app. */
+@font-face {
+  font-family: Inter;
+  src: url("/assets/fonts/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Newsreader;
+  src: url("/assets/fonts/newsreader.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Source Code Pro";
+  src: url("/assets/fonts/source-code-pro.woff2") format("woff2");
+  font-display: swap;
+}
+:root {
+  --room-sans: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+  --room-code: "Source Code Pro", ui-monospace, monospace;
+  --room-surface: var(--surface-card);
+  --room-search: var(--field);
+  --room-rule: var(--line);
+  --room-signal: var(--accent);
+  --room-on-signal: var(--on-accent);
+  --room-edit: var(--text-soft);
+}
+:root[data-file-theme="context-room"] {
+  --room-signal: #f8d51c;
+  --room-on-signal: #161308;
+  --room-search: #fff;
+  --room-edit: #715611;
+  --native-selection: #e6e2d9;
+}
+:root[data-file-theme="context-room"][data-color-mode="dark"] {
+  --room-search: #080808;
+  --room-edit: #d7d4cb;
+  --room-rule: #2b2b2b;
+  --native-selection: #262625;
+}
+:root[data-file-theme] { font-family:var(--room-sans); -webkit-font-smoothing:antialiased }
+body, .app :is(button,input,select), .app .docqa-panel { font-family:var(--room-sans) }
+.app kbd { font-family:var(--room-code); font-weight:400 }
+.app .context-room-brand { font:700 14px/1.2 var(--room-sans); gap:9px; color:var(--label-strong); letter-spacing:0 }
+.app .context-room-brand strong { font:inherit; letter-spacing:0 }
+.app .context-room-brand:hover { background:var(--native-hover) }
+.app .workspace-chrome { background:var(--bg); border-color:var(--room-rule) }
+.app .workspace-dock .dock-button:not(.primary,.danger-action):not(:hover) { color:var(--muted) }
+.app .workspace-dock [data-context-hub-project-goto] { border-radius:7px; background:transparent }
+:is(.app, #reviewFlowBar, #contextHubProjectPicker) button:focus-visible { outline:2px solid var(--accent-fg); outline-offset:-2px }
+
+/* Navigation. Keep the existing tree, keyboard targets and resizable rail. */
+#roomUtilities {
+  display:flex; align-items:center; gap:4px; background:var(--surface-sidebar);
+  padding:10px 0 0; border-top:1px solid var(--room-rule); flex:none;
+}
+#roomUtilities :is(.dock-button,.graph-open,[data-add-project]) {
+  display:inline-flex; justify-content:center; align-items:center; min-width:32px; height:36px;
+  padding:0; border:0; border-radius:6px; color:var(--muted); font-size:0; background:none;
+}
+#roomUtilities #settingsButton svg { display:block }
+#roomUtilities [data-add-project] { min-width:0; justify-content:start; margin-right:auto; padding-inline:8px; gap:8px; font-size:13px; font-weight:400 }
+#roomUtilities [data-add-project] span { display:grid; place-items:center; width:19px; height:19px; background:var(--line); border-radius:4px; color:var(--text); font-size:14px }
+#roomUtilities button:is(:hover,:focus-visible) { color:var(--text); background:var(--native-hover) }
+.app > aside:has(#roomUtilities:not([hidden])) {
+  display:flex; flex-direction:column; gap:0; border-color:var(--room-rule); scrollbar-gutter:auto
+}
+.app > aside:has(#roomUtilities:not([hidden])) .sidebar-head { flex:none; position:static; margin:0; padding:4px 4px 9px; background:none }
+.sidebar-head:has(#brandHome) .sidebar-copy { display:none }
+.sidebar-head #brandHome { padding:0 6px; min-width:0; justify-content:start }
+.sidebar-head #brandHome strong { overflow:hidden; text-overflow:ellipsis }
+#globalProjectExplorer:not([hidden]) { min-height:0; flex:1 1 auto; align-content:start; margin:0; gap:8px }
+#globalProjectExplorer .global-explorer-modes { background:var(--surface-sidebar); border-color:var(--room-rule) }
+#globalProjectExplorer .global-explorer-mode { font-weight:400; font-size:13px; color:var(--muted) }
+#globalProjectExplorer .global-explorer-mode.active { color:var(--label-strong); box-shadow:none; background:var(--native-hover) }
+#globalProjectExplorer > .search-row { position:relative; top:auto; padding:0; margin:0; background:none }
+#globalProjectSearch { background:transparent; border:1px solid var(--room-rule); font-weight:400; font-size:13px }
+#globalProjectSearch:focus { background:var(--room-search); border-color:var(--control-line) }
+#globalExplorerScope :is(strong,code) { font-family:var(--room-sans); font-size:13px }
+#globalExplorerScope code { color:var(--muted); font-size:12px }
+#globalProjectExplorer .global-project-explorer-summary { padding:4px 10px 0; min-height:26px }
+#globalProjectExplorer .global-project-explorer-summary :is(strong,span) { color:var(--muted); font:400 12px/1.5 var(--room-sans) }
+#globalProjectExplorer #globalProjectList { align-content:start; min-height:0; gap:0 }
+#globalProjectList .global-project-row-wrap { align-items:center; border-radius:7px; padding-right:2px }
+#globalProjectList .global-project-row-wrap:is(:focus-within,:hover) { background:var(--native-hover) }
+#globalProjectList .global-project-row { color:var(--text); border:none; background:transparent; padding-block:4px; gap:4px }
+#globalProjectList .global-project-row-title { gap:10px }
+#globalProjectList .global-project-row-title strong { font:400 14px/1.4 var(--room-sans) }
+#globalProjectList .global-project-row-title svg { display:none }
+#globalProjectList .global-project-row-title::before {
+  content:""; flex:none; width:6px; height:6px; border-radius:1.5px;
+  background:color-mix(in srgb,var(--muted) 32%, transparent)
+}
+#globalProjectList .global-project-row-wrap:has(.project-review-count) .global-project-row-title::before { background:var(--room-signal) }
+#globalProjectList .project-review-count, #reviewQueue .pp-group h3 i {
+  display:inline-flex; align-items:center; justify-content:center; flex:none; font:660 12px/1 var(--room-sans);
+  min-width:21px; height:21px; padding:0 6px; border-radius:20px; color:var(--room-on-signal); background:var(--room-signal)
+}
+#globalProjectList .project-review-count { position:relative; margin:0 4px }
+#globalProjectList .project-review-count::after { content:""; position:absolute; inset:-7px -3px }
+#globalProjectList .global-project-row-menu { min-width:44px; width:44px; height:auto; align-self:stretch }
+#globalProjectList .global-project-tree-entry { font:400 13px/1.4 var(--room-sans); color:var(--muted) }
+#globalProjectList .global-project-tree-entry[aria-current=true] { color:var(--text); background:var(--native-selection) }
+@media (min-width:981px) {
+  .app:not(.sidebar-collapsed) #globalProjectExplorer { display:flex; flex-direction:column; overflow:auto; scrollbar-width:thin }
+  #globalProjectExplorer > :not(.global-explorer-modes) { flex-shrink:0 }
+  .app:not(.sidebar-collapsed) #globalProjectExplorer .global-explorer-modes { order:10; margin-top:auto; padding:8px 0; border:0; position:sticky; bottom:0; z-index:2 }
+  .app:not(.sidebar-collapsed) #globalProjectExplorer:has(> #globalExplorerScope[hidden]) > .search-row { order:9; margin-top:auto }
+  .app:not(.sidebar-collapsed) #globalProjectExplorer:has(> #globalExplorerScope[hidden]) .global-explorer-modes { margin-top:0 }
+  .app:not(.sidebar-collapsed) #globalProjectExplorer:has(> #globalExplorerScope[hidden]) .global-project-explorer-summary { margin-top:14px }
+  .app:not(.sidebar-collapsed) #globalProjectExplorer #globalProjectList { min-height:84px; flex:1 1 auto; overflow:auto; scrollbar-width:thin }
+  .app:not(.sidebar-collapsed) > main:has(#home:not([hidden])) .workspace-chrome { border:0 }
+  .app:not(.sidebar-collapsed) > main:has(#home:not([hidden])) .workspace-dock { min-height:0; height:auto; padding-block:0 }
+  .app:not(.sidebar-collapsed) > main:has(#hubStart:not([hidden])) .workspace-dock { justify-content:end }
+  .app:not(.sidebar-collapsed) > main:has(#home:not([hidden])) .workspace-dock > button { margin-block:3px }
+}
+@media (min-width:981px) and (pointer:fine) {
+  #globalProjectList .global-project-row { min-height:36px }
+}
+@media (pointer:coarse) {
+  #roomUtilities :is(.dock-button,.graph-open,[data-add-project]), #globalProjectList .global-project-row-menu { min-width:44px; min-height:44px }
+  #globalProjectList .project-review-count { min-width:30px; min-height:30px; margin-inline:7px }
+  #globalProjectList .project-review-count::after { inset:-7px }
+  #globalProjectSearch { font-size:16px }
+}
+@media (max-width:980px) {
+  #roomUtilities [data-add-project] { width:100%; min-height:44px }
+  #globalProjectExplorer { overflow:auto }
+}
+
+/* Home. Align the last read, review groups and search along the same edge. */
+#home:has(#hubStart:not([hidden])) { background:var(--bg) }
+.app:not(.sidebar-collapsed) #home .docqa-grid:has(#hubStart:not([hidden])) {
+  max-width:calc(780px + 2 * var(--page-gutter)); width:100%; margin-inline:auto; padding-inline:0
+}
+#home .docqa-grid:has(#hubStart:not([hidden])) { align-content:start }
+#home #hubStart { display:grid; gap:0; padding:24px var(--page-gutter) 14px; align-items:start }
+#hubStart .hub-start-line, .resume-heading {
+  display:flex; align-items:center; justify-content:space-between; gap:12px; color:var(--muted); font-size:12px
+}
+#hubStart .hub-start-line { margin-bottom:10px }
+#hubStart h2, #home:has(#hubStart:not([hidden])) #reviewQueuePanel #reviewQueueHeading {
+  color:var(--muted); font:450 13px/1.5 var(--room-sans); letter-spacing:.01em; margin:0
+}
+#hubStart [data-hub-jump] { display:inline-flex; align-items:center; min-height:36px; gap:5px; font-size:13px; color:var(--accent-fg); padding-inline:6px 0 }
+#hubStart [data-hub-jump] svg { transform:rotate(90deg) }
+#hubFind {
+  display:flex; align-items:center; gap:12px; min-height:44px; width:100%; min-width:0; cursor:pointer;
+  background:var(--room-search); padding:9px 14px; border:var(--hairline); color:var(--muted);
+  font:400 14px/1.5 var(--room-sans); border-radius:8px; text-align:left
+}
+#hubFind kbd { font:400 12px/1.4 var(--room-code); border-radius:4px; background:var(--room-surface); border:var(--hairline); padding:2px 6px; margin-left:auto }
+#hubFind:hover, #hubRecent button:hover { border-color:var(--control-line); color:var(--text) }
+#hubFind svg { flex:none }
+#hubRecent { margin-top:40px }
+#hubRecent .resume-heading { margin:0 0 12px }
+#hubRecent button {
+  display:flex; width:100%; justify-content:space-between; align-items:center; gap:18px; text-align:left;
+  min-width:0; min-height:88px; border:1px solid var(--room-rule); background:var(--room-surface);
+  color:var(--text); cursor:pointer; padding:18px 22px; border-radius:10px
+}
+#hubRecent button:hover { background:var(--surface-card-hover); border-color:var(--control-line) }
+.resume-copy { display:grid; min-width:0; gap:5px }
+.resume-copy strong { font:500 20px/1.32 var(--room-sans); color:var(--label-strong); overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+.resume-copy span { color:var(--muted); font-size:12px; line-height:1.55; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.resume-cta { flex:none; padding:8px 13px; border-radius:7px; background:var(--bg); border:var(--hairline); font:400 13px/1.4 var(--room-sans) }
+@media (min-width:981px) {
+  .app:not(.sidebar-collapsed) #home #hubStart { padding-top:44px; padding-bottom:22px }
+  .app:not(.sidebar-collapsed) #cr-main:has(#back:not([hidden])) #hubStart { padding-top:12px }
+  .app:not(.sidebar-collapsed) #hubStart .hub-start-line:not(:focus-within) { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap }
+  .app.sidebar-collapsed #home .docqa-grid:has(#hubStart:not([hidden])) { max-width:1080px; padding-inline:24px; margin:auto }
+  .app.sidebar-collapsed #hubRecent { margin-top:22px }
+}
+#home #reviewQueuePanel { background:transparent; border:0 }
+#reviewQueuePanel .review-tools { color:var(--muted) }
+#reviewQueuePanel .review-tools summary { font-weight:400; font-size:12px; color:var(--muted) }
+#home:has(#hubStart:not([hidden])) #reviewQueuePanel > header { padding-bottom:0; align-items:baseline }
+#hubStart:not([hidden]) ~ #reviewQueuePanel #reviewSummary .review-summary-item :is(strong,span) {
+  font:400 12px/1.5 var(--room-sans); color:var(--muted)
+}
+#reviewQueuePanel #reviewQueue:has(.pp-group) { gap:0; padding:0 var(--page-gutter) 24px; scroll-padding:64px 0 32px }
+#reviewQueue .pp-group, #reviewQueue:has(.pp-group) > .context-room-review-entry {
+  border:1px solid var(--room-rule); border-radius:0; background:var(--room-surface); box-sizing:border-box
+}
+#reviewQueue .pp-group {
+  padding:8px 16px; gap:12px; min-height:52px; border-radius:10px 10px 0 0; align-items:center
+}
+#reviewQueue .pp-group:not(:first-child) { margin-top:14px }
+#reviewQueue .pp-group:not(:has(+ .context-room-review-entry)) { border-radius:10px }
+#reviewQueue .pp-group h3 { flex:1; min-width:0; font:500 14px/1.4 var(--room-sans); flex-wrap:nowrap }
+#reviewQueue .pp-group h3 button { min-width:0; font:inherit; letter-spacing:0; min-height:34px }
+#reviewQueue .pp-group h3 button:hover { color:var(--text) }
+#reviewQueue .pp-group h3 strong { font-weight:500; text-align:left }
+#reviewQueue .pp-group h3 button .ui-icon { display:none }
+#reviewQueue .pp-group h3 span { font-size:12px; font-weight:400 }
+#reviewQueue .pp-group button[data-review-expand] { color:var(--muted); min-height:34px; font:400 12px/1.4 var(--room-sans) }
+#reviewQueue .pp-group button.enter-review {
+  padding:6px 13px; border-radius:999px; background:var(--room-signal); color:var(--room-on-signal); min-height:30px;
+  font:520 12px/1.4 var(--room-sans); gap:6px; justify-content:center; text-decoration:none
+}
+.enter-review b { font-size:14px; font-weight:500; line-height:1 }
+#reviewQueue .pp-group button.enter-review:hover { background:color-mix(in srgb,var(--room-signal) 88%,var(--room-on-signal)) }
+#reviewQueue .pp-group button.enter-review:focus-visible, #globalProjectList .project-review-count:focus-visible {
+  outline:2px solid var(--room-on-signal); outline-offset:-4px; box-shadow:0 0 0 2px var(--room-signal)
+}
+#reviewQueue:has(.pp-group) > .context-room-review-entry { margin:0; border-top:0 }
+#reviewQueue:has(.pp-group) > .context-room-review-entry:not(:has(+ .context-room-review-entry)) { border-radius:0 0 10px 10px }
+#reviewQueue:has(.pp-group) .context-room-review-entry > .review-item {
+  padding:9px 17px; min-height:40px; margin:0; width:100%; border:0; border-radius:inherit
+}
+#reviewQueue:has(.pp-group) .context-room-review-entry > .review-item:is(:hover,:focus-visible) { background:var(--surface-card-hover) }
+#reviewQueue:has(.pp-group) .context-room-review-entry > .review-item :is(.doc-glyph,.review-direction) { display:none }
+#reviewQueue:has(.pp-group) .review-item .review-title { font:400 14px/1.5 var(--room-sans); letter-spacing:0 }
+#reviewQueue:has(.pp-group) .review-item .review-path { font:400 12px/1.5 var(--room-sans); margin:0 }
+#reviewQueue:has(.pp-group) .context-room-review-entry > .review-item .context-room-review-row-state:empty { display:none }
+#reviewQueue:has(.pp-group) .context-room-review-entry > .review-item .context-room-review-row-state { flex-basis:auto; font-size:12px }
+#reviewQueue:has(.pp-group) .context-room-review-entry[data-selected=true] { background:var(--native-selection); box-shadow:inset 0 0 0 1px var(--accent-fg) }
+@media (min-width:981px) {
+  #reviewQueue:has(.pp-group) .context-room-review-entry > .review-item .review-path { text-align:right }
+  #reviewQueue:has(.pp-group) .context-room-review-entry > .review-item .review-file { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) }
+}
+@media (max-width:980px) {
+  #home #hubStart { padding-block:8px 14px }
+  #hubStart .hub-start-line { margin:0 0 4px }
+  #hubStart .hub-start-line h2 { font-size:18px; font-weight:550; color:var(--text) }
+  #hubRecent { margin-top:18px }
+  #hubRecent .resume-heading { margin-bottom:7px }
+  #hubRecent button { min-height:72px; padding:13px 15px; gap:12px }
+  .resume-copy strong { font-size:18px }
+  #home #contextHubProjectsPanel > header { padding-top:8px }
+  #home #contextHubProjectsHeading { color:var(--muted); font-size:14px; font-weight:500; letter-spacing:0 }
+  #home #contextHubProjectsPanel .context-hub-home-project-destination { padding-block:7px }
+  #home #contextHubProjectsPanel .context-hub-home-project-destination strong { font-size:14px; font-weight:450 }
+  #home #contextHubProjectsPanel .context-hub-home-project-destination svg:first-child { width:7px; height:7px; border-radius:2px; background:var(--control-line); stroke:none }
+  #home #contextHubProjectsPanel li:has([data-context-hub-project-destination=review]) svg:first-child { background:var(--room-signal) }
+}
+@media (max-width:639px) {
+  #hubFind { min-height:44px; font-size:13px; gap:8px; padding-inline:12px }
+  #hubFind kbd { display:none }
+  #hubStart [data-hub-jump] { min-height:44px }
+  .resume-cta { font-size:0; padding:0; border:0; background:none }
+  .resume-cta::after { content:'→'; font-size:20px }
+  #reviewQueue .pp-group { padding:7px 12px; gap:4px 8px; flex-wrap:wrap }
+  #reviewQueue .pp-group h3 { flex:1 1 124px; gap:8px; min-height:38px }
+  #reviewQueue .pp-group h3 span { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
+  #reviewQueue .pp-group button[data-review-expand] { order:3; width:100%; justify-content:center }
+  #reviewQueue:has(.pp-group) .context-room-review-entry > .review-item { padding:10px 12px }
+}
+@media (pointer:coarse) {
+  #reviewQueue .pp-group :is(button.enter-review,button[data-review-expand],h3 button), #reviewQueue:has(.pp-group) .context-room-review-entry > .review-item { min-height:44px }
+}
+
+
+/* Project tools */
+.sm{display:grid;gap:12px;padding:14px 16px}
+.sm-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.sm-head h2{margin:0;font-size:15px}
+.sm-head [data-sm-close]{margin-left:auto}
+.sm-seg{display:flex;flex-wrap:wrap;gap:6px}
+.sm-seg button{min-height:32px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:13px;cursor:pointer}
+.sm-seg button[aria-pressed=true]{border-color:var(--accent);color:var(--text);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.sm-note,.sm-empty{margin:0;color:var(--muted);font-size:13px}
+.sm-level{border-top:1px solid var(--line)}
+.sm-level summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:10px 0;cursor:pointer}
+.sm-level summary::before{content:'▸'}
+.sm-level[open] summary::before{content:'▾'}
+.sm-level summary span{color:var(--muted);font-size:13px}
+.sm-level .sm-empty{padding-bottom:10px}
+.sm-list{display:grid;margin:0 0 8px;padding:0;list-style:none}
+.sm-list li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:baseline;gap:2px 14px;padding:8px 0;border-top:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
+.sm-list small{grid-column:1/-1;color:var(--muted);overflow-wrap:anywhere}
+.sm-list .sm-src{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.sm-list .sm-dup{color:var(--warning);border-color:color-mix(in srgb,var(--warning) 55%,transparent)}
+.sm-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.sm-chips{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
+.sm-list i{font-style:normal;font-weight:400;font-size:12px;padding:1px 8px;border:1px solid var(--line);border-radius:999px;color:var(--muted);white-space:nowrap}
+.sm-tok{min-width:15em;color:var(--muted);font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
+@media (max-width:639px){.sm-head h2{flex:1}.sm-head .sm-seg{order:1;flex-basis:100%}.sm-list li{grid-template-columns:minmax(0,1fr)}.sm-chips{justify-content:flex-start}.sm-tok{min-width:0;text-align:left}}
+@media (pointer:coarse){.sm-seg button,.sm-head button,.sm .pp-link,.sm-level summary{min-height:44px}}
+
+/* Shared controls for the file decision and queue navigation. */
+.review-flow-bar { position: fixed; left: 50%; bottom: 16px; z-index: 40; transform: translateX(-50%); display: grid; gap: 8px; width: min(720px, calc(100vw - 24px)); max-height: 46dvh; overflow: auto; overflow-wrap: anywhere; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 6px 24px #0002; }
+.review-flow-bar[hidden] { display: none; }
+.review-flow-where { font-size: 14px; }
+.review-flow-detail::before { content: "· "; }
+.review-flow-why, .review-flow-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.review-flow-help { display: inline-block; margin-left: 6px; }
+.review-flow-help summary { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 50%; list-style: none; cursor: pointer; }
+.review-flow-help summary::-webkit-details-marker { display: none; }
+.review-flow-note { color: var(--text); }
+.review-flow-failures summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.review-flow-failures ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.review-flow-actions kbd { margin-left: 6px; font-size: var(--fs); color: var(--muted); }
+.review-flow-actions .primary kbd { color: inherit; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; }
+.review-flow-gap { flex: 1 1 auto; }
+.review-flow-bar .review-flow-actions button { min-height: 48px; border-radius: 10px; font-size: 14px; }
+.review-flow-actions button:not(.primary,.quiet-button) { border: 0; background: var(--field); color: var(--text); font-weight: 600; }
+.review-flow-actions button[data-review-flow=reject] { color: var(--danger-fg); }
+.review-flow-actions button:not(.primary):hover { background: var(--native-hover); }
+.review-flow-busy { color: var(--muted); font-size: 12px; }
+
+
+.app:not(.sidebar-collapsed) #home .docqa-grid:has(#projectPageHead:not([hidden])) {
+  width:100%; max-width:calc(850px + 2 * var(--page-gutter)); margin-inline:auto
+}
+#newDocPage { --page-gutter:clamp(16px,3vw,24px); overflow:auto; background:var(--bg) }
+#newDocPage .settings-card { width:100%; max-width:660px; margin-inline:auto; height:auto; align-self:start; background:none }
+#newDocPage .settings-card > header { background:none; padding:32px var(--page-gutter) 0 }
+#newDocPage h2 { font:500 26px/1.5 var(--room-sans); letter-spacing:-.02em; margin-bottom:4px }
+#newDocPanel { display:block; padding:26px var(--page-gutter); height:auto; overflow:visible }
+#newDocPanel .markdown-create { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:20px; width:100% }
+#newDocPanel .new-doc-title-field { grid-column:1/-1 }
+#newDocPanel .path-picker-main { grid-template-columns:minmax(0,1fr) minmax(0,2fr) }
+#newDocPanel .path-picker-preview { flex-wrap:wrap }
+#newDocPanel .path-picker-control input { min-width:0; width:100% }
+@media (max-width:480px) { #newDocPanel .path-picker-main { grid-template-columns:minmax(0,1fr) } }
+#newDocPanel .path-picker { background:var(--room-surface); border:var(--hairline) }
+#newDocPanel :is(.path-picker-control-title,.locked-folder-display,.path-picker-preview) { font:400 13px/1.5 var(--room-sans); letter-spacing:0; text-transform:none }
+#newDocPanel :is(.path-picker-preview,.locked-folder-display) { background:none; border:0; padding:0 }
+#newDocPanel .path-picker-preview code, #newDocPanel .locked-folder-display code { color:var(--text); font-family:var(--room-code); overflow-wrap:anywhere }
+#newDocPanel .new-doc-actions { border-top:var(--hairline); padding-top:18px }
+
+/* Writing and reading share the document, but only the editor mirrors a textarea. */
+#newDocPanel .document-options, #newDocumentError { grid-column:1 / -1 }
+#newDocPanel .document-options summary { cursor:pointer; padding-block:12px; color:var(--text-soft) }
+#newDocPanel .document-options .settings-field { margin:12px 0 }
+#newDocumentError { margin:0; color:var(--danger-fg) }
+#newDocumentError:empty { display:none }
+#viewer .file-header-copy .file-title { color:var(--file-muted); font:400 12px/1.6 var(--room-code) }
+#viewer :is(#docReader:not(.plain-text-view), .external-review-doc.review-rendered) { font-family:var(--room-sans); line-height:1.65 }
+#viewer :is(#docReader, .review-rendered) .markdown-line.h1 { font-size:clamp(1.6em,2.4vw,2.1em); font-weight:500; line-height:1.24; letter-spacing:-.025em }
+#viewer :is(#docReader, .review-rendered) .markdown-line.h2 { font-size:1.13em; font-weight:550; line-height:1.5 }
+#viewer #docReader .doc-reader-layout { max-width:940px; margin-inline:auto }
+#viewer #docReader .doc-reader-body { max-width:66ch; margin-inline:auto; width:100% }
+#viewer #docReader .doc-toc summary { font-weight:500; color:var(--file-fg) }
+#viewer #docReader .doc-toc a { color:var(--file-muted); padding-block:7px }
+#viewer #docReader .doc-toc a:is(:hover,[aria-current]) { color:var(--file-fg) }
+#docReader .edit-document { font:400 13px/1.3 var(--room-sans); background:var(--file-bg); border:1px solid var(--file-line); color:var(--file-fg); padding:9px 13px; margin:18px 0 4px; min-height:36px }
+#docReader .edit-document:hover { background:var(--native-hover) }
+@media (min-width:1280px) {
+  #docReader .doc-reader-layout.has-toc > .doc-toc {
+    display:flex; flex-direction:column; gap:24px; padding:16px; border-left:1px solid var(--file-line);
+    background:color-mix(in srgb,var(--file-fg) 3%,var(--file-bg)); min-height:min(480px,60vh); align-items:start
+  }
+  #docReader .doc-toc details { width:100% }
+  #docReader .doc-toc .edit-document { margin-top:auto }
+}
+@media (pointer:coarse) {
+  #docReader .edit-document, #viewer #docReader .doc-toc a { min-height:44px }
+}
+
+/* Show a replacement once, in reading order on small screens. */
+#viewer .review-rendered .change:has([data-compare]) { grid-template-columns:minmax(0,1fr); gap:8px; margin-block:14px }
+#viewer .review-rendered .change:has([data-compare]) .external-review-block-controls { justify-self:end; position:static }
+#viewer .review-rendered .change:has([data-compare]) .external-review-block-controls::before { content:"This change"; padding:0 6px; color:var(--muted); font:400 12px/1.4 var(--room-sans) }
+#viewer .review-rendered [data-compare] { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; align-items:start }
+#viewer .review-rendered [data-compare]::before, #viewer .review-rendered [data-compare]::after {
+  font:500 11px/1.5 var(--room-sans); text-transform:uppercase; letter-spacing:.075em; color:var(--file-muted)
+}
+#viewer .review-rendered [data-compare]::before { content:attr(data-before) }
+#viewer .review-rendered [data-compare]::after { content:attr(data-after); grid-area:1/2 }
+#viewer .review-rendered [data-compare] .external-review-line {
+  margin:0; padding:16px; max-width:none; border-radius:8px; font:400 1.03em/1.52 Newsreader,Georgia,serif;
+  overflow-wrap:anywhere; text-decoration:none; white-space:pre-wrap
+}
+#viewer .review-rendered [data-compare] .external-review-line::before { content:none }
+#viewer [data-compare] .del.external-review-line { color:#122e1c; background:#d5f2dc }
+#viewer [data-compare] .add.external-review-line { color:#2c2004; background:#faeed0 }
+#viewer [data-compare] .external-review-line :is(a,code,.markdown-source-link,.markdown-doc-link,.markdown-path,.markdown-doc-link-missing,.external-review-token,.markdown-inline-code) { color:inherit; background:none; box-shadow:none }
+#viewer [data-compare] .external-review-line :is(a,.markdown-doc-link,.markdown-path) { border-color:currentColor; color:inherit; text-decoration:underline }
+#viewer [data-compare] .external-review-token.del { text-decoration:line-through }
+#viewer [data-compare] .external-review-token.add { font-weight:550; text-decoration:underline; text-underline-offset:3px }
+@media (max-width:760px) {
+  #viewer .review-rendered [data-compare] { grid-template-columns:minmax(0,1fr); gap:5px }
+  #viewer .review-rendered [data-compare]::after { grid-area:3/1; margin-top:6px }
+}
+
+#viewer .external-review-block.change { scroll-margin-block:6px }
+#viewer .review-risk-notice[data-review-doc-checks] {
+  margin:12px 16px; padding:8px 14px; border:1px solid var(--room-rule); border-left:3px solid var(--room-signal);
+  background:var(--room-surface); border-radius:8px; max-height:24dvh; overflow:auto; flex:none
+}
+#viewer .review-risk-notice[data-review-doc-checks] :is(ul,p) { margin-block:4px; font-size:13px }
+#viewer .review-risk-notice[data-review-doc-checks] summary { color:var(--text-soft) }
+#viewer .review-risk-notice[data-review-doc-checks] summary strong { color:var(--text) }
+#viewer .review-risk-notice[data-review-doc-checks] summary::marker { color:var(--muted) }
+
+/* The right-hand sheet decides the file. The two buttons in the text decide one change. */
+:root { --room-rail:clamp(290px,23vw,340px) }
+.review-whole-file { display:none }
+#reviewFlowBar .review-flow-actions .primary { background:var(--room-signal); color:var(--room-on-signal) }
+#reviewFlowBar .review-flow-actions .primary:hover { background:color-mix(in srgb,var(--room-signal) 88%,var(--room-on-signal)) }
+.review-progress { appearance:none; border:0; height:3px; width:100%; background:var(--room-rule); color:var(--room-signal); border-radius:4px; overflow:hidden }
+.review-progress::-webkit-progress-bar { background:var(--room-rule) }
+.review-progress::-webkit-progress-value { background:var(--room-signal) }
+.review-progress::-moz-progress-bar { background:var(--room-signal) }
+body:has(#reviewFlowBar.review-side:not([hidden])) #viewer .review-workspace.no-diff { padding-right:var(--room-rail); padding-bottom:0 }
+#reviewFlowBar.review-side {
+  bottom:0; transform:none; padding:20px; width:var(--room-rail); max-height:none; box-sizing:border-box;
+  background:var(--surface-sidebar); border:0; border-left:1px solid var(--room-rule); border-radius:0; box-shadow:none;
+  align-content:start; align-items:start; gap:12px; color:var(--text)
+}
+.review-side .review-flow-where { color:var(--text-soft); font:400 12px/1.6 var(--room-sans) }
+.review-side .review-flow-where > strong { color:var(--text); font-weight:500 }
+.review-side .review-flow-actions {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:9px; gap:8px;
+  color:#171613; background:#fff; border:1px solid #e6e5e2; padding:16px; border-radius:11px
+}
+.review-side .review-whole-file { display:grid; gap:6px; grid-column:1/-1; font:400 13px/1.4 var(--room-sans); margin-bottom:8px; min-width:0 }
+.review-side .review-whole-file code { font:400 12px/1.45 var(--room-code); color:#62615d; overflow-wrap:anywhere }
+.review-side .review-whole-file p { font:400 12px/1.5 var(--room-sans); color:#52514e; margin:6px 0 0 }
+#reviewFlowBar.review-side .review-flow-actions button { padding:8px; min-width:0; border:0; border-radius:7px; color:#393733; background:#fff; min-height:44px; font:500 13px/1.3 var(--room-sans); white-space:normal }
+#reviewFlowBar.review-side .review-flow-actions .primary { grid-column:1/-1; color:var(--room-on-signal); background:var(--room-signal); min-height:44px }
+#reviewFlowBar.review-side .review-flow-actions [data-review-flow=reject] { color:#963622 }
+#reviewFlowBar.review-side .review-flow-actions button:hover { background:#eeeae6; color:#191815 }
+#reviewFlowBar.review-side .review-flow-actions button:focus-visible { outline:2px solid #392e16; outline-offset:2px }
+.review-side .review-flow-gap { height:1px; background:#ebeae8; grid-column:1/-1 }
+.review-side .review-flow-actions kbd { font:400 11px/1.3 var(--room-code); color:inherit }
+.review-side .review-flow-busy { color:#474540; grid-column:1/-1 }
+#reviewFlowBar.review-side[data-solo] .review-flow-gap { display:none }
+@media (forced-colors:active) { #viewer [data-compare] .external-review-line, .review-side .review-flow-actions { border:1px solid CanvasText } }

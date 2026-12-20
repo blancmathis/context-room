@@ -53,10 +53,10 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#101416" />
+  <meta name="theme-color" content="#141313" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <script type="module" src="/assets/ui/web-app.mjs"></script>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23101211'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%2369c7d4'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23101211'/%3E%3C/svg%3E" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%224%22%20fill%3D%22%23e8ed7c%22/%3E%3Cpath%20d%3D%22M16%200h12q4%200%204%204v24q0%204-4%204H16Z%22%20fill%3D%22%23f7cf26%22/%3E%3Cpath%20d%3D%22m11%2011-5%205%205%205m10-10%205%205-5%205%22%20stroke%3D%22%23111%22%20stroke-width%3D%222.2%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%3C/svg%3E" />
   <meta name="context-room-prompt-nonce" content="${escapeHtmlServer(hosted ? "" : codexPromptMutationNonce)}" />
   <meta name="context-room-owner-nonce" content="${escapeHtmlServer(hosted ? "" : ownerMutationNonce)}" />
   <title>Context Room</title>
@@ -400,22 +400,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     @media (pointer: coarse) { .hub-home-action kbd { display: none; } }
     /* One project list on screen: the Explorer carries it while it is open. */
     .app:not(.sidebar-collapsed) #contextHubProjectsPanel { display: none; }
-    .context-hub-home-projects { list-style: none; margin: 0; padding: 4px var(--page-gutter) 16px; display: grid; gap: 12px; max-height: 360px; overflow-y: auto; }
-    .context-hub-home-project { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 10px; border: 1px solid transparent; border-radius: 10px; }
-    .context-hub-home-project > .context-hub-home-project-main { flex: 1 1 220px; }
-    .context-hub-home-project > .context-hub-home-project-destinations { margin-left: auto; }
-    .context-hub-home-project:hover { background: var(--surface-card-hover); }
-    .context-hub-home-project[aria-current="true"] { border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); box-shadow: inset 3px 0 0 var(--accent); }
-    .context-hub-home-project-main { min-width: 0; display: grid; gap: 3px; }
-    .context-hub-home-project .global-project-row-title { flex-wrap: wrap; }
-    .context-hub-home-project .global-project-row-title strong { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-    .context-hub-home-project-attention { max-width: 260px; overflow: hidden; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: var(--fs); text-overflow: ellipsis; white-space: nowrap; }
-    .context-hub-home-project-attention[data-attention="work"] { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--text); font-weight: 700; }
-    .context-hub-home-project-attention[data-attention="blocked"] { border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); color: var(--danger-fg); font-weight: 700; }
-    .context-hub-home-project-destinations { display: flex; gap: 4px; }
-    .context-hub-home-project-destination { min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; font-size: var(--fs); font-weight: 650; }
-    .context-hub-home-project-destination:hover { background: var(--surface-card-hover); }
-    .context-hub-home-project-destination:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 62%, transparent); outline-offset: 1px; }
     .notebook-space-new { min-height: 48px; padding: 8px 18px; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent); color: var(--on-accent, var(--bg)); cursor: pointer; font-size: 14px; font-weight: 750; }
     .notebook-space-panel[data-no-projects="true"] .notebook-space-new { background: transparent; color: var(--accent); }
     .notebook-space-panel:not([hidden]) { display: grid; gap: 10px; }
@@ -457,15 +441,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .docs-map-link code { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs); text-overflow: ellipsis; white-space: nowrap; }
     .docs-map-summary, .docs-map-note { margin: 0; padding: 0 10px; color: var(--muted); font-size: var(--fs); line-height: 1.45; }
     .docs-map-note { padding: 4px 10px 8px; }
-    @media (max-width: 639px) {
-      .context-hub-home-project { padding: 12px 0 4px; gap: 10px; }
-      .context-hub-home-project .global-project-row-title strong { font-size: 16px; }
-      .context-hub-home-project-destinations { gap: 0; border-radius: var(--native-radius-group); background: var(--panel); }
-      .context-hub-home-project-destination { border: 0; color: var(--accent-fg); font-weight: 550; }
-      .context-hub-home-project > .context-hub-home-project-main { flex-basis: 55%; }
-      .context-hub-home-project > .context-hub-home-project-destinations { width: 100%; }
-      .context-hub-home-project-destination { flex: 1 auto; }
-    }
     .global-project-folder-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .explorer-document-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; margin: 0 0 8px; padding: 2px; border-radius: 7px; background: var(--surface-card); }
     .explorer-document-tab { min-height: 28px; padding: 4px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; font-size: var(--fs); font-weight: 650; }
@@ -2210,8 +2185,8 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .context-room-brand { min-width: 0; min-height: 34px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--label-strong); white-space: nowrap; cursor: pointer; }
     .context-room-brand:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
     .context-room-brand:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 68%, transparent); outline-offset: -2px; }
-    .context-room-brand-mark { width: 14px; height: 14px; flex: 0 0 14px; border: 4px solid var(--accent); border-radius: 50%; }
-    .hub-connection-lost .context-room-brand-mark { background: var(--danger); border-color: var(--danger); }
+    .context-room-brand-mark { width: 26px; height: 26px; flex: 0 0 26px; background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%224%22%20fill%3D%22%23e8ed7c%22/%3E%3Cpath%20d%3D%22M16%200h12q4%200%204%204v24q0%204-4%204H16Z%22%20fill%3D%22%23f7cf26%22/%3E%3Cpath%20d%3D%22m11%2011-5%205%205%205m10-10%205%205-5%205%22%20stroke%3D%22%23111%22%20stroke-width%3D%222.2%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%3C/svg%3E") center/contain no-repeat; }
+    .hub-connection-lost .context-room-brand-mark { outline: 2px solid var(--danger); outline-offset: 2px; }
     #status[data-hub-lost] { color: var(--danger); font-weight: 600; }
     #status[data-quiet] { visibility: hidden; }
     .context-room-brand strong { font-size: var(--fs); line-height: 1.2; font-weight: 820; }
@@ -2396,73 +2371,73 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     }
     :root[data-file-theme="context-room"][data-color-mode="dark"] {
       color-scheme: dark;
-      --bg: #101211;
-      --panel: #171918;
-      --panel-strong: #1b1d1c;
-      --line: rgba(245,247,246,.09);
+      --bg: #141313;
+      --panel: #191919;
+      --panel-strong: #1a1a19;
+      --line: #333;
       --control-line: #6e706f;
-      --text: #f1f3f1;
-      --text-soft: #d3d6d3;
-      --muted: #929793;
-      --accent: #69c7d4;
-      --accent-2: #8ddbe5;
+      --text: #f4f4f4;
+      --text-soft: #dadada;
+      --muted: #aaa9a7;
+      --accent: #f8d51c;
+      --accent-2: #f5da5b;
       --good: #72c894;
       --warn: #d8aa62;
       --danger: #e37b83;
-      --on-accent: #071113;
-      --surface-wash: #101211;
-      --surface-sidebar: #141615;
-      --surface-floating: #1b1d1c;
-      --surface-floating-soft: #191b1a;
-      --surface-card: #191b1a;
-      --surface-card-hover: #202321;
-      --surface-reader: #121413;
-      --label-strong: #f1f3f1;
-      --file-panel-bg: #121413;
-      --file-header-bg: #171918;
-      --file-bg: #121413;
-      --file-fg: #e8ebe8;
-      --file-muted: #919792;
+      --on-accent: #161308;
+      --surface-wash: #141313;
+      --surface-sidebar: #1a1a19;
+      --surface-floating: #222;
+      --surface-floating-soft: #191919;
+      --surface-card: #191919;
+      --surface-card-hover: #222;
+      --surface-reader: #141313;
+      --label-strong: #fff;
+      --file-panel-bg: #141313;
+      --file-header-bg: #141313;
+      --file-bg: #141313;
+      --file-fg: #f4f4f4;
+      --file-muted: #aaa9a7;
       --file-line: rgba(245,247,246,.10);
-      --file-h1: #f3f5f3;
-      --file-h2: #dce1dd;
-      --file-h3: #c7d0ca;
-      --file-h4: #aeb9b1;
-      --file-code: #9fd6de;
-      --file-quote: #9fa6a1;
-      --file-list: #86ced8;
-      --file-marker: #777e79;
+      --file-h1: #fff;
+      --file-h2: #f4f4f4;
+      --file-h3: #ececec;
+      --file-h4: #d0d0d0;
+      --file-code: #e5d58c;
+      --file-quote: #bcbab6;
+      --file-list: #ddd;
+      --file-marker: #aba89e;
       --file-hr: rgba(245,247,246,.12);
     }
     :root[data-file-theme="context-room"][data-color-mode="light"] {
       color-scheme: light;
-      --bg: #f7f8f6;
-      --panel: #ffffff;
-      --panel-strong: #fbfcfa;
-      --line: rgba(28,32,29,.11);
+      --bg: #faf9f7;
+      --panel: #fff;
+      --panel-strong: #fbfaf8;
+      --line: #dedcd7;
       --control-line: #878988;
-      --text: #1d211e;
-      --text-soft: #353a36;
-      --muted: #4d534e;
-      --accent: #176f7b;
-      --accent-fg: #136b77;
-      --accent-2: #167584;
+      --text: #24221f;
+      --text-soft: #34322f;
+      --muted: #605e58;
+      --accent: #795300;
+      --accent-fg: #734f00;
+      --accent-2: #765407;
       --good: #26784b;
       --good-fg: #217346;
       --warn: #9a681f;
       --danger: #b9424d;
-      --on-accent: #ffffff;
-      --surface-wash: #f7f8f6;
-      --surface-sidebar: #f0f2ef;
+      --on-accent: #fff;
+      --surface-wash: #faf9f7;
+      --surface-sidebar: #f3f2ef;
       --surface-floating: #ffffff;
-      --surface-floating-soft: #f8f9f7;
-      --surface-card: #f7f8f6;
-      --surface-card-hover: #eef1ee;
-      --surface-reader: #ffffff;
-      --label-strong: #1d211e;
-      --file-panel-bg: #ffffff;
-      --file-header-bg: #f7f8f6;
-      --file-bg: #ffffff;
+      --surface-floating-soft: #fcfbf9;
+      --surface-card: #fff;
+      --surface-card-hover: #f4f2ee;
+      --surface-reader: #faf9f7;
+      --label-strong: #171614;
+      --file-panel-bg: #faf9f7;
+      --file-header-bg: #faf9f7;
+      --file-bg: #faf9f7;
       --file-fg: #252a26;
       --file-muted: #4d534e;
       --file-line: rgba(28,32,29,.12);
@@ -2470,9 +2445,9 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       --file-h2: #303631;
       --file-h3: #485049;
       --file-h4: #626a63;
-      --file-code: #176d78;
+      --file-code: #745600;
       --file-quote: #59645b;
-      --file-list: #146a75;
+      --file-list: #765407;
       --file-marker: #646d65;
       --file-hr: rgba(28,32,29,.13);
     }
@@ -3009,6 +2984,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     .global-project-inspection-note { display: grid; gap: 4px; margin-bottom: 10px; padding: 9px 11px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; color: var(--muted); font-size: var(--fs); line-height: 1.5; }
     .global-project-inspection-note strong { color: var(--text); }
     .agents-details > summary { padding: 12px 0; cursor: pointer; font-weight: 600; }
+    .agents-details:not([open]) > :not(summary) { display: none; }
     .global-context-room #contextHealthPanel > header > div:first-child { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 12px; }
     @media (max-width: 639px) {
       .global-context-room #contextHealthPanel { position: fixed; z-index: 75; inset: 0; margin: 0; overflow: auto; border: 0; border-radius: 0; background: var(--bg); }
@@ -3016,7 +2992,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     }
     @media (min-width: 1280px) {
       .global-context-room .docqa-grid { grid-template-columns: minmax(0,1fr) 340px; align-items: start; }
-      .global-context-room .context-hub-home-projects { max-height: min(540px, calc(100dvh - 240px)); }
       .global-context-room #reviewQueuePanel { grid-column: 1; min-width: 0; }
       .global-context-room #contextHealthPanel { grid-column: 2; position: sticky; top: 0; max-height: calc(100vh - 48px); overflow: auto; border-left: 1px solid var(--line); border-top: 0; }
       [data-context-room-runtime-profile="local"] .global-context-room .docqa-grid { grid-template-rows: auto auto auto auto auto 1fr; }
@@ -3447,7 +3422,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       }
       .clear-search { min-width: 40px; }
       .tree button, .global-project-row, .global-project-tree-entry, .global-project-group > summary { min-height: 44px; }
-      .context-hub-home-project-destination { min-height: 44px; }
       .search-row .search { min-height: 44px; font-size: 13px; }
       .explorer-open, .sidebar-toggle, .graph-open, .selection-action, .global-explorer-back { width: 40px; min-width: 40px; height: 40px; }
       .explorer-open { top: 4px; left: 4px; }
@@ -3511,6 +3485,11 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       .graph-toolbar-controls .file-action { padding-inline: 5px; }
       .graph-inspector { width: 100vw; }
     }
+    .hub-access { color:var(--text); overflow-wrap:anywhere; }
+    .hub-access summary { cursor:pointer; padding-block:6px; }
+    .hub-access p { margin:2px 0 8px; max-width:72ch; }
+    .review-status-unconfirmed > div { min-width:0; }
+    #reviewQueue .review-status-unconfirmed { margin:8px var(--page-gutter); border:var(--hairline); border-radius:10px; }
     .review-status-unconfirmed {
       display: flex;
       align-items: center;
@@ -3565,7 +3544,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
       .explorer-open, .sidebar-toggle, .graph-open, .selection-action, .global-explorer-back,
       .context-hub-project-picker-close { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
       .graph-page :is(input[type=search], select, button), .graph-filterbar label,
-      .settings-search input[type=search], .context-hub-home-project-destination, .review-queue-tools > summary,
+      .settings-search input[type=search], .review-queue-tools > summary,
       .global-explorer-mode, .global-project-watch-filter, .watch-filter, .explorer-related-actions button, .explorer-document-tab, .explorer-related-row,
       .project-priority-actions button, .settings-concept-help-button,
       [data-context-room-mode-prompt],
@@ -3573,10 +3552,12 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     }
     /* LAYOUT CONTRACT: END */
   </style>
+  <link rel="stylesheet" href="/assets/ui/workspace.css" />
 </head>
 <body class="app-booting">
   <a id="skipToMain" href="#cr-main" style="position:fixed;left:8px;top:-64px;z-index:99;padding:10px;background:var(--surface);color:var(--text)">Skip to content</a>
   <svg class="ui-icon-sprite" aria-hidden="true">
+    <symbol id="cr-icon-more" viewBox="0 0 20 20" fill="currentColor"><circle cx="4" cy="10" r="1"></circle><circle cx="10" cy="10" r="1"></circle><circle cx="16" cy="10" r="1"></circle></symbol>
     <symbol id="cr-icon-settings" viewBox="0 0 20 20"><path d="M2 6h3m5 0h8M2 14h8m5 0h3"></path><circle cx="7.5" cy="6" r="2.5"></circle><circle cx="12.5" cy="14" r="2.5"></circle></symbol>
     <symbol id="cr-icon-write" viewBox="0 0 20 20"><path d="M9 3H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5M7 13l1-4 7-7a2 2 0 0 1 3 3l-7 7-4 1Zm7-10 3 3"></path></symbol>
     <symbol id="cr-icon-proposal" viewBox="0 0 20 20"><path d="m2 6 8-4 8 4-8 4-8-4Zm0 4 8 4 8-4M2 14l8 4 8-4"></path></symbol>
@@ -3639,6 +3620,9 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
         <div id="globalProjectList" class="global-project-explorer-list" aria-live="polite"></div>
         <button id="notebookSpaceRow" class="global-project-notes-row" type="button" hidden></button>
       </div>
+      <div class="room-utilities" id="roomUtilities" hidden>
+        <button type="button" class="secondary" data-add-project><span aria-hidden="true">+</span>Add project</button>
+      </div>
       <div id="sidebarResizer" class="sidebar-resizer" role="separator" aria-label="Resize Explorer" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="360" aria-valuenow="272" tabindex="0"></div>
     </aside>
     <main id="cr-main" tabindex="-1" style="outline:0">
@@ -3647,7 +3631,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
           <button id="proposalDockAccept" class="dock-button primary" type="button" hidden>Accept proposal</button>
           <button id="brandHome" class="context-room-brand" type="button" title="Home" aria-label="Home"><span class="context-room-brand-mark" aria-hidden="true"></span><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-home"></use></svg><strong>Context Room</strong></button>
           <button id="settingsButton" class="dock-button workspace-switch" type="button" title="Open settings" aria-label="Settings"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-settings"></use></svg>Settings</button>
-          <button class="dock-button hub-home-action" type="button" data-context-hub-project-goto aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k" title="Go to project, file or text (⌘K)" hidden><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-search"></use></svg> Go to… <kbd>⌘K</kbd></button>
+          <button class="dock-button hub-home-action" type="button" data-context-hub-project-goto aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k" title="Go to project, file or text (⌘K)" aria-label="Go to a project or document" hidden><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-search"></use></svg> Go to… <kbd>⌘K</kbd></button>
           <button class="dock-button hub-home-action" type="button" data-notebook-space-new title="Draw a note that belongs to no project yet" aria-label="New note" hidden><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-write"></use></svg>New note</button>
           <button id="proposalDockBack" class="dock-button proposal-dock-back" type="button" hidden>← Proposal</button>
           <button id="back" class="dock-button" type="button" title="Previous file" aria-label="Previous file"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-left"></use></svg></button>
@@ -3689,6 +3673,28 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
               <h2 id="contextHubWelcomeHeading">Add your first project</h2>
               <p>Pick a folder that holds your docs. Context Room adds a small .context-room settings folder to it.</p>
               <button class="file-action primary" type="button" data-add-project>Add a project…</button>
+            </section>
+            <section id="hubStart" aria-labelledby="hubStartTitle" hidden>
+              <div class="hub-start-line">
+                <h2 id="hubStartTitle">Documents</h2>
+                <button class="secondary" type="button" data-hub-jump><span data-hub-total>To review</span> <svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-right"></use></svg></button>
+              </div>
+              <button type="button" id="hubFind" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k">
+                <svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-search"></use></svg>
+                Search projects, files or text
+                <kbd aria-hidden="true">⌘K</kbd>
+              </button>
+              <div id="hubRecent" hidden></div>
+            </section>
+            <section id="contextHubProjectsPanel" class="docqa-panel context-hub-projects-panel context-hub-home-side" aria-labelledby="contextHubProjectsHeading" hidden>
+              <header>
+                <div>
+                  <h2 id="contextHubProjectsHeading">Projects</h2>
+                  <div id="contextHubProjectCoverage" class="muted"></div>
+                </div>
+              </header>
+              <ul id="contextHubHomeProjectList" class="context-hub-home-projects" aria-label="Projects"></ul>
+              <button type="button" class="secondary" id="hubShowProjects" aria-controls="contextHubHomeProjectList" aria-expanded="false" hidden></button>
             </section>
             <section id="reviewQueuePanel" class="docqa-panel">
               <header>
@@ -3744,15 +3750,6 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
                 </div>
               </header>
               <div id="contextEngineBody" class="markdown-tools" aria-live="polite"></div>
-            </section>
-            <section id="contextHubProjectsPanel" class="docqa-panel context-hub-projects-panel context-hub-home-side" aria-labelledby="contextHubProjectsHeading" hidden>
-              <header>
-                <div>
-                  <h2 id="contextHubProjectsHeading">Projects</h2>
-                  <div id="contextHubProjectCoverage" class="muted"></div>
-                </div>
-              </header>
-              <ul id="contextHubHomeProjectList" class="context-hub-home-projects" aria-label="Projects"></ul>
             </section>
             <section id="contextHealthPanel" class="docqa-panel context-hub-home-side">
               <header>
@@ -3860,7 +3857,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
             <header>
               <div>
                 <h2>New document</h2>
-                <div class="muted">choose the template and metadata before the file is created</div>
+                <div class="muted">Choose a title and check where the file will be saved.</div>
               </div>
             </header>
             <div id="newDocPanel" class="settings-panel"></div>
@@ -6310,7 +6307,10 @@ function contextHubProjectAttentionLabel(project) {
     return [project.sharedStatus?.revision ? "Offline · cached snapshot" : "Offline · cache unavailable", ...work].join(" · ");
   }
   // Lot I: the Hub re-reads every project after 30 s. Rows keep what is known; the list head says « updating ».
-  if (state.contextHub?.freshness?.refreshing) return work.join(" · ") || ("Checked " + reviewHistoryWhen(state.contextHub.freshness.generatedAt || state.contextHub.generatedAt)).replace(/ $/, "");
+  if (state.contextHub?.freshness?.refreshing) {
+    const at = state.contextHub.freshness.generatedAt || state.contextHub.generatedAt;
+    return work.join(" · ") || (Date.parse(at) > 0 ? "Checked " + reviewHistoryWhen(at) : "Updating…");
+  }
   if (state.contextHub?.freshness?.fresh === false) return ["Cached snapshot", ...work].join(" · ");
   return work.join(" · ") || "Up to date";
 }
@@ -6489,8 +6489,8 @@ function renderContextHubLocationNotice(project, worktrees = contextHubLocations
 }
 
 // Hub-wide list of locations waiting for the one-time human confirmation.
-function renderContextHubLocationsToConfirm() {
-  const pending = (state.contextHub?.projects || []).filter((project) => !homeHides(project)).flatMap((project) => contextHubLocationsToConfirm(project).map((worktree) => ({ project, worktree })));
+function renderContextHubLocationsToConfirm(projects) {
+  const pending = projects.flatMap((project) => contextHubLocationsToConfirm(project).map((worktree) => ({ project, worktree })));
   if (!pending.length) return "";
   return '<section class="context-hub-recovery-panel context-hub-location-panel context-hub-location-list" role="status" aria-label="Locations to confirm">'
     + '<div class="context-hub-recovery-copy"><span class="context-hub-recovery-badge">' + pending.length + ' location' + (pending.length === 1 ? '' : 's') + ' to confirm</span>'
@@ -7404,7 +7404,7 @@ function reviewQueueRedrawHeld() {
 document.addEventListener("click", () => { state.reviewQueueHeld = false; }, true);
 document.addEventListener("pointerdown", (event) => {
   if (event.isPrimary === false || event.button !== 0) return;
-  const node = event.target?.closest?.("#globalProjectList, #contextHubHomeProjectList, #reviewQueue, [data-pd-list]");
+  const node = event.target?.closest?.("#globalProjectList, #contextHubHomeProjectList, #hubRecent, #reviewQueue, [data-pd-list]");
   if (!node) return;
   if (node.id === "reviewQueue") state.reviewQueueHeld = true;
   else globalExplorerHeldNodes.add(node);
@@ -7437,7 +7437,11 @@ function updateGlobalExplorerMarkup(node, markup) {
   const id = focused && [...focused.attributes].find(({ name }) => name.startsWith("data-global-project-") || name === "data-project-key" || name === "data-computer-explorer-folder" || name === "data-explorer-document-view");
   node.innerHTML = markup;
   node.__contextRoomMarkup = markup;
-  if (id) node.querySelector("[" + id.name + '="' + CSS.escape(id.value) + '"]')?.focus({ preventScroll: true });
+  if (id) {
+    const destination = focused.dataset.contextHubProjectDestination;
+    node.querySelector("[" + id.name + '="' + CSS.escape(id.value) + '"]'
+      + (destination ? '[data-context-hub-project-destination="' + CSS.escape(destination) + '"]' : ""))?.focus({ preventScroll: true });
+  }
 }
 
 function contextHubLocalCoverage(projects = (state.contextHub?.projects || []).filter((project) => !homeHides(project))) {
@@ -7445,69 +7449,40 @@ function contextHubLocalCoverage(projects = (state.contextHub?.projects || []).f
   return { inspected: local.filter(contextHubLocalReviewsConfirmed).length, total: local.length };
 }
 
-// Names the local projects behind an "inspected" shortfall, e.g. " (be-productive)".
-function contextHubUninspectedLocalNames() {
-  const names = (state.contextHub?.projects || [])
-    .filter((project) => project.mode !== "shared" && !homeHides(project) && !contextHubLocalReviewsConfirmed(project))
-    .map((project) => project.title || project.id);
-  if (!names.length) return "";
-  return " (" + names.slice(0, 3).join(", ") + (names.length > 3 ? " and " + (names.length - 3) + " more" : "") + ")";
+function renderUncheckedLocations(projects) {
+  const issues = projects.filter((project) => !contextHubLocalReviewsConfirmed(project)).flatMap((project) => {
+    const confirmable = contextHubLocationsToConfirm(project);
+    const locations = contextHubProjectWorktrees(project).filter((entry) =>
+      entry.available === false || entry.localReviewCount === null || entry.localReviewError);
+    return (locations.length ? locations : [project]).filter((entry) =>
+      !confirmable.some((candidate) => candidate.id === entry.id)).map((entry) => {
+      const reason = entry.unavailableReason || project.unavailableReason || "";
+      const issue = reason.startsWith("Git folder moved:") ? "Git folder moved"
+        : reason.startsWith("Git folder missing") ? "Git folder missing"
+        : reason.startsWith("project folder is now a link") ? "Project folder is a link"
+        : reason || "Files could not be checked";
+      const title = escapeHtml(project.title || project.id);
+      const detail = reason && issue !== reason ? reason
+        : (entry.root || project.root || "") + (reason === "folder identity changed" && project.shared
+          ? " — Registering again would disconnect Shared." : "");
+      return '<details class="hub-access"><summary><strong>' + title + '</strong> · ' + escapeHtml(issue)
+        + '</summary><p>' + escapeHtml(detail) + '</p></details>';
+    });
+  });
+  return issues.slice(0, 3).join("") + (issues.length > 3
+    ? '<details class="hub-access"><summary>' + (issues.length - 3) + ' more locations</summary>' + issues.slice(3).join("") + '</details>' : "");
 }
 
-function contextHubProjectAttentionKind(project) {
-  if (contextHubProjectSharedRecovery(project)) return "blocked";
-  if (Number(project?.localReviewCount || 0) + Number(project?.sharedProposalCount || 0) > 0) return "work";
-  if (project?.mode !== "shared" && !contextHubLocalReviewsConfirmed(project)) return "unknown";
-  return "quiet";
-}
-
+// A pending import always reads the latest selection.
+let hubHome, loadingHubHome;
 function renderContextHubHomeProjects() {
-  const panel = el("contextHubProjectsPanel");
-  const list = el("contextHubHomeProjectList");
-  const coverage = el("contextHubProjectCoverage");
-  if (!panel || !list || !coverage) return;
-  panel.hidden = !IS_GLOBAL_CONTEXT_ROOM || IS_HOSTED_HUB;
-  document.querySelectorAll(".hub-home-action").forEach((button) => { button.hidden = panel.hidden; });
-  if (panel.hidden) return;
-  if (!state.contextHub) {
-    coverage.textContent = "Loading…";
-    updateGlobalExplorerMarkup(list, '<div class="global-project-explorer-empty">Loading projects…</div>');
-    return;
-  }
-  renderNotebookSpace();
-  // The Notebooks space has its own section above; it is not a project.
-  const known = (state.contextHub.projects || []).filter((project) => project.space !== "notebooks");
-  // A hidden project stays out of this list too (lot T): the Explorer closed shows the same projects as open.
-  const projects = contextHubPrioritizedProjects(known.filter(projectListShows));
-  const hiddenCount = known.filter((project) => projectListHidden().includes(project.projectKey)).length;
-  const { inspected, total } = contextHubLocalCoverage(projects);
-  coverage.textContent = projects.length + " project" + (projects.length === 1 ? "" : "s") + (hiddenCount ? " · " + hiddenCount + " hidden" : "")
-    + (total ? " · " + inspected + "/" + total + " local inspected" : "") + (state.contextHub.freshness?.refreshing ? " · updating…" : "");
-  const sinceLastVisit = el("contextHubSinceLastVisit");
-  if (sinceLastVisit) {
-    sinceLastVisit.textContent = contextHubSinceLastVisitText();
-    sinceLastVisit.hidden = !sinceLastVisit.textContent;
-  }
-  const welcome = el("contextHubWelcome");
-  if (welcome) welcome.hidden = IS_HOSTED_HUB || projects.length + hiddenCount > 0;
-  el("notebookSpacePanel")?.setAttribute("data-no-projects", String(projects.length + hiddenCount === 0));
-  if (!projects.length) {
-    updateGlobalExplorerMarkup(list, '<div class="global-project-explorer-empty">' + (hiddenCount ? "Every project is hidden. A search or ⌘K still finds them." : "No project yet.") + '</div>');
-    return;
-  }
-  // Same markup cache and pointer hold as the Explorer list: a refresh must
-  // not swap a destination button out from under the user's click.
-  updateGlobalExplorerMarkup(list, projects.map((project) => {
-    const selected = project.projectKey === state.globalExplorerProjectKey;
-    const key = escapeHtml(project.projectKey);
-    const title = escapeHtml(project.title || project.id);
-    const destination = (id, label) => '<button class="context-hub-home-project-destination" type="button" data-context-hub-project-destination="' + id + '" data-project-key="' + key + '" aria-label="' + escapeHtml(label + " · " + (project.title || project.id)) + '">' + escapeHtml(label) + '</button>';
-    return '<li class="context-hub-home-project" aria-current="' + String(selected) + '">'
-      + '<span class="context-hub-home-project-main" title="' + escapeHtml(contextHubProjectPickerLocation(project)) + '"><span class="global-project-row-title"><strong>' + title + '</strong>' + contextHubProjectSourceBadges(project) + '</span></span>'
-      + '<span class="context-hub-home-project-attention" data-attention="' + contextHubProjectAttentionKind(project) + '">' + escapeHtml(contextHubProjectAttentionLabel(project)) + '</span>'
-      + '<span class="context-hub-home-project-destinations">' + destination("context", "Context") + destination("review", "To review") + destination("documents", "Documents") + '</span>'
-      + '</li>';
-  }).join(""));
+  if (!IS_GLOBAL_CONTEXT_ROOM || IS_HOSTED_HUB) return;
+  if (hubHome) return hubHome();
+  if (loadingHubHome) return;
+  loadingHubHome = importUi("/assets/hub-home.mjs").then((module) => {
+    hubHome = module.createHubHome();
+    hubHome();
+  }).catch((error) => { loadingHubHome = null; setStatus(error.message); });
 }
 
 // Notebooks space: notebooks for an idea that belongs to no project yet. It is one
@@ -7747,9 +7722,9 @@ function reviewFlowSeparateCount() {
 }
 
 // A click on a file of the queue starts the flow there; the files before it come after the last one.
-function startReviewFlow(startId) {
-  // The flow follows the rows as the queue shows them.
-  const items = reviewFlowCandidates().map((item) => {
+function startReviewFlow(startId, project = null) {
+  // Enter review belongs to one project. Opening a row still follows the visible queue.
+  const items = reviewFlowCandidates().filter((item) => !project || contextHubItemMatchesProject(item, project)).map((item) => {
     const review = item.localReview;
     return {
       id: item.id,
@@ -8262,7 +8237,7 @@ function setReviewFlowMarkup(node, markup) {
 let reviewScreen = null, reviewScreenLoading = null;
 function loadReviewScreen() {
   return reviewScreenLoading ||= importUi("/assets/ui/review-screen.mjs").then((module) => {
-    reviewScreen = module.createReviewScreen({ escapeHtml, renderMarkdownLines, renderExternalReviewRows, renderExternalReviewFinalLines, externalReviewRenderedRows, externalReviewRowsForDecision, finalLineDecorations });
+    reviewScreen = module.createReviewScreen({ escapeHtml, activeExternalChange, renderMarkdownLines, renderExternalReviewRows, renderExternalReviewFinalLines, externalReviewRenderedRows, externalReviewRowsForDecision, finalLineDecorations });
     if (document.querySelector(".external-review-doc[data-review-loading]")) {
       const viewState = captureEditorViewState();
       renderViewer();
@@ -8275,7 +8250,7 @@ function loadReviewScreen() {
   });
 }
 
-// The card at the bottom decides a whole file: in a flow, or on a file opened alone with changes.
+// The card decides the whole file, whether opened alone or in a review flow.
 let reviewAsking = false, reviewFocusReject = false;
 function renderReviewFlowBar() {
   let bar = el("reviewFlowBar");
@@ -8298,10 +8273,11 @@ function renderReviewFlowBar() {
       if (button) decideReviewFlow(button.dataset.reviewFlow).catch((error) => setStatus(error.message));
     });
     document.body.append(bar);
-    reviewScreen.reserve(bar);
+    bar.positionReview = reviewScreen.reserve(bar);
   }
   bar.setAttribute("aria-label", item ? "Review in flow" : "Review this file");
   bar.toggleAttribute("data-solo", !item);
+  requestAnimationFrame(bar.positionReview);
   bar.hidden = false;
   // F7 (T-c1): after Cancel on « Remove X? », the focus goes back to Reject.
   window.setTimeout(() => { if (reviewFocusReject && ![...document.querySelectorAll("[aria-modal='true']")].some((node) => node.getClientRects().length)) { reviewFocusReject = false; bar.querySelector('[data-review-flow="reject"]')?.focus(); } }, 50);
@@ -8588,14 +8564,16 @@ async function openContextHubProjectDestination(projectKey, destination) {
   const project = (state.contextHub?.projects || []).find((item) => item.projectKey === projectKey);
   if (!project) return;
   const worktree = globalProjectSelectedWorktree(project);
-  // Only the latest destination can change the page or move focus.
   const destinationSeq = state.contextHubDestinationSeq = (state.contextHubDestinationSeq || 0) + 1;
   await openContextHubProject(worktree?.id || project.id, { pushHistory: true });
   if (destinationSeq !== state.contextHubDestinationSeq) return;
   if (state.globalExplorerProjectKey !== projectKey) return;
   // Keep the drawer clear of the destination.
   if (destination !== "documents" && !isExplorerDesktopViewport() && !isExplorerCollapsed()) setExplorerCollapsedFromUser(true);
-  if (destination === "open" && !isExplorerDesktopViewport()) return;
+  if (destination === "open" || contextHubProjectUnreadable(project)) {
+    if (state.page === "hub") el("home").scrollTop = 0;
+    return;
+  }
   if (destination === "review") {
     state.sharedProposalProject = projectKey;
     state.contextHubSource = "all";
@@ -8733,7 +8711,7 @@ function renderGlobalProjectExplorer() {
   // its active worktree. Keep the requested Explorer selection so a following
   // complete snapshot restores the project instead of stranding the UI on the
   // global project list. Explicit user navigation clears this state elsewhere.
-  search.placeholder = "Search projects...";
+  search.placeholder = "Filter projects…";
   search.setAttribute("aria-label", "Search projects");
   if (clearSearch) clearSearch.title = "Clear project search";
   scope.hidden = true;
@@ -8752,15 +8730,15 @@ function renderGlobalProjectExplorer() {
     const selected = project.projectKey === state.sharedProposalProject;
     const worktree = globalProjectSelectedWorktree(project);
     const count = projectToReviewCount(project);
-    const warning = !count && (contextHubProjectSharedRecovery(project) || (project.mode !== "shared" && project.available === false));
+    const warning = contextHubProjectSharedRecovery(project) ? "Recovery" : contextHubProjectUnreadable(project, worktree) ? "Unavailable" : "";
     const key = escapeHtml(project.projectKey);
     const title = escapeHtml(project.title || project.id);
     const label = title + " · " + count + " to review";
     return '<div class="global-project-row-wrap"><a class="global-project-row" href="' + escapeHtml(workspaceProjectHref(worktree?.id || project.id)) + '" aria-current="' + String(selected) + '" data-global-project-key="' + key + '" title="' + escapeHtml(contextHubProjectPickerLocation(project) + " · " + attention) + '">'
       + '<span class="global-project-row-main"><span class="global-project-row-title"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-folder"></use></svg><strong>' + title + '</strong></span></span>'
-      + '<span class="global-project-row-side"><span class="sr-only">' + escapeHtml(attention) + '</span>' + (warning ? '<b aria-hidden="true">!</b>' : '') + '</span></a>'
+      + '<span class="global-project-row-side"><span class="sr-only">' + escapeHtml(attention) + '</span>' + (warning ? '<b aria-hidden="true" class="hub-blocked">' + warning + '</b>' : '') + '</span></a>'
       + (count ? '<button class="project-review-count" type="button" data-context-hub-project-destination="review" data-project-key="' + key + '" aria-label="' + label + '" title="' + label + '">' + count + '</button>' : '')
-      + '<button class="global-project-row-menu" type="button" data-global-project-menu="' + key + '" aria-haspopup="menu" aria-label="Project actions · ' + title + '">⋯</button></div>';
+      + '<button class="global-project-row-menu" type="button" data-global-project-menu="' + key + '" aria-haspopup="menu" aria-label="Project actions · ' + title + '"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-more"></use></svg></button></div>';
   };
   // Group remote projects except in search results.
   const sharedOnly = needle ? [] : projects.filter((project) => project.mode === "shared");
@@ -8796,6 +8774,7 @@ async function returnToGlobalContextHubHome() {
   if (state.page === "file") return goHub({ allProjects: true });
   const generation = ++state.contextHubPendingOpenGeneration;
   clearHubProject();
+  el("home").scrollTop = 0;
   renderGlobalProjectExplorer();
   renderContextRoomGlobalReviewQueue();
   renderSharedProposalWorkspace();
@@ -8849,7 +8828,10 @@ function rememberGotoRecent(path) {
   const projectId = state.activeProjectLocationId;
   if (!IS_GLOBAL_CONTEXT_ROOM || IS_HOSTED_HUB || !projectId || !path) return;
   const list = gotoRecentList().filter((item) => item.projectId !== projectId || item.path !== path);
-  try { localStorage.setItem(GOTO_RECENT_KEY, JSON.stringify([{ projectId, path }, ...list].slice(0, 6))); } catch {}
+  // Keep the heading in this tab only.
+  const title = /\.(md|mdx|markdown)$/i.test(path) && state.saved.slice(0, 4096).match(/^#[ \t]+(.+)/m);
+  state.lastRead = { projectId, path, title: title ? markdownHeadingPlainText(title[1]).slice(0, 180) : "" };
+  try { localStorage.setItem(GOTO_RECENT_KEY, JSON.stringify([{ projectId, path, at: Date.now() }, ...list].slice(0, 6))); } catch {}
 }
 
 function gotoRecentChoices() {
@@ -9184,12 +9166,11 @@ function openContextHubProjectPicker(trigger, { purpose = "filter", initialQuery
   renderContextHubProjectPicker();
   state.contextHubProjectPickerIsolationRelease?.();
   state.contextHubProjectPickerIsolationRelease = isolateContextRoomModalBackground(el("contextHubProjectPicker"));
-  window.requestAnimationFrame(() => {
-    const search = el("contextHubProjectPickerSearch");
-    if (!state.contextHubProjectPickerOpen || search === document.activeElement) return;
-    search?.focus();
-    search?.select();
-  });
+  // Keep focus in the opening gesture so a quick Enter reaches the first result.
+  if (pickerSearch && pickerSearch !== document.activeElement) {
+    pickerSearch.focus();
+    pickerSearch.select();
+  }
 }
 
 function closeContextHubProjectPicker({ restoreFocus = true } = {}) {
@@ -9207,7 +9188,7 @@ function closeContextHubProjectPicker({ restoreFocus = true } = {}) {
   state.pickerOpener = null;
   if (restoreFocus) window.requestAnimationFrame(() => {
     if (state.contextHubProjectPickerOpen) return;
-    const fallback = returnFocus ? document.querySelector('[data-context-hub-project-picker-trigger="' + returnFocus + '"]') : document.querySelector("[data-context-hub-project-goto]");
+    const fallback = returnFocus ? document.querySelector('[data-context-hub-project-picker-trigger="' + returnFocus + '"]') : el("hubFind")?.getClientRects().length ? el("hubFind") : document.querySelector("[data-context-hub-project-goto]");
     (opener?.isConnected && opener !== document.body && opener.getClientRects().length ? opener : fallback)?.focus({ preventScroll: true });
   });
 }
@@ -9868,14 +9849,17 @@ function reviewPager(offset, total, size, key) {
 function renderHomeReviewGroup(group) {
   const { project, items, rows, key, proposals, foldable, expanded, offset } = group;
   const title = escapeHtml(project?.title || project?.id || "Other reviews");
+  const first = rows[0] || items[0];
+  const enter = !state.contextRoomSelectedReviews.size && first && (first.type !== "shared" || contextRoomProposalIsOpenable(first))
+    ? '<button type="button" class="enter-review" data-review-start="' + escapeHtml(first.id) + '" aria-label="Enter review · ' + title + '">Enter review <b aria-hidden="true">→</b></button>' : "";
   const count = (n, noun) => n ? n + " " + noun + (n === 1 ? "" : "s") : "";
   const types = [count(items.length - proposals, "file"), count(proposals, "proposal")].filter(Boolean).join(" · ");
   const arrow = '<svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-right"></use></svg>';
-  return '<div class="pp-group" data-pp-group="' + escapeHtml(key) + '"><h3>'
+  return '<div class="pp-group" data-pp-group="' + escapeHtml(key) + '"><h3><i aria-hidden="true">' + items.length + '</i>'
     + (project ? '<button type="button" data-review-project="' + escapeHtml(key) + '" title="' + escapeHtml(contextHubProjectPickerLabel(project)) + '" aria-label="Open project ' + title + '"><strong>' + title + '</strong>' + arrow + '</button>' : title)
     + '<span>' + types + '</span></h3>'
     + (foldable ? '<button type="button" data-review-expand="' + escapeHtml(key) + '" aria-expanded="' + expanded + '">' + (expanded ? "Show less" : "Show all") + '<span class="sr-only"> for ' + title + '</span>' + arrow + '</button>' : "")
-    + '</div>' + rows.map(renderContextRoomReviewRow).join("")
+    + enter + '</div>' + rows.map(renderContextRoomReviewRow).join("")
     + (expanded ? reviewPager(offset, items.length, CONTEXT_HUB_HOME_REVIEW_LIMIT, key) : "");
 }
 
@@ -10009,18 +9993,25 @@ function renderContextRoomGlobalReviewQueue() {
     ? groups.map(renderHomeReviewGroup).join("")
     : visibleReviews.map((item, index) => (state.sharedProposalProject && isGlobalReviewItem(item) && !isGlobalReviewItem(visibleReviews[index - 1] || {})
       ? '<div class="context-room-review-group" title="Files outside this project folder, such as global skills">Global</div>' : "") + renderContextRoomReviewRow(item)).join(""));
-  const unconfirmedReviewCopy = !sharedReviewCoverageConfirmed
-    ? "Some Shared repositories could not be checked. The proposals shown below may be incomplete. Restore connectivity and refresh."
-    : !localReviewCoverageConfirmed
-      ? "Some local locations could not be inspected" + escapeHtml(contextHubUninspectedLocalNames()) + ". File counts are unknown. Restore access and refresh."
-    : "Review coverage is not current. The items shown below may be incomplete. Refresh before relying on this queue.";
-  const locationsToConfirmMarkup = IS_GLOBAL_CONTEXT_ROOM && !IS_HOSTED_CONTEXT_ROOM ? renderContextHubLocationsToConfirm() : "";
-  const unconfirmedReviewMarkup = locationsToConfirmMarkup && sharedReviewCoverageConfirmed
-    ? locationsToConfirmMarkup
-    // Avoid a transient warning during the first read and an automatic retry.
-    : reviewStateUnconfirmed && state.contextHubReviewQueueReady && !(state.contextHub?.freshness?.refreshing === true && !state.contextHub.freshness.generatedAt) && (!sharedReviewCoverageConfirmed || !localReviewCoverageConfirmed || state.contextHub?.freshness?.refreshing !== true)
-    ? locationsToConfirmMarkup + '<div class="issue review-status-unconfirmed" role="status">' + unconfirmedReviewCopy + ' <button class="quiet-button" type="button" data-review-refresh>Refresh</button></div>'
-    : "";
+  // Only a change of device number with intact folder identity can be confirmed.
+  // Show other failures alongside it, including in projects with several locations.
+  const scopeProjects = (hub.projects || []).filter((project) => !homeHides(project)
+    && (!state.sharedProposalProject || project.projectKey === state.sharedProposalProject));
+  const confirmations = IS_GLOBAL_CONTEXT_ROOM && !IS_HOSTED_CONTEXT_ROOM ? renderContextHubLocationsToConfirm(scopeProjects) : "";
+  const gaps = localReviewCoverageConfirmed ? "" : renderUncheckedLocations(scopeProjects);
+  const refreshing = hub.freshness?.refreshing === true;
+  const accessOnly = IS_GLOBAL_CONTEXT_ROOM && !IS_HOSTED_HUB && selectedProject && contextHubProjectUnreadable(selectedProject)
+    && noPendingReviews && !drafts.length && state.contextHubSource === "all" && Boolean(gaps || confirmations);
+  el("reviewQueuePanel").classList.toggle("access-only", Boolean(accessOnly));
+  const warning = !sharedReviewCoverageConfirmed ? "Some Shared repositories could not be checked. The proposals shown below may be incomplete."
+    : accessOnly && gaps ? (globalProjectSelectedWorktree(selectedProject)?.unavailableReason?.startsWith("Git folder moved:")
+      ? "Context Room needs the original Git folder. You can’t confirm a different location here." : "Restore access to the project folder, then refresh.")
+    : gaps ? "File counts are incomplete. Restore access, then refresh."
+    : !confirmations && !refreshing ? "Review coverage is not current. Refresh to check for changes." : "";
+  const unconfirmedReviewMarkup = confirmations + (reviewStateUnconfirmed && state.contextHubReviewQueueReady
+    && !(refreshing && !hub.freshness.generatedAt) && warning
+    ? '<div class="issue review-status-unconfirmed" role="status"><div>' + gaps + warning
+      + '</div><button class="quiet-button" type="button" data-review-refresh>Refresh</button></div>' : "");
   const emptyQueueCopy = noPendingReviews
       ? (IS_GLOBAL_CONTEXT_ROOM
         ? (IS_HOSTED_HUB ? "Everything is reviewed. New shared proposals will appear here." : "Everything is reviewed. New local files and shared proposals will appear here.")
@@ -10037,7 +10028,7 @@ function renderContextRoomGlobalReviewQueue() {
       : '<div class="issue">Loading project reviews…</div>'));
   if (showDeletionBatch || queueElement.renderedMarkup !== markup || queueElement.reviewScope !== scope) {
     const focus = document.activeElement;
-    const attr = ["data-context-room-review", "data-context-room-proposal-description-toggle", "data-review-project", "data-review-expand"].find(key => focus?.hasAttribute(key));
+    const attr = ["data-context-room-review", "data-context-room-proposal-description-toggle", "data-review-project", "data-review-expand", "data-review-start"].find(key => focus?.hasAttribute(key));
     if (queueElement.reviewScope !== scope) queueElement.scrollTop = 0;
     queueElement.reviewScope = scope;
     queueElement.innerHTML = queueElement.renderedMarkup = markup;
@@ -10856,7 +10847,7 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
       if (generation !== state.contextHubPendingOpenGeneration) return;
       if (sharedRefresh) setStatus("project selected · refreshing Shared catalogue…");
       else if (gone) setStatus("Folder not found · " + (project.title || project.id));
-      else if (unreadable) setStatus("Project unavailable · " + (worktree.unavailableReason || project.title || project.id));
+      else if (unreadable) setStatus("Project unavailable");
       else setContextHubProjectOpenedStatus(project, sharedStatus);
     } catch (error) {
       await explorerOpen.catch(() => {});
@@ -14067,6 +14058,21 @@ function syncResponsiveSidebar() {
   if (explorerOpen) explorerOpen.hidden = desktop || !collapsed;
   const graphOpen = el("graphOpen");
   if (graphOpen) graphOpen.hidden = collapsed;
+  if (IS_GLOBAL_CONTEXT_ROOM) {
+    // One set of live controls. Keep Home outside the inert drawer on a phone.
+    const tools = el("roomUtilities");
+    const brand = el("brandHome");
+    tools.hidden = collapsed;
+    if (desktop && !collapsed) {
+      if (!tools.contains(graphOpen)) {
+        document.querySelector(".sidebar-head").prepend(brand);
+        tools.append(graphOpen, el("settingsButton"));
+      }
+    } else if (tools.contains(graphOpen)) {
+      el("proposalDockAccept").after(brand, el("settingsButton"));
+      el("sidebarToggle").before(graphOpen);
+    }
+  }
   const sidebar = document.querySelector(".app > aside");
   if (sidebar) {
     sidebar.inert = collapsed && !desktop;
@@ -17579,7 +17585,7 @@ async function acknowledgeContextHealthIssueFromPanel(key) {
   setStatus("health issue marked OK");
 }
 
-function showNewDocPage({ title = "New document", path = "docs/new-document.md", directory = "" } = {}) {
+function showNewDocPage({ title = "New document", path = "docs/new-document.md", directory = "", projectId = state.activeProjectLocationId } = {}) {
   if (IS_HOSTED_CONTEXT_ROOM) {
     if (IS_HOSTED_REVIEW) showProposalReview();
     else showHome();
@@ -17588,7 +17594,7 @@ function showNewDocPage({ title = "New document", path = "docs/new-document.md",
   if (!saveBeforeLeaving(() => showNewDocPage(arguments[0]), "You have unsaved changes. Create a new document?")) return;
   state.page = "new-doc";
   state.settingsOpen = false;
-  state.pendingMarkdown = { title, path, directory };
+  state.pendingMarkdown = { title, path, directory, projectId };
   state.selected = null;
   state.selectedReadOnly = false;
   state.openingFilePath = null;
@@ -17609,55 +17615,14 @@ function showNewDocPage({ title = "New document", path = "docs/new-document.md",
   el("viewer").hidden = true;
   el("editor").hidden = true;
   document.querySelector(".editor-shell").classList.remove("file-open");
-  renderNewDocPanel();
+  const pending = state.pendingMarkdown;
+  el("newDocPanel").textContent = "Loading…";
+  importUi("/assets/new-document.mjs").then(({ renderNewDocPanel }) => {
+    if (state.page === "new-doc" && state.pendingMarkdown === pending) renderNewDocPanel();
+  }).catch((error) => { if (state.pendingMarkdown === pending) el("newDocPanel").textContent = error.message; });
   updateHistoryButtons();
   updateActionBanner();
   scheduleSessionStatePush();
-}
-
-function renderNewDocPanel() {
-  const holder = el("newDocPanel");
-  if (!holder || !state.pendingMarkdown) return;
-  const pending = state.pendingMarkdown;
-  const initialPath = splitMarkdownPath(pending.path);
-  const initialFolder = initialPath.folder || pending.directory || "";
-  const initialFileName = initialPath.fileName || markdownFileNameFromName(pending.title);
-  const initialPreview = markdownPathFromParts(initialFolder, initialFileName);
-  const initialId = documentIdForUiPath(initialPreview);
-  holder.innerHTML = '<div class="markdown-create" data-structured-doc-form>' +
-    '<div class="settings-field new-doc-title-field"><label for="markdownCreateTitle">Title</label><input id="markdownCreateTitle" value="' + escapeHtml(pending.title) + '" /></div>' +
-    '<div class="settings-field path-picker-field"><label>Path</label><div class="path-picker" data-path-picker>' +
-      '<input id="markdownCreateFolder" type="hidden" value="' + escapeHtml(initialFolder) + '" />' +
-      '<input id="markdownCreatePath" type="hidden" value="' + escapeHtml(initialPreview) + '" />' +
-      '<div class="path-picker-main">' +
-        '<div class="path-picker-control"><span class="path-picker-control-title">Location</span><div class="locked-folder-display"><code id="markdownCreateFolderDisplay">' + escapeHtml(pathFolderLabel(initialFolder)) + '</code><span>selected</span></div></div>' +
-        '<div class="path-picker-control"><label class="path-picker-control-title" for="markdownCreateFileName">File</label><input id="markdownCreateFileName" aria-label="File name" data-auto-name="true" value="' + escapeHtml(initialFileName) + '" /></div>' +
-      '</div>' +
-      '<div class="path-picker-preview"><span>final path</span><code id="markdownCreatePathPreview">' + escapeHtml(initialPreview) + '</code></div>' +
-    '</div></div>' +
-    '<div class="settings-field new-doc-compact-field"><label for="markdownCreateTemplate">Template</label><select id="markdownCreateTemplate">' + renderTemplateOptions("context-golden") + '</select></div>' +
-    '<div class="settings-field"><label for="markdownCreateId">Document ID</label><input id="markdownCreateId" data-auto-id="true" value="' + escapeHtml(initialId) + '" pattern="[a-z0-9]+(?:-[a-z0-9]+)*(?:\\.[a-z0-9]+(?:-[a-z0-9]+)*)+" /><small>Stable lowercase identity. It stays the same when the file moves.</small></div>' +
-    '<div class="settings-field paths"><label for="markdownCreateDependencies">Depends on</label><textarea id="markdownCreateDependencies" placeholder="one document ID per line"></textarea><small>Only direct dependencies that should trigger re-review when they change.</small></div>' +
-    '<div class="new-doc-actions"><button id="cancelStructuredMarkdown" class="secondary" type="button">Cancel</button><button id="createStructuredMarkdown" class="primary" type="button">Create file</button></div>' +
-  '</div>';
-  el("markdownCreateTitle")?.addEventListener("input", suggestStructuredMarkdownPath);
-  el("markdownCreateFileName")?.addEventListener("input", () => {
-    el("markdownCreateFileName").dataset.autoName = "false";
-    updateStructuredMarkdownPath();
-  });
-  el("markdownCreateId")?.addEventListener("input", () => { el("markdownCreateId").dataset.autoId = "false"; });
-  el("markdownCreateFileName")?.addEventListener("blur", normalizeStructuredFileName);
-  el("markdownCreateTemplate")?.addEventListener("change", syncStructuredTemplateKind);
-  el("cancelStructuredMarkdown")?.addEventListener("click", () => goHub());
-  el("createStructuredMarkdown")?.addEventListener("click", () => createStructuredMarkdownFromWizard().catch((error) => setStatus(error.message)));
-  updateStructuredMarkdownPath();
-}
-
-function suggestStructuredMarkdownPath() {
-  const title = el("markdownCreateTitle")?.value || "New document";
-  const fileName = el("markdownCreateFileName");
-  if (fileName && fileName.dataset.autoName !== "false") fileName.value = markdownFileNameFromName(title);
-  updateStructuredMarkdownPath();
 }
 
 function documentIdForUiPath(relPath = "") {
@@ -17666,92 +17631,6 @@ function documentIdForUiPath(relPath = "") {
   if (segments[0] === "docs") segments.shift();
   if (segments.length < 2) segments.unshift("document");
   return segments.join(".") || "document.untitled";
-}
-
-function pathFolderLabel(folder = "") {
-  return folder ? normalizeUiPath(folder).replace(/\/$/, "") + "/" : "project root";
-}
-
-function splitMarkdownPath(relPath = "") {
-  const normalized = normalizeUiPath(relPath);
-  const parts = normalized.split("/").filter(Boolean);
-  const fileName = parts.pop() || "";
-  return { folder: parts.join("/"), fileName };
-}
-
-function markdownFileNameFromName(name) {
-  const raw = String(name || "").trim().replace(/\.md$/i, "");
-  const slug = slugifyUiId(raw) || "new-document";
-  return slug + ".md";
-}
-
-function markdownPathFromParts(folder, fileName) {
-  const cleanFolder = normalizeUiPath(folder).replace(/^\/+/, "").replace(/\/{2,}/g, "/").replace(/\/$/, "");
-  const cleanFileName = markdownFileNameFromName(fileName);
-  return (cleanFolder ? cleanFolder + "/" : "") + cleanFileName;
-}
-
-function updateStructuredMarkdownPath() {
-  const folder = normalizeUiPath(el("markdownCreateFolder")?.value || "").replace(/^\/+/, "").replace(/\/{2,}/g, "/").replace(/\/$/, "");
-  const fileName = el("markdownCreateFileName")?.value || el("markdownCreateTitle")?.value || "New document";
-  const relPath = markdownPathFromParts(folder, fileName);
-  const pathInput = el("markdownCreatePath");
-  const folderInput = el("markdownCreateFolder");
-  const folderDisplay = el("markdownCreateFolderDisplay");
-  const preview = el("markdownCreatePathPreview");
-  if (pathInput) pathInput.value = relPath;
-  if (folderInput) folderInput.value = folder;
-  if (folderDisplay) folderDisplay.textContent = pathFolderLabel(folder);
-  if (preview) preview.textContent = relPath;
-  const idInput = el("markdownCreateId");
-  if (idInput && idInput.dataset.autoId !== "false") idInput.value = documentIdForUiPath(relPath);
-  if (state.pendingMarkdown) {
-    state.pendingMarkdown.path = relPath;
-    state.pendingMarkdown.directory = folder;
-  }
-  if (state.page === "new-doc") {
-    el("path").textContent = relPath;
-    el("meta").textContent = folder ? "folder: " + folder : "project root";
-  }
-  return relPath;
-}
-
-function normalizeStructuredFileName() {
-  const input = el("markdownCreateFileName");
-  if (!input) return;
-  input.value = splitMarkdownPath(markdownPathFromParts("", input.value)).fileName;
-  updateStructuredMarkdownPath();
-}
-
-function syncStructuredTemplateKind() {}
-
-async function createStructuredMarkdownFromWizard() {
-  const title = el("markdownCreateTitle")?.value.trim() || "New document";
-  const relPath = normalizeUiPath(updateStructuredMarkdownPath() || el("markdownCreatePath")?.value || "");
-  if (!relPath) throw new Error("New markdown path is required");
-  const metadata = {
-    id: el("markdownCreateId")?.value.trim() || documentIdForUiPath(relPath),
-    depends_on: linesFromTextarea("markdownCreateDependencies"),
-  };
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/.test(metadata.id)) throw new Error("Document ID must use lowercase dot-separated segments with optional internal hyphens.");
-  setStatus("creating structured doc...");
-  const result = await api("/api/markdown/create", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      path: relPath,
-      title,
-      templateId: el("markdownCreateTemplate")?.value || "context-golden",
-      applyTemplate: true,
-      metadata,
-    }),
-  });
-  const parent = parentDirectoryFromUiPath(result.path);
-  if (parent) state.expanded.add(parent);
-  state.pendingMarkdown = null;
-  await loadFiles();
-  await selectFile(result.path, { revealInExplorer: true });
-  setStatus("structured doc created");
 }
 
 function visibleMarkdownTemplates(templates = []) {
@@ -22366,6 +22245,23 @@ function wireDocTapToEdit() {
   // A Mermaid file is edited from its source text (Source or Split view).
   const reader = el("docReader") || document.querySelector(".file-panel [data-mermaid-document].standalone .mermaid-source"), editor = el("docEditor");
   reader?.toggleAttribute("data-tap-edit", docTapEditable());
+  const toc = reader?.querySelector(".doc-toc");
+  if (toc && reader.hasAttribute("data-tap-edit") && !toc.querySelector(".edit-document")) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary edit-document";
+    button.textContent = "Edit document";
+    button.onclick = async () => {
+      if (!docEditorCore && !await loadDocEditor()) return;
+      if (!button.isConnected || !docTapEditable()) return;
+      const place = captureReadingPlace();
+      state.mode = "edit";
+      renderViewer();
+      el("docEditor")?.focus({ preventScroll: true });
+      restoreReadingPlace(place);
+    };
+    toc.append(button);
+  }
   if (reader?.hasAttribute("data-tap-edit") && !reader.tapWired) {
     reader.tapWired = true;
     reader.addEventListener("pointerdown", (event) => state.docTapDown = { x: event.clientX, y: event.clientY });
@@ -24015,7 +23911,12 @@ function renderExternalReviewRows(rows, options = {}) {
           : "";
     return { className: "external-review-line " + row.type + intralineClass, marker, finalLineIndex, intralineHtml: intraline?.html || "" };
   });
-  return '<div class="external-review-lines markdown-view">' + renderMarkdownLines(text, { lineDecorations, interactiveLinks: true }) + '</div>';
+  // A pair of prose paragraphs can be compared horizontally. Keep tiny in-line
+  // edits, lists, tables and multi-line changes in their normal reading order.
+  const pair = options.compare && rows.length === 2 && rows[0].type === "del" && rows[1].type === "add"
+    && !intralineRows.get(0)?.hidden && rows.every((row) => isIntralineReviewCandidate(row.line) && !row.line.includes("|"));
+  const label = pair ? (options.review ? ' data-compare="review" data-before="Accepted" data-after="Proposed"' : ' data-compare="disk" data-before="Before" data-after="After"') : "";
+  return '<div class="external-review-lines markdown-view"' + label + '>' + renderMarkdownLines(text, { lineDecorations, interactiveLinks: true }) + '</div>';
 }
 
 function externalReviewIntralineRows(rows) {
@@ -26043,7 +25944,9 @@ function focusExternalReviewChange(blockId) {
   target.classList.remove("attention");
   void target.offsetWidth;
   target.classList.add("attention");
-  target.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "center", inline: "nearest" });
+  const pane = target.closest(".external-review-doc");
+  const block = pane && target.offsetHeight > pane.clientHeight ? "start" : "center";
+  target.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block, inline: "nearest" });
   window.setTimeout(() => target.classList.remove("attention"), 1500);
   return true;
 }
@@ -26551,7 +26454,7 @@ function setStatus(text) {
   // T-c1 P1-9: where the app is (ready, project selected, settings…) is not a message: it stays out of sight.
   status.toggleAttribute("data-quiet", /^(?:ready|settings|graph|selection mode|startup environment open|Context health open|changes waiting for review|review (?:stopped|finished|\d+ of \d+)|project selected(?: · (?!Shared (?:refresh failed|unavailable|offline|sync continuing)).*)?)$/.test(String(text || "").trim()));
   status.toggleAttribute("data-hub-lost", text === hubUnreachableText());
-  status.toggleAttribute("data-redundant", /^(new|renamed) file waiting for review$/.test(text));
+  status.toggleAttribute("data-redundant", text === "Project unavailable" || /^(new|renamed) file waiting for review$/.test(text));
 }
 function rememberButtonLabel(button) {
   if (!button) return "";
@@ -27526,9 +27429,9 @@ el("reviewQueue")?.addEventListener("click", (event) => {
     sendContextRoomModePrompt(modePrompt.dataset.contextRoomModePrompt).catch((error) => setStatus(error.message));
     return;
   }
-  const button = event.target.closest("[data-context-room-review]");
-  if (!button) return;
-  const item = contextHubReviewItems().find((candidate) => candidate.id === button.dataset.contextRoomReview);
+  const button = event.target.closest("[data-context-room-review], [data-review-start]");
+  if (!button || (button.hasAttribute("data-review-start") && state.contextRoomSelectedReviews.size)) return;
+  const item = contextHubReviewItems().find((candidate) => candidate.id === (button.dataset.contextRoomReview || button.dataset.reviewStart));
   if (!item) return;
   if (item.type === "local-proposal" || item.type === "local-asset") {
     importUi("/assets/local-proposal-review.mjs").then(({ openLocalProposalReview }) => openLocalProposalReview({ item, ...captureNotebookApi(item.projectId || ""), onChange: refreshContextRoomReviewQueue })).catch((error) => setStatus(error.message));
@@ -27541,7 +27444,7 @@ el("reviewQueue")?.addEventListener("click", (event) => {
   }
   state.contextHubSelection = item.id;
   renderContextRoomGlobalReviewQueue();
-  if (startReviewFlow(item.id)) return;
+  if (startReviewFlow(item.id, button.hasAttribute("data-review-start") ? contextHubProjectForItem(item) : null)) return;
   openContextHubProject(item.projectId, {
     reviewTarget: item.localReview || (item.localFile ? { path: item.localFile } : null),
   }).catch((error) => setStatus(error.message));

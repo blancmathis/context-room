@@ -7,11 +7,18 @@ const check = (ok, message) => { if (!ok) throw Object.assign(new Error(message)
 const encode = value => Buffer.from(stableNotebookJson(value) + '\n');
 const xml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]);
 const safeRelative = value => typeof value === 'string' && value && !path.isAbsolute(value) && !value.includes('\\') && !/[\x00-\x1f]/.test(value) && value.split('/').every(part => part && part !== '.' && part !== '..');
-// Fonts stay out of kits: a stray copy may carry a licence that forbids redistribution. Only the pdf.js
-// standard fonts (Liberation, GPLv2 with font exception) that scripts/update-pdfjs.mjs vendors, at their exact location, pass.
-const vendoredFont = /^src\/vendor\/pdfjs\/standard_fonts\/[A-Za-z0-9._-]+\.ttf$/;
+// Keep stray fonts out of kits. PDF.js supplies its standard fonts. The
+// three UI fonts ship at fixed paths with their individual OFL notices.
+const pdfFont = /^src\/vendor\/pdfjs\/standard_fonts\/[A-Za-z0-9._-]+\.ttf$/;
+const uiFont = /^src\/ui\/fonts\/(inter|newsreader|source-code-pro)\.woff2$/;
+function checkFontLicenses(paths) {
+  for (const relative of paths) {
+    const font = uiFont.exec(relative);
+    if (font) check(paths.has('src/ui/fonts/OFL-' + font[1] + '.txt'), 'An interface font is missing its license.');
+  }
+}
 const blockedPath = /(?:^|\/)(?:node_modules|\.git|\.local|__pycache__)(?:\/|$)|\.(?:pem|key|keystore|jks|p12)$/i;
-const isBlocked = relative => blockedPath.test(relative) || /\.(?:ttf|otf|woff2?)$/i.test(relative) && !vendoredFont.test(relative);
+const isBlocked = relative => blockedPath.test(relative) || /\.(?:ttf|otf|woff2?)$/i.test(relative) && !pdfFont.test(relative) && !uiFont.test(relative);
 
 function packageEntries(source) {
   const pkg = readNotebookJson(source, 'package.json');
@@ -25,6 +32,7 @@ function packageEntries(source) {
     else { check(stat.isFile() && stat.nlink === 1, 'Only independent regular package files may be staged.'); paths.add(relative); }
   }
   for (const relative of pkg.files) { check(safeRelative(relative.replace(/\/$/, '')), 'Unsupported package allowlist entry.'); visit(relative.replace(/\/$/, '')); }
+  checkFontLicenses(paths);
   let total = 0;
   const files = [...paths].sort().map(relative => {
     const bytes = readNotebookBytes(source, relative, 32 * 1024 * 1024); check(bytes !== null, 'A required package entry is absent: ' + relative);
@@ -88,6 +96,7 @@ export function verifyMacInstallation(kit, expectedRevision) {
     check(bytes && bytes.length === entry.bytes && notebookHash(bytes) === entry.sha256
       && (fs.statSync(path.join(kit, 'runtime', entry.path)).mode & 0o777) === entry.mode, 'A staged runtime file changed: ' + entry.path);
   }
+  checkFontLicenses(allowed);
   function walk(folder = '') {
     for (const name of fs.readdirSync(path.join(kit, 'runtime', folder))) {
       const rel = folder ? folder + '/' + name : name, stat = fs.lstatSync(path.join(kit, 'runtime', rel));

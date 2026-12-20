@@ -133,9 +133,9 @@ test("@smoke Trust the current versions from the project page leaves a receipt t
     await page.getByRole("dialog", { name: "Trust the current versions?" }).getByRole("button", { name: "Cancel" }).click();
     await expect(page.locator("#projectPageHead h2")).toHaveText("Existing Docs");
     const offer = page.locator("#projectTrust");
-    await expect(offer).toContainText("No file is accepted yet, so agents get none.", { timeout: 30_000 });
+    await expect(offer).toContainText("No files are approved for agents yet.", { timeout: 30_000 });
     expect(listReads).toBe(1);
-    await offer.getByRole("button", { name: "Trust the current versions…" }).click();
+    await offer.getByRole("button", { name: "Preview files to trust…" }).click();
     const trust = page.getByRole("dialog", { name: "Trust the current versions?" });
     await expect(trust.getByRole("list", { name: "1 file to trust" })).toContainText("docs/guide.md");
     await trust.getByRole("button", { name: "Trust 1 file" }).click();
@@ -165,7 +165,7 @@ test("@smoke Trust the current versions from the project page leaves a receipt t
     await expect(page.locator("#status")).toContainText("Trust undone");
     await projectRow(page, "Existing Docs").click();
     await expect(page.locator("#projectPageHead h2")).toHaveText("Existing Docs");
-    await expect(offer).toContainText("No file is accepted yet, so agents get none.", { timeout: 30_000 });
+    await expect(offer).toContainText("No files are approved for agents yet.", { timeout: 30_000 });
     expect(listReads).toBe(2);
     expect(errors).toEqual([]);
     expect(failed).toEqual([]);
@@ -298,6 +298,7 @@ test("@smoke « What agents load » shows hooks per level and creates the instru
   try {
     await page.goto(hub.origin + "/?hub=1&view=hub");
     await projectRow(page, "Existing Docs").click({ timeout: 30_000 });
+    await page.locator("#projectPageHead [data-pp-options]").click();
     await page.locator("#projectPageHead [data-pp-agents]").click();
     const root = page.locator('#projectAgentLevels [data-pp-level="root"]');
     await expect(root).toContainText("Hook · SessionStart · .claude/settings.json", { timeout: 30_000 });
@@ -324,6 +325,7 @@ test("« Create … here » on a file that already exists opens it, with no erro
   try {
     await page.goto(hub.origin + "/?hub=1&view=hub");
     await projectRow(page, "Existing Docs").click({ timeout: 30_000 });
+    await page.locator("#projectPageHead [data-pp-options]").click();
     await page.locator("#projectPageHead [data-pp-agents]").click();
     const button = page.locator('#projectAgentLevels [data-pp-create="CLAUDE.md"]');
     await expect(button).toBeVisible({ timeout: 30_000 });
@@ -350,6 +352,7 @@ test("Codex: no « Create AGENTS.md here » at a level that has AGENTS.override.
   try {
     await page.goto(hub.origin + "/?hub=1&view=hub");
     await projectRow(page, "Existing Docs").click({ timeout: 30_000 });
+    await page.locator("#projectPageHead [data-pp-options]").click();
     await page.locator("#projectPageHead [data-pp-agents]").click();
     const level = page.locator('#projectAgentLevels [data-pp-level="api"]');
     await expect(level).toContainText("AGENTS.override.md", { timeout: 30_000 });
@@ -367,7 +370,7 @@ test("Trust from the project page survives a Hub refresh and leaves the page cur
     await page.goto(hub.origin + "/?hub=1&view=hub");
     await projectRow(page, "Existing Docs").click({ timeout: 30_000 });
     const offer = page.locator("#projectTrust");
-    const button = offer.getByRole("button", { name: "Trust the current versions…" });
+    const button = offer.getByRole("button", { name: "Preview files to trust…" });
     await expect(button).toBeVisible({ timeout: 30_000 });
     // A Hub refresh lands between press and release: the same button must stay under the pointer.
     await page.evaluate(() => { window.trustButtonBefore = document.querySelector("[data-pp-trust]"); });

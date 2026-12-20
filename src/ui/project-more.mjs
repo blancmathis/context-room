@@ -6,11 +6,7 @@
    captureNotebookApi, openContextRoomNotebook, openGlobalExplorerContextMenu, applyContextHubAttentionState, renderGlobalProjectExplorer,
    projectListPrefs, projectListHidden, saveProjectListPrefs, confirmReviewUndo */
 
-const CSS = `#projectTrust{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 var(--page-gutter) 8px;padding:4px 0 10px;border-bottom:var(--hairline);color:var(--text-soft)}
-#projectTrust button{padding:4px 0;line-height:1.3;color:var(--accent-fg)}
-#projectNotebooks{padding:0 var(--page-gutter) 12px}
-#projectTrust p{margin:0;flex:1 1 240px}
-@media(max-width:639px){#projectTrust{column-gap:8px}#projectTrust button{flex:1;text-wrap:balance}#projectTrust [data-pp-trust]{flex:1.22}#projectTrust p{flex-basis:100%}}
+const CSS = `#projectNotebooks{padding:0 var(--page-gutter) 12px}
 #projectNotebooks h2{margin:18px 0 6px;font-size:15px}
 #projectNotebooks ul{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
 @media (pointer:coarse){#projectTrust button,#projectNotebooks button,#projectPageHead [data-pp-more]{min-height:44px;min-width:44px}}`;
@@ -64,8 +60,8 @@ export function createProjectMore(head, docsBox) {
       trust.dataset.kind = kind;
       trust.innerHTML = done ? '<p><strong>Trusted ' + done.count + ' current version' + (done.count === 1 ? '' : 's') + '.</strong> Agents now get them. Later changes still go to review.</p>'
         + '<button class="secondary" type="button" data-pp-trust-undo>Undo…</button>'
-        : '<p>No file is accepted yet, so agents get none.</p>'
-        + '<button class="secondary" type="button" data-pp-trust>Trust the current versions…</button><button class="secondary" type="button" data-pp-scope>Documents to review ›</button>';
+        : '<p><strong>First review</strong> No files are approved for agents yet. Review them one by one below or preview the list.</p>'
+        + '<button class="secondary" type="button" data-pp-trust aria-haspopup="dialog">Preview files to trust…</button><button class="secondary" type="button" data-pp-scope>Review settings</button>';
     }
     // Lot P: a file an agent took out of review gets a « Restore » notice under the banner (module on demand).
     const removals = mounted(worktree) && worktree.watchRemovals?.length;
@@ -79,7 +75,7 @@ export function createProjectMore(head, docsBox) {
   }
 
   function show(project) {
-    if (project && !head.hidden && !head.querySelector('[data-pp-more]')) head.insertAdjacentHTML('beforeend', '<button class="secondary" type="button" data-pp-more aria-haspopup="menu" aria-expanded="false">⋯</button>');
+    if (project && !head.hidden && !head.querySelector('[data-pp-more]')) head.querySelector('.pp-controls')?.insertAdjacentHTML('beforeend', '<button class="secondary" type="button" data-pp-more aria-haspopup="menu" aria-expanded="false"><span>Manage</span><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-more"></use></svg></button>');
     // The page keeps ⋯ from one project to the next: its name follows.
     if (project) head.querySelector('[data-pp-more]')?.setAttribute('aria-label', 'Project actions · ' + (project.title || project.id));
     if (!project) entered = '';

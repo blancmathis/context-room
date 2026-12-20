@@ -119,6 +119,15 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   expect(zlib.brotliCompressSync(hubLinks.body).length).toBeLessThan(1_900);
   // The project page (R3a: head, tiles, « What agents load ») loads on demand too, with its own limit: 4 563 on 2026-11-12, limit +10 %.
   // Raised 5 000 -> 5 600 on 2026-11-12: review fixes (chained saves, path checks before a shortcut opens) bring it to 5 211.
+  // Hub navigation is shared by the directory and project page. Account for it separately.
+  const home = await page.request.get(new URL("/assets/hub-home.mjs", samples[0].jsUrls[0]).href);
+  expect(home.status()).toBe(200);
+  expect(zlib.brotliCompressSync(await home.body()).length).toBeLessThan(5_500);
+  for (const [asset, limit] of [["ui/workspace.css", 7_000], ["new-document.mjs", 2_500]]) {
+    const result = await page.request.get(new URL("/assets/" + asset, samples[0].jsUrls[0]).href);
+    expect(result.status(), asset).toBe(200);
+    expect(zlib.brotliCompressSync(await result.body()).length, asset).toBeLessThan(limit);
+  }
   const projectPage = await new Promise((resolve, reject) => http.get(new URL("/assets/project-page.mjs", samples[0].jsUrls[0]), (response) => {
     const chunks = [];
     response.on("data", (chunk) => chunks.push(chunk));

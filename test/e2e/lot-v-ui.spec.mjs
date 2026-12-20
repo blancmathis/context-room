@@ -81,14 +81,14 @@ async function openDoc(page, hub, id, file = "docs/README.md") {
   await expect(page.locator("#docReader")).toBeVisible({ timeout: 15_000 });
 }
 
-async function goToDoc(page, id, title, file = "docs/README.md") {
+async function goToDoc(page, id, title, { file = "docs/README.md", review = false } = {}) {
   await page.evaluate(([id, file]) => {
     window.history.pushState({}, "", "/?hub=1&project=" + encodeURIComponent(id) + "&view=file&file=" + encodeURIComponent(file));
     window.dispatchEvent(new PopStateEvent("popstate"));
   }, [id, file]);
   await expect(page.locator("#globalExplorerScope strong")).toHaveText(title);
   await expect.poll(() => page.evaluate(() => state.selectedProjectId)).toBe(id);
-  await expect(page.locator("#docReader")).toBeVisible();
+  await expect(review ? changedDocument(page) : page.locator("#docReader")).toBeVisible();
 }
 
 async function openProjectPage(page, hub, id, title) {
@@ -110,13 +110,13 @@ function hold() {
   return { held, release };
 }
 
-async function startReview(page) {
-  await expect.poll(() => page.evaluate(async () => {
-    applyBackgroundReportPayload(await api("/api/reports"));
-    return Boolean(state.docqa?.queue?.some((item) => item.path === "docs/README.md"));
-  }), { timeout: 15_000 }).toBe(true);
-  await page.evaluate(() => openContextHubLocalReview({ path: "docs/README.md" }));
-  await expect(page.locator(".external-review-doc.review-rendered")).toBeVisible({ timeout: 30_000 });
+// Open the pending change the same way a person following a document link would.
+// Both revisions are on disk before the Hub builds its first review snapshot.
+const changedDocument = (page) => page.getByRole("document", { name: "Document with file changes highlighted" });
+
+async function openChangedReadme(page, hub, id) {
+  await page.goto(hub.origin + "/?hub=1&project=" + encodeURIComponent(id) + "&view=file&file=docs/README.md");
+  await expect(changedDocument(page)).toBeVisible({ timeout: 30_000 });
 }
 
 test("@daily lot V #3: Undo in one project never brings back the text typed in another", async ({ page }) => {
@@ -149,8 +149,7 @@ test("@daily Go to highlights a word on a line added in an open review", async (
     if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
     hub.write("Alpha", AGENT);
     const ids = await bootHub(page, hub);
-    await page.goto(hub.origin + "/?hub=1&project=" + encodeURIComponent(ids.Alpha) + "&view=file&file=docs/README.md");
-    await expect(page.getByRole("document", { name: "Document with file changes highlighted" })).toBeVisible();
+    await openChangedReadme(page, hub, ids.Alpha);
     const pending = page.locator(".external-review-block.pending");
     const count = await pending.count();
     expect(count).toBeGreaterThan(0);
@@ -172,18 +171,16 @@ test("@daily Go to highlights a word on a line added in an open review", async (
 test("@daily lot V #4: « OK » on a block in one project is not taken over by the same file in another", async ({ page }) => {
   const hub = await fixture();
   try {
-    const ids = await bootHub(page, hub);
-    await openDoc(page, hub, ids.Alpha);
     hub.write("Alpha", AGENT);
     hub.write("Beacon", AGENT);
-    await startReview(page);
+    const ids = await bootHub(page, hub);
+    await openChangedReadme(page, hub, ids.Alpha);
     const pending = page.locator(".external-review-block.pending");
     const all = await pending.count();
     expect(all).toBeGreaterThan(1);
     await pending.first().locator('[data-external-block-decision="accept"]').click();
     await expect(pending).toHaveCount(all - 1);
-    await goToDoc(page, ids.Beacon, "Beacon");
-    await startReview(page);
+    await goToDoc(page, ids.Beacon, "Beacon", { review: true });
     await expect(pending).toHaveCount(all);
   } finally {
     await hub.close();
@@ -193,10 +190,9 @@ test("@daily lot V #4: « OK » on a block in one project is not taken over by t
 test("@daily lot V #9: the review base goes to the project the file was decided in, after a switch", async ({ page }) => {
   const hub = await fixture();
   try {
-    const ids = await bootHub(page, hub);
-    await openDoc(page, hub, ids.Alpha);
     hub.write("Alpha", AGENT);
-    await startReview(page);
+    const ids = await bootHub(page, hub);
+    await openChangedReadme(page, hub, ids.Alpha);
     const save = hold();
     const baselines = [];
     await page.route((url) => url.pathname === "/api/file/save-reviewed", async (route) => { await save.held; await route.continue(); });
@@ -389,7 +385,7 @@ test("@daily lot V V3.4: « All docs » opens a doc listed after the first 250 e
     await folder.locator("[data-pd-more]").click();
     await expect(folder.locator("[data-pd-open]").nth(12)).toBeFocused();
     await docs.locator("[data-pd-filter]").fill("zz-last");
-    await expect(docs.locator("[data-pd-open] strong")).toHaveText(["zz-last.md"]);
+    await expect(docs.locator("[data-pd-open] strong")).toHaveText(["Last of many"]);
     await docs.locator("[data-pd-filter]").press("Enter");
     await expect.poll(() => new URL(page.url()).searchParams.get("file"), { timeout: 30_000 }).toBe("docs/zz-last.md");
     await expect(page.locator("#docReader")).toContainText("Last of many");

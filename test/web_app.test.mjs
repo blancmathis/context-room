@@ -18,6 +18,17 @@ test('public offline build is complete, version-coherent and contains no owner a
   const offline = get('/offline.html').body;
   assert.doesNotMatch(offline, /synthetic-(?:prompt|owner)-secret|context-room-owner-nonce/);
   assert.match(offline, /web-entry\.mjs\?v=/);
+  const css = '/assets/ui/workspace.css?v=' + webAppVersion();
+  assert.ok(offline.includes(css) && paths.includes(css));
+  const workspace = get(css).body;
+  assert.doesNotMatch(workspace, /url\(["']?https?:/);
+  for (const family of ['inter', 'newsreader', 'source-code-pro']) {
+    const url = '/assets/fonts/' + family + '.woff2?v=' + webAppVersion();
+    assert.ok(workspace.includes(url) && paths.includes(url), url);
+    const font = get(url);
+    assert.equal(font.headers['content-type'], 'font/woff2');
+    assert.equal(font.body.toString('ascii', 0, 4), 'wOF2');
+  }
   assert.doesNotMatch(worker, /self\.skipWaiting\s*\(|clients\.claim\s*\(|indexedDB\.deleteDatabase/);
   assert.ok(paths.every(p => !p.startsWith('/api/') && p !== '/' && !p.startsWith('/reviews/')));
   assert.equal(get('/api/notebooks'), null);

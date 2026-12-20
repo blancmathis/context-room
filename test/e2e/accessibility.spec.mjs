@@ -87,8 +87,14 @@ async function expectNoAccessibilityViolations(page) {
   expect(violationReport(result.violations)).toEqual([]);
 }
 
-test("@a11y Home and Settings meet the automated WCAG AA contract", async ({ page }) => {
+test("@a11y Home, project and Settings meet the automated WCAG AA contract", async ({ page }) => {
   const data = fixture();
+  await page.addInitScript((projectId) => localStorage.setItem("context-room-goto-recent", JSON.stringify([{ projectId, path: "docs/runbook.md" }])), data.projects.atlas.id);
+  await page.goto(data.origin + "/?hub=1&view=hub&explorer=collapsed");
+  await waitForBoot(page);
+  await expect(page.locator("#hubRecent button")).toBeVisible();
+  await expectNoAccessibilityViolations(page);
+
   await page.goto(`${data.origin}/?hub=1&project=${encodeURIComponent(data.projects.atlas.id)}&view=hub`);
   await waitForBoot(page);
   await expect(page.locator("#reviewQueueHeading")).toBeVisible();

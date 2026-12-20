@@ -162,7 +162,7 @@ test("Go to does not open a result when Enter was pressed for an earlier query",
 test("Escape returns focus and cancels a queued Enter even if Go to is reopened", async ({ page }) => {
   const search = await openGoto(page);
   await search.press("Escape");
-  const opener = page.locator("[data-context-hub-project-goto]").first();
+  const opener = page.locator("#hubFind:visible, [data-context-hub-project-goto]:visible").first();
   await opener.click();
   let release;
   const gate = new Promise((resolve) => { release = resolve; });

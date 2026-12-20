@@ -101,6 +101,7 @@ test("@layout the project page shows its docs first, then its own review, then s
     await expect(docsFolder).toBeFocused();
 
     // « What agents load » in the header opens the panel; Close hides it again.
+    await page.locator("#projectPageHead [data-pp-options]").click();
     await page.locator("#projectPageHead [data-pp-agents]").click();
     await expect(page.locator("#contextHealthPanel")).toBeVisible();
     await expect(page.locator("#contextHealthPanel h2").first()).toHaveText("What agents load");
@@ -207,6 +208,7 @@ test("@layout Skills & MCP lists what each provider finds per level, flags a nam
       projects: { [data.projects.atlas.root]: local, [fs.realpathSync(data.projects.atlas.root)]: local },
     }));
     await openAtlas(page, data);
+    await page.locator("#projectPageHead [data-pp-options]").click();
     const toggle = page.locator("#projectPageHead [data-pp-tools]");
     await toggle.click();
     const panel = page.locator("#projectSkillsMcp");
@@ -279,6 +281,7 @@ test("@layout the project page shows what agents load per level and this project
     await waitForBoot(page);
 
     // « What agents load »: one box per level; the root holds AGENTS.md with its tokens.
+    await page.locator("#projectPageHead [data-pp-options]").click();
     await page.locator("#projectPageHead [data-pp-agents]").click();
     const root = page.locator('#projectAgentLevels [data-pp-level="root"]');
     await expect(root).toBeVisible();
@@ -344,10 +347,10 @@ test("@layout at 820 px the Explorer does not cover the project page and the bac
     return node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
   })).toBe(true);
   // The page can be interactive before the review snapshot has arrived.
-  await expect(head.locator("[data-pp-home]")).toHaveText(/^‹ To review · [1-9]\d*$/);
+  await expect(head.locator("[data-pp-home]")).toHaveAttribute("title", /^All projects · [1-9]\d* to review$/);
   const total = await page.evaluate(() => state.contextHub.projects.reduce((sum, item) => sum + Number(item.localReviewCount || 0) + Number(item.sharedProposalCount || 0), 0));
   expect(total).toBeGreaterThan(0);
-  await expect(head.locator("[data-pp-home]")).toHaveText(`‹ To review · ${total}`);
+  await expect(head.locator("[data-pp-home]")).toHaveAttribute("title", "All projects · " + total + " to review");
 
   // A project with nothing to review has no « To review » band.
   await expect(page.locator("#reviewQueuePanel")).toBeVisible();

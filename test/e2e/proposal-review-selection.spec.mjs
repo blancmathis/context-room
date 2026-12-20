@@ -602,11 +602,14 @@ test("@smoke the home says what changed in reviews since the last visit", async 
   await expect(since).toHaveText(/^Since your last visit: 1 new review · 1 no longer pending \([^)]+ 1\)\.$/);
 });
 
-test("@smoke the Context destination shows what the agent sees, by agent", async ({ page }) => {
+test("@smoke Agent tools shows what the agent sees, by agent", async ({ page }) => {
   const { origin } = fixture();
   await page.goto(origin + "/?hub=1&workspace=workspace-agent-context&view=hub&explorer=collapsed");
   await waitForBoot(page);
-  await page.locator("#contextHubHomeProjectList .context-hub-home-project", { hasText: "Atlas" }).getByRole("button", { name: /^Context/ }).click();
+  await page.locator("#contextHubHomeProjectList .context-hub-home-project", { hasText: "Atlas" }).getByRole("button", { name: /^Documents/ }).click();
+  await page.locator("[data-pp-options]").click();
+  await page.locator("[data-pp-agents]").click();
+  await page.locator("[data-agents-details] > summary").click();
   const cost = page.locator(".context-cost");
   // A Shared-linked project verifies its Shared snapshot several times on the first inspection.
   await expect(cost).toBeVisible({ timeout: 30_000 });
@@ -863,8 +866,11 @@ test("@daily the last project can be opened and folded when Home lists only proj
   const { origin } = fixture();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
+  trackRequests(page);
   await page.goto(origin + "/?hub=1&view=hub");
   await waitForBoot(page);
+  // Let the real catalogue finish loading before replacing it with synthetic rows.
+  await waitForQuiet(page);
   await replaceHubProposals(page, []);
   await page.evaluate(() => {
     const owner = state.contextHub.projects.find(project => project.root);
@@ -1060,7 +1066,8 @@ test("@smoke unavailable projects show reasons and unknown review counts", async
   // No local project could be checked: no total is claimed (T-c1 L6 keeps a known total only when some project was checked).
   expect(result.summary).toContain("…to review · 12 projects not checked");
   expect(result.summary).not.toContain("0to review");
-  expect(result.queue).toContain("Some local locations could not be inspected");
+  expect(result.queue).toContain("File counts are incomplete");
+  for (const reason of ["folder identity changed", "folder missing", "permission denied"]) expect(result.queue).toContain(reason);
   expect(result.allClear).toBe(false);
   expect(result.details).toContain("Registering this folder again will not keep its Shared link");
 });
@@ -1767,8 +1774,11 @@ test("@smoke Back cancels a delayed proposal opening and Forward starts one clea
 test("@smoke inline Back replaces proposal history, restores row focus, and never reopens on browser Back", async ({ page }) => {
   const { origin } = fixture();
   let reviewPosts = 0;
+  trackRequests(page);
   await page.goto(origin + "/?hub=1&workspace=workspace-proposal-inline-back&view=hub");
   await waitForBoot(page);
+  // Let the real catalogue finish loading before replacing it with synthetic rows.
+  await waitForQuiet(page);
   const [proposal] = await replaceHubProposals(page, [{
     id: "proposal:fixture:inline-back",
     branch: "proposal/demo/inline-back",

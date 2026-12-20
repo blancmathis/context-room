@@ -93,15 +93,15 @@ export function createProjectDocs(box, open, changed) {
   };
   const row = (doc, review, folder, label = escapeHtml) => {
     const name = nameOf(doc.path);
-    const title = doc.title && fold(doc.title) !== fold(name.replace(DOC, '')) ? doc.title : '';
+    const title = doc.title?.trim() && doc.title !== name ? doc.title.trim() : '';
     const off = doc.watched === false;
-    const info = [off && 'Not watched', title && label(title)].filter(Boolean).join(' · ');
+    const info = [title && label(name), off && 'Not watched'].filter(Boolean).join(' · ');
     const detail = (info ? '<span>' + info + '</span>' : '')
       + (folder ? '<span class="pd-folder">' + label(folder) + '</span>' : '');
     const waiting = review.has(doc.path);
     return '<li><button type="button" class="pp-link" data-pd-open="' + escapeHtml(doc.path) + '" title="' + escapeHtml(title ? doc.path + ' · ' + title : doc.path) + '"'
       + (waiting ? ' aria-description="To review"' : '') + '>'
-      + '<i aria-hidden="true"></i><span class="pd-copy"><strong>' + label(name) + '</strong>'
+      + '<i aria-hidden="true"></i><span class="pd-copy"><strong>' + label(title || name) + '</strong>'
       + (detail ? '<small>' + detail + '</small>' : '')
       + '</span><time>' + escapeHtml(when(doc.updatedAt)) + '</time></button></li>';
   };
@@ -146,7 +146,7 @@ export function createProjectDocs(box, open, changed) {
     list.innerHTML = warning + (query ? (shown.length ? flat(shown) : '<p class="pd-empty">No doc matches « ' + escapeHtml(query) + ' ».</p>')
       : dated ? flat(shown)
       : docs.length ? '<div class="pd-cols">' + groupByFolder(docs).map((group, index) => folderBlock(group, review, project.title || project.id, compact && index > 0)).join('') + '</div>'
-      : '<p class="pd-empty">No doc in this project yet.</p>')
+      : '<p class="pd-empty">No documents yet. Add a Markdown or HTML file to this project.</p>')
       + (others.length && !query ? '<details data-pd-others data-pd-key="/"' + (open_('/', false) ? ' open' : '') + '><summary>Other files<span>· ' + others.length + '</span></summary>' + flat(others) + '</details>' : '');
     if (focused) list.querySelector('[data-pd-open="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
     if (query) heading.textContent = shown.length + (shown.length === 1 ? ' match' : ' matches') + ' of ' + docs.length;

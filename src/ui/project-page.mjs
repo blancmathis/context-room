@@ -1,4 +1,5 @@
 // Project page and shortcut preferences, also used by the server.
+import { projectHeading } from './hub-home.mjs';
 export const PROJECT_TILE_TYPES = ['agents', 'all', 'recent', 'folder', 'file'];
 const MAX_TILES = 60;
 
@@ -57,13 +58,6 @@ const TILE_INFO = {
 const tileName = (tile) => TILE_INFO[tile.type]?.[0] || tile.path.split('/').pop() + (tile.type === 'folder' ? '/' : '');
 
 const CSS = `
-#projectPageHead{display:grid;grid-template-columns:minmax(44px,1fr) auto auto auto;align-items:center;gap:6px;padding:8px var(--page-gutter) 12px}
-#projectPageHead .pp-back{justify-self:start;padding:0;color:var(--accent-fg)}
-#projectPageHead>div{grid-area:2/1/3/-1;display:flex;align-items:center;gap:12px}
-#projectPageHead h2{flex:1;margin:0;font:700 28px/1.2 system-ui;letter-spacing:-.03em;overflow-wrap:anywhere}
-#projectPageHead .pp-count{flex:none;border:0;padding:0;background:none;color:var(--muted);font:inherit}
-#projectPageHead button.pp-count{cursor:pointer;color:var(--accent-fg);font-weight:550}
-#projectPageHead button.pp-count:hover{text-decoration:underline}
 .pp-tiles{display:grid;gap:10px;padding:12px var(--page-gutter)}
 .pp-tiles-head{display:flex;align-items:center;gap:10px}
 .pp-tiles-head h2{margin:0;font-size:18px}
@@ -91,17 +85,6 @@ const CSS = `
 .pp-link{border:0;background:none;color:var(--accent);font:inherit;padding:4px 0;min-height:32px;cursor:pointer;text-align:left}
 @media (max-width:639px){
 .pp-grid>li.pp-half{grid-column:span 2}
-#projectPageHead{column-gap:0}
-#projectPageHead button{padding-inline:5px}
-}
-@media(min-width:981px){
-#projectPageHead{grid-template-columns:auto minmax(0,1fr) auto auto auto;padding-block:16px 6px}
-#projectPageHead>div{grid-area:auto;flex-wrap:wrap;gap:0 14px}
-#projectPageHead h2{flex:initial;font-size:24px}
-}
-@media(max-width:639px),(min-width:981px){
-#projectPageHead .pp-back{font-size:0;text-align:center}
-.pp-back:before{content:"";display:inline-block;width:11px;height:11px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(45deg)}
 }
 @media (pointer:coarse){.pp-edit button,.pp-add button,#projectPageHead button,.pp-tiles-head button,.pp-link{min-height:44px;min-width:44px}}
 `;
@@ -114,12 +97,12 @@ const ICONS = {
 };
 ICONS.all = ICONS.folder;
 
-/* global importUi, state, el, escapeHtml, api, setStatus, projectToReviewCount, contextHubToReviewTotal, renderGlobalProjectExplorer, renderContextHealth, openContextHubProject,
+/* global importUi, showNewDocPage, state, el, escapeHtml, api, setStatus, projectToReviewCount, renderGlobalProjectExplorer, renderContextHealth, openContextHubProject,
    openGlobalProjectInspection, openContextHubProjectPicker, returnToGlobalContextHubHome, globalProjectSelectedWorktree,
    globalProjectExplorerPageKey, globalProjectExpandedFolderKey, loadGlobalProjectExplorerPage, isExplorerCollapsed,
    isExplorerDesktopViewport, setExplorerCollapsedFromUser, applyExplorerCollapsed, agentContextProvider,
    contextHubReviewItems, contextHubProjectForItem, openGlobalProjectExplorer,
-   reviewQueueRedrawHeld, revealProjectReviews, contextHubFolderMissing */
+   reviewQueueRedrawHeld, revealProjectReviews, contextHubFolderMissing, contextHubProjectUnreadable, contextHubLocalReviewsConfirmed */
 
 // A copy on an unmounted disk keeps its root but is not available: no request goes to it.
 const mounted = (worktree) => Boolean(worktree?.root) && worktree.available !== false;
@@ -171,6 +154,7 @@ export function createProjectPage() {
   const pages = new Map();
   let editing = false;
   let toolsOpen = false;
+  let agentOptions = false;
   let toolsView = null;
 
   const currentProject = () => state.globalExplorerProjectKey && ['project', 'computer'].includes(state.globalExplorerMode)
@@ -406,6 +390,7 @@ export function createProjectPage() {
 
   function sync() {
     const project = currentProject();
+    if (entered !== project?.projectKey) agentOptions = toolsOpen = false;
     const tabProject = state.globalExplorerProjectKey && (state.contextHub?.projects || []).find((item) => item.projectKey === state.globalExplorerProjectKey);
     const tab = document.querySelector('[data-global-explorer-mode="project"]');
     if (tab) {
@@ -425,10 +410,17 @@ export function createProjectPage() {
     if (gone || goneView) (goneView ||= importUi('/assets/ui/project-gone.mjs').then((module) => module.createProjectGone(head, currentProject))).then((view) => view.show(), (error) => setStatus(error.message));
     if (gone) {
       head.querySelector('[data-pp-more]')?.remove();
-      setHead('<button class="secondary pp-back" type="button" data-pp-home>‹ To review</button><div><h2>' + escapeHtml(project.title || project.id) + '</h2></div>');
+      setHead(projectHeading(project, { gone: true }));
       return;
     }
-    const toReview = reviewCount(project);
+    const blocked = contextHubProjectUnreadable(project);
+    // An Explorer command or a pinned shortcut can open the same inspection.
+    // Leave its control available when the user returns with Escape.
+    if (project && state.projectAgentsOpen) agentOptions = true;
+    if (blocked) {
+      agentOptions = toolsOpen = false;
+      tiles.hidden = true;
+    }
     band(project);
     syncLevels(project);
     syncTools(project);
@@ -449,12 +441,9 @@ export function createProjectPage() {
       if (!isExplorerDesktopViewport()) applyExplorerCollapsed(true);
       if (failed(project)) pages.delete(entered);
     }
+    setHead(projectHeading(project, { blocked, agentOptions, toolsOpen }));
+    if (blocked) return;
     if (!pages.has(project.projectKey)) void load(project);
-    const all = contextHubToReviewTotal();
-    setHead('<button class="secondary pp-back" type="button" data-pp-home title="All projects · To review">‹ To review' + (all ? ' · ' + all : '') + '</button><div><h2>' + escapeHtml(project.title || project.id) + '</h2>'
-      + (toReview ? '<button class="pp-count" type="button" data-pp-queue>' + toReview + ' to review</button>' : '<span class="pp-count">' + (project.localReviewCount == null && project.available !== false ? 'Checking…' : 'Nothing to review') + '</span>')
-      + '</div><button class="secondary" type="button" data-pp-tools aria-expanded="' + toolsOpen + '">Skills &amp; MCP</button>'
-      + '<button class="secondary" type="button" data-pp-agents aria-expanded="' + String(Boolean(state.projectAgentsOpen)) + '">What agents load</button>');
     const list = tilesOf(project);
     const keys = new Set(list.map(projectTileKey));
     const addable = [{ type: 'agents' }, { type: 'all' }, { type: 'recent' }, ...(rootFolders(project) || []).map((path) => ({ type: 'folder', path }))]
@@ -475,7 +464,7 @@ export function createProjectPage() {
     const more = head.querySelector('[data-pp-more]');
     const focused = head.contains(document.activeElement) ? [...document.activeElement.attributes].find((item) => item.name.startsWith('data-pp-'))?.name : '';
     head.innerHTML = markup;
-    if (more) head.append(more);
+    if (more) head.querySelector('.pp-controls')?.append(more);
     if (focused) head.querySelector('[' + focused + ']')?.focus({ preventScroll: true });
   }
 
@@ -516,14 +505,35 @@ export function createProjectPage() {
   function band(project) {
     const busy = (key) => reviewCount(project) || contextHubReviewItems().some((item) => contextHubProjectForItem(item)?.projectKey === key)
       || (state.contextHub?.workingDrafts || []).some((draft) => draft.projectKey === key) || !el('reviewFlowPanel')?.hidden;
-    queue?.classList.toggle('pp-none', Boolean(project && state.contextHubReviewQueueReady && project.localReviewCount != null && !busy(project.projectKey)));
+    queue?.classList.toggle('pp-none', Boolean(project && state.contextHubReviewQueueReady && contextHubLocalReviewsConfirmed(project) && !busy(project.projectKey)));
   }
 
+  head.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !agentOptions || toolsOpen || state.projectAgentsOpen
+      || !event.target.closest('[data-pp-options], #projectAgentOptions')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    agentOptions = false;
+    sync();
+    head.querySelector('[data-pp-options]')?.focus();
+  });
   head.addEventListener('click', (event) => {
     const project = currentProject();
     if (!project) return;
-    if (event.target.closest('[data-pp-home]')) void returnToGlobalContextHubHome().catch((error) => setStatus(error.message));
+    if (event.target.closest('[data-pp-options]')) {
+      agentOptions = !agentOptions;
+      if (!agentOptions) {
+        toolsOpen = false;
+        if (state.projectAgentsOpen) return closeAgents();
+      }
+      sync();
+    } else if (event.target.closest('[data-pp-home]')) void returnToGlobalContextHubHome().catch((error) => setStatus(error.message));
     else if (event.target.closest('[data-pp-queue]')) revealProjectReviews(project.projectKey);
+    else if (event.target.closest('[data-pp-add]')) {
+      const tree = globalProjectSelectedWorktree(project);
+      if (!mounted(tree) || tree.id !== state.activeProjectLocationId) return setStatus('Open an available local folder first.');
+      showNewDocPage({ projectId: tree.id });
+    }
     else if (event.target.closest('[data-pp-agents]')) {
       if (state.projectAgentsOpen) closeAgents();
       else openAgents(project);

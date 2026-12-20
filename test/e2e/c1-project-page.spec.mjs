@@ -29,7 +29,7 @@ test("@daily the project page lists the docs first, folds To review to five rows
     const order = await page.evaluate(() => ["#projectPageHead", "#projectTrust", "#projectDocs", "#reviewQueuePanel", "#projectTiles"].map((selector) => Math.round(document.querySelector(selector).getBoundingClientRect().top)));
     expect(order, JSON.stringify(order)).toEqual([...order].sort((a, b) => a - b));
     // One sentence in the Trust band; the filters are folded; no empty « Recent decisions »; no third list of the docs.
-    await expect(page.locator("#projectTrust p")).toHaveText("No file is accepted yet, so agents get none.");
+    await expect(page.locator("#projectTrust p")).toHaveText("First review No files are approved for agents yet. Review them one by one below or preview the list.");
     expect(await page.locator("#reviewQueueTools").evaluate((node) => node.open)).toBe(false);
     await expect(page.locator("#reviewHistoryPanel")).toBeHidden();
     await expect(page.locator("#documentsMapPanel")).toBeHidden();
@@ -37,7 +37,7 @@ test("@daily the project page lists the docs first, folds To review to five rows
 
     // The count in the header leads to the queue; « Show all N » unfolds it and the keyboard follows.
     const count = page.locator("#projectPageHead [data-pp-queue]");
-    await expect(count).toHaveText("8 to review");
+    await expect(count.locator(".pp-count")).toHaveText("8 to review");
     await count.click();
     await expect(page.locator("#reviewQueueHeading")).toBeInViewport();
     await page.getByRole("button", { name: "Show all 8" }).click();
@@ -66,7 +66,7 @@ test("@daily the project page lists the docs first, folds To review to five rows
   }
 });
 
-test("@daily Home from a file opens all projects in one step and keeps Go to in place", async ({ page }) => {
+test("@daily Home from a file opens all projects and promotes the same search", async ({ page }) => {
   const hub = await lotHub();
   try {
     await openNotes(page, hub);
@@ -83,7 +83,8 @@ test("@daily Home from a file opens all projects in one step and keeps Go to in 
     await expect(page.locator("#projectPageHead")).toBeHidden();
     await expect(page.locator("#reviewQueue .pp-group")).toHaveCount(2);
     await expect(page.locator('[data-global-explorer-mode="projects"]')).toHaveAttribute("aria-pressed", "true");
-    expect(await position()).toBe(x);
+    await expect(search).toBeHidden();
+    await expect(page.locator("#hubFind")).toBeInViewport();
     expect(new URL(page.url()).searchParams.has("project")).toBe(false);
     await page.goBack();
     await expect(crumb).toHaveText("Field Notes");
@@ -231,7 +232,9 @@ test("@layout a narrow Explorer keeps names readable even fourteen folders deep"
     }
     const name = page.locator('[data-global-project-file$="/' + leaf + '"] .global-project-tree-name');
     await expect(name).toHaveAttribute("title", [...parts, leaf].join("/"));
-    expect(await name.evaluate((node) => node.clientWidth)).toBeGreaterThanOrEqual(72);
+    // The final folder read can replace the tree between resolving the row and
+    // measuring it. Require the displayed row to have the full minimum width.
+    await expect.poll(() => name.evaluate((node) => node.clientWidth)).toBeGreaterThanOrEqual(72);
     expect(await page.locator("#globalProjectList").evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
   } finally { await hub.close(); }
 });
@@ -384,9 +387,9 @@ test("@daily a desktop project keeps the filter in view, distinguishes namesakes
     await page.keyboard.type("bri ete");
     await expect(page.locator("#projectDocsHeading")).toHaveText("3 matches of 34");
     await expect(first).toBeInViewport();
-    await expect(first.locator("strong mark")).toHaveText("bri");
-    await expect(second.locator("small mark")).toHaveText("Été");
-    await expect(second.locator("small")).toContainText("<draft> & plans");
+    await expect(first.locator("small mark")).toHaveText("bri");
+    await expect(second.locator("strong mark")).toHaveText("Été");
+    await expect(second.locator("strong")).toContainText("<draft> & plans");
     await expect(second.locator(".pd-folder")).toHaveText("docs/support");
     await page.keyboard.press("ArrowDown");
     await expect(first).toBeFocused();
@@ -459,7 +462,10 @@ test("@daily a reading order arriving during a click leaves the document under t
     }, hub.notes.id);
     await expect(page.locator("[data-pd-sort] option[value=order]")).toBeAttached();
     await page.mouse.up();
-    await expect(page.locator("#docReader")).toContainText("Field guide");
+    // Field Notes starts without an accepted baseline. A fast review lookup
+    // can mount the new-file comparison before the normal reader ever paints.
+    await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe("docs/guide.md");
+    await expect(page.locator("#viewer :is(#docReader, .external-review-doc)")).toContainText("Field guide");
   } finally {
     await hub.close();
   }
@@ -548,7 +554,7 @@ for (const [width, gutter] of [[1440, 24], [390, 16]]) {
       await expect(page.locator("#reviewQueue > [data-context-room-review-entry]").first()).toBeVisible({ timeout: 30_000 });
       const edges = (selectors) => page.evaluate((list) => {
         // The inner box of the page: a classic scrollbar (15 px on Linux) is not part of the gutter.
-        const home = document.querySelector("#home");
+        const home = document.querySelector("#home .docqa-grid");
         const left = home.getBoundingClientRect().left + home.clientLeft;
         return list.map((selector) => {
           const node = document.querySelector(selector);
@@ -584,12 +590,14 @@ for (const [width, gutter] of [[1440, 24], [390, 16]]) {
       const right = await edges(["#projectTrust", "#projectTiles .pp-grid"]);
       for (const [selector, , space] of right) expect(space, selector + " " + JSON.stringify(right)).toBe(gutter);
 
-      // Home: the name of each project group starts on the same gutter as the heading.
+      // Home: each project group, including its new count, starts on the heading gutter.
       await page.goto(hub.origin + "/?hub=1&view=hub&explorer=collapsed");
       await expect(page.locator("#reviewQueue .pp-group strong").first()).toBeVisible({ timeout: 30_000 });
-      const home = await edges(["#reviewQueueHeading", "#reviewQueue .pp-group strong", "#reviewQueueTools > summary"]);
-      expect(home[0][1], JSON.stringify(home)).toBe(gutter);
-      expect(home[1][1], JSON.stringify(home)).toBe(gutter);
+      const [queue, heading, group, projects, title] = await edges(["#reviewQueuePanel", "#reviewQueueHeading", "#reviewQueue .pp-group", "#contextHubProjectsPanel", "#contextHubProjectsHeading"]);
+      // On a wide home the two columns use the same local gutter.
+      expect(heading[1] - queue[1]).toBe(gutter);
+      expect(group[1] - queue[1]).toBe(gutter);
+      expect(title[1] - projects[1]).toBe(gutter);
     } finally {
       await hub.close();
     }

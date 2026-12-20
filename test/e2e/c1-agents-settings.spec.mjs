@@ -31,6 +31,7 @@ test("@daily « What agents load » turns the agent instructions on, shows three
     await page.reload();
     await expect(page.locator("#projectPageHead h2")).toHaveText("Field Notes", { timeout: 30_000 });
 
+    await page.locator("#projectPageHead [data-pp-options]").click();
     await page.locator("#projectPageHead").getByRole("button", { name: "What agents load" }).click();
     const panel = page.locator("#contextHealthPanel");
     const levels = page.locator("#projectAgentLevels");
@@ -76,6 +77,7 @@ test("@daily « What agents load » fills a phone screen and hides the project l
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     await openNotes(page, hub);
+    await page.locator("#projectPageHead [data-pp-options]").click();
     await page.locator("#projectPageHead").getByRole("button", { name: "What agents load" }).click();
     const panel = page.locator("#contextHealthPanel");
     await expect(panel.locator("[data-pp-figure]")).toHaveCount(3, { timeout: 30_000 });
@@ -94,7 +96,7 @@ test("@daily Settings › « Documents to review » is a checklist: a file insid
   page.on("response", (response) => { if (response.status() >= 400) failed.push(response.status() + " " + response.url()); });
   try {
     await openNotes(page, hub);
-    await page.locator("#projectPageHead").locator("..").getByRole("button", { name: "Documents to review" }).first().click();
+    await page.locator("#projectPageHead").locator("..").getByRole("button", { name: "Review settings" }).first().click();
     const picker = page.locator("#watchScopePicker");
     await expect(picker).toBeVisible({ timeout: 30_000 });
     await expect(picker).toBeFocused();

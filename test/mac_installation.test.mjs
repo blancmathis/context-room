@@ -49,11 +49,16 @@ test('Mac kit rejects original changes, unsafe inputs, occupied outputs and unli
   fs.unlinkSync(path.join(f.source, 'src/linked.mjs')); fs.writeFileSync(path.join(f.source, 'src/credential.key'), 'Synthetic—not a key');
   assert.throws(() => prepareMacInstallation(f.source, f.options), /credential/);
   fs.unlinkSync(path.join(f.source, 'src/credential.key'));
-  // Only the vendored pdf.js standard fonts pass; any other font stays out of the kit.
+  // Keep the PDF and UI exceptions limited to their licensed paths.
   fs.mkdirSync(path.join(f.source, 'src/vendor/pdfjs/standard_fonts'), { recursive: true });
   fs.writeFileSync(path.join(f.source, 'src/vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf'), 'Synthetic font');
   assert.ok(prepareMacInstallation(f.source, f.options).files >= 5);
-  for (const stray of ['src/Brand.ttf', 'src/vendor/pdfjs/Other.otf', 'src/vendor/pdfjs/standard_fonts/sub/Nested.ttf', 'src/vendor/pdfjs/standard_fonts/Web.woff2']) {
+  fs.mkdirSync(path.join(f.source, 'src/ui/fonts'), { recursive: true });
+  fs.writeFileSync(path.join(f.source, 'src/ui/fonts/inter.woff2'), 'Synthetic font');
+  assert.throws(() => prepareMacInstallation(f.source, f.options), /missing its license/);
+  fs.writeFileSync(path.join(f.source, 'src/ui/fonts/OFL-inter.txt'), 'Synthetic license');
+  assert.ok(prepareMacInstallation(f.source, f.options).files >= 7);
+  for (const stray of ['src/ui/fonts/other.woff2', 'src/ui/fonts/alt/inter.woff2', 'src/Brand.ttf', 'src/vendor/pdfjs/Other.otf', 'src/vendor/pdfjs/standard_fonts/sub/Nested.ttf', 'src/vendor/pdfjs/standard_fonts/Web.woff2']) {
     fs.mkdirSync(path.dirname(path.join(f.source, stray)), { recursive: true }); fs.writeFileSync(path.join(f.source, stray), 'Synthetic font');
     assert.throws(() => prepareMacInstallation(f.source, f.options), /credential/, stray);
     fs.unlinkSync(path.join(f.source, stray));
@@ -107,6 +112,11 @@ test('installation CLI canonicalizes its own default source and prepares the act
   assert.equal(fs.existsSync(path.join(output, 'runtime/node_modules')), false);
   assert.equal(invoke(['--apply', '--revision', plan.revision]).replayed, true);
   assert.deepEqual(fs.readFileSync(path.join(output, 'runtime/scripts/prepare-mac-install.mjs')), fs.readFileSync(script));
+  for (const name of ['inter', 'newsreader', 'source-code-pro']) {
+    const folder = path.join(output, 'runtime/src/ui/fonts');
+    assert.equal(fs.readFileSync(path.join(folder, name + '.woff2')).toString('ascii', 0, 4), 'wOF2');
+    assert.match(fs.readFileSync(path.join(folder, 'OFL-' + name + '.txt'), 'utf8'), /SIL OPEN FONT LICENSE/i);
+  }
   // Normalization belongs to the derived default; it must not weaken root checks.
   assert.throws(() => invoke(['--source', fileURLToPath(new URL('..', import.meta.url))]), /exact absolute filesystem location/);
 });

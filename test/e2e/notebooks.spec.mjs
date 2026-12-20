@@ -731,7 +731,7 @@ test.describe('Notebooks space', () => {
       await openNotebooksTab(page);
       await expect(page.locator('#globalExplorerScope strong', { hasText: /^Notebooks$/ })).toHaveCount(0);
       await expect(page.locator('#globalProjectList')).not.toContainText('Notebooks');
-      await expect(page.locator('#contextHubHomeProjectList .context-hub-home-project-destinations')).toHaveCount(1);
+      await expect(page.locator('#contextHubHomeProjectList [data-context-hub-project-destination="open"]')).toHaveCount(1);
       await expect(page.getByRole('button', { name: /Connect Shared/i })).toHaveCount(0);
       expect(f.errors).toEqual([]);
     } finally { await f.close(); }

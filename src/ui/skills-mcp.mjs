@@ -4,33 +4,6 @@
 
 /* global escapeHtml, api, formatTokenEstimate */
 
-const CSS = `
-.sm{display:grid;gap:12px;padding:14px 16px}
-.sm-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
-.sm-head h2{margin:0;font-size:15px}
-.sm-head [data-sm-close]{margin-left:auto}
-.sm-seg{display:flex;flex-wrap:wrap;gap:6px}
-.sm-seg button{min-height:32px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:13px;cursor:pointer}
-.sm-seg button[aria-pressed=true]{border-color:var(--accent);color:var(--text);background:color-mix(in srgb,var(--accent) 12%,transparent)}
-.sm-note,.sm-empty{margin:0;color:var(--muted);font-size:13px}
-.sm-level{border-top:1px solid var(--line)}
-.sm-level summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:10px 0;cursor:pointer}
-.sm-level summary::before{content:'▸'}
-.sm-level[open] summary::before{content:'▾'}
-.sm-level summary span{color:var(--muted);font-size:13px}
-.sm-level .sm-empty{padding-bottom:10px}
-.sm-list{display:grid;margin:0 0 8px;padding:0;list-style:none}
-.sm-list li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:baseline;gap:2px 14px;padding:8px 0;border-top:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
-.sm-list small{grid-column:1/-1;color:var(--muted);overflow-wrap:anywhere}
-.sm-list .sm-src{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
-.sm-list .sm-dup{color:var(--warning);border-color:color-mix(in srgb,var(--warning) 55%,transparent)}
-.sm-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0;font-weight:600;overflow-wrap:anywhere}
-.sm-chips{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
-.sm-list i{font-style:normal;font-weight:400;font-size:12px;padding:1px 8px;border:1px solid var(--line);border-radius:999px;color:var(--muted);white-space:nowrap}
-.sm-tok{min-width:15em;color:var(--muted);font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
-@media (max-width:639px){.sm-head h2{flex:1}.sm-head .sm-seg{order:1;flex-basis:100%}.sm-list li{grid-template-columns:minmax(0,1fr)}.sm-chips{justify-content:flex-start}.sm-tok{min-width:0;text-align:left}}
-@media (pointer:coarse){.sm-seg button,.sm-head button,.sm .pp-link,.sm-level summary{min-height:44px}}
-`;
 
 const LEVELS = { global: 'Global', root: 'Project root' };
 // « approval »: a project .mcp.json server. The SDK (T3) and claude -p load it; only the interactive terminal asks once.
@@ -59,9 +32,6 @@ export const startTokens = (levels) => sum(levels.filter((level) => Object.hasOw
 export const SAME_NAME_NOTE = ' Same name: Claude Code keeps a personal skill over a project one, and an MCP server local over project over user. Codex keeps both skills and merges MCP settings field by field, the closest file winning.';
 
 export function createSkillsMcp(anchor, openFile, onClose) {
-  const style = document.createElement('style');
-  style.textContent = CSS;
-  document.head.append(style);
   const section = document.createElement('section');
   section.id = 'projectSkillsMcp';
   section.className = 'docqa-panel sm';

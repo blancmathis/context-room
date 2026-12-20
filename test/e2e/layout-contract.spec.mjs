@@ -1280,7 +1280,7 @@ test("@layout project rows keep their title and badges whole at 1024 and 1440", 
       if (title.scrollWidth > title.clientWidth + 1) problems.push("title cut: " + title.textContent);
       for (const badge of row.querySelectorAll(".global-project-row-title > :not(strong)")) {
         const box = badge.getBoundingClientRect();
-        if (box.right > rowBox.right + 1 || badge.scrollWidth > badge.clientWidth + 1 || box.left < title.getBoundingClientRect().right - 1) problems.push("badge cut: " + badge.textContent);
+        if (box.right > rowBox.right + 1 || badge.scrollWidth > badge.clientWidth + 1 || (box.width > 0 && box.left < rowBox.left - 1) || (box.top < title.getBoundingClientRect().bottom - 1 && box.width > 0 && box.left < title.getBoundingClientRect().right - 1)) problems.push("badge cut: " + badge.textContent);
       }
       for (const chip of row.querySelectorAll(".context-hub-home-project-attention")) {
         if (chip.scrollWidth > chip.clientWidth + 1) problems.push("attention chip truncated: " + chip.textContent);
@@ -1291,33 +1291,35 @@ test("@layout project rows keep their title and badges whole at 1024 and 1440", 
   }
 });
 
-test("@layout the Hub home starts with the review queue; projects and notebooks live in the Explorer", async ({ page }) => {
+test("@layout the Hub puts search above reviews and shows one project directory at each width", async ({ page }) => {
   const data = fixture();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${data.origin}/?hub=1&view=hub&explorer=expanded`);
   await waitForBoot(page);
   await expect(page.locator("#reviewQueuePanel")).toBeVisible();
-  const boxes = () => page.evaluate(() => ({ homeWidth: document.getElementById("home").clientWidth, ...Object.fromEntries([".workspace-chrome", "#reviewQueuePanel", "#contextHubProjectsPanel", "#contextHealthPanel", "#contextEnginePanel"].map((selector) => {
+  const boxes = () => page.evaluate(() => ({ homeWidth: document.getElementById("home").clientWidth, ...Object.fromEntries([".workspace-chrome", "#hubStart", "#reviewQueuePanel", "#contextHubProjectsPanel", "#contextHealthPanel", "#contextEnginePanel"].map((selector) => {
     const element = document.querySelector(selector), rect = element.getBoundingClientRect();
     return [selector.replace(/^[.#]/, ""), { top: Math.round(rect.top), bottom: Math.round(rect.bottom), left: Math.round(rect.left), right: Math.round(rect.right), visible: Boolean(element.offsetParent) }];
   })) }));
   const near = (a, b) => Math.abs(a - b) <= 2;
-  // Explorer open: it is the only project list and nothing is selected, so the queue starts right under the top bar at full width.
+  // The Explorer is the only directory. The search box and review queue share the full reading column.
   // The first draw of the inspection panel can come after the boot: wait for the state, do not read it once.
   await expect.poll(async () => {
     const open = await boxes();
     const broken = [
       !open.contextHubProjectsPanel.visible || "the home project list is hidden",
       !open.contextHealthPanel.visible || "inspection is hidden",
-      near(open.reviewQueuePanel.top, open["workspace-chrome"].bottom) || "the queue starts under the top bar",
-      open.reviewQueuePanel.right - open.reviewQueuePanel.left >= open.homeWidth - 2 || "the queue takes the full width",
+      near(open.hubStart.top, open["workspace-chrome"].bottom) || "search starts under the top bar",
+      near(open.reviewQueuePanel.top, open.hubStart.bottom) || "the queue starts under search",
+      near(open.reviewQueuePanel.left, open.hubStart.left) && near(open.reviewQueuePanel.right, open.hubStart.right) || "search and reviews share the reading column",
     ].filter((entry) => entry !== true);
     return broken.length ? [...broken, JSON.stringify(open)] : [];
   }).toEqual([]);
   // The home shortcuts sit in the top bar. "New note" is for a screen that draws: a mouse-only screen does not show it.
   // The Files view is gone (R12): no button for it.
   await expect(page.locator("[data-home-explorer]")).toHaveCount(0);
-  await expect(page.locator(".workspace-dock [data-context-hub-project-goto]")).toBeVisible();
+  await expect(page.locator("#hubFind")).toBeInViewport();
+  await expect(page.locator(".workspace-dock [data-context-hub-project-goto]")).toBeHidden();
   await expect(page.locator(".workspace-dock [data-notebook-space-new]")).toBeHidden();
   // With no project open, the Explorer shows two sections, Projects and Computer (the project tab appears with a project).
   // Notes without a project are one row under the projects, when there is a note.
@@ -1329,45 +1331,51 @@ test("@layout the Hub home starts with the review queue; projects and notebooks 
   for (const name of ["Move project to top", "Move project up", "Move project down"]) await expect(projectMenu.getByRole("menuitem", { name, exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(projectMenu).toBeHidden();
-  // Explorer collapsed: the home list comes back in a side column; inspection stacks under it.
+  // With the Explorer closed, projects and changes sit side by side under search.
   await page.evaluate(() => setExplorerCollapsedFromUser(true));
   await expect(page.locator("#contextHubHomeProjectList .context-hub-home-project").first()).toBeVisible();
-  // The inspection offset comes from a ResizeObserver, applied on the next frame. The two panels are shown
-  // as a chosen project shows them; their content does not change their placement.
-  await expect.poll(async () => {
-    await page.evaluate(() => { for (const id of ["contextHealthPanel", "contextEnginePanel"]) document.getElementById(id).hidden = false; });
-    const side = await boxes();
-    const broken = [
-      near(side.contextHubProjectsPanel.top, side.reviewQueuePanel.top) || "projects start level with the queue",
-      side.contextHubProjectsPanel.left >= side.reviewQueuePanel.right - 1 || "projects sit right of the queue",
-      near(side.contextHealthPanel.top, side.contextHubProjectsPanel.bottom) || "inspection sits under projects",
-      near(side.contextHealthPanel.left, side.contextHubProjectsPanel.left) || "inspection shares the side column",
-      // Context engine stays in the main column right under the queue, left of the side column.
-      near(side.contextEnginePanel.top, side.reviewQueuePanel.bottom) || "context engine sits under the queue",
-      side.contextEnginePanel.right <= side.contextHubProjectsPanel.left + 2 || "context engine stays in the main column",
-    ].filter((entry) => entry !== true);
-    return broken.length ? [...broken, JSON.stringify(side)] : [];
-  }).toEqual([]);
-  // One column below 1280 px: the queue comes before the project list.
-  await page.setViewportSize({ width: 1100, height: 900 });
-  // The resize can draw the home again, and that hides the inspection panel (no project is chosen): show it
-  // again, as above, and read the three tops once the new layout is in place.
-  await expect.poll(async () => {
-    const tops = await page.evaluate(() => {
-      document.getElementById("contextHealthPanel").hidden = false;
-      return ["#reviewQueuePanel", "#contextHubProjectsPanel", "#contextHealthPanel"]
-        .map((selector) => document.querySelector(selector))
-        .filter((element) => element?.offsetParent)
-        .map((element) => Math.round(element.getBoundingClientRect().top));
-    });
-    return tops.length === 3 && tops.every((top, index) => !index || top >= tops[index - 1]) ? "3 panels in order" : JSON.stringify(tops);
-  }).toBe("3 panels in order");
+  for (const width of [1440, 1100]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(async () => {
+      const side = await boxes();
+      const broken = [
+        near(side.contextHubProjectsPanel.top, side.hubStart.bottom) || "projects start below search",
+        near(side.contextHubProjectsPanel.top, side.reviewQueuePanel.top) || "projects start level with the queue",
+        side.contextHubProjectsPanel.right <= side.reviewQueuePanel.left + 1 || "projects sit left of the queue",
+        near(side.reviewQueuePanel.right, side.hubStart.right) || "reviews end level with search",
+      ].filter((entry) => entry !== true);
+      return broken.length ? [...broken, JSON.stringify(side)] : [];
+    }).toEqual([]);
+  }
   // Between 981 and 1279 px too, an open Explorer is the only project list.
   await page.evaluate(() => setExplorerCollapsedFromUser(false));
   await expect(page.locator("#globalProjectList .global-project-row").first()).toBeVisible();
   await expect(page.locator("#contextHubProjectsPanel")).toBeHidden();
   await page.evaluate(() => setExplorerCollapsedFromUser(true));
   await expect(page.locator("#contextHubProjectsPanel")).toBeVisible();
+
+  // Project inspection still fits below the side directory on wide screens.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator("#contextHubHomeProjectList").getByRole("button", { name: "Documents · Atlas" }).click();
+  await expect(page.locator("#hubStart")).toBeHidden();
+  await expect(page.locator("#projectPageHead h2")).toHaveText("Atlas");
+  await expect.poll(async () => {
+    await page.evaluate(() => { for (const id of ["contextHealthPanel", "contextEnginePanel"]) document.getElementById(id).hidden = false; });
+    const side = await boxes();
+    const broken = [
+      side.contextHubProjectsPanel.left >= side.reviewQueuePanel.right - 1 || "directory sits to the right",
+      near(side.contextHealthPanel.top, side.contextHubProjectsPanel.bottom) || "inspection sits under projects",
+      near(side.contextHealthPanel.left, side.contextHubProjectsPanel.left) || "inspection shares the side column",
+      side.contextEnginePanel.top >= side.reviewQueuePanel.bottom - 1 || "context engine follows the queue and shortcuts",
+      side.contextEnginePanel.right <= side.contextHubProjectsPanel.left + 2 || "context engine stays in the main column",
+    ].filter((entry) => entry !== true);
+    return broken.length ? [...broken, JSON.stringify(side)] : [];
+  }).toEqual([]);
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect.poll(async () => {
+    const view = await boxes();
+    return view.contextHubProjectsPanel.top >= view.reviewQueuePanel.bottom - 1;
+  }).toBe(true);
 });
 
 test("@layout a reload always shows a project list: the Explorer opens on Projects and says Loading until the list is there", async ({ page }) => {
@@ -1436,9 +1444,9 @@ test("@layout the uninspected banner names the projects behind the shortfall and
     renderContextRoomGlobalReviewQueue();
     return { count: Math.min(projects.length, 4), text: document.querySelector("#reviewQueuePanel .review-status-unconfirmed")?.textContent || "" };
   });
-  expect(result.text).toContain("could not be inspected (Banner0");
+  expect(result.text).toContain("Banner0 · Files could not be checked");
   expect(result.text).not.toContain("RAW-ERROR");
-  if (result.count > 3) expect(result.text).toContain(`and ${result.count - 3} more`);
+  if (result.count > 3) expect(result.text).toContain("Banner3 · Files could not be checked");
 });
 
 test("@layout the agent-instructions-off notice shows from the inspection data alone", async ({ page }) => {
