@@ -60,6 +60,7 @@ test("@daily Finitions: one order row in the project menu, Go to says « N proje
     // P2-9: in the project tree each sign has a name; « at root » is gone.
     await page.goto(hub.page(hub.notes.id));
     await expect(page.locator("#projectPageHead h2")).toHaveText("Field Notes", { timeout: 30_000 });
+    await page.locator('[data-global-explorer-mode="project"]').click();
     const docs = page.locator('[data-global-project-folder="docs"]');
     await expect(docs).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/ at root$/)).toHaveCount(0);

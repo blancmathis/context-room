@@ -112,6 +112,8 @@ test("@a11y Home and Settings text retain WCAG AA contrast in every theme", asyn
   await page.goto(`${data.origin}/?hub=1&project=${encodeURIComponent(data.projects.atlas.id)}&view=hub`);
   await waitForBoot(page);
   await expect(page.locator("#reviewQueueHeading")).toBeVisible();
+  // A background settings read can restore the system palette during the audit.
+  await freezeRuntimeUpdates(page);
   for (const [theme, mode] of THEME_VARIANTS) {
     await applyTheme(page, theme, mode);
     const home = await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze();
@@ -133,6 +135,8 @@ test("@a11y Home and Settings text retain WCAG AA contrast in every theme", asyn
         .include("#settingsPage")
         .withRules(["color-contrast"])
         .analyze();
+      await expect(page.locator("html")).toHaveAttribute("data-color-mode", mode);
+      await expect(page.locator("html")).toHaveAttribute("data-file-theme", theme);
       if (settings.violations.length) failures.push({
         surface: `Settings/${await tab.getAttribute("data-settings-section-target")}`,
         theme,
@@ -381,6 +385,7 @@ test("@a11y Explorer context menu restores focus after a keyboard command", asyn
     await openGlobalProjectExplorer(project);
   }, data.projects.atlas.id);
 
+  await page.locator('[data-global-explorer-mode="project"]').click();
   const origin = page.locator("[data-global-project-file]").first();
   await expect(origin).toBeVisible();
   await origin.focus();

@@ -11,6 +11,7 @@ import test from "node:test";
 import { NOTEBOOK_WEB_ASSETS } from "../src/notebook_web_assets.mjs";
 import { homeReviewGroups } from "../src/ui/app.mjs";
 import { lastDocument } from "../src/ui/hub-home.mjs";
+import { documentLabel, folderLabel } from "../src/ui/document-library.mjs";
 import { prepareAndroidWeb } from "../scripts/prepare-android-web.mjs";
 
 test("Android incremental web packaging removes obsolete bundles and retains sibling assets", () => {
@@ -528,6 +529,17 @@ test("project links keep the Explorer hierarchy quiet instead of looking like we
   assert.match(script, /<\/span><\/a>'\s*\+ \(count \? '<button class="project-review-count" type="button" data-context-hub-project-destination="review"/);
   assert.match(html, /\.global-project-row \{[^}]*text-decoration: none;/);
   assert.match(html, /\.global-project-tree-entry \{[^}]*text-decoration: none;/);
+});
+
+test("Document labels prefer real titles and keep distinctive file and folder names", () => {
+  assert.equal(documentLabel("docs/engineering/offline-sync.md", "How offline sync works"), "How offline sync works");
+  assert.equal(documentLabel("docs/engineering/offline-sync.md", "offline-sync.md"), "Offline sync");
+  assert.equal(documentLabel("docs/équipe/étapes_du-projet.html"), "Étapes du projet");
+  for (const name of ["AGENTS.md", "README.md", ".env", "release.v1.md", "card.png"]) {
+    assert.equal(documentLabel("docs/" + name), name);
+  }
+  assert.equal(folderLabel("docs/product/field-notes"), "Product › Field notes");
+  assert.equal(folderLabel("support/field-notes"), "Support › Field notes");
 });
 
 test("Resume chooses the last readable document in a visible project, at its exact location", () => {
@@ -8643,7 +8655,8 @@ test("the explorer persists its state and only its own controls can change it", 
   assert.match(html, /explorerCollapsed: typeof raw\.explorerCollapsed === "boolean" \? raw\.explorerCollapsed : null/);
   assert.match(html, /explorerCollapsed: state\.explorerNavigationOverride === null[\s\S]*isExplorerCollapsed\(\)[\s\S]*Boolean\(state\.explorerStoredCollapsed\)/);
   assert.match(html, /if \(options\.initial\) restoreExplorerStateAfterInitialLoad\(\);/);
-  assert.match(html, /function restoreExplorerStateAfterInitialLoad\(\)[\s\S]*navigationMode === "collapsed"[\s\S]*navigationMode === "expanded"[\s\S]*applyExplorerCollapsed\(state\.explorerNavigationOverride \?\? storedCollapsed\);/);
+  assert.match(html, /function restoreExplorerStateAfterInitialLoad\(\)[\s\S]*navigationMode === "collapsed"[\s\S]*navigationMode === "expanded"[\s\S]*const entering = IS_GLOBAL_CONTEXT_ROOM && isExplorerDrawerViewport\(\) && params\.get\("view"\) === "hub" && params\.has\("project"\);/);
+  assert.match(script, /applyExplorerCollapsed\(entering \|\| \(state\.explorerNavigationOverride \?\? storedCollapsed\)\);/);
   assert.match(collapseSource, /syncResponsiveSidebar\(\);/);
   assert.match(html, /el\("sidebarToggle"\)\.addEventListener\("click", \(\) => \{[\s\S]*setExplorerCollapsedFromUser\(!isExplorerCollapsed\(\)\);[\s\S]*restoreFocusAfterExplorerClose\(\)/);
   assert.match(html, /el\("explorerOpen"\)\?\.addEventListener\("click", \(event\) => \{[\s\S]*state\.explorerReturnFocus = event\.currentTarget;[\s\S]*setExplorerCollapsedFromUser\(false\);[\s\S]*focusExplorerAfterOpen\(\)/);

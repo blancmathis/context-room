@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
+import { openFileTree, readerAction } from "./workspace-actions.mjs";
 import { LAYOUT_CONTRACT } from "./layout-contract.mjs";
 
 function fixture() {
@@ -92,7 +93,7 @@ async function openProject(page, projectTitle) {
   const startedAt = performance.now();
   await ensureExplorerOpen(page);
   const projectsButton = page.locator('[data-global-explorer-mode="projects"]');
-  await projectsButton.click();
+  if (await projectsButton.getAttribute("aria-pressed") !== "true") await projectsButton.click();
   const currentScope = page.locator("#globalExplorerScope strong");
   if (await currentScope.isVisible().catch(() => false)) {
     if ((await currentScope.textContent())?.trim() === projectTitle) return performance.now() - startedAt;
@@ -109,6 +110,7 @@ async function openProject(page, projectTitle) {
 async function openProjectFile(page, filePath) {
   const startedAt = performance.now();
   const phases = [];
+  await openFileTree(page);
   const segments = filePath.split("/");
   for (let index = 1; index < segments.length; index += 1) {
     const folderPath = segments.slice(0, index).join("/");
@@ -452,7 +454,13 @@ async function assertWorkbenchGutters(page, data, width) {
   await expectChildrenInsideContentBox(page, ".app > aside");
   await closeExplorerDrawer(page);
 
-  await expectHorizontalPadding(page, ".workspace-dock", width <= breakpoints.drawerMax ? { left: 48, right: spacing.mobileWorkbench } : spacing.mobileWorkbench);
+  if (width <= breakpoints.drawerMax) {
+    await expectHorizontalPadding(page, ".workspace-dock", { left: 48, right: spacing.mobileWorkbench });
+  } else {
+    // The title and actions are now the first row. The brand is in the sidebar.
+    await expect(page.locator("aside #brandHome")).toBeVisible();
+    await expectHorizontalPadding(page, "#projectPageHead", gutter);
+  }
   await expectHorizontalPadding(page, "#reviewQueuePanel > header", gutter);
   await expectHorizontalPadding(page, "#reviewQueueTools > summary", gutter);
   if (await page.locator("#reviewHistoryPanel").isVisible()) {
@@ -552,13 +560,13 @@ async function assertWorkbenchGutters(page, data, width) {
   await expectHorizontalPadding(page, ".file-panel > header", gutter);
   await expectNoHorizontalOverflow(page);
 
-  await page.locator("#contextPanelToggle").click();
+  await readerAction(page, "Context");
   await expectHorizontalPadding(page, ".document-context-head", inspectorGutter);
   await expectHorizontalPadding(page, ".document-context-body", inspectorGutter);
   await expectNoHorizontalOverflow(page);
   await page.locator("#documentContextClose").click();
 
-  await page.locator("#graphLocal").click();
+  await readerAction(page, "Local graph");
   await expect(page.locator("#graphPage")).toBeVisible();
   await expectHorizontalPadding(page, ".graph-toolbar", gutter);
   await expectHorizontalPadding(page, ".graph-filterbar", gutter);
@@ -665,10 +673,12 @@ test("@smoke Context Room keeps its critical workspace state stable", async ({ p
   await ensureExplorerOpen(page);
   await page.locator('[data-global-explorer-mode="computer"]').click();
   await expect(page.locator('[data-global-explorer-mode="computer"]')).toHaveClass(/active/);
-  // The project tab, next to Projects and Computer, brings the open project back.
+  // Files brings the open project back from Computer.
   await page.locator('[data-global-explorer-mode="project"]').click();
   await expect(page.locator("#globalExplorerScope strong")).toHaveText("Atlas");
   expect(new URL(page.url()).searchParams.get("project")).toBe(atlasProject);
+  await expect(page.locator('[data-global-explorer-mode="project"]')).toHaveText("Documents");
+  await expect(page.locator('[data-global-project-folder="docs"]')).toBeVisible();
 
   await openProjectFile(page, "docs/README.md");
   await ensureExplorerOpen(page);
@@ -1208,7 +1218,7 @@ test("@soak repeated multi-day navigation does not accumulate workspace or brows
   }
   await openProject(page, "Atlas");
   await openProjectFile(page, "docs/README.md");
-  await page.locator("#graphLocal").click();
+  await readerAction(page, "Local graph");
   await expect(page.locator("#graphPage")).toBeVisible();
   await openHome(page);
   await openSettings(page, "preferences");
@@ -1231,7 +1241,7 @@ test("@soak repeated multi-day navigation does not accumulate workspace or brows
     if (cycle % 2) timings.file.push(await openProjectFile(page, "docs/runbook.md"));
     else timings.file.push(await openProjectFile(page, cycle % 3 ? "docs/operations.md" : "docs/README.md"));
 
-    await page.locator("#graphLocal").click();
+    await readerAction(page, "Local graph");
     await expect(page.locator("#graphPage")).toBeVisible();
     await openHome(page);
     await openSettings(page, "preferences");

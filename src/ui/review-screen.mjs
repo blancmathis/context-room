@@ -174,10 +174,10 @@ export function createReviewScreen(app) {
       + '<div class="review-flow-actions"><div class="review-whole-file"><strong>Whole file</strong><code>' + escapeHtml(item.path) + '</code>'
       + (acceptButton ? '<p>' + escapeHtml(lever.effect) + '</p>' : '') + '</div>' + acceptButton + rejectButton
       + later(decided)
-      + '<span class="review-flow-gap"></span>'
+      + '<span class="review-flow-gap"></span><div class="review-exit">'
       + (flow.index > 0 ? button("previous", "Previous", "P", "Go back to the file before", "quiet-button") : "")
       + button("stop", "Stop", "", "Stop this review: your decisions are kept", "quiet-button")
-      + status + '</div>';
+      + '</div>' + status + '</div>';
   }
 
   // Resizing the card during observer delivery causes a loop in WebKit.
@@ -191,15 +191,15 @@ export function createReviewScreen(app) {
       bar.classList.toggle("review-side", side);
       bar.style.left = side ? "auto" : left + width / 2 + "px";
       bar.style.right = side ? Math.max(0, innerWidth - left - width) + "px" : "";
-      bar.style.top = side ? (chrome?.getBoundingClientRect().bottom ?? top) + "px" : "";
+      bar.style.top = side ? (main.matches(":has(.reading-tools)") && !main.closest(".sidebar-collapsed") ? top : chrome?.getBoundingClientRect().bottom ?? top) + "px" : "";
       bar.style.maxWidth = Math.max(0, width - 24) + "px";
       document.body.style.setProperty("--review-card-space", (bar.hidden || side ? 0 : Math.ceil(innerHeight - bar.getBoundingClientRect().top + 8)) + "px");
     };
     const observer = new ResizeObserver(() => requestAnimationFrame(place));
     observer.observe(main);
     if (chrome) observer.observe(chrome);
-    return place;
     observer.observe(bar);
+    return place;
   }
 
   return { reserve, removeAsk: removeNewFileAsk, actions, document: documentMarkup, blocks: blocksMarkup, block: blockMarkup, flowBar };

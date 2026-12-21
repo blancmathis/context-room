@@ -123,7 +123,7 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   const home = await page.request.get(new URL("/assets/hub-home.mjs", samples[0].jsUrls[0]).href);
   expect(home.status()).toBe(200);
   expect(zlib.brotliCompressSync(await home.body()).length).toBeLessThan(5_500);
-  for (const [asset, limit] of [["ui/workspace.css", 7_000], ["new-document.mjs", 2_500]]) {
+  for (const [asset, limit] of [["ui/workspace.css", 7_000], ["ui/reading.css", 4_000], ["document-library.mjs", 3_000], ["new-document.mjs", 2_500]]) {
     const result = await page.request.get(new URL("/assets/" + asset, samples[0].jsUrls[0]).href);
     expect(result.status(), asset).toBe(200);
     expect(zlib.brotliCompressSync(await result.body()).length, asset).toBeLessThan(limit);

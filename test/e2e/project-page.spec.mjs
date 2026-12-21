@@ -132,6 +132,7 @@ test("@layout shortcuts are edited on the page, pinned from the tree, and kept a
     await expect(page.getByRole("button", { name: "Folder docs", exact: true })).toHaveCount(0);
 
     // Pin a file from the tree menu.
+    await page.locator('[data-global-explorer-mode="project"]').click();
     const docsFolder = page.locator('[data-global-project-folder="docs"]').first();
     if (await docsFolder.getAttribute("aria-expanded") !== "true") await docsFolder.click();
     const readme = page.locator('[data-global-project-file="docs/README.md"]').first();
@@ -166,7 +167,7 @@ test("@layout All docs filters while one types, sorts by date, folds the other f
   const docs = page.locator("#projectDocs");
   await expect(docs.locator("#projectDocsHeading")).toHaveText(/^All docs · \d+$/);
   // Root files first, then each folder; the first « # » heading sits next to a name that does not say it.
-  await expect(docs.locator(".pd-cols > details > summary").first()).toContainText("Atlas/");
+  await expect(docs.locator(".pd-cols > details > summary").first()).toContainText("Atlas");
   await expect(docs.locator('[data-pd-open="AGENTS.md"]').locator("xpath=..")).toContainText("Atlas agent instructions");
   await expect(docs.locator('[data-pd-open^=".context-room/"]')).toHaveCount(0);
   // Other files are folded: the diagram is listed there, closed.
@@ -175,6 +176,7 @@ test("@layout All docs filters while one types, sorts by date, folds the other f
   await expect(others.locator('[data-pd-open="docs/diagram.mmd"]')).toBeAttached();
 
   // By date: one flat list, the folder under each name.
+  await page.locator('[data-pp-find]').click();
   await docs.locator("[data-pd-sort]").selectOption("date");
   await expect(docs.locator(".pd-cols > details")).toHaveCount(0);
   await expect(docs.locator('[data-pd-open="docs/operations.md"]')).toBeVisible();
@@ -420,7 +422,8 @@ test("@layout a direct link to a doc shows the breadcrumb, opens the tree on it 
     await page.goto(`${data.origin}/?hub=1&project=${encodeURIComponent(data.projects.atlas.id)}&view=file&file=docs/operations.md&explorer=expanded`);
     await waitForBoot(page);
     const crumb = page.locator("#workspaceTitle");
-    await expect(crumb).toHaveText("Atlas › docs › operations.md");
+    await expect(crumb.locator("[data-crumb-project]")).toHaveText("Atlas");
+    await expect(crumb).toHaveAttribute("title", "docs/operations.md");
     await expect(page.locator("#status")).not.toHaveText(/open$/);
     const row = page.locator('[data-global-project-file="docs/operations.md"]');
     await expect(row).toHaveAttribute("aria-current", "page");

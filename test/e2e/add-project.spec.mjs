@@ -218,6 +218,7 @@ test("@smoke the project page lists its notebooks, and ⋯ hides the project and
     await expect(page.locator("dialog.notebook-dialog[open]")).toHaveCount(0);
 
     // ⋯ › Hide: out of the list, still found by a search.
+    await page.getByRole("button", { name: "Manage", exact: true }).click();
     const more = page.locator("#projectPageHead [data-pp-more]");
     await expect(more).toHaveAttribute("aria-label", "Project actions · Existing Docs");
     // The offer comes with the Hub snapshot: wait for its banner before reading the menu.
@@ -240,7 +241,8 @@ test("@smoke the project page lists its notebooks, and ⋯ hides the project and
     await projectRow(page, "Existing Docs").click();
     await expect(page.locator("#projectPageHead h2")).toHaveText("Existing Docs");
 
-    // ⋯ › Show the internal Hub folder, then Show in the Projects list.
+    // Manage › ⋯ › Show the internal Hub folder, then Show in the Projects list.
+    await page.getByRole("button", { name: "Manage", exact: true }).click();
     await more.click();
     await menu.getByRole("menuitem", { name: "Show the internal Hub folder" }).click();
     await more.click();

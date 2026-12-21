@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
+import { openFileTree, readerAction } from "./workspace-actions.mjs";
 import { createMemoryServer, initializeContextRoomProject, writeDocReviewDecision } from "../../src/context_room.mjs";
 import { contextHubHostRoot, registerContextHubProject } from "../../src/context_hub.mjs";
 
@@ -108,13 +109,14 @@ async function openProjectFromList(page, title) {
 }
 
 async function openTreeFile(page, name) {
+  await openFileTree(page);
   const folder = page.locator('#globalProjectList [data-global-project-folder="docs"]');
   if (await folder.getAttribute("aria-expanded") !== "true") await folder.click();
   await page.locator(`a.global-project-tree-entry[href*="${encodeURIComponent(name)}"]`).first().click();
   await expect(page.locator("#docReader")).toBeVisible();
 }
 
-test("@daily the ‹ › file arrows go back to the file in the project it was read in", async ({ page }) => {
+test("@daily Previous and Next go back to the file in the project it was read in", async ({ page }) => {
   const hub = await fixture();
   try {
     const ids = await bootHub(page, hub);
@@ -125,10 +127,10 @@ test("@daily the ‹ › file arrows go back to the file in the project it was r
     await expect(page.locator("#docReader")).toContainText("Next Alpha");
     await openProjectFromList(page, "Beacon");
     await openTreeFile(page, "README.md");
-    await page.locator("#back").click();
+    await readerAction(page, "Previous file");
     await expect(page.locator("#docReader")).toContainText("Next Alpha");
     await expect(page.locator("#globalExplorerScope strong")).toHaveText("Alpha");
-    await page.locator("#forward").click();
+    await readerAction(page, "Next file");
     await expect(page.locator("#docReader")).toContainText("Same text");
     await expect(page.locator("#globalExplorerScope strong")).toHaveText("Beacon");
   } finally {
@@ -159,7 +161,7 @@ test("@daily a late inspector answer for one project never fills the panel of th
       await route.fulfill({ response, json: body });
     });
     await openDoc(page, hub, ids.Alpha);
-    await page.locator("#contextPanelToggle").click();
+    await readerAction(page, "Context");
     await goToDoc(page, ids.Beacon);
     await expect(page.locator("#globalExplorerScope strong")).toHaveText("Beacon");
     await expect.poll(() => beaconAsked).toBe(true);

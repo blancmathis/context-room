@@ -1,0 +1,193 @@
+/* The editor, conflicts, raw files, split diffs and embedded HTML retain
+   their full controls. Only a reading view with a More menu can fold them. */
+/* The preview can become a review while the project button has focus. */
+.reading-tools, .crumb-home, .crumb-review { display:none }
+#cr-main:has(.review-rendered) .crumb-folder { display:none }
+#cr-main:has(.review-rendered) .crumb-review { display:inline }
+#viewer .file-header-copy .file-title { color:var(--file-muted); font:400 12px/1.6 var(--room-code) }
+#viewer :is(#docReader:not(.plain-text-view), .external-review-doc.review-rendered) { font-family:var(--room-sans); line-height:1.65 }
+#viewer :is(#docReader, .review-rendered) .markdown-line.h1 { font-size:clamp(1.6em,2.4vw,2.27em); font-weight:500; line-height:1.18; letter-spacing:-.02em }
+#viewer :is(#docReader, .review-rendered) .markdown-line.h2 { font-size:1.07em; font-weight:500; line-height:1.5 }
+#viewer #docReader .doc-reader-body { max-width:var(--reading-width,66ch); margin-inline:auto; width:100% }
+#viewer #docReader .doc-toc summary { font-weight:500; color:var(--file-fg) }
+#viewer #docReader .doc-toc a { color:var(--file-muted); padding-block:6px }
+#viewer #docReader .doc-toc a:is(:hover,[aria-current]) { color:var(--file-fg) }
+#docReader .edit-document { font:400 12px/1.3 var(--room-sans); background:var(--file-bg); border:1px solid var(--file-line); color:var(--file-muted); padding:7px 12px; margin:18px 0 0; min-height:30px }
+#docReader .edit-document:hover { color:var(--file-fg); background:var(--native-hover) }
+@media (min-width:981px) {
+  /* The breadcrumb and file actions share the top line, with the document's
+     own scroll region below. Keep the two sets of controls in their DOM owners. */
+  .app:not(.sidebar-collapsed) #cr-main:has(.editor-shell.file-open:not([hidden],.context-panel-open) .no-diff .reading-tools):has([data-crumb-project]) {
+    --reading-width:580px;
+    --reading-side:0px;
+    --reading-inset:max(36px, (100% - var(--reading-side) - var(--reading-width)) / 2);
+    grid-template-rows:minmax(0,1fr);
+    & > :is(.editor-shell,.workspace-chrome) { grid-row:1; grid-column:1 }
+    & > .workspace-chrome {
+      align-self:start; background:none; border:none; pointer-events:none; z-index:4
+    }
+    & .workspace-dock {
+      height:78px; padding:20px 0 0 var(--reading-inset); overflow:visible; gap:0; align-items:center
+    }
+    & .workspace-dock :is(#back,#forward,#graphLocal,#contextPanelToggle) { display:none }
+    & .workspace-dock :is(#workspaceTitle,button), & .workspace-chrome > :not(.workspace-dock) { pointer-events:auto }
+    & .workspace-dock #workspaceTitle {
+      min-width:0; flex:0 1 auto; max-width:calc((100% - var(--reading-side)) * .45);
+      color:var(--muted); font:400 12px/1.5 var(--room-sans); text-align:left; padding:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden
+    }
+    & #workspaceTitle button { font:inherit; font-size:13px; padding:0; font-weight:400; color:inherit; vertical-align:baseline; max-width:18ch }
+    & #workspaceTitle button:hover { color:var(--text); text-decoration:none }
+    & #workspaceTitle .crumb-home { display:inline }
+    &:has(.markdown-line.h1) #workspaceTitle .crumb-file { display:none }
+    & .workspace-dock #status {
+      position:absolute; top:4px; left:var(--reading-inset); font:400 12px/1.3 var(--room-sans); max-width:55%; padding:0
+    }
+    & .file-panel > header {
+      border:0; background:var(--file-bg); min-height:78px; padding:20px var(--workbench-gutter) 0; justify-content:end; align-items:center
+    }
+    & .file-header-copy:has(.file-title:only-child:not(.saved-now,.unsaved)) { display:none }
+    & .file-header-copy { margin-left:auto; flex:0 1 auto }
+    & .file-actions {
+      justify-content:end; width:auto; gap:3px; flex-basis:auto;
+      max-width:calc(55% - 6px)
+    }
+    & .file-actions > .file-action:not(.primary), & .file-menu summary {
+      font:400 12px/1.3 var(--room-sans); color:var(--muted); padding-inline:7px
+    }
+    & .file-actions > .file-action:hover, & .file-menu summary:hover { color:var(--text) }
+    & .file-menu .file-menu-list { right:0; left:auto }
+    & .reading-tools { display:contents }
+    & #docReader { padding:3px 36px 80px }
+    & #docReader h1[data-byline]::after {
+      display:block; content:attr(data-byline); margin:14px 0 12px; color:var(--file-muted); font:400 12px/1.5 var(--room-sans); letter-spacing:0
+    }
+    & #docReader [data-byline] { margin-top:0 }
+    & .external-review-doc .external-review-block { max-width:var(--reading-width) }
+    & .external-review-doc.review-rendered { padding-top:0 }
+    & .external-review-doc [data-compare] .external-review-line { width:100% }
+    &:has(.review-rendered) { --reading-width:660px }
+  }
+  html:not([data-reading-size]) #viewer :is(#docReader.markdown-view:not(.plain-text-view),.review-rendered) { font-size:15px }
+  body:has(#reviewFlowBar.review-side:not([hidden])) .app:not(.sidebar-collapsed) #cr-main:has(.reading-tools) { --reading-side:var(--room-rail) }
+}
+@media (min-width:1280px) {
+  .app:not(.sidebar-collapsed) #cr-main:has(.editor-shell.file-open:not([hidden],.context-panel-open) .no-diff .reading-tools):has([data-crumb-project]):has(.doc-reader-layout.has-toc):not(:has([data-doc-review-banner])) {
+    --reading-side:240px;
+    & .file-panel { padding-right:var(--reading-side) }
+    & .doc-reader-layout { display:block }
+    & #docReader .doc-toc {
+      display:flex; flex-direction:column; gap:28px; margin:0; padding:26px 20px 24px;
+      border-left:1px solid var(--room-rule); background:var(--surface-sidebar);
+      position:absolute; inset:0 0 0 auto; width:var(--reading-side); max-height:none; overflow:auto;
+      align-items:start; font:400 12px/1.5 var(--room-sans)
+    }
+    & .doc-toc details { width:100% }
+    & .doc-toc summary { font:500 12px/1.5 var(--room-sans) }
+    & .doc-toc details[open] summary::before, & .doc-toc:not(.doc-toc-paged) summary span { display:none }
+    & #docReader .doc-toc a { font:400 12px/1.5 var(--room-sans); padding:4px 0; color:var(--muted) }
+    & #docReader .doc-toc a:hover { color:var(--text) }
+    & .doc-toc .edit-document { margin-top:auto }
+  }
+}
+@media (pointer:coarse) {
+  #docReader .edit-document, #viewer #docReader .doc-toc a { min-height:44px }
+}
+
+@media (max-width:980px) {
+  #cr-main:has(.editor-shell.file-open:not([hidden]) .reading-tools) {
+    & [data-crumb-project] { color:var(--text); font-weight:500; font-family:var(--room-sans) }
+    & .file-panel > header { border:0; padding-block:2px; min-height:44px; background:var(--file-bg) }
+    & .file-panel:has(.markdown-line.h1) .file-header-copy:has(.file-title:only-child:not(.saved-now,.unsaved)) { display:none }
+    & .file-actions { justify-content:end; gap:2px }
+    & .file-actions > [data-file-conversation], & .file-menu summary { color:var(--muted); font:400 12px/1.4 var(--room-sans) }
+    & #docReader:not(.plain-text-view) { padding-top:2px; padding-inline:20px }
+    & .file-panel:has([data-doc-review-banner]) #docReader { padding-left:34px }
+    & .doc-toc { display:flex; align-items:start; gap:4px 12px; flex-wrap:wrap; margin-bottom:12px }
+    & .doc-toc details { flex:1 1 124px }
+    & .doc-toc details[open] { flex-basis:100% }
+    & .doc-toc summary { font:400 13px/1.4 var(--room-sans); min-height:44px; color:var(--file-muted) }
+    & .edit-document { margin:0; padding-inline:10px }
+    & .reader-page-bar button { min-height:44px; font:500 13px/1.4 var(--room-sans); color:var(--text-soft) }
+  }
+}
+
+/* Show a replacement once, in reading order on small screens. */
+#viewer .review-rendered .change:has([data-compare]) { grid-template-columns:minmax(0,1fr); gap:8px; margin-block:14px }
+#viewer .review-rendered .change:has([data-compare]) .external-review-block-controls { justify-self:end; position:static }
+#viewer .review-rendered .change:has([data-compare]) .external-review-block-controls::before { content:"This change"; padding:0 6px; color:var(--muted); font:400 12px/1.4 var(--room-sans) }
+#viewer .review-rendered [data-compare] { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; align-items:start }
+#viewer .review-rendered [data-compare]::before, #viewer .review-rendered [data-compare]::after {
+  font:500 11px/1.5 var(--room-sans); text-transform:uppercase; letter-spacing:.075em; color:var(--file-muted)
+}
+#viewer .review-rendered [data-compare]::before { content:attr(data-before) }
+#viewer .review-rendered [data-compare]::after { content:attr(data-after); grid-area:1/2 }
+#viewer .review-rendered [data-compare] .external-review-line {
+  margin:0; padding:16px; max-width:none; border-radius:8px; font:400 1.03em/1.52 Newsreader,Georgia,serif;
+  overflow-wrap:anywhere; text-decoration:none; white-space:pre-wrap
+}
+#viewer .review-rendered [data-compare] .external-review-line::before { content:none }
+#viewer [data-compare] .del.external-review-line { color:#122e1c; background:#d5f2dc }
+#viewer [data-compare] .add.external-review-line { color:#2c2004; background:#faeed0 }
+#viewer [data-compare] .external-review-line :is(a,code,.markdown-source-link,.markdown-doc-link,.markdown-path,.markdown-doc-link-missing,.external-review-token,.markdown-inline-code) { color:inherit; background:none; box-shadow:none }
+#viewer [data-compare] .external-review-line :is(a,.markdown-doc-link,.markdown-path) { border-color:currentColor; color:inherit; text-decoration:underline }
+#viewer [data-compare] .external-review-token.del { text-decoration:line-through }
+#viewer [data-compare] .external-review-token.add { font-weight:550; text-decoration:underline; text-underline-offset:3px }
+@media (max-width:760px) {
+  #viewer .review-rendered [data-compare] { grid-template-columns:minmax(0,1fr); gap:5px }
+  #viewer .review-rendered [data-compare]::after { grid-area:3/1; margin-top:6px }
+}
+
+#viewer .external-review-block.change { scroll-margin-block:6px }
+#viewer .review-risk-notice[data-review-doc-checks] {
+  margin:4px auto 12px; padding:8px 14px; border:1px solid var(--room-rule); width:min(660px,100% - 32px);
+  background:var(--room-surface); border-radius:8px; max-height:24dvh; overflow:auto; flex:none
+}
+#viewer .review-risk-notice[data-review-doc-checks] :is(ul,p) { margin-block:4px; font-size:13px }
+#viewer .review-risk-notice[data-review-doc-checks] summary { color:var(--text-soft) }
+#viewer .review-risk-notice[data-review-doc-checks] summary strong { color:var(--text) }
+#viewer .review-risk-notice[data-review-doc-checks] summary::marker { color:var(--muted) }
+
+/* The right-hand sheet decides the file. The two buttons in the text decide one change. */
+:root { --room-rail:clamp(290px,25vw,360px) }
+.review-exit { display:contents }
+.review-whole-file { display:none }
+#reviewFlowBar .review-flow-actions .primary { background:var(--room-signal); color:var(--room-on-signal) }
+#reviewFlowBar .review-flow-actions .primary:hover { background:color-mix(in srgb,var(--room-signal) 88%,var(--room-on-signal)) }
+.review-progress { appearance:none; border:0; height:3px; width:100%; background:var(--room-rule); color:var(--room-signal); border-radius:4px; overflow:hidden }
+.review-progress::-webkit-progress-bar { background:var(--room-rule) }
+.review-progress::-webkit-progress-value { background:var(--room-signal) }
+.review-progress::-moz-progress-bar { background:var(--room-signal) }
+body:has(#reviewFlowBar.review-side:not([hidden])) #viewer .review-workspace.no-diff { padding-right:var(--room-rail); padding-bottom:0 }
+#reviewFlowBar.review-side {
+  bottom:0; transform:none; padding:20px; width:var(--room-rail); max-height:none; box-sizing:border-box;
+  background:var(--surface-sidebar); border:0; border-left:1px solid var(--room-rule); border-radius:0; box-shadow:none;
+  display:flex; flex-direction:column; align-items:stretch; gap:12px; color:var(--text); overflow:auto
+}
+.review-side .review-flow-where { color:var(--text-soft); font:400 12px/1.6 var(--room-sans) }
+.review-side .review-flow-where > strong { color:var(--text); font-weight:500 }
+.review-side .review-flow-actions {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:9px; gap:8px;
+  color:#171613; background:#fff; border:1px solid #e6e5e2; padding:16px; border-radius:11px
+}
+.review-side .review-whole-file { display:grid; gap:6px; grid-column:1/-1; font:400 13px/1.4 var(--room-sans); margin-bottom:8px; min-width:0 }
+.review-side .review-whole-file code { font:400 12px/1.45 var(--room-code); color:#62615d; overflow-wrap:anywhere }
+.review-side .review-whole-file p { font:400 12px/1.5 var(--room-sans); color:#52514e; margin:6px 0 0 }
+#reviewFlowBar.review-side .review-flow-actions button { padding:8px; min-width:0; border:0; border-radius:7px; color:#393733; background:#fff; min-height:44px; font:500 13px/1.3 var(--room-sans); white-space:normal }
+#reviewFlowBar.review-side .review-flow-actions .primary { grid-column:1/-1; color:var(--room-on-signal); background:var(--room-signal); min-height:44px }
+#reviewFlowBar.review-side .review-flow-actions [data-review-flow=reject] { color:#963622 }
+#reviewFlowBar.review-side .review-flow-actions button:hover { background:#eeeae6; color:#191815 }
+#reviewFlowBar.review-side .review-flow-actions button:focus-visible { outline:2px solid #392e16; outline-offset:2px }
+.review-side .review-flow-gap { display:none }
+.review-side .review-flow-actions:has(.review-exit) { margin-bottom:66px }
+.review-side .review-exit {
+  position:fixed; right:20px; bottom:20px; width:calc(var(--room-rail) - 40px);
+  display:flex; justify-content:space-between; gap:4px; padding:2px; background:var(--native-selection); border-radius:7px
+}
+#reviewFlowBar.review-side .review-exit button.quiet-button { background:transparent; color:var(--text-soft); flex:1; min-height:32px }
+#reviewFlowBar.review-side .review-exit button:hover { background:var(--native-hover); color:var(--text) }
+#reviewFlowBar.review-side .review-exit button:focus-visible { outline-color:var(--accent-fg) }
+#viewer .review-rendered .external-review-block.attention { outline-color:var(--room-rule); outline-width:1px; border-radius:8px; animation:none }
+.review-side .review-flow-actions kbd { font:400 11px/1.3 var(--room-code); color:inherit }
+.review-side .review-flow-busy { color:#474540; grid-column:1/-1 }
+#reviewFlowBar.review-side[data-solo] .review-flow-gap { display:none }
+@media (forced-colors:active) { #viewer [data-compare] .external-review-line, .review-side .review-flow-actions { border:1px solid CanvasText } }

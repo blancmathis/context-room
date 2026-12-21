@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
+import { readerAction } from "./workspace-actions.mjs";
 import { assistantFixture } from "../fixtures/assistant.mjs";
 import { createMemoryServer, initializeContextRoomProject } from "../../src/context_room.mjs";
 import { contextHubHostRoot, registerContextHubProject } from "../../src/context_hub.mjs";
@@ -156,7 +157,7 @@ test("@smoke graph filters wrap inside the toolbar at 1440 px and stay tappable"
     const href = await openAlphaFile(page, hub, "README.md");
     await page.goto(href.toString().replace(/&file=[^&]*/, "") + "&file=README.md");
     await ready(page);
-    await page.locator("#graphLocal").click();
+    await readerAction(page, "Local graph");
     await expect(page.locator("#graphPage")).toBeVisible();
     const geometry = await page.locator(".graph-filterbar").evaluate((bar) => {
       const box = bar.getBoundingClientRect();
@@ -176,7 +177,7 @@ test("@a11y graph filter targets are at least 40 px on a touch device", async ({
     const href = await openAlphaFile(page, hub, "README.md");
     await page.goto(href.toString());
     await ready(page);
-    await page.locator("#graphLocal").click();
+    await readerAction(page, "Local graph");
     await expect(page.locator("#graphPage")).toBeVisible();
     const heights = await page.locator(".graph-filterbar label, #graphRefresh").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
     expect(heights.length).toBeGreaterThan(5);
@@ -199,7 +200,7 @@ for (const width of [1280, 1440]) {
       const href = await openAlphaFile(page, hub, "README.md");
       await page.goto(href.toString());
       await ready(page);
-      await page.locator("#graphLocal").click();
+      await readerAction(page, "Local graph");
       await expect(page.locator("#graphPage")).toBeVisible();
       const geometry = await page.evaluate(() => {
         const bar = document.querySelector(".graph-filterbar").getBoundingClientRect();

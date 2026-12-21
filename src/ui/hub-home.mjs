@@ -7,6 +7,8 @@
    renderNotebookSpace, openContextHubProjectPicker, gotoRecentChoices, openGotoDocument, setStatus,
    revealProjectReviews, contextHubLocationsToConfirm, contextHubToReviewTotal */
 
+import { library, folderLabel, documentLabel } from './document-library.mjs';
+
 const icon = (name) => '<svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-' + name + '"></use></svg>';
 const FOLD = 5;
 
@@ -16,19 +18,25 @@ export function projectHeading(project, { gone, blocked, agentOptions, toolsOpen
   const total = contextHubToReviewTotal();
   const back = '<button class="secondary pp-back" type="button" data-pp-home title="All projects'
     + (total ? ' · ' + total + ' to review' : '') + '">' + icon('left') + 'Projects</button>';
-  const heading = '<div class="pp-title"><h2>' + escapeHtml(project.title || project.id) + '</h2>';
-  if (gone) return back + heading + '</div>';
-  const status = count ? '<button class="pp-review" type="button" data-pp-queue><span class="pp-count">' + count
-    + ' to review</span><span class="pp-see">View changes' + icon('right') + '</span></button>'
+  const title = escapeHtml(project.title || project.id);
+  const local = project.mode !== 'shared';
+  const info = !gone && !blocked && [library.count(project), local ? 'Local' : 'Shared'].filter(Boolean).join(' · ');
+  const status = count ? '<button class="pp-review" type="button" data-pp-queue><span class="pp-count"><i>' + count
+    + '</i> to review</span><span class="pp-see">View changes <b aria-hidden="true">→</b></span></button>'
     : '<span class="pp-count">' + (blocked ? 'Project unavailable' : !contextHubLocalReviewsConfirmed(project) ? 'Checking…' : 'Nothing to review') + '</span>';
+  const heading = '<div class="pp-title"><h2>' + title + '</h2>'
+    + (info ? '<span>' + info + '</span>' : '') + (!gone && !count ? status : '') + '</div>';
+  if (gone) return heading + back;
+  const find = local && !blocked ? '<button type="button" class="secondary" data-pp-find aria-controls="projectDocs">'
+    + icon('search') + 'Find<span> in ' + title + '</span></button>' : '';
   const tools = blocked ? '' : '<button type="button" class="secondary" data-pp-options aria-expanded="' + agentOptions
-    + '" aria-controls="projectAgentOptions">Agent tools' + icon('right') + '</button>';
+    + '" aria-controls="projectAgentOptions">Manage</button>';
   const options = blocked ? '' : '<div id="projectAgentOptions"' + (agentOptions ? '' : ' hidden') + '>'
     + '<button class="secondary" type="button" data-pp-agents aria-expanded="' + Boolean(state.projectAgentsOpen) + '">What agents load</button>'
     + (project.mode === 'shared' ? '' : '<button class="secondary" type="button" data-pp-tools aria-expanded="' + toolsOpen + '">Skills &amp; MCP</button>') + '</div>';
   const create = !blocked && project.mode !== 'shared' && !IS_HOSTED_HUB
     ? '<button type="button" class="secondary" data-pp-add>+ Add document</button>' : '';
-  return back + '<div class="pp-controls">' + create + tools + '</div>' + options + heading + status + '</div>';
+  return heading + back + '<div class="pp-controls">' + find + create + tools + '</div>' + options + (count ? status : '');
 }
 
 function projectRow(project) {
@@ -69,12 +77,12 @@ export function lastDocument(choices, projects) {
 }
 
 function recentRow(item) {
-  const name = escapeHtml(item.name);
+  const name = escapeHtml(documentLabel(item.path));
   const path = escapeHtml(item.path);
   const title = escapeHtml(item.projectTitle || item.projectId);
   const read = state.lastRead;
   const heading = read?.projectId === item.projectId && read?.path === item.path && read?.title;
-  const folder = item.path.split('/').slice(0, -1).pop();
+  const folder = folderLabel(item.path.split('/').slice(0, -1).join('/'));
   const elapsed = Math.floor((Date.now() - item.at) / 60000);
   const when = !Number.isFinite(elapsed) || elapsed < 0 ? '' : elapsed < 1 ? 'Just now'
     : new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(-Math.floor(elapsed / (elapsed < 60 ? 1 : elapsed < 1440 ? 60 : 1440)),
@@ -82,11 +90,12 @@ function recentRow(item) {
   return '<div class="resume-heading"><h2>Resume</h2><span>' + when + '</span></div>'
     + '<button type="button" data-recent-path="' + path + '" data-recent-project="' + escapeHtml(item.projectId)
     + '" title="' + title + ' · ' + path + '"><span class="resume-copy"><strong>' + (heading ? escapeHtml(heading) : name)
-    + '</strong><span>' + title + (folder ? ' › ' + escapeHtml(folder) : '') + (heading ? ' › ' + name : '')
+    + '</strong><span>' + title + (folder ? ' › ' + escapeHtml(folder) : '') + '<span class="sr-only"> · ' + path + '</span>'
     + '</span></span><span class="resume-cta">Continue reading</span></button>';
 }
 
 export function createHubHome() {
+  state.library = library;
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.append(style);
@@ -161,33 +170,38 @@ export function createHubHome() {
 
 const CSS = `
 #projectPageHead {
-  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
-  gap:10px 12px; padding:10px var(--page-gutter) 16px
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end;
+  gap:14px; padding:16px var(--page-gutter) 8px
 }
-#projectPageHead :is(button,.pp-controls,.pp-title,.pp-see), #projectAgentOptions { display:flex; align-items:center; gap:5px }
-#projectPageHead button { min-height:34px; font-size:13px; font-weight:450 }
-#projectPageHead .pp-back { justify-self:start; padding:0 6px 0 0; color:var(--muted) }
+#projectPageHead :is(button,.pp-controls,.pp-see), #projectAgentOptions { display:flex; align-items:center; gap:9px }
+#projectPageHead button { min-height:30px; font-size:12px; font-weight:400 }
+#projectPageHead .pp-back { grid-column:1/-1; grid-row:1; justify-self:start; padding:0; color:var(--muted) }
+#projectPageHead .pp-title { min-width:0; color:var(--muted); font-size:13px; line-height:1.55 }
+#projectPageHead .pp-title span + span::before { content:" · " }
+#projectPageHead h2 { margin:0 0 4px; color:var(--label-strong); font:500 28px/1.2 var(--room-sans); letter-spacing:-.02em; overflow-wrap:anywhere }
 .pp-controls { justify-self:end; flex-wrap:wrap; justify-content:end }
-.pp-controls button { justify-content:center; padding:0 10px; border:var(--hairline); color:var(--text-soft); border-radius:7px }
-.pp-controls [data-pp-more] { min-width:36px }
+.pp-controls button, .pp-controls [data-pp-more] { justify-content:center; padding:0 11px; border:var(--hairline); color:var(--muted); border-radius:7px }
+#projectPageHead [data-pp-find] { gap:0 }
+[data-pp-find] svg { width:14px; margin-right:6px }
+[data-pp-find] span { max-width:9em; white-space:pre; text-overflow:ellipsis; overflow:hidden }
 .pp-controls [aria-expanded=true] { color:var(--text); background:var(--native-selection) }
-.pp-controls [data-pp-options] svg { width:14px; transform:rotate(90deg) }
-.pp-controls [data-pp-options][aria-expanded=true] svg { transform:rotate(-90deg) }
-#projectAgentOptions { grid-column:1/-1; justify-content:end; flex-wrap:wrap; padding:6px; background:var(--surface-sidebar); border-radius:8px }
-#projectPageHead .pp-title { grid-column:1/-1; justify-content:space-between; flex-wrap:wrap; gap:16px; padding-top:4px }
-#projectPageHead h2 { min-width:0; margin:0; font:500 30px/1.2 var(--room-sans); letter-spacing:-.02em; overflow-wrap:anywhere }
-#projectPageHead .pp-count { color:var(--muted); font-size:13px; display:flex; align-items:center; gap:9px }
-#projectPageHead .pp-review { width:100%; min-height:50px; border:1px solid var(--room-rule); background:var(--room-surface); border-radius:9px; padding:8px 14px; cursor:pointer; justify-content:space-between }
-#projectPageHead .pp-review .pp-count { color:var(--text) }
-#projectPageHead .pp-review .pp-count::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--room-signal) }
-#projectPageHead .pp-see { color:var(--room-on-signal); background:var(--room-signal); border-radius:24px; padding:6px 12px; font:520 12px/1.3 var(--room-sans) }
-#projectPageHead .pp-see svg { width:14px; height:14px; transform:rotate(90deg) }
-@media (max-width:639px) {
+#projectAgentOptions { grid-column:1/-1; justify-content:end; flex-wrap:wrap; gap:4px; padding:6px; background:var(--room-surface); border-radius:8px }
+#projectPageHead .pp-review { grid-column:1/-1; width:100%; min-height:52px; border:1px solid var(--room-rule); background:var(--room-surface); border-radius:9px; padding:8px 18px; cursor:pointer; justify-content:space-between }
+.pp-review .pp-count { display:flex; align-items:center; gap:10px; font-size:14px; color:var(--text) }
+#projectPageHead .pp-see { white-space:nowrap; color:var(--room-on-signal); background:var(--room-signal); border-radius:24px; padding:5px 12px; font:520 12px/1.3 var(--room-sans) }
+@media (min-width:981px) {
+  .app:not(.sidebar-collapsed):has([data-global-explorer-back]) #projectPageHead .pp-back { display:none }
+  .app:not(.sidebar-collapsed) #projectPageHead { padding-top:48px; row-gap:24px }
+  .app:not(.sidebar-collapsed) #projectPageHead .pp-title { grid-column:1 }
+  .app:not(.sidebar-collapsed) #projectPageHead .pp-controls { grid-column:2 }
+  #projectPageHead:has(.pp-review) .pp-review { margin-top:20px; position:relative; overflow:visible }
+  #projectPageHead .pp-review::before { position:absolute; content:""; bottom:calc(100% + 24px); inset-inline:0; border-top:var(--hairline) }
+}
+@media (max-width:760px) {
   #projectPageHead .pp-controls { grid-column:1/-1; justify-self:start; justify-content:start; width:100% }
-  #projectPageHead .pp-controls [data-pp-more] { margin-left:auto }
-  #projectPageHead .pp-controls [data-pp-more] span { display:none }
-  #projectPageHead .pp-controls button { padding:0 7px }
-  #projectPageHead .pp-title { gap:12px }
+  #projectPageHead .pp-controls button { padding:0 8px }
+  [data-pp-find] span { display:none }
+  #projectPageHead .pp-review { padding-inline:12px }
 }
 #reviewQueuePanel.access-only > header, #reviewQueuePanel.access-only #reviewQueueTools { display:none }
 #reviewQueuePanel.access-only .review-tools:not(:has(#reviewHistoryPanel:not([hidden]))) { display:none }
@@ -204,7 +218,7 @@ const CSS = `
 #projectTrust :is(button,a):focus-visible, #projectPageHead button:focus-visible { outline:2px solid var(--accent-fg); outline-offset:1px }
 #globalProjectList .global-project-row-menu { display:grid; place-items:center }
 @media (max-width:639px) {
-  #projectPageHead { padding-block:4px 14px; column-gap:4px }
+  #projectPageHead { padding-block:4px 14px; gap:10px 4px }
   #projectPageHead h2 { font-size:24px }
   #projectTrust { gap:8px; padding:12px }
   #projectTrust p { flex-basis:100% }

@@ -81,7 +81,8 @@ async function showProjectList(page) {
   if (await app.evaluate((node) => node.classList.contains("sidebar-collapsed"))) {
     await page.locator("#explorerOpen:visible, #sidebarToggle:visible").first().click();
   }
-  await page.locator('[data-global-explorer-mode="projects"]').click();
+  const projects = page.locator('[data-global-explorer-mode="projects"]');
+  if (await projects.getAttribute("aria-pressed") !== "true") await projects.click();
   const back = page.locator("[data-global-explorer-back]");
   if (await back.isVisible().catch(() => false)) await back.click();
 }

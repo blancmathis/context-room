@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
+import { readerAction } from "./workspace-actions.mjs";
 import { createMemoryServer, initializeContextRoomProject, writeDocReviewDecision } from "../../src/context_room.mjs";
 import { contextHubHostRoot, registerContextHubProject } from "../../src/context_hub.mjs";
 
@@ -301,7 +302,7 @@ test("@daily lot V V1.5: an older inspector read answering late never replaces a
   try {
     const ids = await bootHub(page, hub);
     await openDoc(page, hub, ids.Alpha);
-    await page.locator("#contextPanelToggle").click();
+    await readerAction(page, "Context");
     await expect(page.locator("#documentContextBody")).toContainText("context-room-documentation", { timeout: 15_000 });
     const first = hold();
     let calls = 0;
@@ -341,6 +342,7 @@ test("@daily lot V #7: Enter in « All docs » while the next project is read op
     await switchProject(page, "Beacon");
     await expect(page.locator("#projectPageHead h2")).toHaveText("Beacon");
     await expect(docs).toContainText("Reading the docs");
+    await page.locator('[data-pp-find]').click();
     await docs.locator("[data-pd-filter]").focus();
     await page.keyboard.press("Enter");
     await page.waitForTimeout(1_500);
@@ -384,6 +386,7 @@ test("@daily lot V V3.4: « All docs » opens a doc listed after the first 250 e
     const folder = docs.locator('[data-pd-key="docs"]');
     await folder.locator("[data-pd-more]").click();
     await expect(folder.locator("[data-pd-open]").nth(12)).toBeFocused();
+    await page.locator('[data-pp-find]').click();
     await docs.locator("[data-pd-filter]").fill("zz-last");
     await expect(docs.locator("[data-pd-open] strong")).toHaveText(["Last of many"]);
     await docs.locator("[data-pd-filter]").press("Enter");

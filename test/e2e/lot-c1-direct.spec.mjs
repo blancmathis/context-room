@@ -222,7 +222,7 @@ test("F10: the keyboard enters Settings and « What agents load », and Escape c
     await expect(panel).toBeHidden();
     await expect(head.getByRole("button", { name: "What agents load" })).toBeFocused();
     await page.keyboard.press("Escape");
-    await expect(head.getByRole("button", { name: "Agent tools" })).toBeFocused();
+    await expect(head.getByRole("button", { name: "Manage", exact: true })).toBeFocused();
     await expect(head.locator("[data-pp-agents]")).toBeHidden();
 
     await page.getByRole("button", { name: "Settings", exact: true }).click();

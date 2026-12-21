@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
+import { readerAction } from "./workspace-actions.mjs";
 import { lotHub } from "./lot-t-hub.mjs";
 
 // T-c1, lot L1 (2026-12-09): the project page shows the docs first, « To review » folded to five rows, one gutter,
 // and a way back home at every width. A temporary Hub; the real ~/.context-room is never read.
 
-const HEADINGS = ["#projectPageHead > :first-child", "#projectTrust", "#projectDocs h2", "#reviewQueueHeading", "#projectTilesHeading"];
+const HEADINGS = ["#projectPageHead h2", "#projectTrust", "#projectDocs [data-pd-key] > summary", "#reviewQueueHeading", "#projectTilesHeading"];
 
 async function openNotes(page, hub, width = 1440) {
   await page.setViewportSize({ width, height: 900 });
@@ -44,8 +45,10 @@ test("@daily the project page lists the docs first, folds To review to five rows
     await expect(rows).toHaveCount(8);
     await expect(page.locator("#contextRoomReviewLimit")).toBeHidden();
 
-    // The back button shows at 1440 px too, and leads home.
-    const back = page.locator("#projectPageHead [data-pp-home]");
+    // On the wide layout the single back link sits above the document titles.
+    const back = page.locator("[data-global-explorer-back]");
+    await expect(back).toHaveText("All projects");
+    await expect(page.locator("#projectPageHead [data-pp-home]")).toBeHidden();
     await expect(back).toBeVisible();
     await back.click();
     await expect(page.locator("#projectPageHead")).toBeHidden();
@@ -74,8 +77,14 @@ test("@daily Home from a file opens all projects and promotes the same search", 
     const position = async () => Math.round((await search.boundingBox()).x);
     const link = page.locator('[data-pd-open="docs/guide.md"]');
     await expect(link).toBeVisible();
+    const titles = page.getByRole("navigation", { name: "Project documents" });
+    await expect(titles.getByRole("link", { name: /Field guide/ })).toBeVisible();
+    await page.getByRole("button", { name: "Files", exact: true }).click();
+    await expect(page.locator('[data-global-project-folder="docs"]')).toBeVisible();
+    await page.getByRole("button", { name: "Documents", exact: true }).click();
+    await expect(titles).toBeVisible();
     const x = await position();
-    await link.click();
+    await titles.getByRole("link", { name: /Field guide/ }).click();
     const crumb = page.locator("#workspaceTitle [data-crumb-project]");
     await expect(crumb).toHaveText("Field Notes");
     expect(await position()).toBe(x);
@@ -166,6 +175,8 @@ test("@daily the project tree counts open folders and keeps its filter and keybo
   const hub = await lotHub();
   try {
     await openNotes(page, hub);
+    await expect(page.locator('.library [data-global-project-file="docs/guide.md"]')).toHaveText("Field guide");
+    await page.locator('[data-global-explorer-mode="project"]').click();
     const count = page.locator(".global-project-folder-head > span");
     const filter = page.getByRole("combobox", { name: "Filter files by watch status" });
     const search = page.locator("#globalProjectSearch");
@@ -221,6 +232,7 @@ test("@layout a narrow Explorer keeps names readable even fourteen folders deep"
     fs.mkdirSync(path.join(hub.notes.folder, ...parts), { recursive: true });
     fs.writeFileSync(path.join(hub.notes.folder, ...parts, leaf), "# Reference");
     await openNotes(page, hub);
+    await page.locator('[data-global-explorer-mode="project"]').click();
     const resizer = page.locator("#sidebarResizer");
     await resizer.press("Home");
     await expect(resizer).toHaveAttribute("aria-valuenow", "220");
@@ -256,6 +268,7 @@ test("@daily Related counts filtered links, keeps missing references visible and
     });
     await openNotes(page, hub);
     await page.locator('[data-pd-open="docs/guide.md"]').click();
+    await page.locator('[data-global-explorer-mode="project"]').click();
     await page.locator('[data-explorer-document-view="related"]').click();
     const total = page.locator(".explorer-related-total");
     const groups = page.locator(".explorer-related-section h3");
@@ -346,6 +359,7 @@ test("@daily switching in Explorer and using history reads the right project eve
     fs.writeFileSync(path.join(hub.trial.folder, "docs/guide.md"), "# The trial guide");
     await openNotes(page, hub);
     const open = async (text) => {
+      await page.locator('[data-global-explorer-mode="project"]').click();
       const folder = page.locator('[data-global-project-folder="docs"]');
       if (await folder.getAttribute("aria-expanded") !== "true") await folder.click();
       await page.locator('[data-global-project-file="docs/guide.md"]').click();
@@ -357,10 +371,10 @@ test("@daily switching in Explorer and using history reads the right project eve
     await expect(page.locator("#projectPageHead h2")).toHaveText("Old Trial");
     await expect(page.locator("#viewer")).toBeHidden();
     await open("The trial guide");
-    await page.locator("#back").click();
+    await readerAction(page, "Previous file");
     await expect(page.locator("#viewer:visible")).toContainText("How the team works");
     await expect(page.locator("#globalExplorerScope strong")).toHaveText("Field Notes");
-    await page.locator("#forward").click();
+    await readerAction(page, "Next file");
     await expect(page.locator("#viewer:visible")).toContainText("The trial guide");
     await expect(page.locator("#globalExplorerScope strong")).toHaveText("Old Trial");
   } finally { await hub.close(); }
@@ -380,6 +394,13 @@ test("@daily a desktop project keeps the filter in view, distinguishes namesakes
     await expect(page.locator("#projectDocsHeading")).toHaveText("All docs · 34");
     const first = page.locator('[data-pd-open="docs/design/brief.md"]');
     const second = page.locator('[data-pd-open="docs/support/brief.md"]');
+    await expect(filter).toBeHidden();
+    await page.locator("[data-pp-find]").click();
+    await expect(filter).toBeFocused();
+    // A long project starts with just the first folder open on touch screens.
+    if (!await second.isVisible()) await page.locator('[data-pd-key="docs/support"] > summary').click();
+    await second.focus();
+    await expect(second).toBeFocused();
     await second.evaluate((row) => row.scrollIntoView({ block: "start" }));
     if (await page.evaluate(() => matchMedia("(pointer:fine)").matches)) await expect(filter).toBeInViewport();
     await page.keyboard.press("/");
@@ -419,6 +440,7 @@ test("@daily the project breadcrumb on a phone returns to the filtered document 
   try {
     await openNotes(page, hub, 390);
     const filter = page.locator("#projectDocs [data-pd-filter]");
+    await page.locator("[data-pp-find]").click();
     await filter.fill("spring");
     const file = page.locator('[data-pd-open="docs/plan.md"]');
     await expect(file).toBeVisible();
@@ -507,7 +529,7 @@ test("@daily a large project pages every review, and Select visible follows the 
     expect(await visible()).toEqual(first);
     await actions.locator("[data-context-room-clear-selection]").click();
     await expect(actions).toBeHidden();
-    await page.locator("[data-pp-home]").click();
+    await page.locator("[data-pp-home]:visible, [data-global-explorer-back]:visible").first().click();
     await expect(pager).toBeHidden();
     const groups = page.locator("#reviewQueue > .pp-group");
     await expect(groups.locator("h3 strong")).toHaveText(["Field Notes", "Old Trial"]);
@@ -575,7 +597,7 @@ for (const [width, gutter] of [[1440, 24], [390, 16]]) {
               overflow: sidebar.scrollWidth - sidebar.clientWidth,
               tab: tab.clientWidth,
               labels: fixed.every((button) => button.scrollWidth <= button.clientWidth + 1),
-              right: Math.round(sidebar.getBoundingClientRect().left + sidebar.clientWidth - group.getBoundingClientRect().right),
+              right: Math.round(sidebar.getBoundingClientRect().left + sidebar.clientWidth - group.closest("#roomUtilities").getBoundingClientRect().right),
             };
           } finally { tab.textContent = title; }
         });

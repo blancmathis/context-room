@@ -3553,6 +3553,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
     /* LAYOUT CONTRACT: END */
   </style>
   <link rel="stylesheet" href="/assets/ui/workspace.css" />
+  <link rel="stylesheet" href="/assets/ui/reading.css" />
 </head>
 <body class="app-booting">
   <a id="skipToMain" href="#cr-main" style="position:fixed;left:8px;top:-64px;z-index:99;padding:10px;background:var(--surface);color:var(--text)">Skip to content</a>
@@ -3681,7 +3682,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
               </div>
               <button type="button" id="hubFind" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k">
                 <svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-search"></use></svg>
-                Search projects, files or text
+                Search projects, documents, filenames, or text
                 <kbd aria-hidden="true">⌘K</kbd>
               </button>
               <div id="hubRecent" hidden></div>
@@ -3706,7 +3707,7 @@ export function renderAppShell({ codexPromptMutationNonce = "", ownerMutationNon
               </header>
               <div class="review-tools">
                 <details id="reviewQueueTools" class="review-queue-tools">
-                  <summary><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-settings"></use></svg>Filter and clean up<svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-right"></use></svg></summary>
+                  <summary title="Filter and clean up"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-settings"></use></svg>Filter and clean up<svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-right"></use></svg></summary>
                   <div class="context-hub-review-toolbar context-room-review-toolbar">
                     <label class="context-hub-review-filter">
                       <span>Review type</span>
@@ -6715,6 +6716,7 @@ async function revealSelectedDocumentLocation(project) {
   const filePath = explorerDocumentPathForProject(project);
   if (!filePath) return;
   state.explorerDocumentView = "location";
+  state.library?.browse(project.projectKey);
   state.globalProjectSearch = "";
   const page = await loadProjectPage();
   if (!page || explorerDocumentPathForProject(project) !== filePath || !await page.revealPath(project, filePath, true)) return;
@@ -6764,6 +6766,8 @@ function renderGlobalProjectFolder(project) {
   if (contextHubFolderMissing(project)) return withDocumentTabs('<div class="global-project-folder-state">Folder not found</div>');
   if (contextHubProjectUnreadable(project)) return withDocumentTabs('<div class="global-project-folder-state">Project unavailable</div>');
   const needle = state.globalProjectSearch.trim().toLowerCase();
+  const links = !needle && state.library?.links(project, documentPath);
+  if (links) return links;
   const cacheKey = globalProjectExplorerPageKey(project, { query: needle });
   if (state.globalProjectExplorerLoading.has(cacheKey)) {
     return withDocumentTabs('<div class="global-project-folder-state">Loading project folder…</div>');
@@ -8699,7 +8703,7 @@ function renderGlobalProjectExplorer() {
     search.setAttribute("aria-label", related ? "Search related files" : "Search project files");
     if (clearSearch) clearSearch.title = related ? "Clear related-file search" : "Clear project file search";
     scope.hidden = false;
-    updateGlobalExplorerMarkup(scope, explorerScopeMarkup(selectedProject.title || selectedProject.id, selectedWorktree?.root || contextHubProjectPickerLocation(selectedProject))
+    updateGlobalExplorerMarkup(scope, (state.library?.scope(selectedProject, selectedWorktree) || "") + explorerScopeMarkup(selectedProject.title || selectedProject.id, selectedWorktree?.root || contextHubProjectPickerLocation(selectedProject))
       + contextHubWorktreeSelectorMarkup(selectedProject, selectedWorktree?.id || "", 'data-global-project-worktree="' + escapeHtml(selectedProject.projectKey) + '"'));
     listLabel.textContent = related ? "Related" : selectedProject.mode === "shared" ? "Shared files" : "Files";
     count.textContent = selectedProject.mode === "shared" ? "Proposals only" : "";
@@ -9302,7 +9306,7 @@ function renderContextRoomReviewRow(item) {
   const worktree = (project?.worktrees || []).length > 1 ? detail?.worktreeLabel : "";
   const location = [worktree, folder || (title !== path ? path : "")].filter(Boolean).join(" · ");
   const meta = location ? '<span class="review-path">' + escapeHtml(location) + '</span>' : "";
-  const file = folder ? meta + name : name + meta;
+  const file = state.library?.review(item, title, worktree) || (folder ? meta + name : name + meta);
   const label = attachment ? "Attachment" : detail?.reviewStatus === "needs_changes" ? "Needs changes"
     : detail?.resourceState === "absent" ? "Deleted" : detail?.oldPath ? "Renamed"
     : detail?.reviewReason === "added" ? "New file" : detail?.reviewReason === "changed" ? "Modified"
@@ -9857,7 +9861,7 @@ function renderHomeReviewGroup(group) {
   const arrow = '<svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-right"></use></svg>';
   return '<div class="pp-group" data-pp-group="' + escapeHtml(key) + '"><h3><i aria-hidden="true">' + items.length + '</i>'
     + (project ? '<button type="button" data-review-project="' + escapeHtml(key) + '" title="' + escapeHtml(contextHubProjectPickerLabel(project)) + '" aria-label="Open project ' + title + '"><strong>' + title + '</strong>' + arrow + '</button>' : title)
-    + '<span>' + types + '</span></h3>'
+    + '<span' + (proposals ? '' : ' class="sr-only"') + '>' + types + '</span></h3>'
     + (foldable ? '<button type="button" data-review-expand="' + escapeHtml(key) + '" aria-expanded="' + expanded + '">' + (expanded ? "Show less" : "Show all") + '<span class="sr-only"> for ' + title + '</span>' + arrow + '</button>' : "")
     + enter + '</div>' + rows.map(renderContextRoomReviewRow).join("")
     + (expanded ? reviewPager(offset, items.length, CONTEXT_HUB_HOME_REVIEW_LIMIT, key) : "");
@@ -9987,6 +9991,7 @@ function renderContextRoomGlobalReviewQueue() {
       ? (IS_HOSTED_HUB ? "" : '<div class="review-summary-item"><strong>' + (reviewSnapshotConfirmed && (localReviewCoverageConfirmed || (!state.sharedProposalProject && localCoverage.inspected > 0)) ? (selectedProject ? projectToReviewCount(selectedProject) : contextHubToReviewTotal()) : "…") + '</strong><span>to review' + (localReviewCoverageConfirmed ? "" : " · " + unchecked + (unchecked === 1 ? " project" : " projects") + (state.contextHub?.freshness?.refreshing === true ? " being checked" : " not checked")) + '</span></div>')
       + '<div class="review-summary-item' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed && !sharedReviewCount ? ' sr-only' : '') + '">' + (IS_HOSTED_HUB ? "" : "<span>including</span>") + '<strong>' + (reviewSnapshotConfirmed && sharedReviewCoverageConfirmed ? sharedReviewCount : "…") + '</strong><span>proposal' + (sharedReviewCount === 1 ? "" : "s") + '</span></div>'
       : '<div class="review-summary-item"><strong>…</strong><span>loading reviews</span></div>';
+  state.library?.summary(groups, summary, reviewStateConfirmedFresh);
   queueElement.classList.toggle("batch-open", showDeletionBatch && state.deletionBatchExpanded);
   const modeWarning = renderContextRoomModeWarning(selectedProject);
   const queueMarkup = (showDeletionBatch ? renderDeletionReviewBatch(s) : "") + (groups
@@ -12520,14 +12525,18 @@ function restoreExplorerStateAfterInitialLoad() {
   const storedCollapsed = typeof persisted?.explorerCollapsed === "boolean"
     ? persisted.explorerCollapsed
     : isExplorerDrawerViewport();
-  const navigationMode = new URLSearchParams(window.location.search).get("explorer");
+  const params = new URLSearchParams(window.location.search);
+  const navigationMode = params.get("explorer");
   state.explorerStoredCollapsed = storedCollapsed;
   state.explorerNavigationOverride = navigationMode === "collapsed"
     ? true
     : navigationMode === "expanded"
       ? false
       : null;
-  applyExplorerCollapsed(state.explorerNavigationOverride ?? storedCollapsed);
+  // A project opens on its documents. Do not flash a drawer and close it
+  // under the user's pointer when the project module arrives on a phone.
+  const entering = IS_GLOBAL_CONTEXT_ROOM && isExplorerDrawerViewport() && params.get("view") === "hub" && params.has("project");
+  applyExplorerCollapsed(entering || (state.explorerNavigationOverride ?? storedCollapsed));
 }
 
 async function restoreNavigationAfterInitialLoad() {
@@ -14062,13 +14071,17 @@ function syncResponsiveSidebar() {
     // One set of live controls. Keep Home outside the inert drawer on a phone.
     const tools = el("roomUtilities");
     const brand = el("brandHome");
+    const modes = document.querySelector(".global-explorer-modes");
     tools.hidden = collapsed;
     if (desktop && !collapsed) {
       if (!tools.contains(graphOpen)) {
         document.querySelector(".sidebar-head").prepend(brand);
-        tools.append(graphOpen, el("settingsButton"));
+        el("globalExplorerScope").before(modes.querySelector('[data-global-explorer-mode="projects"]'));
+        tools.append(modes, graphOpen, el("settingsButton"));
       }
     } else if (tools.contains(graphOpen)) {
+      modes.prepend(document.querySelector('[data-global-explorer-mode="projects"]'));
+      el("globalProjectExplorer").prepend(modes);
       el("proposalDockAccept").after(brand, el("settingsButton"));
       el("sidebarToggle").before(graphOpen);
     }
@@ -21215,11 +21228,12 @@ function updateActionBanner() {
           ? "New document"
           : "";
     if (crumbProject) {
-      const markup = '<button type="button" data-crumb-project title="Back to project documents"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-left"></use></svg>' + escapeHtml(crumbProject.title || crumbProject.id) + '</button>' + state.selected.split("/").map((part) => ' › <span>' + escapeHtml(part) + '</span>').join("");
+      const markup = state.library?.breadcrumb(crumbProject) || '<button type="button" data-crumb-project title="Back to project documents"><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-left"></use></svg>' + escapeHtml(crumbProject.title || crumbProject.id) + '</button>' + state.selected.split("/").map((part) => ' › <span>' + escapeHtml(part) + '</span>').join("");
       if (!workspaceTitle.firstElementChild || workspaceTitle.crumb !== markup) workspaceTitle.innerHTML = workspaceTitle.crumb = markup;
     }
     workspaceTitle.title = crumbProject ? state.selected : workspaceTitle.textContent;
   }
+  if (onFile && !state.selectedStartupContext) state.library?.reading();
   const graphLocal = el("graphLocal");
   if (graphLocal) graphLocal.hidden = !onFile;
   const contextPanelToggle = el("contextPanelToggle");
@@ -23700,6 +23714,7 @@ function markdownDocLinkAtOffset(text, offset) {
 }
 
 function wireFileActionButtons(root = document) {
+  if (!state.selectedStartupContext) state.library?.reading();
   root.querySelector("[data-file-conversation]")?.addEventListener("click", () => openOriginalDocumentConversation().catch(error => setStatus(error.message)));
   root.querySelector("[data-file-dictate]")?.addEventListener("click", () => openOriginalDocumentConversation("dictate").catch(error => setStatus(error.message)));
   root.querySelector("[data-file-voice]")?.addEventListener("click", () => openOriginalDocumentConversation("voice").catch(error => setStatus(error.message)));
@@ -26851,6 +26866,7 @@ el("clearGlobalProjectSearch")?.addEventListener("click", () => {
 });
 document.querySelectorAll("[data-global-explorer-mode]").forEach((button) => button.addEventListener("click", () => {
   const mode = button.dataset.globalExplorerMode;
+  state.library?.switchView(mode, button);
   state.globalProjectSearch = "";
   if (mode === "computer") {
     state.contextHubPendingOpenGeneration += 1;
@@ -27785,6 +27801,7 @@ el("globalProjectList")?.addEventListener("toggle", (event) => {
 }, true);
 // Return to the same entry in the filtered list.
 el("workspaceTitle").addEventListener("click", async (event) => {
+  if (event.target.closest("[data-crumb-home]")) return el("brandHome").click();
   const crumb = event.target.closest("[data-crumb-project]");
   if (!crumb) return;
   await waitForReviewFinalizationBeforeNavigation();

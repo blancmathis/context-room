@@ -75,7 +75,7 @@ export function createProjectMore(head, docsBox) {
   }
 
   function show(project) {
-    if (project && !head.hidden && !head.querySelector('[data-pp-more]')) head.querySelector('.pp-controls')?.insertAdjacentHTML('beforeend', '<button class="secondary" type="button" data-pp-more aria-haspopup="menu" aria-expanded="false"><span>Manage</span><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-more"></use></svg></button>');
+    if (project && !head.hidden && !head.querySelector('[data-pp-more]')) (head.querySelector('#projectAgentOptions') || head.querySelector('.pp-controls'))?.insertAdjacentHTML('beforeend', '<button class="secondary" type="button" data-pp-more aria-haspopup="menu" aria-expanded="false"><span>More actions</span><svg class="ui-icon" aria-hidden="true"><use href="#cr-icon-more"></use></svg></button>');
     // The page keeps ⋯ from one project to the next: its name follows.
     if (project) head.querySelector('[data-pp-more]')?.setAttribute('aria-label', 'Project actions · ' + (project.title || project.id));
     if (!project) entered = '';

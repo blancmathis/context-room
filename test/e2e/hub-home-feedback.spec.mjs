@@ -162,14 +162,23 @@ test("@smoke home opens documents, resumes the last file and jumps to reviews", 
     await expect(last).toContainText("guide.md");
     await expect(last).toContainText("Field Notes");
     await expect(last).toBeInViewport();
-    await expect(project).toBeInViewport();
+    const compact = await page.evaluate(() => innerWidth <= 980);
     const jump = page.locator("[data-hub-jump]");
-    await expect(jump).toBeInViewport();
+    if (compact) {
+      await expect(page.locator(".pp-group").first()).toBeInViewport();
+      await page.locator("#explorerOpen").click();
+      await expect(page.locator(".global-project-row", { hasText: "Field Notes" })).toBeVisible();
+      await page.locator("#sidebarToggle").click();
+    } else {
+      await expect(project).toBeInViewport();
+      await expect(jump).toBeInViewport();
+    }
     await expect(jump).toHaveText("5 to review");
     await last.click();
     await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBe("docs/guide.md");
     await page.locator("#brandHome").click();
-    await jump.click();
+    if (compact) await jump.press("Enter");
+    else await jump.click();
     await expect(page.locator("#reviewQueueHeading")).toBeFocused();
     await expect(page.locator("#reviewQueueHeading")).toBeInViewport();
     await page.getByRole("button", { name: "Enter review · Field Notes" }).click();
@@ -233,7 +242,8 @@ test("@daily the compact directory reveals every project and keeps keyboard focu
     await toggle.click();
     await list.getByRole("button", { name: "Documents · Old Trial" }).click();
     await expect(page.locator("#projectPageHead h2")).toHaveText("Old Trial");
-    await expect(page.locator("#projectDocsHeading")).toBeInViewport();
+    await expect(page.locator("#projectPageHead .pp-title")).toContainText("1 document");
+    await expect(page.locator("[data-pd-open]").first()).toBeInViewport();
     await page.locator("[data-pp-home]").click();
     await expect(page.locator("#hubFind")).toBeInViewport();
   } finally {

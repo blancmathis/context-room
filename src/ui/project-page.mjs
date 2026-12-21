@@ -265,6 +265,8 @@ export function createProjectPage() {
   }
 
   function showTree() {
+    state.globalExplorerMode = 'project';
+    state.library?.browse(state.globalExplorerProjectKey);
     if (isExplorerCollapsed() || !isExplorerDesktopViewport()) setExplorerCollapsedFromUser(false);
     renderGlobalProjectExplorer();
   }
@@ -396,11 +398,12 @@ export function createProjectPage() {
     if (tab) {
       tab.hidden = !tabProject;
       if (!tab.textContent) tab.textContent = 'Files';
-      tab.title = tabProject?.title || tabProject?.id || '';
+      if (!state.library) tab.title = tabProject?.title || tabProject?.id || '';
     }
     const back = document.querySelector('[data-global-explorer-mode="projects"]');
     const inProject = Boolean(tabProject) && state.globalExplorerMode === 'project';
     back?.toggleAttribute('data-global-explorer-back', inProject);
+    if (back) back.textContent = inProject && isExplorerDesktopViewport() ? 'All projects' : 'Projects';
     for (const name of ['title', 'aria-label']) {
       if (inProject) back?.setAttribute(name, 'Back to projects');
       else back?.removeAttribute(name);
@@ -464,7 +467,7 @@ export function createProjectPage() {
     const more = head.querySelector('[data-pp-more]');
     const focused = head.contains(document.activeElement) ? [...document.activeElement.attributes].find((item) => item.name.startsWith('data-pp-'))?.name : '';
     head.innerHTML = markup;
-    if (more) head.querySelector('.pp-controls')?.append(more);
+    if (more) (head.querySelector('#projectAgentOptions') || head.querySelector('.pp-controls'))?.append(more);
     if (focused) head.querySelector('[' + focused + ']')?.focus({ preventScroll: true });
   }
 
@@ -509,7 +512,8 @@ export function createProjectPage() {
   }
 
   head.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !agentOptions || toolsOpen || state.projectAgentsOpen
+    // The actions menu takes Escape first, even before its first item gets focus.
+    if (event.key !== 'Escape' || !agentOptions || toolsOpen || state.projectAgentsOpen || !el('explorerContextMenu').hidden
       || !event.target.closest('[data-pp-options], #projectAgentOptions')) return;
     event.preventDefault();
     event.stopPropagation();
@@ -520,6 +524,7 @@ export function createProjectPage() {
   head.addEventListener('click', (event) => {
     const project = currentProject();
     if (!project) return;
+    if (event.target.closest('[data-pp-find]')) return docsView?.then(view => view.find());
     if (event.target.closest('[data-pp-options]')) {
       agentOptions = !agentOptions;
       if (!agentOptions) {

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { test, expect } from "@playwright/test";
+import { openFileTree, readerAction } from "./workspace-actions.mjs";
 // This geometry fixture mocks review responses; the PWA suite tests real workers.
 test.use({ serviceWorkers: "block" });
 import { attachLayoutFailureArtifacts, collectLayoutViolations, LAYOUT_CONTRACT } from "./layout-contract.mjs";
@@ -242,7 +243,8 @@ async function exactSharedProposalEntry(page, { proposal, proposalHead }) {
   ))?.id || "", { branch: proposal, head: proposalHead });
   const entry = page.locator(`[data-context-room-review-entry=${JSON.stringify(proposalId)}]`);
   await expect(entry).toHaveCount(1);
-  return entry;
+  // The row also has a separate button to expand its description.
+  return entry.locator('[data-proposal-openable="true"] button[data-context-room-review]');
 }
 
 async function audit(page, testInfo, label) {
@@ -427,6 +429,7 @@ test("@layout rapid document switches settle Git review reads", async ({ page, b
   await page.goto(`${data.origin}/?hub=1&project=${encodeURIComponent(data.projects.atlas.id)}&view=hub&explorer=expanded`);
   await waitForBoot(page);
   await ensureExplorerOpen(page);
+  await openFileTree(page);
   const docsFolder = page.locator('[data-global-project-folder="docs"]').first();
   if (await docsFolder.getAttribute("aria-expanded") !== "true") await docsFolder.click();
   await page.locator('[data-global-project-file="docs/README.md"]').first().click();
@@ -462,6 +465,7 @@ test("@layout Explorer file navigation keeps the workbench shell mounted", async
   await waitForBoot(page);
   await ensureExplorerOpen(page);
 
+  await openFileTree(page);
   const docsFolder = page.locator('[data-global-project-folder="docs"]').first();
   if (await docsFolder.getAttribute("aria-expanded") !== "true") await docsFolder.click();
   await page.locator('[data-global-project-file="docs/README.md"]').first().click();
@@ -705,6 +709,7 @@ test("@layout mobile controls and modal semantics remain keyboard and touch acce
   await page.goto(`${data.origin}/?hub=1&project=${encodeURIComponent(data.projects.atlas.id)}&view=hub&explorer=expanded`);
   await waitForBoot(page);
   await ensureExplorerOpen(page);
+  await openFileTree(page);
 
   const docsFolder = page.locator('[data-global-project-folder="docs"]').first();
   await expect(docsFolder).toHaveAttribute("aria-expanded", /true|false/);
@@ -910,6 +915,7 @@ test("@layout transient catalogue gaps preserve the selected project", async ({ 
     proposalProject: transition.projectKey,
   });
   await expect(page.locator("#globalExplorerScope strong")).toHaveText("Atlas");
+  await openFileTree(page);
   await expect(page.locator('[data-global-project-folder="docs"]')).toBeVisible();
 });
 
@@ -963,6 +969,7 @@ test("@layout a runtime snapshot can recover a superseded initial project select
   await waitForBoot(page);
   await ensureExplorerOpen(page);
   await expect(page.locator("#globalExplorerScope strong")).toHaveText("Atlas");
+  await openFileTree(page);
   await expect(page.locator('[data-global-project-folder="docs"]')).toBeVisible();
   expect(await page.evaluate(() => state.apiTrace.filter((entry) => entry.path === "/api/context-hub").length)).toBeGreaterThanOrEqual(1);
 });
@@ -988,6 +995,7 @@ test("@layout slow project activation does not hold the Hub behind its boot scre
     await expect(page.locator("body")).not.toHaveClass(/app-booting|app-recovery/, { timeout: 3_000 });
     await ensureExplorerOpen(page);
     await expect(page.locator("#globalExplorerScope strong")).toHaveText("Atlas");
+    await openFileTree(page);
     await expect(page.locator('[data-global-project-folder="docs"]')).toBeVisible();
     await projectSearch.fill("README");
     await expect(clearProjectSearch).toBeVisible();
@@ -1031,6 +1039,7 @@ test("@layout same-project activation preserves an in-flight Explorer folder", a
   try {
     await expect(page.locator("body")).not.toHaveClass(/app-booting|app-recovery/, { timeout: 3_000 });
     await ensureExplorerOpen(page);
+    await openFileTree(page);
     const docsFolder = page.locator('[data-global-project-folder="docs"]').first();
     await expect(docsFolder).toBeVisible();
     if (await docsFolder.getAttribute("aria-expanded") !== "true") await docsFolder.click();
@@ -1136,6 +1145,7 @@ test("@layout themes, zoom, files, graph, proposals, and dialogs preserve geomet
     await page.keyboard.press("Escape");
 
     await ensureExplorerOpen(page);
+    await openFileTree(page);
     const docsFolder = page.locator('[data-global-project-folder="docs"]').first();
     await expect(docsFolder).toBeVisible();
     if (await docsFolder.getAttribute("aria-expanded") !== "true") await docsFolder.click();
@@ -1159,10 +1169,10 @@ test("@layout themes, zoom, files, graph, proposals, and dialogs preserve geomet
       await closeExplorerDrawer(page);
       await audit(page, testInfo, `document-review-${width}`);
     }
-    await page.locator("#contextPanelToggle").click();
+    await readerAction(page, "Context");
     await audit(page, testInfo, `document-context-${width}`);
     await page.locator("#documentContextClose").click();
-    await page.locator("#graphLocal").click();
+    await readerAction(page, "Local graph");
     await expect(page.locator("#graphPage")).toBeVisible();
     await audit(page, testInfo, `graph-${width}`);
 

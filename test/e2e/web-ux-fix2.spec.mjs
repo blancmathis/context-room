@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { test, expect } from "@playwright/test";
+import { openFileTree } from "./workspace-actions.mjs";
 // Sweep-1 lane-B web UX fixes. The geometry fixture serves real Hub pages.
 test.use({ serviceWorkers: "block" });
 
@@ -24,6 +25,7 @@ for (const [width, height] of [[390, 844], [800, 900]]) {
     const app = page.locator(".app");
     if (await app.evaluate((node) => node.classList.contains("sidebar-collapsed"))) await page.locator("#explorerOpen:visible, #sidebarToggle:visible").first().click();
     await expect(app).not.toHaveClass(/sidebar-collapsed/);
+    await openFileTree(page);
     const docs = page.locator('[data-global-project-folder="docs"]').first();
     await expect(docs).toBeVisible();
     if (await docs.getAttribute("aria-expanded") !== "true") await docs.click();
@@ -60,6 +62,7 @@ test("@layout touch targets reach 44px at 800px", async ({ page }) => {
   expect(await small("#explorerOpen")).toEqual([]);
   await page.locator("#explorerOpen").click();
   await expect(page.locator(".app")).not.toHaveClass(/sidebar-collapsed/);
+  await openFileTree(page);
   for (const selector of ["#sidebarToggle", ".global-explorer-mode", "[data-global-explorer-back]", ".global-project-watch-filter"]) expect(await small(selector), selector).toEqual([]);
   await page.locator("#sidebarToggle").click();
   await expect(page.locator(".app")).toHaveClass(/sidebar-collapsed/);

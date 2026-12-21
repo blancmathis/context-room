@@ -52,21 +52,28 @@ body, .app :is(button,input,select), .app .docqa-panel { font-family:var(--room-
 
 /* Navigation. Keep the existing tree, keyboard targets and resizable rail. */
 #roomUtilities {
-  display:flex; align-items:center; gap:4px; background:var(--surface-sidebar);
-  padding:10px 0 0; border-top:1px solid var(--room-rule); flex:none;
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:4px; background:var(--surface-sidebar);
+  padding:5px 0 0; border-top:1px solid var(--room-rule); flex:none;
 }
 #roomUtilities :is(.dock-button,.graph-open,[data-add-project]) {
   display:inline-flex; justify-content:center; align-items:center; min-width:32px; height:36px;
   padding:0; border:0; border-radius:6px; color:var(--muted); font-size:0; background:none;
 }
 #roomUtilities #settingsButton svg { display:block }
-#roomUtilities [data-add-project] { min-width:0; justify-content:start; margin-right:auto; padding-inline:8px; gap:8px; font-size:13px; font-weight:400 }
+#roomUtilities .global-explorer-modes { min-width:0; gap:4px; border:none; justify-content:start }
+#roomUtilities .global-explorer-mode { flex:0 1 auto; font-size:12px; font-weight:400; color:var(--muted); box-shadow:none; background:none; border-radius:6px }
+#roomUtilities [data-global-explorer-mode="computer"] { flex-shrink:0 }
+#roomUtilities .global-explorer-mode:hover { background:var(--native-hover); color:var(--text) }
+#roomUtilities:has(.global-explorer-modes)::before { content:""; grid-column:1/-1; grid-row:2; border-top:var(--hairline); margin-block:3px }
+#roomUtilities:has(.global-explorer-modes) [data-add-project] { grid-row:1 }
+#roomUtilities :is(.graph-open,.dock-button) svg { width:16px; height:16px }
+#roomUtilities [data-add-project] { grid-column:1/-1; min-width:0; justify-content:start; margin-right:auto; padding-inline:8px; gap:8px; font-size:13px; font-weight:400 }
 #roomUtilities [data-add-project] span { display:grid; place-items:center; width:19px; height:19px; background:var(--line); border-radius:4px; color:var(--text); font-size:14px }
 #roomUtilities button:is(:hover,:focus-visible) { color:var(--text); background:var(--native-hover) }
 .app > aside:has(#roomUtilities:not([hidden])) {
   display:flex; flex-direction:column; gap:0; border-color:var(--room-rule); scrollbar-gutter:auto
 }
-.app > aside:has(#roomUtilities:not([hidden])) .sidebar-head { flex:none; position:static; margin:0; padding:4px 4px 9px; background:none }
+.app > aside:has(#roomUtilities:not([hidden])) .sidebar-head { flex:none; position:static; margin:0; padding:10px 4px 18px; background:none }
 .sidebar-head:has(#brandHome) .sidebar-copy { display:none }
 .sidebar-head #brandHome { padding:0 6px; min-width:0; justify-content:start }
 .sidebar-head #brandHome strong { overflow:hidden; text-overflow:ellipsis }
@@ -93,30 +100,79 @@ body, .app :is(button,input,select), .app .docqa-panel { font-family:var(--room-
   background:color-mix(in srgb,var(--muted) 32%, transparent)
 }
 #globalProjectList .global-project-row-wrap:has(.project-review-count) .global-project-row-title::before { background:var(--room-signal) }
-#globalProjectList .project-review-count, #reviewQueue .pp-group h3 i {
+#globalProjectList .project-review-count, #reviewQueue .pp-group h3 i, #projectPageHead .pp-review i {
   display:inline-flex; align-items:center; justify-content:center; flex:none; font:660 12px/1 var(--room-sans);
-  min-width:21px; height:21px; padding:0 6px; border-radius:20px; color:var(--room-on-signal); background:var(--room-signal)
+  min-width:23px; height:21px; padding:0 6px; border-radius:20px; color:var(--room-on-signal); background:var(--room-signal)
 }
-#globalProjectList .project-review-count { position:relative; margin:0 4px }
+#globalProjectList .project-review-count { position:relative; margin:0 4px; min-width:18px; height:18px; padding:0 4px; font-size:11px }
 #globalProjectList .project-review-count::after { content:""; position:absolute; inset:-7px -3px }
 #globalProjectList .global-project-row-menu { min-width:44px; width:44px; height:auto; align-self:stretch }
 #globalProjectList .global-project-tree-entry { font:400 13px/1.4 var(--room-sans); color:var(--muted) }
 #globalProjectList .global-project-tree-entry[aria-current=true] { color:var(--text); background:var(--native-selection) }
+#globalProjectExplorer:has(.library) > .global-project-explorer-summary { display:none }
+#globalExplorerScope:has(.library-count) {
+  grid-template-columns:minmax(0,1fr); gap:3px; padding:4px 10px 14px; border-bottom:var(--hairline); margin-bottom:4px
+}
+#globalExplorerScope:has(.library-count) strong { font:500 16px/1.3 var(--room-sans) }
+.library-count { color:var(--muted); font:400 12px/1.45 var(--room-sans); grid-row:2 }
+#globalProjectExplorer:has(.library) #globalExplorerScope code { display:none }
+#globalProjectList .library section { margin-bottom:18px }
+#globalProjectList .library h3 { margin:0; padding:4px 10px 6px; overflow-wrap:anywhere; color:var(--text); font:500 12px/1.4 var(--room-sans) }
+#globalProjectList .library a {
+  display:flex; align-items:center; width:100%; min-height:28px; padding:6px 10px 6px 28px; gap:8px;
+  color:var(--muted); font:400 12px/16px var(--room-sans); border-radius:6px; text-decoration:none
+}
+#globalProjectList .library a span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#globalProjectList .library a i { flex:none; margin-left:auto; width:6px; height:6px; border-radius:50%; background:var(--room-signal) }
+#globalProjectList .library a:is(:hover,[aria-current=page]) { color:var(--text); background:var(--native-hover) }
+#globalProjectList .library a[aria-current=page] { background:var(--native-selection) }
+#globalProjectList .library a:focus-visible { outline:2px solid var(--accent-fg); outline-offset:-2px }
 @media (min-width:981px) {
-  .app:not(.sidebar-collapsed) #globalProjectExplorer { display:flex; flex-direction:column; overflow:auto; scrollbar-width:thin }
-  #globalProjectExplorer > :not(.global-explorer-modes) { flex-shrink:0 }
-  .app:not(.sidebar-collapsed) #globalProjectExplorer .global-explorer-modes { order:10; margin-top:auto; padding:8px 0; border:0; position:sticky; bottom:0; z-index:2 }
-  .app:not(.sidebar-collapsed) #globalProjectExplorer:has(> #globalExplorerScope[hidden]) > .search-row { order:9; margin-top:auto }
-  .app:not(.sidebar-collapsed) #globalProjectExplorer:has(> #globalExplorerScope[hidden]) .global-explorer-modes { margin-top:0 }
-  .app:not(.sidebar-collapsed) #globalProjectExplorer:has(> #globalExplorerScope[hidden]) .global-project-explorer-summary { margin-top:14px }
-  .app:not(.sidebar-collapsed) #globalProjectExplorer #globalProjectList { min-height:84px; flex:1 1 auto; overflow:auto; scrollbar-width:thin }
+  .app { --finder-size:30px }
+  .app:not(.sidebar-collapsed) #globalProjectExplorer:has(.library) > .search-row { display:none }
+  .app:not(.sidebar-collapsed):has(#globalExplorerScope:not([hidden])) #cr-main .workspace-dock [data-context-hub-project-goto] {
+    position:fixed; top:22px; left:calc(var(--explorer-width) - 20px - var(--finder-size)); z-index:5; margin:0; padding:0; color:var(--muted);
+    display:flex; align-items:center; justify-content:center; gap:0; font-size:0; min-height:var(--finder-size); width:var(--finder-size); min-width:var(--finder-size);
+    border:var(--hairline); background:var(--bg); pointer-events:auto
+  }
+  .app:not(.sidebar-collapsed):has(#globalExplorerScope:not([hidden])) #cr-main [data-context-hub-project-goto] :is(kbd,span) { display:none }
+  .app:not(.sidebar-collapsed):has(#globalExplorerScope:not([hidden])) #cr-main [data-context-hub-project-goto] svg { width:14px; height:14px }
+  .app:not(.sidebar-collapsed) #globalProjectExplorer { display:flex; flex-direction:column; position:static }
+  #globalProjectExplorer > .global-explorer-mode { flex:none; align-self:start; padding-inline:10px; font-size:12px; text-align:left }
+  #globalProjectExplorer > .global-explorer-mode.active { display:none }
+  #globalProjectExplorer > .global-explorer-mode::before { content:"← " }
+  .app:not(.sidebar-collapsed) #globalProjectExplorer:has(> #globalExplorerScope[hidden]) > .global-project-explorer-summary { margin-top:6px }
+  .app:not(.sidebar-collapsed) #globalProjectExplorer #globalProjectList { min-height:60px; flex:1 1 auto; overflow:auto; scrollbar-width:thin }
   .app:not(.sidebar-collapsed) > main:has(#home:not([hidden])) .workspace-chrome { border:0 }
-  .app:not(.sidebar-collapsed) > main:has(#home:not([hidden])) .workspace-dock { min-height:0; height:auto; padding-block:0 }
-  .app:not(.sidebar-collapsed) > main:has(#hubStart:not([hidden])) .workspace-dock { justify-content:end }
+  .app:not(.sidebar-collapsed) > main:has(#home:not([hidden])) .workspace-dock { min-height:0; height:auto; padding-block:0; justify-content:end }
   .app:not(.sidebar-collapsed) > main:has(#home:not([hidden])) .workspace-dock > button { margin-block:3px }
+  .app:not(.sidebar-collapsed) > main:has(#home:not([hidden])) #status:not([data-quiet]) { margin-block:8px }
+}
+@media (min-width:981px) and (hover:hover) and (pointer:fine) {
+  .app:not(.sidebar-collapsed) > aside:has(#globalProjectExplorer:not([hidden])) .sidebar-head { padding-right:42px }
+  .sidebar-head:has(#brandHome):not(:hover) #sidebarToggle:not(:focus-visible) { opacity:0 }
+  .app:not(.sidebar-collapsed) #globalProjectExplorer:has(> #globalExplorerScope[hidden]) > .search-row:not(:focus-within):has(:placeholder-shown) {
+    position:absolute; top:22px; right:20px; width:30px; gap:0; z-index:4
+  }
+  #globalProjectExplorer:has(> #globalExplorerScope[hidden]) > .search-row #globalProjectSearch:placeholder-shown:not(:focus) {
+    height:30px; min-height:30px; padding:0; font-size:0; cursor:pointer; background-color:var(--bg);
+    background-position:center; background-size:14px; border:var(--hairline); border-radius:6px
+  }
+  .app:not(.sidebar-collapsed) > main:has(#home:not([hidden])) .workspace-dock:not(:has(#status:not([data-quiet]))) {
+    height:0; min-height:0; overflow:visible
+  }
+  .app:not(.sidebar-collapsed) > main:has(#home:not([hidden])) .workspace-dock :is(#back,#forward) {
+    position:relative; top:19px; z-index:1; width:30px; min-width:30px; min-height:30px
+  }
+  .app:not(.sidebar-collapsed) > main:has(#home:not([hidden])) .workspace-dock:not(:hover,:focus-within) :is(#back,#forward) { opacity:0 }
 }
 @media (min-width:981px) and (pointer:fine) {
   #globalProjectList .global-project-row { min-height:36px }
+  #graphPage .graph-filterbar { column-gap:4px }
+}
+@media (min-width:981px) and (pointer:coarse) {
+  .app { --finder-size:44px }
+  .app:not(.sidebar-collapsed):has(#globalExplorerScope:not([hidden])) > aside .sidebar-head { padding-right:56px }
 }
 @media (pointer:coarse) {
   #roomUtilities :is(.dock-button,.graph-open,[data-add-project]), #globalProjectList .global-project-row-menu { min-width:44px; min-height:44px }
@@ -124,7 +180,11 @@ body, .app :is(button,input,select), .app .docqa-panel { font-family:var(--room-
   #globalProjectList .project-review-count::after { inset:-7px }
   #globalProjectSearch { font-size:16px }
 }
+@media (pointer:coarse), (max-width:980px) {
+  #globalProjectList .library a, #roomUtilities .global-explorer-mode, #globalProjectExplorer > .global-explorer-mode { min-height:44px }
+}
 @media (max-width:980px) {
+  #roomUtilities { display:flex }
   #roomUtilities [data-add-project] { width:100%; min-height:44px }
   #globalProjectExplorer { overflow:auto }
 }
@@ -153,7 +213,7 @@ body, .app :is(button,input,select), .app .docqa-panel { font-family:var(--room-
 #hubFind kbd { font:400 12px/1.4 var(--room-code); border-radius:4px; background:var(--room-surface); border:var(--hairline); padding:2px 6px; margin-left:auto }
 #hubFind:hover, #hubRecent button:hover { border-color:var(--control-line); color:var(--text) }
 #hubFind svg { flex:none }
-#hubRecent { margin-top:40px }
+#hubRecent { margin-top:44px }
 #hubRecent .resume-heading { margin:0 0 12px }
 #hubRecent button {
   display:flex; width:100%; justify-content:space-between; align-items:center; gap:18px; text-align:left;
@@ -166,8 +226,7 @@ body, .app :is(button,input,select), .app .docqa-panel { font-family:var(--room-
 .resume-copy span { color:var(--muted); font-size:12px; line-height:1.55; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .resume-cta { flex:none; padding:8px 13px; border-radius:7px; background:var(--bg); border:var(--hairline); font:400 13px/1.4 var(--room-sans) }
 @media (min-width:981px) {
-  .app:not(.sidebar-collapsed) #home #hubStart { padding-top:44px; padding-bottom:22px }
-  .app:not(.sidebar-collapsed) #cr-main:has(#back:not([hidden])) #hubStart { padding-top:12px }
+  .app:not(.sidebar-collapsed) #home #hubStart { padding-top:48px; padding-bottom:22px }
   .app:not(.sidebar-collapsed) #hubStart .hub-start-line:not(:focus-within) { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap }
   .app.sidebar-collapsed #home .docqa-grid:has(#hubStart:not([hidden])) { max-width:1080px; padding-inline:24px; margin:auto }
   .app.sidebar-collapsed #hubRecent { margin-top:22px }
@@ -175,7 +234,15 @@ body, .app :is(button,input,select), .app .docqa-panel { font-family:var(--room-
 #home #reviewQueuePanel { background:transparent; border:0 }
 #reviewQueuePanel .review-tools { color:var(--muted) }
 #reviewQueuePanel .review-tools summary { font-weight:400; font-size:12px; color:var(--muted) }
-#home:has(#hubStart:not([hidden])) #reviewQueuePanel > header { padding-bottom:0; align-items:baseline }
+#home:has(#hubStart:not([hidden])) #reviewQueuePanel > header { padding-bottom:12px; align-items:baseline }
+#home:has(#hubStart:not([hidden])) #reviewQueuePanel > header:has(+ .review-tools) { padding-right:calc(var(--page-gutter) + 35px) }
+#home:has(#hubStart:not([hidden])) #reviewQueuePanel > .review-tools { position:relative; min-height:0; padding:0 }
+#home:has(#hubStart:not([hidden])) #reviewQueueTools > summary {
+  position:absolute; bottom:calc(100% + 6px); right:var(--page-gutter); gap:0; justify-content:center;
+  font-size:0; width:30px; min-height:30px; padding:0; border-radius:6px
+}
+#home:has(#hubStart:not([hidden])) #reviewQueueTools > summary svg:last-child { display:none }
+#reviewQueueTools[open] > summary { background:var(--native-selection) }
 #hubStart:not([hidden]) ~ #reviewQueuePanel #reviewSummary .review-summary-item :is(strong,span) {
   font:400 12px/1.5 var(--room-sans); color:var(--muted)
 }
@@ -184,7 +251,7 @@ body, .app :is(button,input,select), .app .docqa-panel { font-family:var(--room-
   border:1px solid var(--room-rule); border-radius:0; background:var(--room-surface); box-sizing:border-box
 }
 #reviewQueue .pp-group {
-  padding:8px 16px; gap:12px; min-height:52px; border-radius:10px 10px 0 0; align-items:center
+  padding:9px 18px; gap:12px; min-height:54px; border-radius:10px 10px 0 0; align-items:center
 }
 #reviewQueue .pp-group:not(:first-child) { margin-top:14px }
 #reviewQueue .pp-group:not(:has(+ .context-room-review-entry)) { border-radius:10px }
@@ -196,7 +263,7 @@ body, .app :is(button,input,select), .app .docqa-panel { font-family:var(--room-
 #reviewQueue .pp-group h3 span { font-size:12px; font-weight:400 }
 #reviewQueue .pp-group button[data-review-expand] { color:var(--muted); min-height:34px; font:400 12px/1.4 var(--room-sans) }
 #reviewQueue .pp-group button.enter-review {
-  padding:6px 13px; border-radius:999px; background:var(--room-signal); color:var(--room-on-signal); min-height:30px;
+  padding:4px 13px; border-radius:999px; background:var(--room-signal); color:var(--room-on-signal); min-height:26px;
   font:520 12px/1.4 var(--room-sans); gap:6px; justify-content:center; text-decoration:none
 }
 .enter-review b { font-size:14px; font-weight:500; line-height:1 }
@@ -207,7 +274,7 @@ body, .app :is(button,input,select), .app .docqa-panel { font-family:var(--room-
 #reviewQueue:has(.pp-group) > .context-room-review-entry { margin:0; border-top:0 }
 #reviewQueue:has(.pp-group) > .context-room-review-entry:not(:has(+ .context-room-review-entry)) { border-radius:0 0 10px 10px }
 #reviewQueue:has(.pp-group) .context-room-review-entry > .review-item {
-  padding:9px 17px; min-height:40px; margin:0; width:100%; border:0; border-radius:inherit
+  padding:8px 18px; min-height:38px; margin:0; width:100%; border:0; border-radius:inherit
 }
 #reviewQueue:has(.pp-group) .context-room-review-entry > .review-item:is(:hover,:focus-visible) { background:var(--surface-card-hover) }
 #reviewQueue:has(.pp-group) .context-room-review-entry > .review-item :is(.doc-glyph,.review-direction) { display:none }
@@ -221,10 +288,17 @@ body, .app :is(button,input,select), .app .docqa-panel { font-family:var(--room-
   #reviewQueue:has(.pp-group) .context-room-review-entry > .review-item .review-file { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) }
 }
 @media (max-width:980px) {
-  #home #hubStart { padding-block:8px 14px }
+  #home #hubStart { padding-block:12px 14px }
+  /* With a recent file, give the next screenful to the queue. Projects
+     remain in the drawer and in the directory below the review groups. */
+  #home:has(#hubStart:not([hidden]) #hubRecent:not([hidden])):has(.pp-group) {
+    & #contextHubProjectsPanel { order:1 }
+    & #hubStart { padding-top:24px }
+    & .hub-start-line:not(:focus-within) { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap }
+  }
   #hubStart .hub-start-line { margin:0 0 4px }
   #hubStart .hub-start-line h2 { font-size:18px; font-weight:550; color:var(--text) }
-  #hubRecent { margin-top:18px }
+  #hubRecent { margin-top:32px }
   #hubRecent .resume-heading { margin-bottom:7px }
   #hubRecent button { min-height:72px; padding:13px 15px; gap:12px }
   .resume-copy strong { font-size:18px }
@@ -237,17 +311,35 @@ body, .app :is(button,input,select), .app .docqa-panel { font-family:var(--room-
 }
 @media (max-width:639px) {
   #hubFind { min-height:44px; font-size:13px; gap:8px; padding-inline:12px }
+  #cr-main:has(#home:not([hidden]) #hubStart:not([hidden])) #brandHome { margin-inline:auto; background:none }
+  #cr-main:has(#home:not([hidden]) #hubStart:not([hidden])) #settingsButton { margin-left:0 }
+  #cr-main:has(#home:not([hidden]) #hubStart:not([hidden])) .workspace-dock { padding-right:8px }
+  #home #hubRecent { margin-top:42px }
+  #hubRecent .resume-heading { margin-bottom:12px }
+  #home:has(#hubStart:not([hidden])) #reviewQueuePanel > header { padding-block:26px 12px }
+  #home #reviewQueue:has(.pp-group) .review-item:has(.context-room-review-row-state:has(> .sr-only)) {
+    display:flex; gap:6px; padding:7px 16px;
+    & .review-file { flex:1; min-width:0; display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); align-items:center; gap:10px }
+    & .review-title { grid-area:1/1; font-size:13px }
+    & .review-path { grid-area:1/2; text-align:right; font-size:12px }
+    & .review-title:only-child { grid-column:1/-1 }
+    & .context-room-review-row-state { width:0 }
+  }
   #hubFind kbd { display:none }
   #hubStart [data-hub-jump] { min-height:44px }
-  .resume-cta { font-size:0; padding:0; border:0; background:none }
-  .resume-cta::after { content:'→'; font-size:20px }
-  #reviewQueue .pp-group { padding:7px 12px; gap:4px 8px; flex-wrap:wrap }
+  #hubRecent button { flex-direction:column; align-items:start; gap:16px; padding:18px 22px }
+  .resume-copy { max-width:100% }
+  #reviewQueue .pp-group { padding:5px 16px; gap:4px 8px; flex-wrap:wrap }
   #reviewQueue .pp-group h3 { flex:1 1 124px; gap:8px; min-height:38px }
   #reviewQueue .pp-group h3 span { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
   #reviewQueue .pp-group button[data-review-expand] { order:3; width:100%; justify-content:center }
   #reviewQueue:has(.pp-group) .context-room-review-entry > .review-item { padding:10px 12px }
 }
 @media (pointer:coarse) {
+  #home:has(#hubStart:not([hidden])) #reviewQueueTools > summary { width:44px; min-height:44px; bottom:100% }
+  #home:has(#hubStart:not([hidden])) #reviewQueuePanel > header:has(+ .review-tools) { padding-right:calc(var(--page-gutter) + 44px) }
+  #reviewQueue .pp-group button.enter-review { position:relative; isolation:isolate; background:none }
+  #reviewQueue .pp-group button.enter-review::before { content:""; position:absolute; z-index:-1; inset:9px 0; background:var(--room-signal); border-radius:20px }
   #reviewQueue .pp-group :is(button.enter-review,button[data-review-expand],h3 button), #reviewQueue:has(.pp-group) .context-room-review-entry > .review-item { min-height:44px }
 }
 
@@ -302,7 +394,7 @@ body, .app :is(button,input,select), .app .docqa-panel { font-family:var(--room-
 
 
 .app:not(.sidebar-collapsed) #home .docqa-grid:has(#projectPageHead:not([hidden])) {
-  width:100%; max-width:calc(850px + 2 * var(--page-gutter)); margin-inline:auto
+  width:100%; max-width:calc(820px + 2 * var(--page-gutter)); margin-inline:auto
 }
 #newDocPage { --page-gutter:clamp(16px,3vw,24px); overflow:auto; background:var(--bg) }
 #newDocPage .settings-card { width:100%; max-width:660px; margin-inline:auto; height:auto; align-self:start; background:none }
@@ -320,103 +412,3 @@ body, .app :is(button,input,select), .app .docqa-panel { font-family:var(--room-
 #newDocPanel :is(.path-picker-preview,.locked-folder-display) { background:none; border:0; padding:0 }
 #newDocPanel .path-picker-preview code, #newDocPanel .locked-folder-display code { color:var(--text); font-family:var(--room-code); overflow-wrap:anywhere }
 #newDocPanel .new-doc-actions { border-top:var(--hairline); padding-top:18px }
-
-/* Writing and reading share the document, but only the editor mirrors a textarea. */
-#newDocPanel .document-options, #newDocumentError { grid-column:1 / -1 }
-#newDocPanel .document-options summary { cursor:pointer; padding-block:12px; color:var(--text-soft) }
-#newDocPanel .document-options .settings-field { margin:12px 0 }
-#newDocumentError { margin:0; color:var(--danger-fg) }
-#newDocumentError:empty { display:none }
-#viewer .file-header-copy .file-title { color:var(--file-muted); font:400 12px/1.6 var(--room-code) }
-#viewer :is(#docReader:not(.plain-text-view), .external-review-doc.review-rendered) { font-family:var(--room-sans); line-height:1.65 }
-#viewer :is(#docReader, .review-rendered) .markdown-line.h1 { font-size:clamp(1.6em,2.4vw,2.1em); font-weight:500; line-height:1.24; letter-spacing:-.025em }
-#viewer :is(#docReader, .review-rendered) .markdown-line.h2 { font-size:1.13em; font-weight:550; line-height:1.5 }
-#viewer #docReader .doc-reader-layout { max-width:940px; margin-inline:auto }
-#viewer #docReader .doc-reader-body { max-width:66ch; margin-inline:auto; width:100% }
-#viewer #docReader .doc-toc summary { font-weight:500; color:var(--file-fg) }
-#viewer #docReader .doc-toc a { color:var(--file-muted); padding-block:7px }
-#viewer #docReader .doc-toc a:is(:hover,[aria-current]) { color:var(--file-fg) }
-#docReader .edit-document { font:400 13px/1.3 var(--room-sans); background:var(--file-bg); border:1px solid var(--file-line); color:var(--file-fg); padding:9px 13px; margin:18px 0 4px; min-height:36px }
-#docReader .edit-document:hover { background:var(--native-hover) }
-@media (min-width:1280px) {
-  #docReader .doc-reader-layout.has-toc > .doc-toc {
-    display:flex; flex-direction:column; gap:24px; padding:16px; border-left:1px solid var(--file-line);
-    background:color-mix(in srgb,var(--file-fg) 3%,var(--file-bg)); min-height:min(480px,60vh); align-items:start
-  }
-  #docReader .doc-toc details { width:100% }
-  #docReader .doc-toc .edit-document { margin-top:auto }
-}
-@media (pointer:coarse) {
-  #docReader .edit-document, #viewer #docReader .doc-toc a { min-height:44px }
-}
-
-/* Show a replacement once, in reading order on small screens. */
-#viewer .review-rendered .change:has([data-compare]) { grid-template-columns:minmax(0,1fr); gap:8px; margin-block:14px }
-#viewer .review-rendered .change:has([data-compare]) .external-review-block-controls { justify-self:end; position:static }
-#viewer .review-rendered .change:has([data-compare]) .external-review-block-controls::before { content:"This change"; padding:0 6px; color:var(--muted); font:400 12px/1.4 var(--room-sans) }
-#viewer .review-rendered [data-compare] { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; align-items:start }
-#viewer .review-rendered [data-compare]::before, #viewer .review-rendered [data-compare]::after {
-  font:500 11px/1.5 var(--room-sans); text-transform:uppercase; letter-spacing:.075em; color:var(--file-muted)
-}
-#viewer .review-rendered [data-compare]::before { content:attr(data-before) }
-#viewer .review-rendered [data-compare]::after { content:attr(data-after); grid-area:1/2 }
-#viewer .review-rendered [data-compare] .external-review-line {
-  margin:0; padding:16px; max-width:none; border-radius:8px; font:400 1.03em/1.52 Newsreader,Georgia,serif;
-  overflow-wrap:anywhere; text-decoration:none; white-space:pre-wrap
-}
-#viewer .review-rendered [data-compare] .external-review-line::before { content:none }
-#viewer [data-compare] .del.external-review-line { color:#122e1c; background:#d5f2dc }
-#viewer [data-compare] .add.external-review-line { color:#2c2004; background:#faeed0 }
-#viewer [data-compare] .external-review-line :is(a,code,.markdown-source-link,.markdown-doc-link,.markdown-path,.markdown-doc-link-missing,.external-review-token,.markdown-inline-code) { color:inherit; background:none; box-shadow:none }
-#viewer [data-compare] .external-review-line :is(a,.markdown-doc-link,.markdown-path) { border-color:currentColor; color:inherit; text-decoration:underline }
-#viewer [data-compare] .external-review-token.del { text-decoration:line-through }
-#viewer [data-compare] .external-review-token.add { font-weight:550; text-decoration:underline; text-underline-offset:3px }
-@media (max-width:760px) {
-  #viewer .review-rendered [data-compare] { grid-template-columns:minmax(0,1fr); gap:5px }
-  #viewer .review-rendered [data-compare]::after { grid-area:3/1; margin-top:6px }
-}
-
-#viewer .external-review-block.change { scroll-margin-block:6px }
-#viewer .review-risk-notice[data-review-doc-checks] {
-  margin:12px 16px; padding:8px 14px; border:1px solid var(--room-rule); border-left:3px solid var(--room-signal);
-  background:var(--room-surface); border-radius:8px; max-height:24dvh; overflow:auto; flex:none
-}
-#viewer .review-risk-notice[data-review-doc-checks] :is(ul,p) { margin-block:4px; font-size:13px }
-#viewer .review-risk-notice[data-review-doc-checks] summary { color:var(--text-soft) }
-#viewer .review-risk-notice[data-review-doc-checks] summary strong { color:var(--text) }
-#viewer .review-risk-notice[data-review-doc-checks] summary::marker { color:var(--muted) }
-
-/* The right-hand sheet decides the file. The two buttons in the text decide one change. */
-:root { --room-rail:clamp(290px,23vw,340px) }
-.review-whole-file { display:none }
-#reviewFlowBar .review-flow-actions .primary { background:var(--room-signal); color:var(--room-on-signal) }
-#reviewFlowBar .review-flow-actions .primary:hover { background:color-mix(in srgb,var(--room-signal) 88%,var(--room-on-signal)) }
-.review-progress { appearance:none; border:0; height:3px; width:100%; background:var(--room-rule); color:var(--room-signal); border-radius:4px; overflow:hidden }
-.review-progress::-webkit-progress-bar { background:var(--room-rule) }
-.review-progress::-webkit-progress-value { background:var(--room-signal) }
-.review-progress::-moz-progress-bar { background:var(--room-signal) }
-body:has(#reviewFlowBar.review-side:not([hidden])) #viewer .review-workspace.no-diff { padding-right:var(--room-rail); padding-bottom:0 }
-#reviewFlowBar.review-side {
-  bottom:0; transform:none; padding:20px; width:var(--room-rail); max-height:none; box-sizing:border-box;
-  background:var(--surface-sidebar); border:0; border-left:1px solid var(--room-rule); border-radius:0; box-shadow:none;
-  align-content:start; align-items:start; gap:12px; color:var(--text)
-}
-.review-side .review-flow-where { color:var(--text-soft); font:400 12px/1.6 var(--room-sans) }
-.review-side .review-flow-where > strong { color:var(--text); font-weight:500 }
-.review-side .review-flow-actions {
-  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:9px; gap:8px;
-  color:#171613; background:#fff; border:1px solid #e6e5e2; padding:16px; border-radius:11px
-}
-.review-side .review-whole-file { display:grid; gap:6px; grid-column:1/-1; font:400 13px/1.4 var(--room-sans); margin-bottom:8px; min-width:0 }
-.review-side .review-whole-file code { font:400 12px/1.45 var(--room-code); color:#62615d; overflow-wrap:anywhere }
-.review-side .review-whole-file p { font:400 12px/1.5 var(--room-sans); color:#52514e; margin:6px 0 0 }
-#reviewFlowBar.review-side .review-flow-actions button { padding:8px; min-width:0; border:0; border-radius:7px; color:#393733; background:#fff; min-height:44px; font:500 13px/1.3 var(--room-sans); white-space:normal }
-#reviewFlowBar.review-side .review-flow-actions .primary { grid-column:1/-1; color:var(--room-on-signal); background:var(--room-signal); min-height:44px }
-#reviewFlowBar.review-side .review-flow-actions [data-review-flow=reject] { color:#963622 }
-#reviewFlowBar.review-side .review-flow-actions button:hover { background:#eeeae6; color:#191815 }
-#reviewFlowBar.review-side .review-flow-actions button:focus-visible { outline:2px solid #392e16; outline-offset:2px }
-.review-side .review-flow-gap { height:1px; background:#ebeae8; grid-column:1/-1 }
-.review-side .review-flow-actions kbd { font:400 11px/1.3 var(--room-code); color:inherit }
-.review-side .review-flow-busy { color:#474540; grid-column:1/-1 }
-#reviewFlowBar.review-side[data-solo] .review-flow-gap { display:none }
-@media (forced-colors:active) { #viewer [data-compare] .external-review-line, .review-side .review-flow-actions { border:1px solid CanvasText } }

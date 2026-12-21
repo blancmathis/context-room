@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { NOTEBOOK_WEB_ASSETS } from './notebook_web_assets.mjs';
 
-const aliases = ['local-proposal-review', 'local-draft-editor', 'review-cleanup', 'review-history', 'connected-devices', 'hub-doc-links', 'hub-home', 'project-page', 'new-document'];
+const aliases = ['local-proposal-review', 'local-draft-editor', 'review-cleanup', 'review-history', 'connected-devices', 'hub-doc-links', 'hub-home', 'document-library', 'project-page', 'new-document'];
 export const WEB_ASSETS = new Map([...NOTEBOOK_WEB_ASSETS,
-  ['/assets/ui/workspace.css', { file: 'ui/workspace.css', type: 'text/css; charset=utf-8' }],
+  ...['workspace', 'reading'].map(name => ['/assets/ui/' + name + '.css', { file: 'ui/' + name + '.css', type: 'text/css; charset=utf-8' }]),
   ...['inter', 'newsreader', 'source-code-pro'].map(name => ['/assets/fonts/' + name + '.woff2', { file: 'ui/fonts/' + name + '.woff2', type: 'font/woff2' }]),
   ...aliases.map(name => ['/assets/' + name + '.mjs', { file: 'ui/' + name + '.mjs', type: 'text/javascript; charset=utf-8' }]),
   ...[192, 512].map(size => ['/assets/icons/context-room-' + size + '.png', { file: 'ui/icons/context-room-' + size + '.png', type: 'image/png' }]),
@@ -41,7 +41,7 @@ export function webEntryHtml(bundle, { mode = 'offline', deviceId = '' } = {}) {
 <meta name="context-room-web-entry" content="${mode}"><meta name="context-room-browser-device" content="${deviceId}">
 <meta name="theme-color" content="#f7f8f6"><meta name="color-scheme" content="light"><title>Context Room</title>
 <link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="${bundle.cssPath}">
-<link rel="stylesheet" href="/assets/ui/workspace.css"><link rel="stylesheet" href="/assets/ui/web-app.css"><script src="/assets/ui/browser-session.js"></script></head>
+<link rel="stylesheet" href="/assets/ui/workspace.css"><link rel="stylesheet" href="/assets/ui/reading.css"><link rel="stylesheet" href="/assets/ui/web-app.css"><script src="/assets/ui/browser-session.js"></script></head>
 <body><main class="web-entry"><h1>Context Room</h1><p id="web-entry-status" role="status"></p>
 <div id="web-entry-actions"></div><div id="web-entry-content"></div>
 <p>Working ink is saved on this device. The connected Mac owns canonical data and human review.</p>

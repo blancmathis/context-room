@@ -73,7 +73,7 @@ export function byIndex(docs, sequence) {
 }
 
 export function createProjectDocs(box, open, changed) {
-  const { input, sort, list, heading } = mountDocList(box, () => draw(current, true));
+  const { input, sort, list, heading, find, bar } = mountDocList(box, () => draw(current, true));
   const cache = new Map();
   const more = new Set();
   const opened = new Map();
@@ -91,24 +91,29 @@ export function createProjectDocs(box, open, changed) {
     const date = new Date(value);
     return Number.isNaN(+date) ? '' : (date.getFullYear() === new Date().getFullYear() ? day : full).format(date);
   };
-  const row = (doc, review, folder, label = escapeHtml) => {
+  const row = (doc, review, folder, label = escapeHtml, duplicates) => {
     const name = nameOf(doc.path);
     const title = doc.title?.trim() && doc.title !== name ? doc.title.trim() : '';
     const off = doc.watched === false;
-    const info = [title && label(name), off && 'Not watched'].filter(Boolean).join(' · ');
+    const flat = folder || label !== escapeHtml;
+    const shown = title || (!flat && state.library?.documentLabel(doc.path)) || name;
+    const showName = flat ? title : duplicates?.has(shown) && name !== shown;
+    const info = [showName && label(name), off && 'Not watched'].filter(Boolean).join(' · ');
     const detail = (info ? '<span>' + info + '</span>' : '')
       + (folder ? '<span class="pd-folder">' + label(folder) + '</span>' : '');
     const waiting = review.has(doc.path);
     return '<li><button type="button" class="pp-link" data-pd-open="' + escapeHtml(doc.path) + '" title="' + escapeHtml(title ? doc.path + ' · ' + title : doc.path) + '"'
       + (waiting ? ' aria-description="To review"' : '') + '>'
-      + '<i aria-hidden="true"></i><span class="pd-copy"><strong>' + label(title || name) + '</strong>'
+      + '<span class="pd-copy"><strong>' + label(shown) + '</strong>'
+      + (!flat && !showName && name !== shown ? '<span class="sr-only"> · ' + escapeHtml(name) + '</span>' : '')
       + (detail ? '<small>' + detail + '</small>' : '')
       + '</span><time>' + escapeHtml(when(doc.updatedAt)) + '</time></button></li>';
   };
   const folderBlock = ([folder, docs], review, root, folded) => {
+    const duplicates = state.library?.duplicateTitles(docs);
     const all = more.has(folder) || docs.length <= FOLDER_ROWS;
-    return '<details data-pd-key="' + escapeHtml(folder) + '"' + (open_(folder, !folded) ? ' open' : '') + '><summary>' + escapeHtml(folder ? folder + '/' : root + '/') + '<span>· ' + docs.length + '</span></summary><ul class="pd-list">'
-      + (all ? docs : docs.slice(0, FOLDER_ROWS)).map((doc) => row(doc, review)).join('') + '</ul>'
+    return '<details data-pd-key="' + escapeHtml(folder) + '"' + (open_(folder, !folded) ? ' open' : '') + '><summary title="' + escapeHtml(folder || root) + '">' + escapeHtml(folder ? state.library?.folderLabel(folder) || folder : root) + '<span>' + docs.length + '</span></summary><ul class="pd-list">'
+      + (all ? docs : docs.slice(0, FOLDER_ROWS)).map((doc) => row(doc, review, '', escapeHtml, duplicates)).join('') + '</ul>'
       + (all ? '' : '<button type="button" class="pd-more" data-pd-more="' + escapeHtml(folder) + '">+ ' + (docs.length - FOLDER_ROWS) + ' more</button>') + '</details>';
   };
 
@@ -173,6 +178,7 @@ export function createProjectDocs(box, open, changed) {
   let pending = new Set(), revision;
   let current = null;
   const panel = {
+    find,
     count(folder) {
       const data = cache.get(id);
       if (!data?.docs) return null;
@@ -194,6 +200,7 @@ export function createProjectDocs(box, open, changed) {
       away = false;
       if (next !== id) {
         input.value = '';
+        bar.hidden = sort.value === 'folder';
         more.clear();
         opened.clear();
       }
@@ -214,8 +221,13 @@ export function createProjectDocs(box, open, changed) {
             cache.set(next, data.files
               ? { ...data, read, ...splitDocs(data.files), counts: new Map() }
               : { ...last, ...data, read });
+            if (data.files) state.library?.remember(next, cache.get(next).docs, groupByFolder);
             draw(current);
-            if (retrying) (list.querySelector('[data-pd-retry]') || input).focus();
+            if (retrying) {
+              const nextFocus = list.querySelector('[data-pd-retry], [data-pd-open]');
+              if (nextFocus) nextFocus.focus();
+              else find();
+            }
             changed?.();
           });
       }

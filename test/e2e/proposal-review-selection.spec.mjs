@@ -773,6 +773,7 @@ test("@smoke expanded project folders stay isolated between worktrees", async ({
   const explorerOpen = page.getByRole("button", { name: "Open explorer" });
   if (await explorerOpen.isVisible()) await explorerOpen.click();
 
+  await page.locator('[data-global-explorer-mode="project"]').click();
   const docsFolder = page.locator('[data-global-project-folder="docs"]').first();
   await expect(docsFolder).toBeVisible();
   await docsFolder.click();

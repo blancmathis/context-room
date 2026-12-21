@@ -59,7 +59,7 @@ test("@daily the Trust banner says what Trust does, leads to Documents to review
   }
 });
 
-test("@daily « All docs » comes first on the project page: its filter is on screen on a short window, with no button to reach it", async ({ page }) => {
+test("@daily « All docs » comes first on the project page: Find opens and focuses the filter on a short window", async ({ page }) => {
   const hub = await lotHub();
   try {
     await page.setViewportSize({ width: 1280, height: 420 });
@@ -68,8 +68,10 @@ test("@daily « All docs » comes first on the project page: its filter is on sc
     await expect(page.locator("#projectDocs")).toContainText("guide.md", { timeout: 30_000 });
     // T-c1, P1-3: the docs are the first block, so the header has no second « All docs » that scrolls to them.
     await expect(page.locator("#projectPageHead").getByRole("button", { name: "All docs" })).toHaveCount(0);
+    await expect(page.locator('[data-pp-find]')).toBeInViewport();
+    await page.locator('[data-pp-find]').click();
     await expect(filter).toBeInViewport();
-    await filter.click();
+    await expect(filter).toBeFocused();
     // What is typed next filters the docs.
     await page.keyboard.type("plan");
     await expect(page.locator("#projectDocs [data-pd-open] strong")).toHaveText(["Plan for the spring"]);
@@ -92,6 +94,7 @@ test("All docs retries a failed read without losing the filter or the chosen sor
     await openNotes(page, hub);
     const docs = page.locator("#projectDocs");
     await expect(docs.getByRole("button", { name: "Retry" })).toBeVisible();
+    await page.locator('[data-pp-find]').click();
     await docs.locator("[data-pd-filter]").fill("docs/");
     await docs.locator("[data-pd-sort]").selectOption("date");
     unavailable = false;
@@ -107,6 +110,7 @@ test("@daily « All docs » lists HTML pages, finds them, and shows a doc writte
     await openNotes(page, hub);
     const docs = page.locator("#projectDocs");
     // The HTML page is a doc: counted, listed with its title, and found by the filter.
+    await page.locator('[data-pp-find]').click();
     await expect(docs.getByRole("heading", { name: "All docs · 4" })).toBeVisible({ timeout: 30_000 });
     await expect(docs.locator("[data-pd-others]")).toHaveCount(0);
     await docs.locator("[data-pd-filter]").fill("launch");
