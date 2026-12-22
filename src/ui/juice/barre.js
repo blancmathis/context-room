@@ -33,9 +33,11 @@ function agentsOf(id) {
   }).catch(() => agents.delete(id));
   return entry;
 }
-function agentRows(id, level) {
+function agentRows(id, level, docs) {
   const found = agentsOf(id);
-  if (!found.files) return '';
+  // Until the inspection answers, keep the place of the rows: nothing below may jump.
+  if (!found.files) return ['CLAUDE.md', 'AGENTS.md'].filter(name => docs?.some(d => d.path === name)).map(name => row({ title: name, url: classic({ project: id, view: 'file', file: name }) })).join('')
+    + ['Skills', 'MCP servers'].map(title => row({ title, url: classic({ project: id }) })).join('');
   const here = level === 'global' ? l => l === 'global' : l => l !== 'global', count = list => list.filter(l => here(l.level)).reduce((n, l) => n + l.items.length, 0);
   const files = found.files.filter(f => here(f.level)), reader = { 'claude-code': 'Claude Code', codex: 'Codex' };
   const all = classic({ project: id });
@@ -63,8 +65,8 @@ function inside({ project, tree }) {
     + [docs ? plural(docs.length, 'document') : '', shared ? 'Shared' : ''].filter(Boolean).join(' · ') + '</span></a>';
   if (proposals.length) html += folder(id + '/proposals', 'Proposals', proposals.map(p => row({ title: p.title, url: p.url, after: '<span class="tree-pair">' + side(plural(p.files, 'file')) + DOT + '</span>' })).join(''), true);
   if (!readable) return html;
-  const rows = agentRows(id, 'project');
-  if (rows) html += folder(id + '/agents', 'Agents', rows, true);
+  const rows = agentRows(id, 'project', docs);
+  html += folder(id + '/agents', 'Agents', rows, true);
   if (!docs) return html + (docsOf(id).error ? '' : '<div class="bones">' + [62, 76, 54].map(w => '<i style="width:' + w + '%"></i>').join('') + '</div>');
   return html + byFolder(docs).map(group => {
     const name = id + ':' + group.folder, all = opened.has(name), shown = group.docs.filter((d, i) => all || i < FEW || d.pending || d.path === active), rest = group.docs.length - shown.length;
