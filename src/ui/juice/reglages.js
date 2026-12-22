@@ -177,7 +177,7 @@ function devices() {
         run: async () => { await serial('devices', () => api('/api/devices/revoke', { method: 'POST', body: { deviceId: d.id } })); await loadDevices(); return (d.label || 'The device') + ' is disconnected.'; },
       }), { label: 'Disconnect ' + (d.label || 'this device') }))).join('') || row(note('No connected devices.')))) + offline;
 }
-const cancelCode = ticket => api('/api/devices/cancel-pairing', { method: 'POST', body: { pairingId: ticket.pairingId } }).catch(() => {});
+const cancelCode = ticket => api('/api/devices/cancel-pairing', { method: 'POST', keepalive: true, body: { pairingId: ticket.pairingId } }).catch(() => {});
 function connectDevice() {
   const mine = where, screen = visit;
   window_({
@@ -199,10 +199,13 @@ function showCode(ticket, label, share, known) {
   const end = used => {
     if (over) return;
     over = true; stopPairing = null;
+    removeEventListener('pagehide', gone);
     clearInterval(timer);
     closeWindow();
     if (!used) void cancelCode(ticket);
   };
+  const gone = () => end(false);
+  addEventListener('pagehide', gone);
   const win = window_({ title: 'Connect ' + label, cancel: 'Done', back: () => end(false), html: '<div class="set-box pair-box"><p class="row-note">Scan it with the device, or paste the code there. It works once, for 2 minutes.</p><p class="row-note mono" role="timer"></p><div class="pair-actions"><button type="button" class="btn-secondary" id="pairCopy">Copy code</button></div></div>' });
   stopPairing = end;
   const own = $('.pair-box', win.box), [code, save] = share.pairingShareNodes(ticket, label), clock = $('[role="timer"]', own);
@@ -304,8 +307,11 @@ const repoName = r => r.name || r.repository.replace(/\.git$/, '').split(/[/:]/)
 async function addRepository() {
   const own = adding, repository = own.text.trim();
   if (own.busy) return;
+  // The list is not drawn again while one writes in it.
+  const input = () => $('#repoUrl', body);
+  input()?.blur();
   own.wrong = repository ? '' : 'Write an address or a folder first.';
-  if (own.wrong) { emit(); return; }
+  if (own.wrong) { emit(); input()?.focus(); return; }
   own.busy = true; emit();
   try {
     await serial('repos', () => api('/api/context-hub/shared-repositories', { method: 'POST', body: { repository } }));
@@ -317,6 +323,7 @@ async function addRepository() {
     if (adding !== own) toast('Repository not added. ' + own.wrong);
   }
   if (box) emit();
+  if (box && adding === own) input()?.focus();
 }
 function repos() {
   if (!hub.value) return waiting(hub.error, refreshHub);
@@ -640,7 +647,12 @@ export function update() {
   painting = true;
   if (!late) { acts.clear(); fields.clear(); }
   paint(top, header(at));
-  if (!late) paint(body, at ? DRAW[at]() : phoneList());
+  if (!late) {
+    paint(body, at ? DRAW[at]() : phoneList());
+    // Same drawing, but a choice was refused or cancelled: the control goes back to what is drawn.
+    body.querySelectorAll('input, textarea').forEach(own => { if (own.value !== own.defaultValue) own.value = own.defaultValue; });
+    body.querySelectorAll('select').forEach(own => { const drawn = [...own.options].find(item => item.defaultSelected) || own.options[0]; if (drawn && !drawn.selected) drawn.selected = true; });
+  }
   painting = false;
   settle(Boolean(hub.value && prefs.value));
 }
@@ -687,6 +699,8 @@ export function escape() {
 function onClick(event) {
   const hit = event.target.closest('[data-do]');
   if (!hit || hit.disabled) return;
+  // The press is over: what the action draws must show at once, before it moves the focus.
+  pointer = false;
   if (hit.matches('[data-menu]')) { openMenu(hit, hit.nextElementSibling); return; }
   if (hit.matches('.menu-item')) document.body.click();
   acts.get(hit.dataset.do)?.();
@@ -729,7 +743,7 @@ function onKeys(event) {
     return;
   }
   if (target.matches('select')) { picking = key !== 'Tab' && key !== 'Escape'; return; }
-  if (key === 'Enter' && target.matches('input') && !event.isComposing) { if (target.id === 'repoUrl') void addRepository(); else if (target.dataset.field) commit(target.dataset.field); return; }
+  if (key === 'Enter' && target.matches('input') && !event.isComposing) { /* or this same press answers the question it opens */ event.preventDefault(); if (target.id === 'repoUrl') void addRepository(); else if (target.dataset.field) commit(target.dataset.field); return; }
   const group = target.closest('[role="radiogroup"]'), step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[key];
   if (!group || !step || event.metaKey || event.ctrlKey || event.altKey) return;
   event.preventDefault(); event.stopPropagation();

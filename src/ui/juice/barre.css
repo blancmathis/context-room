@@ -116,6 +116,7 @@ a { color: inherit; text-decoration: none; line-height: normal; }
 .tree-item.is-active { background: var(--bg-selected); color: var(--ink-white); font-weight: 500; }
 .tree-item-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tree-item-meta { font-size: 11px; color: var(--ink-meta); flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.tree-item.is-active .tree-item-meta { color: var(--ink-secondary); }
 .sidebar-head .back-link { padding: 2px 0 6px; margin: 0; }
 .sidebar-head .back-link:hover { background: none; }
 .sidebar-head[hidden] { display: none; }
