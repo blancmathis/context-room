@@ -9081,9 +9081,9 @@ test("disk changes stay pending for review instead of silently reloading the ope
   assert.match(html, /external-review-lines markdown-view/);
   assert.doesNotMatch(html, /external-review-line-content markdown-view/);
   assert.match(html, /renderMarkdownLines\(text, \{ lineDecorations, interactiveLinks: true \}\)/);
-  assert.match(html, /function externalReviewIntralineRows\(rows\)/);
+  assert.match(html, /function externalReviewIntralineRows\(rows, inline = renderMarkdownInline\)/);
   assert.match(html, /function buildIntralineTokenDiff\(beforeText, afterText\)/);
-  assert.match(html, /function renderIntralineSegments\(segments, changeType\)/);
+  assert.match(html, /function renderIntralineSegments\(segments, changeType, inline = renderMarkdownInline\)/);
   assert.match(html, /intralineHtml:\s*intraline\?\.html \|\| ""/);
   assert.match(html, /intraline-superseded/);
   assert.match(html, /intraline-merged/);
