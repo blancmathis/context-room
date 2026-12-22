@@ -7,6 +7,8 @@ const aliases = ['local-proposal-review', 'local-draft-editor', 'review-cleanup'
 export const WEB_ASSETS = new Map([...NOTEBOOK_WEB_ASSETS,
   ...['workspace', 'reading'].map(name => ['/assets/ui/' + name + '.css', { file: 'ui/' + name + '.css', type: 'text/css; charset=utf-8' }]),
   ...['commun', 'barre', 'goto', 'projet'].map(name => ['/assets/ui/juice/' + name + '.css', { file: 'ui/juice/' + name + '.css', type: 'text/css; charset=utf-8' }]),
+  ...['revue', 'actions'].map(name => ['/assets/ui/juice/' + name + '.css', { file: 'ui/juice/' + name + '.css', type: 'text/css; charset=utf-8' }]),
+  ...['revue', 'accueil', 'changements', 'actions'].map(name => ['/assets/ui/juice/' + name + '.js', { file: 'ui/juice/' + name + '.js', type: 'text/javascript; charset=utf-8' }]),
   ...['socle', 'barre', 'goto', 'projet'].map(name => ['/assets/ui/juice/' + name + '.js', { file: 'ui/juice/' + name + '.js', type: 'text/javascript; charset=utf-8' }]),
   ...['inter', 'newsreader', 'source-code-pro'].map(name => ['/assets/fonts/' + name + '.woff2', { file: 'ui/fonts/' + name + '.woff2', type: 'font/woff2' }]),
   ...aliases.map(name => ['/assets/' + name + '.mjs', { file: 'ui/' + name + '.mjs', type: 'text/javascript; charset=utf-8' }]),

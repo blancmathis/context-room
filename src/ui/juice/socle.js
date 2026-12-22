@@ -40,7 +40,7 @@ function address(juice, next) {
 export const href = (next = {}) => address(true, next);
 /** Same place in the classic page, for what the new page does not show yet. */
 export const classic = (next = {}) => address(false, next);
-const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && ['', 'hub'].includes(url.searchParams.get('view') || '');
+const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && ['', 'hub', 'changes'].includes(url.searchParams.get('view') || '');
 
 // ---------- API ----------
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -73,7 +73,7 @@ export async function api(path, { method = 'GET', body, project = '', signal } =
 export const hub = { value: null, error: null };
 const docs = new Map(), listeners = new Set();
 export const onData = listener => { listeners.add(listener); return () => listeners.delete(listener); };
-const emit = () => listeners.forEach(listener => listener());
+export const emit = () => listeners.forEach(listener => listener());
 /** One request at a time; a call made while one runs asks for one more. */
 function single(work) {
   let running = null, again = false;
@@ -141,6 +141,9 @@ export function proposalsOf(project) {
 }
 const INSTRUCTIONS = /^(?:AGENTS|CLAUDE|SKILL)(?:\.[\w-]+)*\.md$/i;
 const leaf = path => path.slice(path.lastIndexOf('/') + 1);
+/** Same name everywhere for one document. */
+export const nameOf = (path, title = '') => INSTRUCTIONS.test(leaf(path)) ? leaf(path) : documentLabel(path, title);
+export const folderOf = path => path.includes('/') ? folderLabel(path.slice(0, path.lastIndexOf('/'))) || path.slice(0, path.lastIndexOf('/')) : 'Project folder';
 /** Documents ready to show: name, folder, waiting and watched marks. */
 export function docList({ project, tree }) {
   const files = docsOf(tree.id).files;
@@ -231,6 +234,22 @@ export async function copy(text, said) {
 
 // ---------- Screens and history ----------
 const SCREENS = { projet: () => import('./projet.js') };
+SCREENS.accueil = () => import('./accueil.js');
+SCREENS.changements = () => import('./changements.js');
+const SHEETS = { accueil: ['revue', 'actions'], changements: ['revue', 'actions'] };
+const sheets = new Map();
+/** One stylesheet of this folder, asked once, ready when it resolves. `screen`: it belongs to a screen and leaves with it. */
+export function sheet(name, screen = '') {
+  if (!sheets.has(name)) sheets.set(name, new Promise(done => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = '/assets/ui/juice/' + name + '.css';
+    if (screen) link.dataset.screen = screen;
+    link.onload = link.onerror = done;
+    document.head.append(link);
+  }));
+  return sheets.get(name);
+}
 let screen = null, screenName = '', turn = 0;
 const scroller = () => $('.main-scroll');
 let wanted = null, scrollTimer = 0;
@@ -242,16 +261,16 @@ export function settle(ready) {
   if (ready) wanted = null;
 }
 async function show() {
-  const name = 'projet', mine = ++turn;
+  const at = place(), name = at.view === 'changes' ? 'changements' : at.project ? 'projet' : 'accueil', mine = ++turn;
   closeMenu();
   gotoWindow?.close({ focus: false });
   sidebar(false);
-  const module = await SCREENS[name]();
+  const [module] = await Promise.all([SCREENS[name](), ...(SHEETS[name] || []).map((part, i) => sheet(part, i ? '' : 'accueil changements'))]);
   if (mine !== turn) return;
   if (screenName !== name) {
     screen?.unmount();
     $('#screen').textContent = '';
-    document.querySelectorAll('link[data-screen]').forEach(link => { link.disabled = link.dataset.screen !== name; });
+    document.querySelectorAll('link[data-screen]').forEach(link => { link.disabled = !link.dataset.screen.split(' ').includes(name); });
     screen = module; screenName = name;
     screen.mount($('#screen'));
   }
@@ -368,7 +387,7 @@ async function pair() {
 }
 /** The classic page runs an agent's command (open this file…): go there with the same window id. */
 function runCommand() {
-  if (typing(document.activeElement) || gotoWindow?.isOpen()) { setTimeout(runCommand, 1500); return; }
+  if (typing(document.activeElement) || gotoWindow?.isOpen() || $('.modal-backdrop.is-open, .is-selecting')) { setTimeout(runCommand, 1500); return; }
   const at = place();
   location.assign(classic({ project: at.project }));
 }
@@ -383,6 +402,12 @@ async function readCommand() {
 const CURSOR = 'context-room:runtime-event-cursor:' + workspaceId;
 let cursor = Number(stored.get(CURSOR)) || 0, source = null, failures = 0, lostTimer = 0, wasLost = false, resynced = false, refreshTimer = 0, refreshedAt = 0;
 const setCursor = value => { cursor = Number(value) || 0; stored.set(CURSOR, String(cursor)); };
+/** The actions of the owner and their windows: loaded on the first use. */
+export let tools = null;
+export async function act(name, ...rest) {
+  try { [tools] = await Promise.all([import('./actions.js'), sheet('actions')]); } catch { toast('Not loaded. Check the connection and try again.'); return; }
+  return tools[name](...rest);
+}
 /** Something changed: read again what is on screen, at most every 2 seconds. */
 function refresh() {
   if (refreshTimer) return;

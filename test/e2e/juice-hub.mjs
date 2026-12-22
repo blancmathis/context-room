@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createLocalDocumentationProposal, createMemoryServer, initializeContextRoomProject, submitLocalDocumentationProposal, writeDocReviewDecision, writeGlobalContextRoomPreferences } from "../../src/context_room.mjs";
+import { createLocalDocumentationProposal, createMemoryServer, initializeContextRoomProject, reduceWatchedPathsByAgent, removeWatchedPathByAgent, submitLocalDocumentationProposal, writeDocReviewDecision, writeGlobalContextRoomPreferences } from "../../src/context_room.mjs";
 import { contextHubHostRoot, registerContextHubProject } from "../../src/context_hub.mjs";
 
 // A temporary Hub with the names of the design's demo site (Atlas, Field Notes, …), for the new page (/?ui=juice).
@@ -31,7 +31,8 @@ function body(title, html) {
     : "# " + title + "\n\n" + text + "\n\nThe step runs again every 30 seconds until it works.\n";
 }
 
-export async function juiceHub({ port = 0 } = {}) {
+/** `decisions`: more projects, one for each kind of decision of the start page and of the list. */
+export async function juiceHub({ port = 0, decisions = false } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cr-juice-")));
   const previous = {};
   for (const key of ["HOME", "CONTEXT_ROOM_HUB_HOME", "CONTEXT_ROOM_SHARED_HOME", "CONTEXT_ROOM_REVIEW_AUTHORITY_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GIT_CONFIG_GLOBAL"]) {
@@ -99,14 +100,16 @@ export async function juiceHub({ port = 0 } = {}) {
     fs.appendFileSync(file, "\nWritten again by an agent.\n");
   }
   submitLocalDocumentationProposal(atlas.folder, proposal.id);
+  const more = decisions ? decisionProjects({ project, change, paths }) : {};
   const globalPreferencesPath = path.join(base, "preferences.json");
   writeGlobalContextRoomPreferences({ appearance: { colorMode: "system" }, explorer: { computerRoot: process.env.HOME } }, globalPreferencesPath);
   const runtime = createMemoryServer({ root: hostRoot, registerInHub: false, globalPreferencesPath });
   await new Promise((resolve) => runtime.server.listen(port, "127.0.0.1", resolve));
   const origin = "http://127.0.0.1:" + runtime.server.address().port;
   return {
-    base, origin, atlas, notes, fresh, empty, others,
+    base, origin, atlas, notes, fresh, empty, others, ...more, change,
     path: (title, doc) => paths.get(title + "/" + doc),
+    list: origin + "/?ui=juice&hub=1&view=changes",
     page: (id, query = "") => origin + "/?ui=juice&hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=hub" + query,
     async close() {
       await new Promise((resolve) => { runtime.server.close(resolve); runtime.server.closeAllConnections?.(); });
@@ -115,4 +118,39 @@ export async function juiceHub({ port = 0 } = {}) {
       fs.rmSync(base, { recursive: true, force: true });
     },
   };
+}
+
+function decisionProjects({ project, change, paths }) {
+  // Four files removed together in one Git folder; one of them is protected.
+  const quarry = project("Quarry", { Notes: ["Old survey", "Old budget", "Old roster", "System prompt", "Kept page"] });
+  const git = (...args) => execFileSync("git", ["-C", quarry.folder, "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", ...args], { stdio: "pipe" });
+  git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-q", "-m", "Start");
+  quarry.id = registerContextHubProject(quarry.folder, { title: "Quarry" }).id;
+  for (const name of ["old-survey", "old-budget", "old-roster", "system-prompt"]) fs.rmSync(path.join(quarry.folder, "docs/notes", name + ".md"));
+  // Two paths an agent took out of review; one had a change that waited.
+  const watchAllow = ["Weekly plan", "Meeting notes", "Reading list", "Travel notes"].map((doc) => "docs/journal/" + slug(doc) + ".md");
+  const willow = project("Willow", { Journal: ["Weekly plan", "Meeting notes", "Reading list", "Travel notes"] }, { watchAllow });
+  change(willow, "Meeting notes", 90);
+  removeWatchedPathByAgent(willow.folder, watchAllow[1]);
+  removeWatchedPathByAgent(willow.folder, watchAllow[2]);
+  // Two projects never reviewed: one to trust, one whose files change meanwhile.
+  const beacon = project("Beacon", { Overview: ["Welcome", "Signals", "Range"] }, { accepted: false });
+  // The disk answers under another number: only the owner can say that it is the same folder.
+  const ferry = project("Ferry", { Overview: ["Welcome", "Timetable"] });
+  const registryPath = path.join(process.env.CONTEXT_ROOM_HUB_HOME, "registry.json"), registry = JSON.parse(fs.readFileSync(registryPath, "utf8"));
+  const entry = registry.projects.find((item) => item.id === ferry.id);
+  entry.rootIdentity.dev = typeof entry.rootIdentity.dev === "number" ? entry.rootIdentity.dev + 77 : String(BigInt(entry.rootIdentity.dev) + 77n);
+  Object.assign(entry, { rootDurableIdentity: null, worktree: null, worktreeIdentity: null });
+  fs.writeFileSync(registryPath, JSON.stringify(registry));
+  for (const name of fs.readdirSync(process.env.CONTEXT_ROOM_REVIEW_AUTHORITY_HOME)) if (name.startsWith("location-")) fs.rmSync(path.join(process.env.CONTEXT_ROOM_REVIEW_AUTHORITY_HOME, name));
+  // A proposal sent forty days ago.
+  const RealDate = Date, back = 40 * 86_400_000;
+  const old = project("Orchard", { Overview: ["Welcome", "Harvest"] });
+  globalThis.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [RealDate.now() - back])); } static now() { return RealDate.now() - back; } };
+  try {
+    const proposal = createLocalDocumentationProposal(old.folder, { title: "Prune the harvest page", description: "" });
+    fs.appendFileSync(path.join(proposal.editRoot, paths.get("Orchard/Harvest")), "\nShorter.\n");
+    submitLocalDocumentationProposal(old.folder, proposal.id);
+  } finally { globalThis.Date = RealDate; }
+  return { quarry, willow, beacon, ferry, old };
 }

@@ -1,14 +1,14 @@
 /** Juice — project page: what waits for review, pinned documents, and every document by folder. */
-import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, esc, go, href, hub, isLocal, keyOf, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, settle, toast, when } from './socle.js';
+import { $, act as run, api, byFolder, classic, closeMenu, copy, docList, docsOf, esc, go, href, hub, isLocal, keyOf, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, settle, toast, tools, when } from './socle.js';
 
 const CHEVRON = size => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3,4.5 6,7.5 9,4.5"/></svg>';
 const LOUPE = (size, style = '') => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + style + '><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>';
 const SORTS = [['folder', 'By folder'], ['date', 'By date'], ['reading', 'Reading order']];
 const FEW = 12, MANY = 120;
-let box, part, shown = '', spot = null, list = null, finding = false, query = '', folds = {}, all = new Set(), sort = 'folder';
+let box, part, shown = '', spot = null, list = null, finding = false, query = '', folds = {}, all = new Set(), sort = 'folder', everyNotice = false;
 
 export function mount(target) {
-  box = target;
+  box = target.appendChild(document.createElement('div'));
   box.innerHTML = '<div class="project-inner" id="projectInner"><div data-part="top"></div><div data-part="find"></div><div data-part="list"></div></div><div class="menu-popover is-fixed" id="docRowMenu" role="menu" aria-label="Document options"></div>';
   part = name => $('[data-part="' + name + '"]', box);
   sort = remember('sort') || 'folder';
@@ -26,11 +26,11 @@ export function update() {
   spot = projectAt(at.project);
   const id = spot ? spot.tree.id : at.project;
   if (id !== shown) {
-    shown = id; finding = false; query = ''; all = new Set();
+    shown = id; finding = false; query = ''; all = new Set(); everyNotice = false;
     folds = remember('folds ' + id) || {};
   }
   document.title = (spot ? spot.project.title + ' — ' : '') + 'Context Room';
-  if (!spot) { nothing(at.project); return; }
+  if (!spot) { nothing(); return; }
   const { project, tree } = spot, local = isLocal(project, tree), wrong = problemOf(project, tree);
   const docs = local && !wrong ? docsOf(id) : null;
   list = docs ? docList(spot) : null;
@@ -47,13 +47,12 @@ const card = (text, action = '') => '<div class="state-card"><div class="state-c
 const link = (kind, url, text) => '<a class="' + kind + '" href="' + esc(url) + '">' + text + '</a>';
 const LOADING = '<div class="loading-head" role="status"><span class="spinner"></span><span>Reading the docs…</span></div>' + [42, 34, 50, 38, 46, 30].map(w => '<div class="skeleton-row"><div class="skeleton-bar" style="width:' + w + '%"></div><div class="skeleton-bar" style="width:12%"></div></div>').join('');
 
-/** Home is still the classic page; an address may also name a project that is gone. */
-function nothing(asked) {
+/** The Hub has not answered yet, or the address names a project that is gone. */
+function nothing() {
   list = null;
   paint(part('top'), ''); paint(part('find'), '');
   const html = !hub.value ? hub.error ? card('Context Room could not be read. ' + esc(hub.error.message), '<button type="button" class="secondary-btn" data-act="again">Try again</button>') : LOADING
-    : asked ? card('This project is not in Context Room any more.', link('secondary-btn', href(), 'All projects'))
-      : card('Choose a project, or press ⌘K to go to a document.', link('secondary-btn', classic(), 'Open the home page'));
+    : card('This project is not in Context Room any more.', link('secondary-btn', href(), 'All projects'));
   paint(part('list'), html);
   settle(Boolean(hub.value || hub.error));
 }
@@ -75,27 +74,32 @@ function header(docs) {
     + '<button type="button" class="header-btn" id="manageBtn" data-act="manage" data-key="manage" aria-haspopup="menu" aria-expanded="false">Manage</button><div class="menu-popover align-right" id="manageMenu" role="menu" aria-label="Manage">'
     + item('Notebooks', page) + (docs ? item('Document graph', classic({ project: id, view: 'graph' })) + item('New folder…', page) : '') + '<div class="menu-divider"></div>'
     + item('Review settings', classic({ project: id, view: 'settings', settings: 'review-trust' })) + (tree.root ? '<button type="button" class="menu-item" role="menuitem" data-act="copy-root">Copy path</button>' : '')
-    + '<a class="menu-item" role="menuitem" target="_blank" rel="noopener" href="' + esc(href({ project: id, workspace: crypto.randomUUID() })) + '" data-act="window">Open in new workspace</a><div class="menu-divider"></div>' + item('Hide from the Projects list', page) + '</div></div></div>';
+    + '<a class="menu-item" role="menuitem" target="_blank" rel="noopener" href="' + esc(href({ project: id, workspace: crypto.randomUUID() })) + '" data-act="window">Open in new workspace</a><div class="menu-divider"></div>' + '<button type="button" class="menu-item" role="menuitem" data-act="hide">' + (isHidden(project) ? 'Put back in the Projects list' : 'Hide from the Projects list') + '</button>' + '</div></div></div>';
 }
+const isHidden = project => (hub.value.attention?.hiddenProjects || []).includes(keyOf(project));
+const button = (kind, act, text, more = '') => '<button type="button" class="' + kind + '" data-act="' + act + '" data-key="' + act + '"' + more + '>' + text + '</button>';
 const notice = ({ title, desc = '', path = '', actions = '', error = false }) => '<div class="notice-card' + (error ? ' is-error" role="alert' : '') + '"><div class="notice-body"><div class="notice-title">' + title + '</div>' + (path ? '<div class="notice-path">' + esc(path) + '</div>' : '') + (desc ? '<div class="notice-desc">' + desc + '</div>' : '') + '</div>' + (actions ? '<div class="notice-actions">' + actions + '</div>' : '') + '</div>';
 function problem(wrong) {
-  const { tree } = spot, page = classic({ project: tree.id });
+  const { project, tree } = spot, page = classic({ project: tree.id }), hide = isHidden(project) ? '' : button('secondary-btn', 'hide', 'Hide project');
   return wrong === 'Folder not found'
-    ? notice({ error: true, title: 'Folder not found', path: tree.root, desc: 'Put the folder back at this place, then check again. Or hide the project: nothing is deleted.', actions: '<button type="button" class="secondary-btn" data-act="again" data-key="again">Check again</button>' + link('secondary-btn', page, 'Hide project') })
-    : notice({ error: true, title: esc(wrong), path: tree.root, desc: 'Context Room does not read this folder until you decide.', actions: link('secondary-btn', page, 'Open in the classic view') });
+    ? notice({ error: true, title: 'Folder not found', path: tree.root, desc: 'Put the folder back at this place, then check again. Or hide the project: nothing is deleted.', actions: '<button type="button" class="secondary-btn" data-act="again" data-key="again">Check again</button>' + hide })
+    : tree.unavailableReason === 'identity to confirm' && typeof tree.confirmRootIdentity === 'string'
+      ? notice({ error: true, title: esc(wrong), path: tree.root, desc: 'Is this the same project folder? Context Room does not read it until you decide.', actions: button('primary-yellow-btn', 'confirm', 'Confirm location…') + hide })
+      : notice({ error: true, title: esc(wrong), path: tree.root, desc: 'Context Room does not read this folder until you decide.', actions: link('secondary-btn', page, 'Open in the classic view') });
 }
 function notices(docs) {
-  const { tree } = spot, page = esc(classic({ project: tree.id })), left = (tree.watchRemovals || []).filter(r => r.waiting !== false);
+  const { tree } = spot, done = tools?.trusted.get(tree.id), left = (tree.watchRemovals || []).filter(r => r.waiting !== false);
   let html = '';
   if (docs.error) html += notice({ error: true, title: 'The list of files could not be read.', desc: list ? 'Showing the last list.' : esc(docs.error.message), actions: '<button type="button" class="secondary-btn" data-act="reread" data-key="reread">Retry</button>' });
   if (tree.localReviewError) html += notice({ error: true, title: 'The review state could not be read.', desc: esc(typeof tree.localReviewError === 'string' ? tree.localReviewError : tree.localReviewError.message) });
-  for (const r of left.slice(0, 2)) {
+  for (const r of everyNotice ? left : left.slice(0, 2)) {
     const at = new Date(r.at), doc = list?.find(d => d.path === r.path);
     html += notice({ title: esc(doc?.title || r.path) + ' left review' + (r.actor ? ' · ' + esc(r.actor) : '') + (isNaN(at) ? '' : ' · ' + at.getDate() + ' ' + at.toLocaleString('en', { month: 'short' }) + ', ' + at.toTimeString().slice(0, 5)) + '.', desc: 'Agents can change it without your review.',
-      actions: link('secondary-btn', page, 'Restore') + link('secondary-btn', page, 'Keep it out') });
+      actions: ['restore', 'dismiss'].map(name => button('secondary-btn', name, name === 'restore' ? 'Restore' : 'Keep it out', ' data-id="' + esc(r.id) + '"').replace('data-key="' + name, () => 'data-key="' + name + ' ' + esc(r.id))).join('') });
   }
-  if (left.length > 2) html += notice({ title: plural(left.length - 2, 'more file') + ' left review.', actions: link('secondary-btn', page, 'See them') });
-  if (tree.trustOffered) html += notice({ title: 'First review. No files are approved for agents yet.', desc: 'Review them one by one, or preview the list.', actions: link('primary-yellow-btn', page, 'Preview files to trust…') + link('secondary-btn', classic({ project: tree.id, view: 'settings', settings: 'review-trust' }), 'Review settings') });
+  if (left.length > 2 && !everyNotice) html += notice({ title: plural(left.length - 2, 'more file') + ' left review.', actions: button('secondary-btn', 'notices', 'See them') });
+  if (tree.trustOffered) html += notice({ title: 'First review. No files are approved for agents yet.', desc: 'Review them one by one, or preview the list.', actions: button('primary-yellow-btn', 'trust', 'Preview files to trust…') + link('secondary-btn', classic({ project: tree.id, view: 'settings', settings: 'review-trust' }), 'Review settings') });
+  if (done) html += notice({ title: 'Trusted ' + plural(done.count, 'file') + '.', desc: 'Agents can read them now. The next change to one of them waits for you.', actions: button('secondary-btn', 'undo', 'Undo') });
   return html;
 }
 function strips() {
@@ -242,6 +246,7 @@ function rowMenu(row, x, y) {
   menu.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + 'px';
 }
 
+const wait = (button, work) => { button.disabled = true; return Promise.resolve(work).finally(() => { button.disabled = false; }); };
 function onClick(event) {
   const button = event.target.closest('button, .menu-item'), row = event.target.closest('.doc-row');
   if (!button) {
@@ -263,6 +268,12 @@ function onClick(event) {
   if (act === 'find') { if (finding) escape(); else find(); }
   else if (button.id === 'findEscBtn') escape();
   else if (act === 'again') refreshHub().then(() => { if (spot && problemOf(spot.project, spot.tree)) toast('Still not there.'); });
+  else if (act === 'hide') void run('hideProject', spot.project, !isHidden(spot.project));
+  else if (act === 'confirm') void run('confirmLocation', spot);
+  else if (act === 'restore' || act === 'dismiss') wait(button, run('watchRemoval', spot.tree.id, button.dataset.id, act));
+  else if (act === 'trust') { button.textContent = 'Listing files…'; wait(button, run('trust', spot)).then(() => { button.textContent = 'Preview files to trust…'; }); }
+  else if (act === 'undo') void run('undo', tools.trusted.get(spot.tree.id));
+  else if (act === 'notices') { everyNotice = true; update(); }
   else if (act === 'reread') docsOf(shown).load();
   else if (act === 'copy-root') copy(spot.tree.root, 'Path copied');
   else if (act === 'copy-path') copy(menuPath, 'Path copied');

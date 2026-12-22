@@ -1,5 +1,5 @@
 /** Juice — left sidebar: every project at home, the documents of one project inside it. */
-import { $, api, byFolder, classic, closeMenu, docList, docsOf, esc, href, hub, isLocal, onData, openGoto, openMenu, paint, place, plural, problemOf, projectAt, projects, proposalsOf, remember, shadow, waitingIn } from './socle.js';
+import { $, api, byFolder, classic, closeMenu, docList, docsOf, emit, esc, href, hub, isLocal, onData, openGoto, openMenu, paint, place, plural, problemOf, projectAt, projects, proposalsOf, remember, shadow, waitingIn } from './socle.js';
 
 const LOGO = '<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="16" height="32" rx="4" fill="#e8ed7c"/><rect x="13" width="3" height="32" fill="#e8ed7c"/><rect x="16" width="16" height="32" rx="4" fill="#f7cf26"/><rect x="16" width="3" height="32" fill="#f7cf26"/><polyline points="11,11 6,16 11,21" fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="21,11 26,16 21,21" fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const CHEVRON = '<span class="tree-chevron" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3,4.5 6,7.5 9,4.5"/></svg></span>';
@@ -17,7 +17,7 @@ function folder(id, name, items, agents = false) {
 
 // ---------- Agents: instruction files, skills and MCP servers, for the device or for one project ----------
 const agents = new Map();
-function agentsOf(id) {
+export function agentsOf(id) {
   if (agents.has(id)) return agents.get(id);
   const entry = { files: null, skills: null, mcp: null }, at = '?projectId=' + encodeURIComponent(id);
   agents.set(id, entry);
@@ -29,7 +29,7 @@ function agentsOf(id) {
     for (const f of [...claude, ...codex]) { const id = f.locator || f.path; both.set(id, both.has(id) ? { ...f, provider: '' } : f); }
     entry.files = [...both.values()];
     entry.skills = tools.skills || []; entry.mcp = tools.mcp || [];
-    draw();
+    emit();
   }).catch(() => agents.delete(id));
   return entry;
 }
