@@ -75,7 +75,7 @@ button.edit-doc-btn { font-family: inherit; cursor: pointer; }
   .compare-grid { grid-template-columns: 1fr; }
   .modal-footer > * { flex: 1; min-height: 44px; }
 }
-.is-touch .markdown-editor-shell > :is(.md-editor, .markdown-editor-input) { font-size: calc(max(var(--read, 17), 16) * 1px); }
+.is-touch .markdown-editor-shell > :is(#docHighlighter, #docEditor) { font-size: calc(max(var(--read, 17), 16) * 1px); }
 .is-touch :is(.doc-container, .right-panel) .quiet-btn { min-height: 44px; }
 .is-touch :is(.disk-notice-actions, .find-bar, .modal-footer) button { min-height: 44px; }
 .is-touch .retry-link { min-width: 44px; min-height: 44px; }

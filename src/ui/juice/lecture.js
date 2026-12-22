@@ -125,7 +125,9 @@ function verdict() {
   const answer = (state, parts, card = null, shownText = content) => ({ state, content: shownText, meta: [...parts, 'Markdown'].filter(Boolean).join(' · '), card, gone: gone && shownText === '' });
   if (list && !doc?.watched && !doc?.pending && !gone) return answer(text.readOnly ? 'readonly' : 'unwatched', [text.readOnly ? 'Read only' : 'Not watched', updated]);
   const counted = Number.isInteger(spot.tree.localReviewCount), queued = facts?.trust?.contentVerification === 'needs-review';
-  const waiting = doc?.pending || reviewed && differs || !counted && (queued || facts?.trust?.dependencyFreshness === 'needs-review');
+  // Right after a save, the list of the Hub can still hold the state of the moment before: the file and its record, read now, say it is accepted.
+  const late = reviewed && !differs && sameBytes(text, review) && facts?.trust?.contentVerification === 'accepted' && facts.trust.dependencyFreshness === 'current';
+  const waiting = doc?.pending && !late || reviewed && differs || !counted && (queued || facts?.trust?.dependencyFreshness === 'needs-review');
   if (waiting) {
     const title = '1 proposed change awaiting your review';
     if (reviewed && kind !== 'added') {
@@ -496,9 +498,10 @@ export function where() {
 }
 export function back(at) {
   if (writing()) return pen.back(at);
-  const line = at && said && $('#docProse [data-line-number="' + Number(at.line) + '"]');
-  if (!line) return false;
-  const land = () => { scroller.scrollTop += line.getBoundingClientRect().top - scroller.getBoundingClientRect().top - at.top; };
+  // The reader leaves out some lines of the file, such as its header: the first one that shows is the place.
+  const node = n => $('#docProse [data-line-number="' + Number(n) + '"]'), one = at && said && [at, ...at.rest || []].find(({ line: n }) => node(n)?.getClientRects().length);
+  if (!one) return false;
+  const line = node(one.line), land = () => { scroller.scrollTop += line.getBoundingClientRect().top - scroller.getBoundingClientRect().top - one.top; };
   land();
   // What is above it takes its real height when it comes on screen.
   requestAnimationFrame(() => line.isConnected && land());

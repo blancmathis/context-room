@@ -109,7 +109,9 @@ async function send(mine, closing) {
 function fail(mine, error) {
   if (mine.dead) return;
   const away = !error.status;
-  mine.error = away ? 'Context Room does not answer. Your text is kept on this device.' : error.message;
+  // A Hub that has restarted takes no write from an older page: the page is loaded again, and the draft with it.
+  mine.stale = error.code === 'review_authority_nonce_required';
+  mine.error = away ? 'Context Room does not answer. Your text is kept on this device.' : mine.stale ? 'Context Room has restarted. Reload the page: your text comes back.' : error.message;
   if (mine.told !== mine.error) { mine.told = mine.error; toast(away ? mine.error : 'Not saved: ' + error.message); }
   // Only a silence is tried again without a click: the server gave a reason for the rest.
   if (away) mine.timer = setTimeout(save, Math.min(30_000, 2000 * 2 ** mine.tries++), mine, { all: true });
@@ -213,8 +215,14 @@ export const lineAt = index => job?.layer?.querySelector('.markdown-line[data-li
 export function where() {
   const mine = job, edge = mine.scroller.getBoundingClientRect().top;
   if (!mine.layer || !mine.scroller.scrollTop) return null;
-  const line = [...mine.layer.querySelectorAll('.markdown-line')].find(node => node.getBoundingClientRect().bottom > edge), top = line ? line.getBoundingClientRect().top - edge : Infinity;
-  return top < mine.scroller.clientHeight ? { line: Number(line.dataset.lineIndex) + 1, top } : null;
+  // Every line on screen: the reader leaves some of them out, and takes the first one it shows.
+  const height = mine.scroller.clientHeight, seen = [];
+  for (const node of mine.layer.querySelectorAll('.markdown-line')) {
+    const box = node.getBoundingClientRect(), top = box.top - edge;
+    if (top >= height) break;
+    if (box.bottom > edge) seen.push({ line: Number(node.dataset.lineIndex) + 1, top });
+  }
+  return seen.length ? { ...seen[0], rest: seen.slice(1) } : null;
 }
 export function back(at) {
   const line = at && lineAt(at.line - 1);
@@ -241,7 +249,7 @@ export function status(mine = job) {
   if (!mine || mine !== job) return;
   for (const way of ['undo', 'redo']) for (const one of document.querySelectorAll('[data-editor-' + way + ']')) one.disabled = !mine.core?.editorHistoryAvailable(way);
   const waits = mine.text !== mine.saved, wrong = waits && (mine.conflict || mine.error);
-  const html = !waits ? 'Saved' : !wrong ? 'Saving…' : mine.conflict ? 'Not saved' : 'Not saved · ' + button('retry-link', 'retry', 'Retry');
+  const html = !waits ? 'Saved' : !wrong ? 'Saving…' : mine.conflict ? 'Not saved' : 'Not saved · ' + (mine.stale ? button('retry-link', 'renew', 'Reload') : button('retry-link', 'retry', 'Retry'));
   for (const box of document.querySelectorAll('.save-status')) {
     if (box.dataset.now !== html) { box.dataset.now = html; box.innerHTML = html; }
     box.classList.toggle('is-error', Boolean(wrong));
@@ -270,7 +278,7 @@ export function run(name) {
   if (!mine?.core) return;
   const history = way => { mine.core.applyMarkdownEditorHistory(mine.area, way); mine.area.focus({ preventScroll: true }); mine.core.updateMarkdownEditorVisualSelection(); };
   ({ 'edit-undo': () => history('undo'), 'edit-redo': () => history('redo'), 'edit-done': () => void finish(), 'edit-retry': () => { mine.told = ''; void save(mine, { all: true }); },
-    'edit-compare': () => compare(mine), 'edit-reload': () => reload(mine), 'edit-mine': () => overwrite(mine) })[name]?.();
+    'edit-renew': () => location.reload(), 'edit-compare': () => compare(mine), 'edit-reload': () => reload(mine), 'edit-mine': () => overwrite(mine) })[name]?.();
 }
 
 // ---------- Leaving ----------
@@ -336,12 +344,14 @@ function takeDisk(mine, seen) {
   Object.assign(mine, { text: seen.content, timer: 0, touched: false });
   keep(mine);
   redraw(mine);
+  mine.area.focus({ preventScroll: true });
 }
 function takeText(mine, seen, value) {
   base(mine, seen);
   if (value !== mine.area.value) put(mine, value);
   typed(mine);
   redraw(mine);
+  mine.area.focus({ preventScroll: true });
   void save(mine, { all: true });
 }
 function reload(mine) {
@@ -387,7 +397,6 @@ async function compare(mine) {
     void act('close');
     if (mine !== job) return;
     if (take === 'disk') takeDisk(mine, seen); else takeText(mine, seen, take === 'mine' ? own : merged.value);
-    mine.area.focus({ preventScroll: true });
   });
 }
 
@@ -404,9 +413,10 @@ export async function remove({ project, file, done }) {
   } });
 }
 export function revert({ project, file, revision, done }) {
-  void act('ask', { title: 'Revert changes since last commit?', text: 'This restores the file to its last committed version.', ok: 'Revert', busy: 'Reverting…', async run() {
+  void act('ask', { title: 'Revert changes since last commit?', text: 'This restores the last accepted version, or the last commit if there is none.', ok: 'Revert', busy: 'Reverting…', async run() {
     const answer = await api('/api/file/revert', { method: 'POST', body: { path: file, expectedRevision: revision }, project });
     void follow();
-    return () => { toast('Reverted changes since last commit'); done(answer); };
+    // The server goes back to the accepted version when there is one: a text saved here is that version, and stays.
+    return () => { toast(answer.reverted ? answer.deleted ? 'Reverted · file removed' : 'Reverted' : 'Nothing to revert: this text is the accepted version.'); done(answer); };
   } });
 }

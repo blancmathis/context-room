@@ -202,7 +202,7 @@
 .is-touch .quiet-icon-btn { width: 44px; height: 44px; }
 .is-touch :is(.toc-link, .related-link) { padding-top: 12px; padding-bottom: 12px; }
 .is-touch .related-link { line-height: 16px; }
-.is-touch .breadcrumb-link { display: inline-flex; align-items: center; min-height: 44px; margin: 0 -5px; padding: 0 5px; }
+.is-touch .breadcrumb-link { display: inline-flex; align-items: center; min-width: 40px; min-height: 44px; margin: 0 -5px; padding: 0 5px; }
 .is-touch .prose li.is-task { padding-left: 34px; }
 .is-touch .prose li.is-task > input { width: 22px; height: 22px; top: calc(0.84em - 11px); }
 .is-touch .size-pill { min-width: 44px; }

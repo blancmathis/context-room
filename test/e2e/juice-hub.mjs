@@ -109,8 +109,17 @@ export async function juiceHub({ port = 0, decisions = false } = {}) {
   const more = decisions ? decisionProjects({ project, change, paths }) : {};
   const globalPreferencesPath = path.join(base, "preferences.json");
   writeGlobalContextRoomPreferences({ appearance: { colorMode: "system" }, explorer: { computerRoot: process.env.HOME } }, globalPreferencesPath);
-  const runtime = createMemoryServer({ root: hostRoot, registerInHub: false, globalPreferencesPath });
-  await new Promise((resolve) => runtime.server.listen(port, "127.0.0.1", resolve));
+  let runtime = null;
+  const start = async (at) => {
+    runtime = createMemoryServer({ root: hostRoot, registerInHub: false, globalPreferencesPath });
+    await new Promise((resolve) => runtime.server.listen(at, "127.0.0.1", resolve));
+  };
+  const stop = async () => {
+    await new Promise((resolve) => { runtime.server.close(resolve); runtime.server.closeAllConnections?.(); });
+    await runtime.waitForShutdown?.();
+    runtime = null;
+  };
+  await start(port);
   const origin = "http://127.0.0.1:" + runtime.server.address().port;
   return {
     base, origin, atlas, notes, fresh, empty, others, ...more, change,
@@ -118,9 +127,10 @@ export async function juiceHub({ port = 0, decisions = false } = {}) {
     list: origin + "/?ui=juice&hub=1&view=changes",
     page: (id, query = "") => origin + "/?ui=juice&hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=hub" + query,
     read: (id, file, query = "") => origin + "/?ui=juice&hub=1&project=" + encodeURIComponent(id) + "&view=file&file=" + encodeURIComponent(file) + query,
+    // The Hub stops, and comes back at the same address.
+    stop, start: () => start(new URL(origin).port),
     async close() {
-      await new Promise((resolve) => { runtime.server.close(resolve); runtime.server.closeAllConnections?.(); });
-      await runtime.waitForShutdown?.();
+      if (runtime) await stop();
       for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
       // A scan still running can write here once more: try again.
       await fs.promises.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
