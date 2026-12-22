@@ -40,7 +40,8 @@ export function update() {
   if (!wrong && !local) paint(part('list'), card('This project has no local copy on this device.'));
   else if (wrong) paint(part('list'), '');
   else drawList();
-  settle(Boolean(!docs || list || docs.error));
+  // The pins come from a read of their own and push the list down: the place is final only after them.
+  settle(Boolean(!docs || docs.error || list && pages.get(keyOf(project)) !== null));
 }
 
 const card = (text, action = '') => '<div class="state-card"><div class="state-card-text">' + text + '</div>' + action + '</div>';
@@ -123,7 +124,7 @@ function readPins(project) {
   // While a new answer is on its way the last one stays on screen; a change made meanwhile wins.
   api('/api/context-hub/project-page?project=' + encodeURIComponent(key))
     .then(({ page, revision }) => { if ((pages.get(key) || null) === (old || null) && !old?.busy) { pages.set(key, { tiles: page.tiles, revision, busy: 0, saving: Promise.resolve() }); update(); } })
-    .catch(() => { if (!pages.get(key)) pages.delete(key); });
+    .catch(() => { if (pages.get(key)) return; pages.delete(key); if (spot && keyOf(spot.project) === key) settle(true); });
 }
 const pins = () => (pages.get(keyOf(spot.project))?.tiles || []).filter(tile => tile.type === 'file');
 const pinName = path => list?.find(d => d.path === path)?.title || path.split('/').pop();
@@ -267,7 +268,8 @@ function onClick(event) {
   if (button.matches('.menu-item')) closeMenu({ focus: button.tagName === 'BUTTON' });
   if (act === 'find') { if (finding) escape(); else find(); }
   else if (button.id === 'findEscBtn') escape();
-  else if (act === 'again') refreshHub().then(() => { if (spot && problemOf(spot.project, spot.tree)) toast('Still not there.'); });
+  // The Hub reads the folders again now: its last answer can be thirty seconds old.
+  else if (act === 'again') wait(button, api('/api/context-hub/refresh', { method: 'POST', body: {} }).then(refreshHub).then(() => { if (spot && problemOf(spot.project, spot.tree)) toast('Still not there.'); }, error => { toast(error.message); return refreshHub(); }));
   else if (act === 'hide') void run('hideProject', spot.project, !isHidden(spot.project));
   else if (act === 'confirm') void run('confirmLocation', spot);
   else if (act === 'restore' || act === 'dismiss') wait(button, run('watchRemoval', spot.tree.id, button.dataset.id, act));

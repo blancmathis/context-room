@@ -12,7 +12,8 @@ test.afterAll(async () => { await hub?.close(); });
 let problems;
 test.beforeEach(async ({ page }) => {
   problems = [];
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  // WebKit writes « due to access control checks » when a page leaves before the end of a read.
+  page.on("console", (message) => { if (["error", "warning"].includes(message.type()) && !/due to access control checks/.test(message.text())) problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(String(error)));
   page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob):/.test(request.url())) problems.push("outside: " + request.url()); });
 });
@@ -172,7 +173,7 @@ test("a worktree, a hostile title and the empty states", async ({ page }) => {
   await page.goto(hub.page("not-a-project"));
   await expect(page.locator(".state-card")).toContainText("not in Context Room any more");
   await page.goto(hub.page());
-  await expect(page.locator(".state-card")).toContainText("Choose a project");
+  await expect(page.locator("#homeSearchBtn, .mobile-projects-block").filter({ visible: true }).first()).toBeVisible();
   // The folder goes away while the page is open.
   await open(page, hub.others.Pine.id);
   const { folder } = hub.others.Pine;
