@@ -3,6 +3,7 @@ import fs from "node:fs";
 // The classic page has one inline script: it gets the shared Markdown renderer as text. Read from the file, never with
 // toString(): a loader may rewrite the function.
 const markdownRendererSource = fs.readFileSync(new URL("./markdown.mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1];
+const htmlPreviewSource = fs.readFileSync(new URL("./html-preview.mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1];
 
 export function isReviewProposal(item) {
   return item.type === "shared" || item.type === "local-proposal";
@@ -22447,12 +22448,7 @@ function applyReadingSize() {
 function applyHtmlPreviewZoom(size = readingSize()) {
   const root = document.querySelector("iframe.html-preview-frame")?.contentDocument?.documentElement;
   if (!root) return;
-  const factor = size / 15;
-  root.style.removeProperty("zoom");
-  root.style.removeProperty("font-size");
-  if (factor === 1) return;
-  if ("zoom" in root.style) root.style.zoom = String(factor);
-  else root.style.fontSize = Math.round(factor * 100) + "%";
+  htmlPreviewZoom(root, size / 15);
 }
 
 // The first heading on screen and where it sits, or the scroll ratio when the text has no headings.
@@ -22667,9 +22663,7 @@ function wireMarkdownToc() {
 function htmlPreviewHeadings() {
   const frameDocument = document.querySelector("iframe.html-preview-frame")?.contentDocument;
   if (!frameDocument) return [];
-  return [...frameDocument.querySelectorAll("h1, h2, h3, h4, h5, h6")]
-    .map((heading, index) => ({ text: (heading.textContent || "").replace(/\s+/g, " ").trim(), level: Number(heading.tagName.slice(1)), slug: String(index), node: heading }))
-    .filter((heading) => heading.text);
+  return htmlDocumentHeadings(frameDocument);
 }
 
 function openHtmlContents() {
@@ -23017,48 +23011,7 @@ function contextRoomVisualDocumentStyles() {
 }
 
 function sanitizedHtmlPreviewDocument(source) {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(String(source || ""), "text/html");
-  const scripts = [...doc.querySelectorAll("script")].map((script) => (script.getAttribute("src") || "").split(/[/?#]/).filter(Boolean).pop() || "an inline script");
-  doc.querySelectorAll("script, iframe, frame, object, embed, base").forEach((element) => element.remove());
-  // The reader and the visual diff are always static, even for an accepted page.
-  const shown = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, { acceptNode: (node) => node.data.trim() && !node.parentElement.closest("style, noscript, template") ? 1 : 3 }).nextNode();
-  if (scripts.length && !shown && !doc.body.querySelector("img, svg, picture, video, canvas")) {
-    const note = doc.createElement("p");
-    note.dataset.crBlank = "";
-    note.setAttribute("style", "margin:24px;padding:16px;border:1px solid #c9c2b4;border-radius:8px;font:16px/1.5 system-ui,sans-serif;color:#2b2a27;background:#fffdf8");
-    note.textContent = "This preview is blank. Its content comes from " + [...new Set(scripts)].join(", ") + ". Previews keep scripts off. Only inline JavaScript can run in the interactive view of an accepted page.";
-    doc.body.prepend(note);
-  }
-  doc.querySelectorAll("*").forEach((element) => {
-    for (const attribute of [...element.attributes]) {
-      const name = attribute.name.toLowerCase();
-      const value = attribute.value.trim();
-      if (name.startsWith("on") || name === "xlink:href" || name === "action" || name === "formaction") {
-        element.removeAttribute(attribute.name);
-      } else if (name === "href" && !/^(?:(?:cr:\/\/|\.{0,2}\/|[A-Za-z0-9_.-])[A-Za-z0-9_./@~-]*)?(?:#[^\s]*)?$/i.test(value)) {
-        element.removeAttribute(attribute.name);
-      } else if (name === "data-cr-document" && !/^[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?)+$/i.test(value)) {
-        element.removeAttribute(attribute.name);
-      } else if (["src", "srcset", "poster"].includes(name) && !/^data:(?:image|font|audio|video)\//i.test(value)) {
-        element.removeAttribute(attribute.name);
-      } else if (name === "http-equiv" && value.toLowerCase() === "refresh") {
-        element.remove();
-        break;
-      }
-    }
-  });
-  visualDocumentLinks?.(doc);
-  const policy = doc.createElement("meta");
-  policy.setAttribute("http-equiv", "Content-Security-Policy");
-  policy.setAttribute("content", "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'; frame-src 'none'; connect-src 'none'");
-  const theme = doc.createElement("style");
-  theme.setAttribute("data-context-room-visual-system", currentFileThemeId());
-  theme.textContent = contextRoomVisualDocumentStyles();
-  doc.documentElement.dataset.contextRoomTheme = currentFileThemeId();
-  doc.head.prepend(theme);
-  doc.head.prepend(policy);
-  return "<!doctype html>\n" + doc.documentElement.outerHTML;
+  return htmlPreviewDocument(source, { theme: currentFileThemeId(), styles: contextRoomVisualDocumentStyles(), links: visualDocumentLinks });
 }
 
 function renderHtmlDocumentPreview(text, filePath = state.selected) {
@@ -23066,23 +23019,7 @@ function renderHtmlDocumentPreview(text, filePath = state.selected) {
     loadVisualDocumentStyles().then(() => { if (state.selected !== filePath) return; const viewState = captureEditorViewState(); renderViewer(); restoreEditorViewState(viewState); }, (error) => setStatus(error.message));
     return '<div class="html-preview-shell" aria-busy="true"></div>';
   }
-  // WebKit also blocks parent-installed link handlers without allow-scripts.
-  // The sanitized document's explicit script-src 'none' still forbids all
-  // author scripts; do not relax that CSP when changing this sandbox.
-  return '<div class="html-preview-shell"><iframe class="html-preview-frame" sandbox="allow-same-origin allow-scripts" referrerpolicy="no-referrer" title="HTML preview: ' + escapeHtml(filePath || "document") + '" srcdoc="' + escapeHtml(sanitizedHtmlPreviewDocument(text)) + '"></iframe></div>';
-}
-
-function normalizedDocumentLinkPath(currentPath, href) {
-  const cleanHref = String(href || "").split("#")[0];
-  if (!cleanHref) return "";
-  const base = String(currentPath || "").split("/").slice(0, -1);
-  const parts = cleanHref.startsWith("/") ? [] : base;
-  for (const segment of cleanHref.replace(/^\.\//, "").split("/")) {
-    if (!segment || segment === ".") continue;
-    if (segment === "..") parts.pop();
-    else parts.push(segment);
-  }
-  return parts.join("/");
+  return '<div class="html-preview-shell">' + htmlPreviewFrame(filePath, sanitizedHtmlPreviewDocument(text), escapeHtml) + '</div>';
 }
 
 async function openLinkedDocument(path, anchor, fresh) {
@@ -23108,51 +23045,32 @@ function scrollToDocumentAnchor(path, anchor) {
   const doc = frame?.contentDocument;
   state.htmlAnchor = anchor;
   if (!doc || frame.__contextRoomNavigationDocument !== doc) return true;
-  let id = String(anchor).replace(/^#/, "");
-  try { id = decodeURIComponent(id); } catch {}
-  const node = id ? doc.getElementById(id) || [...doc.getElementsByName(id)].find((el) => el.localName === "a") : doc.body;
+  const { id, node } = htmlAnchorTarget(doc, anchor);
   if (!node) {
     setStatus("Section not found: #" + id);
     return false;
   }
   htmlInteractions.reveal(node);
-  node.scrollIntoView({ block: "start" });
-  if (!node.hasAttribute("tabindex") && node.tabIndex < 0) node.tabIndex = -1;
-  node.focus?.({ preventScroll: true });
+  showHtmlTarget(node);
   return true;
 }
 
 function wireHtmlPreviewNavigation(redraw) {
   const frame = document.querySelector("iframe.html-preview-frame");
   if (!frame) return;
-  const attachNavigation = () => {
-    const frameDocument = frame.contentDocument;
-    if (!frame.isConnected || frameDocument?.URL !== "about:srcdoc" || frameDocument.readyState === "loading" || frame.__contextRoomNavigationDocument === frameDocument) return;
-    frame.__contextRoomNavigationDocument = frameDocument;
-    applyHtmlPreviewZoom();
-    htmlInteractions.mount(frameDocument, [state.activeProjectLocationId || state.projectId, state.selected], redraw);
-    // Follow the requested section across stylesheet loads until the reader takes over.
-    if (state.htmlAnchor) scrollToDocumentAnchor(state.selected, state.htmlAnchor);
-    for (const type of ["pointerdown", "keydown", "wheel"]) {
-      frameDocument.addEventListener(type, () => { state.htmlAnchor = ""; }, { passive: true });
-    }
-    frameDocument.addEventListener("click", (event) => {
-      const anchor = event.target?.closest?.("a[href], [data-cr-document]");
-      if (!anchor) return;
-      event.preventDefault();
-      const explicitId = anchor.getAttribute("data-cr-document");
-      const href = (anchor.getAttribute("href") || "").trim();
-      const fragment = href.includes("#") ? href.slice(href.indexOf("#")) : "";
-      const target = explicitId ? "cr://" + explicitId + fragment : href;
-      const fresh = event.metaKey || event.ctrlKey;
-      const navigation = /^cr:\/\//i.test(target)
-        ? openContextRoomDocumentUri(target, fresh)
-        : openLinkedDocument(href.startsWith("#") ? state.selected : normalizedDocumentLinkPath(state.selected, href), fragment, fresh);
-      navigation.catch((error) => setStatus(error.message));
-    });
-  };
-  frame.addEventListener("load", attachNavigation);
-  attachNavigation();
+  const go = (navigation) => navigation.catch((error) => setStatus(error.message));
+  wireHtmlFrame(frame, {
+    path: () => state.selected,
+    ready: (frameDocument) => {
+      applyHtmlPreviewZoom();
+      htmlInteractions.mount(frameDocument, [state.activeProjectLocationId || state.projectId, state.selected], redraw);
+      // Follow the requested section across stylesheet loads until the reader takes over.
+      if (state.htmlAnchor) scrollToDocumentAnchor(state.selected, state.htmlAnchor);
+    },
+    moved: () => { state.htmlAnchor = ""; },
+    openId: (target, fresh) => go(openContextRoomDocumentUri(target, fresh)),
+    openPath: (path, anchor, fresh) => go(openLinkedDocument(path, anchor, fresh)),
+  });
 }
 
 function renderDocumentView(text, filePath = state.selected) {
@@ -23163,6 +23081,7 @@ function renderDocumentView(text, filePath = state.selected) {
 }
 
 ${markdownRendererSource}
+${htmlPreviewSource}
 
 function renderStandaloneMermaidDocument(source) {
   return '<figure class="mermaid-document standalone" data-mermaid-document data-view-mode="rendered"><div class="mermaid-render" data-mermaid-source>' + escapeHtml(source) + '</div><pre class="mermaid-source">' + escapeHtml(source) + '</pre><figcaption><span>Mermaid document</span>' + mermaidViewModeButtons("rendered") + '</figcaption><div class="diagram-links" data-diagram-links aria-label="Diagram links"></div></figure>';

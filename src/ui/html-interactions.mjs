@@ -33,13 +33,13 @@ export function reveal(target) {
   }
 }
 
-function wireList(root, redraw, saved) {
+function wireList(root, redraw, saved, fold) {
   const own = (selector) => [...root.querySelectorAll(selector)].filter((el) => (el.closest("[data-cr-list]") || el.ownerDocument) === root);
   const search = own('input[data-cr-search]')[0];
   const filters = own("button[data-cr-filter]");
   if (!search && !filters.length) return;
   const items = own("[data-cr-item]").map((el) => ({
-    el, text: searchFold(el.textContent), tags: new Set(searchFold(el.dataset.crItem).split(/\s+/)),
+    el, text: fold(el.textContent), tags: new Set(fold(el.dataset.crItem).split(/\s+/)),
   }));
   const empty = own("[data-cr-empty]")[0];
   const rememberQuery = search && ["text", "search"].includes(search.type);
@@ -48,8 +48,8 @@ function wireList(root, redraw, saved) {
   function update() {
     if (rememberQuery) saved.query = search.value;
     saved.pressed = filters.map((button) => active.has(button));
-    const query = searchFold(search?.value).trim();
-    const tags = [...active].map((button) => searchFold(button.dataset.crFilter));
+    const query = fold(search?.value).trim();
+    const tags = [...active].map((button) => fold(button.dataset.crFilter));
     for (const button of filters) button.setAttribute("aria-pressed", String(active.has(button)));
     let count = 0;
     for (const item of items) {
@@ -117,24 +117,27 @@ function wireTabs(list, key, redraw) {
   select(Math.max(0, panels.findIndex((panel) => panel.id === saved)));
 }
 
-async function copyCode(event) {
+async function copyCode(event, say) {
   event.preventDefault();
   if (!event.isTrusted) return;
   const button = event.currentTarget;
   const target = button.ownerDocument.getElementById(button.dataset.crCopy.replace(/^#/, ""));
   if (!target?.matches("pre, code") || !target.getClientRects().length || !target.innerText?.trim()) {
-    setStatus("Show the code before copying it.");
+    say("Show the code before copying it.");
     return;
   }
   try {
     await navigator.clipboard.writeText(target.innerText);
-    setStatus("Code copied");
+    say("Code copied");
   } catch {
-    setStatus("Could not copy. Select the code and copy it manually.");
+    say("Could not copy. Select the code and copy it manually.");
   }
 }
 
-export function mount(doc, page, redraw = () => {}) {
+/** The classic page: `read` names this opening of the file and `hash` its version. The new page passes its own. */
+const classicReader = () => ({ fold: searchFold, say: setStatus, read: state.fileReads, hash: activeExternalChange()?.diskHash || state.savedHash });
+
+export function mount(doc, page, redraw = () => {}, { fold, say, read, hash } = classicReader()) {
   if (!doc.querySelector("[data-cr-search], [data-cr-filter], [data-cr-tabs], [data-cr-copy]")) return;
   const style = doc.createElement("style");
   style.textContent = `
@@ -151,14 +154,12 @@ export function mount(doc, page, redraw = () => {}) {
   doc.head.append(style);
   // The comparison can replace this frame while someone is filtering it.
   // Only restore filters for this file opening and this exact version.
-  const read = state.fileReads;
-  const hash = activeExternalChange()?.diskHash || state.savedHash;
   let lists = readingLists.get(read);
   if (!lists || lists.hash !== hash || !hash) {
     lists = { hash, values: [] };
     if (read && hash) readingLists.set(read, lists);
   }
-  [doc, ...doc.querySelectorAll("[data-cr-list]")].forEach((root, i) => wireList(root, redraw, lists.values[i] ||= {}));
+  [doc, ...doc.querySelectorAll("[data-cr-list]")].forEach((root, i) => wireList(root, redraw, lists.values[i] ||= {}, fold));
   doc.querySelectorAll("[data-cr-tabs]").forEach((list, i) => wireTabs(list, JSON.stringify([...page, list.id || i]), redraw));
-  for (const button of doc.querySelectorAll("button[data-cr-copy]")) button.addEventListener("click", copyCode);
+  for (const button of doc.querySelectorAll("button[data-cr-copy]")) button.addEventListener("click", (event) => copyCode(event, say));
 }
