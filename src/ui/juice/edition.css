@@ -9,13 +9,11 @@
 @keyframes juice-blink { 50% { opacity: 0; } }
 ::highlight(markdown-editor-selection) { background-color: color-mix(in srgb, var(--ink-secondary) 40%, transparent); }
 
-/* Every line of the source is here; the signs show on the line being written */
+/* Every line of the source is here, with its signs */
 .md-editor .markdown-line { min-height: 1.68em; white-space: pre-wrap; overflow-wrap: anywhere; }
 .md-editor .markdown-line.blank { min-height: 1.1em; line-height: 1.1; }
-.md-editor .markdown-line:not(.md-cursor, .table) :is(.md-sign, :not(.list) > .markdown-marker) { display: none; }
-.md-editor .markdown-line:not(.md-cursor, .list, .table) > .markdown-marker { display: none; }
 .md-editor :is(.md-sign, .md-pipe, .markdown-marker) { color: var(--ink-meta); }
-.md-editor :is(.md-sign, .md-pipe) { font-family: var(--font-mono); font-size: 0.9em; font-weight: 400; }
+.md-editor :is(.md-sign, .md-pipe, .markdown-marker) { font-family: var(--font-mono); font-size: 0.9em; font-weight: 400; }
 .md-editor :is(.h1, .h2, .h3, .h4, .h5, .h6) { margin: 18px 0 6px; min-height: 1.35em; font-weight: 600; line-height: 1.35; color: var(--ink-white); }
 .md-editor .markdown-line:first-child { margin-top: 0; }
 .md-editor .h1 { font-size: 1.4em; }
@@ -55,7 +53,9 @@ button.edit-doc-btn { font-family: inherit; cursor: pointer; }
 .right-panel .quiet-btn.copy-path { height: 22px; padding: 0; background: transparent; }
 #readingModal { max-width: 440px; margin: auto; }
 #readingModal .modal-body { padding: 18px; }
-.modal-backdrop .modal-window.is-large { max-width: 820px; }
+body:has(.doc-container) > .modal-backdrop.is-open { align-items: center; padding: 20px; }
+body:has(.doc-container) > .modal-backdrop > .modal-window { margin: 0; }
+.modal-backdrop .modal-window.is-large { max-width: 820px; max-height: calc(100vh - 40px); }
 .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
 .compare-grid > * { min-width: 0; }
 .compare-label { display: block; margin-bottom: 6px; font-size: 12px; color: var(--ink-muted); }
@@ -64,7 +64,7 @@ button.edit-doc-btn { font-family: inherit; cursor: pointer; }
 .compare-cut { color: var(--ink-meta); }
 .compare-col .diff-line.is-mine { background: var(--bg-selected); color: var(--ink-white); }
 .compare-merged { display: block; width: 100%; min-height: 96px; padding: 10px 12px; background: var(--bg-search); border: 1px solid var(--line-rule); border-radius: var(--radius-row); font-family: var(--font-mono); font-size: 12px; line-height: 1.5; color: var(--ink-white); resize: vertical; }
-.modal-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line-divider); }
+.modal-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line-divider); position: sticky; bottom: 0; background: var(--bg-popover); }
 .modal-body .file-path { font-family: var(--font-mono); font-size: 12px; line-height: 1.5; color: var(--ink-secondary); overflow-wrap: anywhere; }
 
 @media (max-width: 820px) {
@@ -73,7 +73,9 @@ button.edit-doc-btn { font-family: inherit; cursor: pointer; }
   .mobile-actions .quiet-icon-btn { width: 44px; height: 44px; border: 1px solid var(--line-rule); background: var(--bg-row); color: var(--ink-primary); }
   .mobile-actions .save-status { flex: 1; justify-content: center; min-width: 0; white-space: normal; }
   .compare-grid { grid-template-columns: 1fr; }
-  .modal-footer > * { flex: 1; min-height: 44px; }
+  .compare-col { max-height: 17vh; }
+  .modal-footer > * { min-height: 44px; }
+  body:has(.doc-container) > .modal-backdrop .ask-actions > * { flex: none; }
 }
 .is-touch .markdown-editor-shell > :is(#docHighlighter, #docEditor) { font-size: calc(max(var(--read, 17), 16) * 1px); }
 .is-touch :is(.doc-container, .right-panel) .quiet-btn { min-height: 44px; }

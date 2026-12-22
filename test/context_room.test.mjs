@@ -7804,8 +7804,8 @@ test("normal and startup files open directly editable while review mode owns ver
   assert.match(html, /async function selectStartupSkillFile\(folderOrder, skillName, options = \{\}\)[\s\S]*state\.dirty = false;\s*state\.mode = "view";/);
   assert.match(html, /state\.mode === "edit"\s*\?\s*renderMarkdownEditor\(text\)/);
   assert.match(html, /writeSelectedDiskFile\(content, state\.selected, \{ keepalive: options\.keepalive && fitsKeepalive\(content\) \}\)/);
-  assert.match(html, /api\("\/api\/startup-context\/file", \{/);
-  assert.match(html, /api\("\/api\/startup-skills\/file", \{/);
+  // The route of each kind of file is chosen in src/ui/doc-save.mjs: test/doc_save.test.mjs checks each one.
+  assert.match(html, /fileSaveRequest\(startupSelectionRequest\(\), path, content,/);
   assert.match(html, /reviewAction: headerReviewAction\(reviewActionForSelectedFile\(\)\)/);
   assert.match(html, /deletable: !isStartupFile && !state\.selectedReadOnly/);
   assert.doesNotMatch(html, /data-file-mode-toggle/);
