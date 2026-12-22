@@ -258,7 +258,7 @@ const keepScroll = () => { clearTimeout(scrollTimer); if (wanted === null) histo
 export function settle(ready) {
   if (wanted === null) return;
   scroller().scrollTop = wanted;
-  if (ready) wanted = null;
+  if (ready || !wanted) wanted = null;
 }
 async function show() {
   const at = place(), name = at.view === 'changes' ? 'changements' : at.project ? 'projet' : 'accueil', mine = ++turn;
@@ -470,6 +470,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { present(); void readSettings(); } });
   scroller().addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(keepScroll, 120); }, { passive: true });
   for (const type of ['wheel', 'touchmove']) scroller().addEventListener(type, () => { wanted = null; }, { passive: true });
+  for (const type of ['keydown', 'pointerdown']) addEventListener(type, () => { wanted = null; });
   $('#mobileBrand').href = href();
   $('#mobileMenuBtn').onclick = () => sidebar(true);
   $('#mobileSearchBtn').onclick = openGoto;

@@ -40,8 +40,8 @@ export function update() {
   if (!wrong && !local) paint(part('list'), card('This project has no local copy on this device.'));
   else if (wrong) paint(part('list'), '');
   else drawList();
-  // The pins come from a read of their own and push the list down: the place is final only after them.
-  settle(Boolean(!docs || docs.error || list && pages.get(keyOf(project)) !== null));
+  // The pins and the count of changes can come later and push the list down: the place is final only after them.
+  settle(Boolean(!docs || docs.error || list && pages.get(keyOf(project)) !== null && (tree.localReviewCount !== null || tree.localReviewError)));
 }
 
 const card = (text, action = '') => '<div class="state-card"><div class="state-card-text">' + text + '</div>' + action + '</div>';

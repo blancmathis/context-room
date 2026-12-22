@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
   problems = [];
   // WebKit writes « due to access control checks » when a page leaves before the end of a read.
   page.on("console", (message) => { if (["error", "warning"].includes(message.type()) && !/due to access control checks/.test(message.text())) problems.push(message.text()); });
-  page.on("pageerror", (error) => problems.push(String(error)));
+  page.on("pageerror", (error) => { if (!/due to access control checks/.test(String(error))) problems.push(String(error)); });
   page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob):/.test(request.url())) problems.push("outside: " + request.url()); });
 });
 test.afterEach(() => { expect(problems).toEqual([]); });
