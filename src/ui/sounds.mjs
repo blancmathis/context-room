@@ -107,11 +107,11 @@ function composeContextRoomSound(cue, ac, output, at) {
   return false;
 }
 
-function routeContextRoomSound(cue, ac, volume) {
+function routeContextRoomSound(cue, ac, sounds) {
   const master = ac.createGain();
   const tone = ac.createBiquadFilter();
   const start = ac.currentTime + 0.012;
-  const masterGain = cue === "interaction" ? Math.min(1, volume * 1.35) : volume;
+  const masterGain = cue === "interaction" ? Math.min(1, sounds.volume * 1.35) : sounds.volume;
   master.gain.setValueAtTime(masterGain, ac.currentTime);
   tone.type = "lowpass";
   tone.frequency.setValueAtTime(cue === "interaction" ? 1600 : 2600, ac.currentTime);
@@ -142,5 +142,5 @@ export function playCue(cue, volume) {
   if (!Context || !(volume > 0)) return false;
   try { audio ||= new Context({ latencyHint: 'interactive' }); } catch { return false; }
   if (audio.state === 'suspended') void audio.resume().catch(() => {});
-  return routeContextRoomSound(cue, audio, Math.min(1, volume));
+  return routeContextRoomSound(cue, audio, { volume: Math.min(1, volume) });
 }

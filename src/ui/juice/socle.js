@@ -27,7 +27,7 @@ export const workspaceId = [new URLSearchParams(location.search).get('workspace'
 stored.set('context-room:workspace-id', workspaceId);
 export function place() {
   const q = new URLSearchParams(location.search);
-  return { project: q.get('project') || '', view: q.get('view') || 'hub', file: q.get('file') || '' };
+  return { project: q.get('project') || '', view: q.get('view') || (q.get('settings') ? 'settings' : 'hub'), file: q.get('file') || '', settings: q.get('settings') || '' };
 }
 function address(juice, next) {
   const q = new URLSearchParams(juice ? { ui: 'juice', hub: '1' } : { hub: '1' });
@@ -43,7 +43,7 @@ export const classic = (next = {}) => address(false, next);
 /** Texts, HTML pages, images and PDFs open in this page; any other file opens in the classic one. */
 const READS = /\.(?:md|markdown|html?|png|jpe?g|gif|webp|avif|svg|pdf)$/i;
 export const docUrl = (project, file) => (READS.test(file) ? href : classic)({ project, view: 'file', file });
-const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'file' && READS.test(url.searchParams.get('file') || ''));
+const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes', 'settings'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'file' && READS.test(url.searchParams.get('file') || ''));
 
 // ---------- API ----------
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -247,9 +247,9 @@ export async function copy(text, said) {
 }
 
 // ---------- Screens and history ----------
-const SCREENS = { projet: () => import('./projet.js'), lecture: () => import('./lecture.js'), accueil: () => import('./accueil.js'), changements: () => import('./changements.js') };
+const SCREENS = { reglages: () => import('./reglages.js'), projet: () => import('./projet.js'), lecture: () => import('./lecture.js'), accueil: () => import('./accueil.js'), changements: () => import('./changements.js') };
 /** The first one is the drawing of the screen: only the screen that is open has it. The others stay. */
-const SHEETS = { projet: ['projet'], lecture: ['lecture'], accueil: ['revue', 'actions'], changements: ['revue', 'actions'] };
+const SHEETS = { reglages: ['reglages', 'actions'], projet: ['projet'], lecture: ['lecture'], accueil: ['revue', 'actions'], changements: ['revue', 'actions'] };
 const sheets = new Map();
 /** One stylesheet of this folder, asked once, ready when it resolves. `own`: the drawing of a screen, it waits for that screen to open. */
 export function sheet(name, own = false) {
@@ -274,7 +274,7 @@ export function settle(ready) {
   if (ready || !wanted) wanted = null;
 }
 async function show() {
-  const at = place(), name = at.view === 'file' ? 'lecture' : at.view === 'changes' ? 'changements' : at.project ? 'projet' : 'accueil', mine = ++turn;
+  const at = place(), name = at.view === 'settings' ? 'reglages' : at.view === 'file' ? 'lecture' : at.view === 'changes' ? 'changements' : at.project ? 'projet' : 'accueil', mine = ++turn;
   closeMenu();
   gotoWindow?.close({ focus: false });
   sidebar(false);
@@ -293,13 +293,25 @@ async function show() {
   if (document.activeElement === document.body) $('#main').focus({ preventScroll: true });
   present();
 }
+/** What the open screen shows in the sidebar instead of the projects. */
+export const screenSide = () => screen?.side?.();
+/** Inside the settings, each address knows how many steps lead back to where one came from. */
+function steps(url, replace) {
+  if (url.searchParams.get('view') !== 'settings') return {};
+  const at = place(), inside = at.view === 'settings', was = history.state || {};
+  return { depth: (inside && was.depth || 0) + (replace ? 0 : 1), from: inside ? was.from : location.pathname + location.search, list: inside && !at.settings };
+}
+export function leaveSettings() {
+  const { depth, from } = history.state || {}, { project } = place();
+  if (depth && from) history.go(-depth); else go(href(project ? { project } : {}));
+}
 export function go(target, { replace = false } = {}) {
   const url = new URL(target, location.href);
   if (!isJuice(url)) { keepScroll(); location.assign(url); return; }
   if (url.href === location.href) { sidebar(false); return; }
   if (!replace) keepScroll();
   wanted = 0;
-  history[replace ? 'replaceState' : 'pushState']({ scroll: 0 }, '', url);
+  history[replace ? 'replaceState' : 'pushState']({ scroll: 0, ...steps(url, replace) }, '', url);
   void show();
 }
 export function sidebar(open) {
@@ -361,17 +373,36 @@ export function shadow(host, sheet) {
 }
 const coarse = matchMedia('(pointer: coarse)'), light = matchMedia('(prefers-color-scheme: light)');
 const touch = () => hosts.forEach(host => host.classList.toggle('is-touch', coarse.matches));
-let colorMode = stored.get('context-room:juice-mode', localStorage) || 'system';
+let savedMode = stored.get('context-room:juice-mode', localStorage) || 'system', asked = '';
 function colour() {
+  const colorMode = asked || savedMode;
   root.dataset.theme = ['light', 'dark'].includes(colorMode) ? colorMode : light.matches ? 'light' : 'dark';
   $('meta[name="theme-color"]').content = root.dataset.theme === 'light' ? '#f7f6f2' : '#141313';
 }
-async function readSettings() {
-  try {
-    colorMode = (await api('/api/settings')).settings?.appearance?.colorMode || 'system';
-    stored.set('context-room:juice-mode', colorMode, localStorage);
-    colour();
-  } catch { /* the last known colours stay */ }
+/** The choices that hold for every project. A number is taken before each read: an answer older than what is on screen is dropped. */
+export const prefs = { value: null, error: null };
+let clock = 0, prefsAt = 0;
+export const began = () => ++clock;
+export function takePrefs(value, at) {
+  if (!value || at < prefsAt) return;
+  prefsAt = at; prefs.value = { ...prefs.value, ...value }; prefs.error = null;
+  savedMode = prefs.value.appearance?.colorMode || 'system';
+  stored.set('context-room:juice-mode', savedMode, localStorage);
+  colour();
+}
+export async function readSettings() {
+  const at = began();
+  try { takePrefs((await api('/api/settings')).settings, at); } catch (error) { prefs.error = error; /* the last known colours stay */ }
+}
+/** Colours asked for and not saved yet; '' goes back to the saved ones. */
+export function showColour(mode) { asked = mode; colour(); }
+/** The short sound under a button, as in the classic page. */
+let beat = 0;
+function onBeat(event) {
+  const button = event.composedPath().find(node => node.tagName === 'BUTTON'), { enabled, volume } = prefs.value?.sounds || {};
+  if (!enabled || !(volume > 0) || !button || button.disabled || button.dataset.sound || Date.now() - beat < 35) return;
+  beat = Date.now();
+  import('/assets/ui/sounds.mjs').then(sounds => sounds.playCue('interaction', volume)).catch(() => {});
 }
 
 // ---------- This window, for the agents that work beside it ----------
@@ -431,7 +462,7 @@ function refresh() {
     const at = () => projectAt(place().project), shown = at()?.tree.id;
     for (const id of docs.keys()) if (id !== shown) docs.delete(id);
     // The Hub answers first: a folder that is gone is not read again.
-    void refreshHub().then(() => { const spot = at(); if (spot && !problemOf(spot.project, spot.tree)) { docs.get(spot.tree.id)?.load(); screen?.refresh?.(); } });
+    void refreshHub().then(() => { const spot = at(); if (spot && !problemOf(spot.project, spot.tree)) { docs.get(spot.tree.id)?.load(); screen?.refresh?.(); } else if (place().view === 'settings') screen?.refresh?.(); });
   }, Math.max(150, refreshedAt + 2000 - Date.now()));
 }
 function lost() {
@@ -479,6 +510,7 @@ async function start() {
   light.addEventListener('change', colour);
   addEventListener('keydown', onKey);
   addEventListener('click', onClick);
+  addEventListener('click', onBeat, true);
   addEventListener('popstate', () => { clearTimeout(scrollTimer); wanted = history.state?.scroll || 0; void show(); });
   addEventListener('pagehide', keepScroll);
   addEventListener('focus', present);

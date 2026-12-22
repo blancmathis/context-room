@@ -44,8 +44,8 @@ function reviews(most) {
   });
 }
 function settings() {
-  return [['Appearance', 'preferences'], ['Devices', 'preferences'], ['What to review', 'review-trust'], ['Agents', 'agent-environment'], ['Git protection', 'review-trust']]
-    .map(([title, id]) => ({ title, sub: 'Settings', url: classic({ view: 'settings', settings: id }) }));
+  return [['Appearance', 'appearance'], ['Devices', 'devices'], ['Projects', 'projects'], ['Shared repositories', 'repos'], ['What to review', 'review'], ['Agents', 'agents'], ['Templates', 'templates'], ['Git protection', 'git'], ['Shared docs', 'shared']]
+    .map(([title, id]) => ({ title, sub: 'Settings', url: href({ project: place().project, view: 'settings', settings: id }) }));
 }
 function groups(query) {
   const list = projects().map(p => ({ title: p.title, sub: waitingIn(p) ? waitingIn(p) + ' to review' : p.shared || p.mode === 'shared' ? 'Shared' : 'Project', url: href({ project: p.id }) }));

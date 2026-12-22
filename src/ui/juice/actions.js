@@ -30,7 +30,7 @@ function open({ label, html, wide = false, back = null, focus = '' }) {
   (focus && $(focus, box) || $('.modal-window', box)).focus({ preventScroll: true });
   return mine;
 }
-function close() {
+export function close() {
   if (!win) return;
   const { box, from } = win, key = from?.dataset?.key;
   win = null;
@@ -57,7 +57,7 @@ function onKey(event) {
   next.focus();
   next.click();
 }
-const reason = error => error.name === 'TypeError' ? 'Context Room does not answer. Check that it is running, then try again.' : error.message;
+export const reason = error => error.name === 'TypeError' ? 'Context Room does not answer. Check that it is running, then try again.' : error.message;
 /** A question: Cancel, and one button that acts. `run` throws to keep the window open with the reason; `error.final` closes the door for good. */
 export function ask({ title, text = [], html = '', own = false, check = own ? OWN : '', ok, busy = 'Saving…', yellow = false, cancel = 'Cancel', run, back, large = false, ready = () => true, look }) {
   const [heading, copy, actions, quiet, strong] = large ? ['modal-heading', 'modal-copy', 'modal-actions', 'secondary-btn', 'primary-yellow-btn'] : ['ask-title', 'ask-text', 'ask-actions', 'text-btn', yellow ? 'yellow-btn' : 'quiet-btn'];

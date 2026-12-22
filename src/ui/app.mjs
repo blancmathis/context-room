@@ -4433,7 +4433,7 @@ function playContextRoomSound(cue, options = {}) {
   const ac = getContextRoomAudioContext();
   if (!ac) return false;
   if (ac.state === "suspended") void ac.resume().catch(() => {});
-  return routeContextRoomSound(cue, ac, sounds.volume);
+  return routeContextRoomSound(cue, ac, sounds);
 }
 
 ${soundsSource}

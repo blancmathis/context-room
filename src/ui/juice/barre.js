@@ -1,12 +1,12 @@
 /** Juice — left sidebar: every project at home, the documents of one project inside it. */
-import { $, api, byFolder, classic, closeMenu, docList, docsOf, docUrl, emit, esc, href, hub, isLocal, onData, openGoto, openMenu, paint, place, plural, problemOf, projectAt, projects, proposalsOf, remember, shadow, waitingIn } from './socle.js';
+import { $, api, byFolder, classic, closeMenu, docList, docsOf, docUrl, emit, esc, href, hub, isLocal, leaveSettings, onData, openGoto, openMenu, paint, place, plural, problemOf, projectAt, projects, proposalsOf, remember, screenSide, shadow, waitingIn } from './socle.js';
 
 const LOGO = '<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="16" height="32" rx="4" fill="#e8ed7c"/><rect x="13" width="3" height="32" fill="#e8ed7c"/><rect x="16" width="16" height="32" rx="4" fill="#f7cf26"/><rect x="16" width="3" height="32" fill="#f7cf26"/><polyline points="11,11 6,16 11,21" fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="21,11 26,16 21,21" fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const CHEVRON = '<span class="tree-chevron" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3,4.5 6,7.5 9,4.5"/></svg></span>';
 const DOT = '<span class="pending-dot" role="img" aria-label="Pending review"></span>';
 const FEW = 6;
 const folded = new Set(remember('side-folded') || []), opened = new Set(), places = {};
-let scroll, key = '', active = '', showHidden = false, seek = false;
+let scroll, head, gear, key = '', active = '', showHidden = false, seek = false;
 
 const side = text => '<span class="tree-side">' + esc(text) + '</span>';
 const row = ({ title, url, after = '', on = false, dim = false }) => '<li><a class="tree-doc-btn' + (dim ? ' is-dimmed' : '') + (on ? ' is-active" aria-current="page' : '') + '" href="' + esc(url) + '" title="' + esc(title) + '"><span class="tree-doc-title">' + esc(title) + '</span>' + after + '</a></li>';
@@ -76,11 +76,15 @@ function inside({ project, tree }) {
 }
 
 function draw() {
-  const at = place(), found = projectAt(at.project), next = found ? found.tree.id : '';
+  const at = place(), found = projectAt(at.project), own = at.view === 'settings' && (screenSide() || { head: '', html: '' }), next = own ? 'settings' : found ? found.tree.id : '';
+  head.hidden = !own;
+  gear.classList.toggle('is-active', Boolean(own));
+  gear.href = href({ project: at.project, view: 'settings' });
+  if (own) { gear.setAttribute('aria-current', 'page'); paint(head, own.head); } else gear.removeAttribute('aria-current');
   const moved = next !== key || at.file !== active;
   if (next !== key) { places[key] = scroll.scrollTop; key = next; }
   active = at.file;
-  paint(scroll, found ? inside(found) : home());
+  paint(scroll, own ? own.html : found ? inside(found) : home());
   if (moved) { scroll.scrollTop = places[key] || 0; seek = true; }
   // The list may come after the page: the open document is brought into view once, when its row exists.
   const row = seek && $('.is-active', scroll);
@@ -94,12 +98,12 @@ export function mount(aside) {
   const box = shadow(host, '/assets/ui/juice/barre.css'), wrap = document.createElement('div');
   wrap.className = 'wrap';
   wrap.innerHTML = '<div class="sidebar-top"><a class="brand" href="' + esc(href()) + '" aria-label="Context Room Home">' + LOGO + '<span class="brand-name">Context Room</span></a><button type="button" class="icon-btn cr-search" aria-label="Go to (⌘K)" title="Go to (⌘K)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg></button></div>'
-    + '<nav class="sidebar-scroll" aria-label="Projects and documents"></nav>'
+    + '<div class="sidebar-head" hidden></div><nav class="sidebar-scroll" aria-label="Projects and documents"></nav>'
     + '<div class="sidebar-footer"><div class="menu-popover align-top" role="menu"><a class="menu-item" role="menuitem" href="' + esc(classic()) + '">Add a project…</a><a class="menu-item" role="menuitem" href="' + esc(classic()) + '">New shared project</a><a class="menu-item" role="menuitem" href="' + esc(classic()) + '">Import from Codex</a></div>'
     + '<button type="button" class="add-project-btn" aria-haspopup="menu" aria-expanded="false"><span class="add-square" aria-hidden="true">+</span><span>Add project</span></button>'
-    + '<div class="user-row"><span class="device-line">On this device</span><a class="icon-btn cr-gear" href="' + esc(classic({ view: 'settings', settings: 'preferences' })) + '" aria-label="Settings" title="Settings"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1l2.1-2.1M17 7l2.1-2.1"/></svg></a></div></div>';
+    + '<div class="user-row"><span class="device-line">On this device</span><a class="icon-btn cr-gear" href="' + esc(href({ view: 'settings' })) + '" aria-label="Settings" title="Settings"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1l2.1-2.1M17 7l2.1-2.1"/></svg></a></div></div>';
   box.append(wrap);
-  scroll = $('.sidebar-scroll', wrap);
+  scroll = $('.sidebar-scroll', wrap); head = $('.sidebar-head', wrap); gear = $('.cr-gear', wrap);
   wrap.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button) { if (event.target.closest('.menu-item')) closeMenu(); return; }
@@ -108,6 +112,8 @@ export function mount(aside) {
     else if (button.matches('.add-project-btn')) openMenu(button, $('.menu-popover', wrap));
     else if (fold) { folded.delete(fold) || folded.add(fold); remember('side-folded', [...folded]); draw(); }
     else if (more) { opened.delete(more) || opened.add(more); draw(); }
+    else if (button.matches('[data-leave]')) leaveSettings();
+    else if (button.matches('.project-picker-btn')) openMenu(button, button.nextElementSibling);
     else if (button.matches('[data-hidden]')) { showHidden = !showHidden; draw(); }
   });
   onData(draw);

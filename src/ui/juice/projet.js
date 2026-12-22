@@ -79,7 +79,7 @@ function header(docs) {
     + (docs ? '<a class="header-btn" id="addDocBtn" href="' + esc(classic({ project: id, view: 'new-doc' })) + '"><span class="label-full">+ Add document</span><span class="label-short">+ Add</span></a>' : '')
     + '<button type="button" class="header-btn" id="manageBtn" data-act="manage" data-key="manage" aria-haspopup="menu" aria-expanded="false">Manage</button><div class="menu-popover align-right" id="manageMenu" role="menu" aria-label="Manage">'
     + item('Notebooks', page) + (docs ? item('Document graph', classic({ project: id, view: 'graph' })) + item('New folder…', page) : '') + '<div class="menu-divider"></div>'
-    + item('Review settings', classic({ project: id, view: 'settings', settings: 'review-trust' })) + (tree.root ? '<button type="button" class="menu-item" role="menuitem" data-act="copy-root">Copy path</button>' : '')
+    + item('Review settings', href({ project: id, view: 'settings', settings: 'review' })) + (tree.root ? '<button type="button" class="menu-item" role="menuitem" data-act="copy-root">Copy path</button>' : '')
     + '<a class="menu-item" role="menuitem" target="_blank" rel="noopener" href="' + esc(href({ project: id, workspace: crypto.randomUUID() })) + '" data-act="window">Open in new workspace</a><div class="menu-divider"></div>' + '<button type="button" class="menu-item" role="menuitem" data-act="hide">' + (isHidden(project) ? 'Put back in the Projects list' : 'Hide from the Projects list') + '</button>' + '</div></div></div>';
 }
 const isHidden = project => (hub.value.attention?.hiddenProjects || []).includes(keyOf(project));
