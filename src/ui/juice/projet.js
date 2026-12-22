@@ -19,6 +19,8 @@ export function mount(target) {
   });
   box.addEventListener('input', event => { if (event.target.id === 'findInput') { query = event.target.value; drawList(); } });
 }
+/** The project shown while its folder could not be read. */
+let away = '';
 export function unmount() { shown = ''; spot = null; }
 
 export function update() {
@@ -32,6 +34,9 @@ export function update() {
   document.title = (spot ? spot.project.title + ' — ' : '') + 'Context Room';
   if (!spot) { nothing(); return; }
   const { project, tree } = spot, local = isLocal(project, tree), wrong = problemOf(project, tree);
+  // A folder that is back: what was read while it was gone is an error, read it again.
+  if (wrong) away = id;
+  else if (away === id) { away = ''; if (local) void docsOf(id).load(); }
   const docs = local && !wrong ? docsOf(id) : null;
   list = docs ? docList(spot) : null;
   if (list) { readPins(project); readOrder(id); }
