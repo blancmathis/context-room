@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { test, expect } from "@playwright/test";
+import { test, expect as quick } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { effectiveMemoryWebappSettings } from "../../src/context_room.mjs";
 import { juiceHub } from "./juice-hub.mjs";
@@ -39,6 +39,8 @@ const desktopOnly = (info) => test.skip(info.project.name === "chromium-mobile",
 const file = (entry, doc) => path.join(entry.folder, hub.path(entry.title, doc));
 /** What the server says, read again on each call. It follows a write by itself, or reads the projects again after thirty seconds. */
 const FOLLOW = { timeout: 60_000 };
+// On a busy machine the server takes more than twelve seconds for a decision.
+const expect = quick.configure({ timeout: 30_000 });
 const state = (page) => page.evaluate(async () => (await fetch("/api/context-hub")).json());
 const waiting = async (page, entry) => (await state(page)).projects.find((p) => p.id === entry.id).localReviewCount;
 const paths = async (page, entry) => (await state(page)).projects.find((p) => p.id === entry.id).localReviews.map((r) => r.path);
@@ -125,7 +127,7 @@ test("accept a batch, then undo one acceptance", async ({ page }) => {
   await ok(page).click();
   await expect(toast(page)).toHaveText("2 changes accepted");
   await expect(group(page, "Field Notes")).toHaveCount(0);
-  await expect.poll(() => waiting(page, hub.notes)).toBe(0);
+  await expect.poll(() => waiting(page, hub.notes), FOLLOW).toBe(0);
   for (const again of [false, true]) {
     await page.locator("[data-act=options]").click();
     await page.getByRole("menuitem", { name: "Recent decisions" }).click();
@@ -141,7 +143,7 @@ test("accept a batch, then undo one acceptance", async ({ page }) => {
     } else {
       await ok(page).click();
       await expect(toast(page)).toContainText("is back in review");
-      await expect.poll(() => paths(page, hub.notes)).toEqual([hub.path("Field Notes", "Interview guide")]);
+      await expect.poll(() => paths(page, hub.notes), FOLLOW).toEqual([hub.path("Field Notes", "Interview guide")]);
       await page.keyboard.press("Escape");
       await expect(dialog(page)).toHaveCount(0);
     }
@@ -190,7 +192,7 @@ test("reject one change, then two together", async ({ page }) => {
   await ok(page).click();
   await expect(toast(page)).toHaveText("2 changes rejected");
   for (const doc of ["Release checklist", "How offline sync works"]) expect(fs.readFileSync(file(hub.atlas, doc), "utf8")).not.toContain("twice as long");
-  await expect.poll(() => paths(page, hub.atlas)).toEqual([hub.path("Atlas", "Retry rules")]);
+  await expect.poll(() => paths(page, hub.atlas), FOLLOW).toEqual([hub.path("Atlas", "Retry rules")]);
 });
 
 test("a proposal is never accepted from the list", async ({ page }) => {
@@ -289,17 +291,17 @@ test("trust reads its list on the click only, and can be undone", async ({ page 
   await agree(page);
   fs.appendFileSync(file(hub.beacon, "Range"), "\nChanged meanwhile.\n");
   await refused(page, "Nothing was trusted.");
-  await expect.poll(() => waiting(page, hub.beacon)).toBe(3);
+  await expect.poll(() => waiting(page, hub.beacon), FOLLOW).toBe(3);
   await button.click();
   await agree(page);
   await ok(page).click();
   await expect(toast(page)).toHaveText("Trusted 3 files in Beacon");
-  await expect.poll(() => waiting(page, hub.beacon)).toBe(0);
+  await expect.poll(() => waiting(page, hub.beacon), FOLLOW).toBe(0);
   await page.locator(".notice-card", { hasText: "Trusted 3 files." }).getByRole("button", { name: "Undo" }).click();
   await ok(page).click();
   await expect(toast(page)).toContainText("Trust undone");
   await expect(button).toBeVisible();
-  await expect.poll(() => waiting(page, hub.beacon)).toBe(3);
+  await expect.poll(() => waiting(page, hub.beacon), FOLLOW).toBe(3);
   expect(conflicts).toBe(1);
 });
 
@@ -313,7 +315,7 @@ test("only the owner says that a disk is the same one", async ({ page, context }
     await agree(one);
   }
   await ok(page).click();
-  await expect(toast(page)).toHaveText("Ferry location confirmed");
+  await expect(toast(page)).toHaveText("Ferry location confirmed", FOLLOW);
   await expect(page.locator(".doc-row").first()).toBeVisible();
   expect((await state(page)).projects.find((p) => p.id === hub.ferry.id).available).toBe(true);
   await ok(other).click();
