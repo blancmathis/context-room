@@ -41,6 +41,15 @@ export function mount(target) {
   box.addEventListener('keydown', event => {
     if (event.target.id === 'findInput' && event.key === 'Enter') { event.preventDefault(); step(event.shiftKey ? -1 : 1); }
   });
+  // Context: the arrows go from one tab to the next.
+  panel.addEventListener('keydown', event => {
+    if (!event.target.matches('[role=tab]') || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const tabs = [...panel.querySelectorAll('[role=tab]')], at = tabs.indexOf(event.target);
+    const to = { ArrowRight: tabs[(at + 1) % tabs.length], ArrowLeft: tabs.at(at - 1), Home: tabs[0], End: tabs.at(-1) }[event.key]?.dataset.tab;
+    if (!to) return;
+    event.preventDefault(); event.stopPropagation();
+    tab = to; drawPanel(); $('#tab-' + to, panel).focus();
+  });
   const modal = $('#readingModal', box);
   // The window is above everything: no key goes to the page behind it. Escape closes it by itself.
   modal.addEventListener('keydown', event => { event.stopPropagation(); if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') event.preventDefault(); });
@@ -196,9 +205,13 @@ function dress(root, title) {
 }
 const pictures = new Map();
 async function picture(img) {
-  const path = img.dataset.mdImage, key = id + '\n' + path;
-  img.previousElementSibling?.classList.contains('md-sign') && img.previousElementSibling.remove();
-  if (!pictures.has(key)) pictures.set(key, api('/api/file?path=' + encodeURIComponent(path), { project: id }).then(value => value.dataUrl, () => ''));
+  // The project list has no images: a target is read next to the document, then from the project folder.
+  const sign = img.previousElementSibling?.classList.contains('md-sign') ? img.previousElementSibling : null, target = sign?.textContent.match(/\]\(\s*<?([^\s>)]+)/)?.[1] || '';
+  const path = img.dataset.mdImage, folder = file.includes('/') ? file.slice(0, file.lastIndexOf('/') + 1) : '', near = folder + path, key = id + '\n' + folder + '\n' + path;
+  const places = !folder || known.has(path) || /^\.{1,2}\//.test(target) ? [path] : path.split('/')[0] === folder.split('/')[0] ? [path, near] : [near, path];
+  sign?.remove();
+  const read = at => api('/api/file?path=' + encodeURIComponent(at), { project: id }).then(value => value.dataUrl || '', () => '');
+  if (!pictures.has(key)) pictures.set(key, places.reduce((found, at) => found.then(url => url || read(at)), Promise.resolve('')));
   const url = await pictures.get(key);
   if (!url) { pictures.delete(key); img.replaceWith(put('span', (img.alt ? img.alt + ' — ' : '') + leaf(path) + ' could not be shown', { className: 'image-name', title: path })); return; }
   const figure = put('span', '', { className: 'doc-figure' });
@@ -210,7 +223,7 @@ async function picture(img) {
 
 // ---------- Diagrams: drawn on this device; a line that names an address or a script is left out, and the page says so ----------
 let drawing = null, drawings = 0;
-const UNSAFE = /\b(?:callback|javascript:|file:)|\/\/|^\s*(?:style|classDef|linkStyle)\b.*\\|url\s*\(|\bimg\s*:|<\/?[A-Za-z][^>]*>|^\s*%%\{/i, CLICK = /^\s*click\s/i;
+const UNSAFE = /\b(?:callback|javascript:|file:)|\/\/|\\|url\s*\(|\bimg\s*:|<\/?[A-Za-z][^>]*>|^\s*%%\{/i, CLICK = /^\s*click\s/i;
 async function diagrams(root) {
   const figures = [...root.querySelectorAll('[data-mermaid-document]')];
   if (!figures.length) return;
@@ -323,8 +336,11 @@ const decode = text => { try { return decodeURIComponent(text); } catch { return
 function connections() {
   const nodes = facts?.connections?.nodes || [], me = nodes.find(n => n.path === facts.document?.path), seen = new Set();
   return (facts?.connections?.edges || []).map(edge => ({ type: edge.type, out: edge.from === me?.id, doc: nodes.find(n => n.id === (edge.from === me?.id ? edge.to : edge.from)) }))
-    .filter(({ type, out, doc }) => doc?.path && doc !== me && !seen.has(type + out + doc.path) && seen.add(type + out + doc.path));
+    .concat([...document.querySelectorAll('#docProse a[data-doc-link-resolved]')].map(a => ({ type: 'link', out: true, doc: { path: a.dataset.docLinkResolved } })))
+    .filter(({ type, out, doc }) => doc?.path && doc !== me && doc.path !== file && !seen.has(type + out + doc.path) && seen.add(type + out + doc.path));
 }
+/** The graph only knows the documents that declare an ID: without it, « Linked from » cannot be answered. */
+const inGraph = () => (facts?.connections?.nodes || []).some(n => n.path === facts.document?.path);
 const nameOf = doc => list?.find(d => d.path === doc.path)?.title || doc.label || leaf(doc.path);
 const once = links => links.filter((l, i) => links.findIndex(o => o.doc.path === l.doc.path) === i);
 const cards = links => once(links).map(({ doc }) => link('dep-card', docUrl(id, doc.path), '<span>' + esc(nameOf(doc)) + '</span><span class="dep-place">' + esc(list?.find(d => d.path === doc.path)?.place || '') + '</span>')).join('');
@@ -353,7 +369,7 @@ function panelTab() {
     return cards(found) + (lost > 0 ? quiet(lost + (lost === 1 ? ' dependency was' : ' dependencies were') + ' not found in this project.') : '') + quiet(dependencies().length ? 'This document goes back to review when one of these changes.' : 'This document depends on nothing.');
   }
   const images = [...new Set([...document.querySelectorAll('#docProse img[data-md-image]')].map(i => leaf(i.dataset.mdImage)))], links = all.filter(l => !IMAGE.test(l.doc.path) && l.type !== 'depends-on');
-  return section('Links to', cards(links.filter(l => l.out)) || quiet('No link.')) + section('Linked from', cards(links.filter(l => !l.out)) || quiet('No link.')) + (images.length ? section('Images', images.map(name => '<div class="kv-val is-mono">' + esc(name) + '</div>').join('')) : '');
+  return section('Links to', cards(links.filter(l => l.out)) || quiet('No link.')) + section('Linked from', cards(links.filter(l => !l.out)) || quiet(inGraph() ? 'No link.' : 'Not available for this document.')) + (images.length ? section('Images', images.map(name => '<div class="kv-val is-mono">' + esc(name) + '</div>').join('')) : '');
 }
 function changes() {
   const lines = diff.patch.split('\n'), from = lines.findIndex(line => line.startsWith('@@')), marks = from < 0 ? [] : lines.slice(from).filter(line => /^[+-]/.test(line) && line.length > 1);
@@ -393,6 +409,25 @@ function closePanel() {
   moreButton()?.focus({ preventScroll: true });
 }
 const moreButton = () => [...box.querySelectorAll('[data-act="more"]')].find(b => b.offsetParent);
+
+// ---------- Place in the text ----------
+// The parts of a long document that were never on screen have a guessed height, so a distance from the top
+// does not find a place again. The line being read, and its distance from the edge, do.
+export function where() {
+  const text = $('#docProse'), edge = scroller.getBoundingClientRect().top, seen = nodes => [...nodes].find(node => node.getBoundingClientRect().bottom > edge);
+  const block = said && text && scroller.scrollTop ? seen(text.children) : null, line = block && (seen(block.querySelectorAll('[data-line-number]')) || block);
+  const top = line?.dataset.lineNumber ? Math.round(line.getBoundingClientRect().top - edge) : Infinity;
+  return top < scroller.clientHeight ? { line: line.dataset.lineNumber, top } : null;
+}
+export function back(at) {
+  const line = at && said && $('#docProse [data-line-number="' + Number(at.line) + '"]');
+  if (!line) return false;
+  const land = () => { scroller.scrollTop += line.getBoundingClientRect().top - scroller.getBoundingClientRect().top - at.top; };
+  land();
+  // What is above it takes its real height when it comes on screen.
+  requestAnimationFrame(() => line.isConnected && land());
+  return true;
+}
 
 // ---------- Sections ----------
 function jump(slug, { quiet: silent = false } = {}) {

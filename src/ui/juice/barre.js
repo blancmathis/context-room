@@ -6,7 +6,7 @@ const CHEVRON = '<span class="tree-chevron" aria-hidden="true"><svg width="10" h
 const DOT = '<span class="pending-dot" role="img" aria-label="Pending review"></span>';
 const FEW = 6;
 const folded = new Set(remember('side-folded') || []), opened = new Set(), places = {};
-let scroll, key = '', active = '', showHidden = false;
+let scroll, key = '', active = '', showHidden = false, seek = false;
 
 const side = text => '<span class="tree-side">' + esc(text) + '</span>';
 const row = ({ title, url, after = '', on = false, dim = false }) => '<li><a class="tree-doc-btn' + (dim ? ' is-dimmed' : '') + (on ? ' is-active" aria-current="page' : '') + '" href="' + esc(url) + '" title="' + esc(title) + '"><span class="tree-doc-title">' + esc(title) + '</span>' + after + '</a></li>';
@@ -81,9 +81,10 @@ function draw() {
   if (next !== key) { places[key] = scroll.scrollTop; key = next; }
   active = at.file;
   paint(scroll, found ? inside(found) : home());
-  if (!moved) return;
-  scroll.scrollTop = places[key] || 0;
-  $('.is-active', scroll)?.scrollIntoView({ block: 'nearest' });
+  if (moved) { scroll.scrollTop = places[key] || 0; seek = true; }
+  // The list may come after the page: the open document is brought into view once, when its row exists.
+  const row = seek && $('.is-active', scroll);
+  if (row) { row.scrollIntoView({ block: 'nearest' }); seek = false; }
 }
 
 export function mount(aside) {

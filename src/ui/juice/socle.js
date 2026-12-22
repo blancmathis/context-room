@@ -237,11 +237,11 @@ const SCREENS = { projet: () => import('./projet.js'), lecture: () => import('./
 let screen = null, screenName = '', turn = 0;
 const scroller = () => $('.main-scroll');
 let wanted = null, scrollTimer = 0;
-const keepScroll = () => { clearTimeout(scrollTimer); if (wanted === null) history.replaceState({ ...history.state, scroll: scroller().scrollTop }, ''); };
+const keepScroll = () => { clearTimeout(scrollTimer); if (wanted === null) history.replaceState({ ...history.state, scroll: scroller().scrollTop, at: screen?.where?.() }, ''); };
 /** Called by a screen after it has drawn; `ready` once its data is there. */
 export function settle(ready) {
   if (wanted === null) return;
-  scroller().scrollTop = wanted;
+  if (!wanted || !screen?.back?.(history.state?.at)) scroller().scrollTop = wanted;
   if (ready) wanted = null;
 }
 async function show() {
