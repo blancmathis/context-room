@@ -84,7 +84,7 @@ test("the page says what is known, and nothing more", async ({ page }) => {
   await expect(page.locator("#screen")).not.toContainText("Accepted version");
   await read(page, orbit().id, "AGENTS.md");
   await expect(page.locator(".doc-meta")).toHaveText("Read only");
-  await expect(page.getByRole("link", { name: /^(Discuss|Edit|Edit document)$/ }).filter({ visible: true })).toHaveCount(0);
+  for (const role of ["link", "button"]) await expect(page.getByRole(role, { name: /^(Discuss|Edit|Edit document)$/ }).filter({ visible: true })).toHaveCount(0);
   await more(page).click();
   await expect(menuItem(page, "Context")).toBeVisible();
   await expect(menuItem(page, /Delete/)).toHaveCount(0);

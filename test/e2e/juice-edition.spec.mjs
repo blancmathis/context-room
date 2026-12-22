@@ -416,7 +416,10 @@ test("a link, a selection and a box are not a tap on the text", async ({ page },
 });
 
 test("Delete asks in a window, and deletes only the version on screen", async ({ page }) => {
-  allowed = [/409/];
+  allowed = [/409/, /500/];
+  // A scan of the project that runs in the Hub while the file goes away can fail on it; the page asks again. No other answer may fail.
+  const failed = [];
+  page.on("response", (response) => { if (response.status() === 500) failed.push(response.request().method() + " " + new URL(response.url()).pathname); });
   const one = doc(hub.others.Harbor, "Glossary"), before = one.disk();
   await read(page, one);
   await more(page).click(); await menuItem(page, /Delete/).click();
@@ -438,6 +441,10 @@ test("Delete asks in a window, and deletes only the version on screen", async ({
   await expect(page.locator(".toast")).toContainText("Deleted " + one.file);
   await expect(page.locator(".project-title")).toHaveText("Harbor");
   expect(fs.existsSync(one.full)).toBe(false);
+  await expect(page.locator("#screen")).toContainText("Welcome", { timeout: 20_000 });
+  await expect(page.locator("#screen")).not.toContainText("Glossary", { timeout: 20_000 });
+  if (failed.length) console.log("scans failed while the file went away", failed);
+  expect(failed.filter((one) => !/^GET \/api\/(docs\/navigation|context-hub(\/[\w-]+)?)$/.test(one))).toEqual([]);
 });
 
 const revert = async (page) => {

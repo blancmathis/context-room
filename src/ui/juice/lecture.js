@@ -76,6 +76,8 @@ export function unmount() {
 
 export function update() {
   const at = place();
+  // The address has already left for another screen, still on its way: nothing to read here.
+  if (!at.file) return;
   spot = projectAt(at.project);
   const key = (spot ? spot.tree.id : at.project) + '\n' + at.file;
   if (key !== shown) {
