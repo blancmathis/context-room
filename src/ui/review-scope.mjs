@@ -8,43 +8,38 @@ function normalizeUiPath(value) {
   return String(value || "").replaceAll("\\", "/").replace(/^\.\//, "").trim();
 }
 
-function pathMatchesUiSetting(relPath, pattern) {
-  const clean = normalizeUiPath(pattern).replace(/\/$/, "");
-  const path = normalizeUiPath(relPath).replace(/\/$/, "");
-  if (!clean) return false;
-  return path === clean || path.startsWith(clean + "/");
+function uiScopeFolder(value) {
+  return normalizeUiPath(value).replace(/\/$/, "");
 }
 
-function parentUiWatchPath(relPath) {
-  const clean = normalizeUiPath(relPath).replace(/\/$/, "");
-  const separator = clean.lastIndexOf("/");
-  return separator < 0 ? "" : clean.slice(0, separator);
+function pathMatchesUiSetting(relPath, pattern) {
+  const clean = uiScopeFolder(pattern);
+  return Boolean(clean) && (uiScopeFolder(relPath) + "/").startsWith(clean + "/");
 }
 
 function matchingUiWatchRule(relPath, watchAllowOrSettings = [], watchRules = []) {
-  const clean = normalizeUiPath(relPath).replace(/\/$/, "");
+  const clean = uiScopeFolder(relPath);
   if (!clean) return null;
   const settings = Array.isArray(watchAllowOrSettings)
     ? { watchAllow: watchAllowOrSettings, watchRules: Array.isArray(watchRules) ? watchRules : [] }
     : (watchAllowOrSettings || {});
   const candidates = [];
   for (const rawPattern of settings.watchAllow || []) {
-    const pattern = normalizeUiPath(rawPattern);
-    const rootPath = pattern.replace(/\/$/, "");
-    if (!rootPath || !pathMatchesUiSetting(clean, pattern)) continue;
+    const rootPath = uiScopeFolder(rawPattern);
+    if (!pathMatchesUiSetting(clean, rootPath)) continue;
     candidates.push({ rootPath, mode: "recursive-live", legacy: true, exact: clean === rootPath });
   }
   for (const rawRule of settings.watchRules || []) {
     const mode = String(rawRule?.mode || "");
-    const rootPath = normalizeUiPath(rawRule?.path || "").replace(/\/$/, "");
-    if (!rootPath || !WATCH_RULE_MODES.includes(mode) || !pathMatchesUiSetting(clean, rootPath)) continue;
-    candidates.push({ rootPath, mode, files: (rawRule.files || []).map((item) => normalizeUiPath(item).replace(/\/$/, "")), legacy: false, exact: clean === rootPath });
+    const rootPath = uiScopeFolder(rawRule?.path);
+    if (!WATCH_RULE_MODES.includes(mode) || !pathMatchesUiSetting(clean, rootPath)) continue;
+    candidates.push({ rootPath, mode, files: (rawRule.files || []).map(uiScopeFolder), legacy: false, exact: clean === rootPath });
   }
   candidates.sort((left, right) => right.rootPath.length - left.rootPath.length || Number(left.legacy) - Number(right.legacy));
   const match = candidates[0] || null;
   if (!match) return null;
   if (match.mode === "recursive-live") return { ...match, watched: true };
-  if (match.mode === "direct-live") return { ...match, watched: parentUiWatchPath(clean) === match.rootPath };
+  if (match.mode === "direct-live") return { ...match, watched: clean.slice(0, Math.max(0, clean.lastIndexOf("/"))) === match.rootPath };
   return { ...match, watched: match.files.includes(clean) };
 }
 
@@ -72,6 +67,7 @@ function reviewScopeDecision(notice, acceptPaths, confirmed) {
 
 export { describeReviewScopeSetting, matchingUiWatchRule, reviewScopeDecision, reviewScopePathKey };
 
+const parentUiWatchPath = path => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 export const clean = (line) => String(line || '').trim().replace(/^\.\//, '');
 export const glob = (line) => /[*?[\]{}]/.test(line);
 const has = (list, entry) => list.includes(entry.path) || list.includes(entry.path + '/');

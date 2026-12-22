@@ -1,6 +1,6 @@
 /** Juice — « Go to » (⌘K): projects, proposals, documents of every project, agents and settings. */
 import { documentLabel, folderLabel } from '/assets/document-library.mjs';
-import { $, api, classic, docList, docUrl, esc, go, href, hub, onData, projectAt, projects, proposalsOf, shadow, waitingIn } from './socle.js';
+import { $, api, classic, docList, docUrl, esc, go, href, hub, onData, place, projectAt, projects, proposalsOf, shadow, waitingIn } from './socle.js';
 
 const MOST = 6;
 let modal, input, results, back = null, backRoot = document, items = [], at = 0, moved = false;
