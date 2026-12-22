@@ -4,6 +4,7 @@ import fs from "node:fs";
 // toString(): a loader may rewrite the function.
 const markdownRendererSource = fs.readFileSync(new URL("./markdown.mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1];
 const htmlPreviewSource = fs.readFileSync(new URL("./html-preview.mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1];
+const [soundsSource, shortcutsSource, reviewScopeSource] = ["sounds", "shortcuts", "review-scope"].map((name) => fs.readFileSync(new URL("./" + name + ".mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1]);
 
 export function isReviewProposal(item) {
   return item.type === "shared" || item.type === "local-proposal";
@@ -4424,110 +4425,6 @@ function getContextRoomAudioContext() {
   }
 }
 
-function contextRoomSoundTone(ac, output, at, options = {}) {
-  const oscillator = ac.createOscillator();
-  const envelope = ac.createGain();
-  const start = at + Number(options.delay || 0);
-  const duration = Math.max(0.025, Number(options.duration || 0.3));
-  const attack = Math.max(0.0015, Number(options.attack || 0.008));
-  const peak = Math.max(0.0002, Number(options.gain || 0.05));
-  oscillator.type = options.type || "sine";
-  oscillator.frequency.setValueAtTime(Number(options.frequency || 440), start);
-  if (options.frequencyTo) oscillator.frequency.exponentialRampToValueAtTime(Number(options.frequencyTo), start + duration * 0.72);
-  envelope.gain.setValueAtTime(0.0001, start);
-  if (options.linearAttack) envelope.gain.linearRampToValueAtTime(peak, start + attack);
-  else envelope.gain.exponentialRampToValueAtTime(peak, start + attack);
-  envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-  oscillator.connect(envelope);
-  envelope.connect(output);
-  oscillator.start(start);
-  oscillator.stop(start + duration + 0.03);
-}
-
-function contextRoomNoiseSource(ac, duration) {
-  const length = Math.max(1, Math.floor(ac.sampleRate * duration));
-  const buffer = ac.createBuffer(1, length, ac.sampleRate);
-  const samples = buffer.getChannelData(0);
-  for (let index = 0; index < samples.length; index += 1) samples[index] = Math.random() * 2 - 1;
-  const source = ac.createBufferSource();
-  source.buffer = buffer;
-  return source;
-}
-
-function contextRoomSoundWhoosh(ac, output, at, options = {}) {
-  const duration = Math.max(0.12, Number(options.duration || 0.3));
-  const source = contextRoomNoiseSource(ac, duration + 0.04);
-  const filter = ac.createBiquadFilter();
-  const envelope = ac.createGain();
-  const start = at + Number(options.delay || 0);
-  filter.type = "bandpass";
-  filter.frequency.setValueAtTime(Number(options.frequency || 3600), start);
-  filter.frequency.exponentialRampToValueAtTime(Number(options.frequencyTo || 900), start + duration);
-  filter.Q.setValueAtTime(Number(options.q || 0.8), start);
-  envelope.gain.setValueAtTime(0.0001, start);
-  envelope.gain.exponentialRampToValueAtTime(Math.max(0.0002, Number(options.gain || 0.015)), start + 0.025);
-  envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-  source.connect(filter);
-  filter.connect(envelope);
-  envelope.connect(output);
-  source.start(start);
-  source.stop(start + duration + 0.03);
-}
-
-function contextRoomReverb(ac) {
-  if (!contextRoomReverbImpulse) {
-    const seconds = 0.68;
-    const length = Math.floor(ac.sampleRate * seconds);
-    contextRoomReverbImpulse = ac.createBuffer(2, length, ac.sampleRate);
-    for (let channel = 0; channel < 2; channel += 1) {
-      const samples = contextRoomReverbImpulse.getChannelData(channel);
-      for (let index = 0; index < samples.length; index += 1) {
-        samples[index] = (Math.random() * 2 - 1) * Math.pow(1 - index / samples.length, 3.8);
-      }
-    }
-  }
-  const convolver = ac.createConvolver();
-  convolver.buffer = contextRoomReverbImpulse;
-  return convolver;
-}
-
-function composeContextRoomSound(cue, ac, output, at) {
-  if (cue === "interaction") {
-    const cents = [0, 2, -2, 1][contextRoomInteractionVariant % 4];
-    const pitch = 2 ** (cents / 1200);
-    contextRoomInteractionVariant += 1;
-    contextRoomSoundTone(ac, output, at, { frequency: 493.88 * pitch, frequencyTo: 392 * pitch, duration: 0.038, gain: 0.045, attack: 0.003, type: "sine", linearAttack: true });
-    contextRoomSoundTone(ac, output, at, { frequency: 246.94 * pitch, frequencyTo: 196 * pitch, delay: 0.001, duration: 0.046, gain: 0.017, attack: 0.004, type: "sine", linearAttack: true });
-    return true;
-  }
-  if (cue === "review-complete") {
-    contextRoomSoundTone(ac, output, at, { frequency: 220, duration: 0.18, gain: 0.024, attack: 0.008, type: "sine" });
-    contextRoomSoundTone(ac, output, at, { frequency: 293.66, delay: 0.055, duration: 0.34, gain: 0.03, attack: 0.028, type: "sine" });
-    contextRoomSoundTone(ac, output, at, { frequency: 110, delay: 0.035, duration: 0.3, gain: 0.012, attack: 0.035, type: "sine" });
-    return true;
-  }
-  if (cue === "all-clear") {
-    [196, 246.94, 329.63].forEach((frequency, index) => {
-      contextRoomSoundTone(ac, output, at, { frequency, delay: index * 0.075, duration: 0.34 - index * 0.025, gain: 0.026 - index * 0.003, attack: 0.012, type: "sine" });
-    });
-    contextRoomSoundTone(ac, output, at, { frequency: 98, delay: 0.12, duration: 0.48, gain: 0.011, attack: 0.09, type: "sine" });
-    return true;
-  }
-  if (cue === "proposal-accepted") {
-    contextRoomSoundWhoosh(ac, output, at, { frequency: 1400, frequencyTo: 420, duration: 0.24, gain: 0.007 });
-    contextRoomSoundTone(ac, output, at, { frequency: 164.81, delay: 0.045, duration: 0.34, gain: 0.018, attack: 0.035, type: "sine" });
-    contextRoomSoundTone(ac, output, at, { frequency: 246.94, delay: 0.11, duration: 0.42, gain: 0.025, attack: 0.04, type: "sine" });
-    contextRoomSoundTone(ac, output, at, { frequency: 329.63, delay: 0.18, duration: 0.46, gain: 0.021, attack: 0.045, type: "sine" });
-    return true;
-  }
-  if (cue === "attention") {
-    contextRoomSoundTone(ac, output, at, { frequency: 196, frequencyTo: 164.81, duration: 0.18, gain: 0.025, attack: 0.01, type: "triangle" });
-    contextRoomSoundTone(ac, output, at, { frequency: 123.47, delay: 0.08, duration: 0.28, gain: 0.024, attack: 0.018, type: "sine" });
-    return true;
-  }
-  return false;
-}
-
 function playContextRoomSound(cue, options = {}) {
   const preview = options.preview === true;
   if (preview) unlockContextRoomAudio();
@@ -4536,31 +4433,10 @@ function playContextRoomSound(cue, options = {}) {
   const ac = getContextRoomAudioContext();
   if (!ac) return false;
   if (ac.state === "suspended") void ac.resume().catch(() => {});
-  const master = ac.createGain();
-  const tone = ac.createBiquadFilter();
-  const start = ac.currentTime + 0.012;
-  const masterGain = cue === "interaction" ? Math.min(1, sounds.volume * 1.35) : sounds.volume;
-  master.gain.setValueAtTime(masterGain, ac.currentTime);
-  tone.type = "lowpass";
-  tone.frequency.setValueAtTime(cue === "interaction" ? 1600 : 2600, ac.currentTime);
-  tone.Q.setValueAtTime(cue === "interaction" ? 0.2 : 0.3, ac.currentTime);
-  master.connect(tone);
-  if (cue === "interaction") {
-    tone.connect(ac.destination);
-    return composeContextRoomSound(cue, ac, master, start);
-  }
-  const dry = ac.createGain();
-  const wet = ac.createGain();
-  const reverb = contextRoomReverb(ac);
-  dry.gain.setValueAtTime(0.94, ac.currentTime);
-  wet.gain.setValueAtTime(0.11, ac.currentTime);
-  tone.connect(dry);
-  dry.connect(ac.destination);
-  tone.connect(reverb);
-  reverb.connect(wet);
-  wet.connect(ac.destination);
-  return composeContextRoomSound(cue, ac, master, start);
+  return routeContextRoomSound(cue, ac, sounds.volume);
 }
+
+${soundsSource}
 
 function playContextRoomButtonBeat(event) {
   const button = event?.target?.closest?.("button");
@@ -14267,39 +14143,6 @@ function renderTreeNode(node, depth) {
   '</div>';
 }
 
-function parentUiWatchPath(relPath) {
-  const clean = normalizeUiPath(relPath).replace(/\/$/, "");
-  const separator = clean.lastIndexOf("/");
-  return separator < 0 ? "" : clean.slice(0, separator);
-}
-
-function matchingUiWatchRule(relPath, watchAllowOrSettings = [], watchRules = []) {
-  const clean = normalizeUiPath(relPath).replace(/\/$/, "");
-  if (!clean) return null;
-  const settings = Array.isArray(watchAllowOrSettings)
-    ? { watchAllow: watchAllowOrSettings, watchRules: Array.isArray(watchRules) ? watchRules : [] }
-    : (watchAllowOrSettings || {});
-  const candidates = [];
-  for (const rawPattern of settings.watchAllow || []) {
-    const pattern = normalizeUiPath(rawPattern);
-    const rootPath = pattern.replace(/\/$/, "");
-    if (!rootPath || !pathMatchesUiSetting(clean, pattern)) continue;
-    candidates.push({ rootPath, mode: "recursive-live", legacy: true, exact: clean === rootPath });
-  }
-  for (const rawRule of settings.watchRules || []) {
-    const mode = String(rawRule?.mode || "");
-    const rootPath = normalizeUiPath(rawRule?.path || "").replace(/\/$/, "");
-    if (!rootPath || !WATCH_RULE_MODES.includes(mode) || !pathMatchesUiSetting(clean, rootPath)) continue;
-    candidates.push({ rootPath, mode, files: (rawRule.files || []).map((item) => normalizeUiPath(item).replace(/\/$/, "")), legacy: false, exact: clean === rootPath });
-  }
-  candidates.sort((left, right) => right.rootPath.length - left.rootPath.length || Number(left.legacy) - Number(right.legacy));
-  const match = candidates[0] || null;
-  if (!match) return null;
-  if (match.mode === "recursive-live") return { ...match, watched: true };
-  if (match.mode === "direct-live") return { ...match, watched: parentUiWatchPath(clean) === match.rootPath };
-  return { ...match, watched: match.files.includes(clean) };
-}
-
 function watchStateForPath(relPath, watchAllowOrSettings = [], watchRules = []) {
   const folderPath = normalizeUiPath(relPath).endsWith("/");
   const clean = normalizeUiPath(relPath).replace(/\/$/, "");
@@ -14318,13 +14161,6 @@ function explorerWatchFilterMatches(relPath, filter = "all", watchAllowOrSetting
   if (filter === "watched") return Boolean(watchStateForPath(relPath, watchAllowOrSettings, watchRules));
   if (filter === "unwatched") return !watchStateForPath(relPath, watchAllowOrSettings, watchRules);
   return true;
-}
-
-function pathMatchesUiSetting(relPath, pattern) {
-  const clean = normalizeUiPath(pattern).replace(/\/$/, "");
-  const path = normalizeUiPath(relPath).replace(/\/$/, "");
-  if (!clean) return false;
-  return path === clean || path.startsWith(clean + "/");
 }
 
 function compareTreeNodes(a, b) {
@@ -18161,22 +17997,7 @@ function settingsDisclosureIsOpen(id) {
   return SETTINGS_DISCLOSURE_DEFAULTS[id] !== false;
 }
 
-function reviewScopePathKey(value) {
-  return String(value || "").trim().replace(/^\.\//, "").replace(/\/+$/, "");
-}
-
-const REVIEW_SCOPE_CARDS = { startupContext: "Agent instructions", startupSkills: "Local skill discovery" };
-const REVIEW_SCOPE_CHANGES = { enabled: "discovery turned off", projectOnly: "limited to this project", fileNames: "ancestor filename removed", globalPaths: "global instruction path removed", folderNames: "skill folder removed" };
-
-function reviewScopeSettingCard(item) {
-  return REVIEW_SCOPE_CARDS[String(item?.field || "").split(".")[0]] || "Setting";
-}
-
-function describeReviewScopeSetting(item) {
-  const change = REVIEW_SCOPE_CHANGES[String(item?.field || "").split(".")[1]] || "reduced";
-  const value = typeof item?.value === "string" && item.value ? ': <code>' + escapeHtml(item.value) + '</code>' : '';
-  return escapeHtml(reviewScopeSettingCard(item)) + ' — ' + change + value;
-}
+${reviewScopeSource}
 
 // The notice token of the reduction the owner accepted with the notice button (cleared when the notice or the project changes).
 function reviewScopeProjectKey() {
@@ -18250,7 +18071,7 @@ function reviewScopeDecisionForSave(notice, watchAllow = []) {
   const inField = new Set((watchAllow || []).map(reviewScopePathKey));
   const all = reviewScopeAcceptedByButton(notice);
   const acceptPaths = paths.filter((item) => all || (shown.has(reviewScopePathKey(item)) && !inField.has(reviewScopePathKey(item))));
-  return { decision: { token: notice.token, acceptPaths, ...(notice.missing && all ? { confirmAuthority: true } : {}) }, kept:paths.filter((item) => !acceptPaths.includes(item)) };
+  return { decision: reviewScopeDecision(notice, acceptPaths, all), kept:paths.filter((item) => !acceptPaths.includes(item)) };
 }
 
 function renderSettingsDisclosure({ id, title, copy, status = "", scope = "", body = "", trackDirty = false } = {}) {
@@ -18597,28 +18418,7 @@ function currentCodexReferenceShortcut() {
   return state.settings?.shortcuts?.codexReference ?? DEFAULT_CODEX_REFERENCE_SHORTCUT;
 }
 
-function formatShortcutForPlatform(shortcut = "") {
-  const parts = String(shortcut || "").split("+").filter(Boolean);
-  if (!parts.length) return "";
-  if (!isMacPlatform()) return parts.map((part) => part === "Mod" ? "Ctrl" : part).join("+");
-  const labels = { Mod: "\u2318", Meta: "\u2318", Ctrl: "\u2303", Alt: "\u2325", Shift: "\u21e7", Enter: "\u21b5", Space: "Space", Backspace: "\u232b", Delete: "\u2326", ArrowUp: "\u2191", ArrowDown: "\u2193", ArrowLeft: "\u2190", ArrowRight: "\u2192", PageUp: "PgUp", PageDown: "PgDn" };
-  return parts.map((part) => labels[part] || part).join("");
-}
-
-function keyboardShortcutFromEvent(event) {
-  if (["Meta", "Control", "Alt", "Shift"].includes(event.key)) return "";
-  const modifiers = [];
-  if (event.metaKey || (!isMacPlatform() && event.ctrlKey)) modifiers.push("Mod");
-  if (isMacPlatform() && event.ctrlKey) modifiers.push("Ctrl");
-  if (event.altKey) modifiers.push("Alt");
-  if (event.shiftKey) modifiers.push("Shift");
-  if (!modifiers.some((modifier) => ["Mod", "Ctrl", "Alt"].includes(modifier))) return "";
-  let key = String(event.key || "");
-  if (key === " ") key = "Space";
-  else if (key.length === 1) key = key.toUpperCase();
-  const allowed = /^[A-Z0-9]$/.test(key) || ["Enter", "Space", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(key);
-  return allowed ? [...modifiers, key].join("+") : "";
-}
+${shortcutsSource}
 
 function keyboardEventMatchesShortcut(event, shortcut = "") {
   const expected = String(shortcut || "");
@@ -20393,10 +20193,6 @@ function agentHookSourcesFromTextarea(id) {
     if (!label || !paths.length) return null;
     return { id: slugifyUiId(label) || "agent", label, paths };
   }).filter(Boolean);
-}
-
-function normalizeUiPath(value) {
-  return String(value || "").replaceAll("\\", "/").replace(/^\.\//, "").trim();
 }
 
 function sharedSkillsProjectSelection() {
@@ -26284,11 +26080,6 @@ function setDocLinkModifierActive(active) {
   state.docLinkModifierActive = next;
   document.documentElement.classList.toggle("doc-link-modifier-active", next);
   if (!next) clearMarkdownEditorDocLinkHover();
-}
-
-function isMacPlatform() {
-  const platform = navigator.userAgentData?.platform || navigator.platform || "";
-  return /mac|iphone|ipad|ipod/i.test(platform);
 }
 
 function isDocLinkModifierEventActive(event) {
