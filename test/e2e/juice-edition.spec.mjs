@@ -399,6 +399,24 @@ test("what nobody may write here is not opened for writing", async ({ page }) =>
   }
 });
 
+test("between a phone and a wide window, Edit is in the menu", async ({ page }, info) => {
+  desktopOnly(info);
+  await page.setViewportSize({ width: 1000, height: 800 });
+  const one = doc(hub.others.Meridian, "Glossary");
+  await read(page, one);
+  await expect(page.locator('[data-act="edit"]').filter({ visible: true })).toHaveCount(0);
+  await more(page).click();
+  await menuItem(page, "Edit document").click();
+  await expect(editor(page)).toBeFocused();
+  await expect(page.locator("#moreMenu")).toBeHidden();
+  await act(page, "done").click();
+  await expect(editor(page)).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await more(page).click();
+  await expect(menuItem(page, "Context")).toBeVisible();
+  await expect(menuItem(page, "Edit document")).toHaveCount(0);
+});
+
 test("a link, a selection and a box are not a tap on the text", async ({ page }, info) => {
   desktopOnly(info);
   const one = { entry: hub.others.Orbit, file: "docs/engineering/reading-page.md" };

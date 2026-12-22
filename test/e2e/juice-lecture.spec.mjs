@@ -18,8 +18,8 @@ const watch = (page) => {
   page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob):/.test(request.url())) problems.push("outside: " + request.url()); });
 };
 test.beforeEach(async ({ page }) => { problems = []; watch(page); });
-// WebKit reports a read that the page left behind; nothing else is let through.
-test.afterEach(() => { expect(problems.filter((text) => !/due to access control checks/.test(text))).toEqual([]); });
+// WebKit reports a read that the page left behind, and Chromium warns about the sandbox of the HTML reader (juice-page-html.spec.mjs); nothing else is let through.
+test.afterEach(() => { expect(problems.filter((text) => !/due to access control checks|^An iframe which has both allow-scripts and allow-same-origin/.test(text))).toEqual([]); });
 /** The browser itself writes a line for each 404 a test asks for. */
 const expected404 = () => { problems = problems.filter((text) => !/404/.test(text)); };
 
@@ -126,7 +126,7 @@ test("a file saved between two reads is never called accepted", async ({ page })
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
-test("the sidebar, the project page and Go to open this screen; other files stay in the classic page", async ({ page }, info) => {
+test("the sidebar, the project page and Go to open this screen, for a text and for an HTML page", async ({ page }, info) => {
   desktopOnly(info);
   await page.goto(hub.page(hub.atlas.id));
   await expect(page.locator(".doc-row").first()).toBeVisible();
@@ -149,7 +149,9 @@ test("the sidebar, the project page and Go to open this screen; other files stay
   await expect(row).toBeInViewport();
   await page.goto(hub.page(hub.atlas.id));
   const html = page.locator('.doc-row a[href*=".html"]').first();
-  expect(new URL(await html.getAttribute("href"), hub.origin).searchParams.get("ui")).toBeNull();
+  await html.click();
+  await page.waitForURL(inside);
+  await expect(page.locator("iframe.html-preview-frame")).toBeVisible();
 });
 
 test("sections and links: outline, address, document ID, and Back finds the place", async ({ page }, info) => {

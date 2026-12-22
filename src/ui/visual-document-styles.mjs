@@ -426,21 +426,26 @@ export default function contextRoomVisualDocumentStyles(styles) {
   ].join("\n");
 }
 
-// Lot I: a page's relative stylesheets (<link rel="stylesheet" href="x.css">) are read from the project and
-// inlined, since the preview's policy loads no file. Missing ones answer exists:false; the page then stays plain.
+// A page's relative stylesheets are read from the project and inlined: the preview's policy loads no file.
+// A missing one answers exists:false and the page stays plain. `page` is the screen that shows the document.
 /* global api, state, IS_HOSTED_REVIEW, normalizedDocumentLinkPath, renderViewer, captureEditorViewState, restoreEditorViewState */
 const linked = new Map();
-export function inlineLinkedStyles(doc, filePath = state.selected) {
+const classicPage = () => ({
+  hosted: IS_HOSTED_REVIEW, project: state.activeProjectLocationId || "", resolve: normalizedDocumentLinkPath,
+  read: (path, project) => api("/api/file?path=" + encodeURIComponent(path), { targetProjectId: project || undefined }),
+  shows: (filePath, project) => state.selected === filePath && (state.activeProjectLocationId || "") === project,
+  redraw() { const view = captureEditorViewState(); renderViewer(); restoreEditorViewState(view); },
+});
+export function inlineLinkedStyles(doc, filePath = state.selected, page = classicPage()) {
   for (const link of doc.querySelectorAll("link[rel~=stylesheet]")) {
     const href = link.getAttribute("href") || "";
-    const path = !IS_HOSTED_REVIEW && filePath && !/^(?:[a-z]+:|\/|#)/i.test(href) ? normalizedDocumentLinkPath(filePath, href) : "";
-    // Lot N: the same path in two projects is two stylesheets.
-    const project = state.activeProjectLocationId || "", key = project + "\0" + path, known = path && linked.get(key);
+    const path = !page.hosted && filePath && !/^(?:[a-z]+:|\/|#)/i.test(href) ? page.resolve(filePath, href) : "";
+    const project = page.project, key = project + "\0" + path, known = path && linked.get(key);
     if (path && (!known || Date.now() - known.at > 30_000)) {
       linked.set(key, { at: Date.now(), css: known?.css ?? null });
-      api("/api/file?path=" + encodeURIComponent(path), { targetProjectId: project || undefined }).then((file) => file?.content || "", () => "").then((css) => {
+      page.read(path, project).then((file) => file?.content || "", () => "").then((css) => {
         linked.set(key, { at: Date.now(), css });
-        if (css !== (known?.css ?? null) && state.selected === filePath && (state.activeProjectLocationId || "") === project) { const view = captureEditorViewState(); renderViewer(); restoreEditorViewState(view); }
+        if (css !== (known?.css ?? null) && page.shows(filePath, project)) page.redraw();
       });
     }
     const css = known?.css;

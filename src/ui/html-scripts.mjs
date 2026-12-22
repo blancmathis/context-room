@@ -13,12 +13,19 @@ function frame(title) {
   return node;
 }
 
-function interactiveFrame(source) {
+/** Only inline JavaScript can run: a page with nothing but external scripts has no Run. */
+export const runnable = (scripts) => scripts.some(script => !script.hasAttribute("src") && script.textContent.trim()
+  && /^(?:module|(?:text|application)\/(?:java|ecma)script)?$/i.test(script.type.trim()));
+
+/** The answer of /api/file?interactive=1 for exactly the version on screen. */
+export const acceptedVersion = (file, path, hash, source) => Boolean(file.accepted && file.path === path && file.contentHash === hash && file.content === source);
+
+export function interactiveFrame(source, look = { theme: currentFileThemeId(), styles: contextRoomVisualDocumentStyles() }) {
   const page = new DOMParser().parseFromString(source, "text/html");
   page.querySelectorAll("base,link,meta[http-equiv],iframe,frame,object,embed,script[src]").forEach(node => node.remove());
   const theme = page.createElement("style");
-  theme.dataset.contextRoomVisualSystem = page.documentElement.dataset.contextRoomTheme = currentFileThemeId();
-  theme.textContent = contextRoomVisualDocumentStyles();
+  theme.dataset.contextRoomVisualSystem = page.documentElement.dataset.contextRoomTheme = look.theme;
+  theme.textContent = look.styles;
   page.head.prepend(theme);
   const doc = frame("Interactive document");
   doc.srcdoc = "<!doctype html>" + page.documentElement.outerHTML;
@@ -71,8 +78,7 @@ export async function mount(panel, source, before, reviewing) {
   if (source) showSource(controls, before ? "After · HTML and JavaScript" : "View HTML and JavaScript", source);
   panel.querySelector("header").after(controls);
   if (reviewing || IS_HOSTED_CONTEXT_ROOM || state.sharedContext?.mode === "review" || state.reviewModePath) return;
-  if (!scripts.some(script => !script.hasAttribute("src") && script.textContent.trim()
-    && /^(?:module|(?:text|application)\/(?:java|ecma)script)?$/i.test(script.type.trim()))) {
+  if (!runnable(scripts)) {
     message.textContent = "Only inline JavaScript can run. External scripts stay off.";
     return;
   }
@@ -87,7 +93,7 @@ export async function mount(panel, source, before, reviewing) {
     try {
       const file = await api("/api/file?interactive=1&path=" + encodeURIComponent(selected), { targetProjectId: activeProjectLocationId });
       if (!current()) return false;
-      if (file.accepted && file.path === selected && file.contentHash === savedHash && file.content === source) return true;
+      if (acceptedVersion(file, selected, savedHash, source)) return true;
       message.textContent = "JavaScript requires an accepted version of this page.";
     } catch {
       message.textContent = "Could not verify this version. Reopen the page to retry.";

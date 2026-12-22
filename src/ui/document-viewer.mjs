@@ -129,9 +129,10 @@ async function openPdf(asset) {
 
 /**
  * Mounts the viewer into `host`. `asset` is the file read result (dataUrl, mimeType, bytes, contentHash).
+ * `annotateUrl` makes Annotate a link to the page that can write (the new page has no notebook yet).
  * `annotate({ path, title, file })` opens the notebook; `existingPaths()` lists project paths already in use.
  */
-export function mountDocumentViewer(host, { asset, path, projectId = '', storage = globalThis.localStorage, annotate, existingPaths = () => new Set(), retry } = {}) {
+export function mountDocumentViewer(host, { asset, path, projectId = '', storage = globalThis.localStorage, annotate, annotateUrl, existingPaths = () => new Set(), retry } = {}) {
   const isPdf = asset.mimeType === 'application/pdf', noun = isPdf ? 'page' : 'image';
   host.textContent = '';
   const root = el('div', 'dv-root'); root.tabIndex = 0; root.setAttribute('role', 'group'); root.setAttribute('aria-label', (isPdf ? 'PDF viewer: ' : 'Image viewer: ') + path);
@@ -142,8 +143,8 @@ export function mountDocumentViewer(host, { asset, path, projectId = '', storage
   let target = null; // <img> or <canvas>
   const wholeButton = button('Whole ' + noun, () => whole()), out = button('−', () => zoomBy(1 / 1.5), { aria: 'Zoom out' }), level = el('span', 'dv-level', '100 %'), zin = button('+', () => zoomBy(1.5), { aria: 'Zoom in' });
   level.setAttribute('aria-live', 'polite');
-  const annotateButton = button('Annotate', () => openAnnotate(), { className: 'dv-primary' }), canAnnotate = typeof annotate === 'function'; annotateButton.disabled = true;
-  if (!canAnnotate) annotateButton.title = 'Annotating is not available here.';
+  const annotateButton = annotateUrl ? el('a', 'dv-button dv-primary', 'Annotate') : button('Annotate', () => openAnnotate(), { className: 'dv-primary' }), canAnnotate = typeof annotate === 'function'; annotateButton.disabled = true;
+  if (annotateUrl) annotateButton.href = annotateUrl; else if (!canAnnotate) annotateButton.title = 'Annotating is not available here.';
   toolbar.append(info, wholeButton, out, level, zin, annotateButton);
   root.append(toolbar, form, stage);
   let pageBar = null, pageInput = null, pageTotal = null, pagePrev = null, pageNext = null, pageMessage = null;

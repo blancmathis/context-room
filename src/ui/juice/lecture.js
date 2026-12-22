@@ -1,15 +1,19 @@
 /** Juice — reading screen: one Markdown document, its outline, its context, find in page and the ⋯ menu.
- * Writing, Delete and Revert live in edition.js, loaded on the first use. Discuss, Enter review and the graph open the classic page at the same file. */
+ * Writing, Delete and Revert live in edition.js, loaded on the first use. Discuss, Enter review and the graph open the classic page at the same file.
+ * An HTML page, an image or a PDF fills this same screen: its surface is in page-html.js, loaded with the first one. Its text is edited in the classic page. */
 import { createMarkdownRenderer } from '/assets/ui/markdown.mjs';
 import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, go, href, hub, isLocal, menuOpen, openMenu, paint, place, problemOf, projectAt, refreshHub, remember, settle, sheet, toast, when } from './socle.js';
 
 const SIZES = [17, 18, 20, 22, 24, 26], IMAGE = /\.(?:png|jpe?g|gif|webp|avif|svg)$/i, WEB = /^https?:\/\//i;
+const HTML = /\.html?$/i, ASSET = /\.(?:png|jpe?g|gif|webp|avif|svg|pdf)$/i, isPage = path => HTML.test(path) || ASSET.test(path);
 const PENCIL = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/></svg>';
 const narrow = matchMedia('(max-width: 1120px)');
 let box, panel, shade, part, scroller, shown = '', spot = null, id = '', file = '', list = null;
 let page = null, facts = null, diff = null, order = null, reads = 0, started = false;
 let mode = 'outline', tab = 'details', opened = {}, finding = false, query = '', exact = false, hits = [], hit = 0, arrived = '', said = null;
 let pen = null, opening = false, press = null;
+/** `pages`: the module of the pages, or why it did not load. `surface`: the page on screen, if it is one. */
+let pages = null, surface = null;
 
 const link = (kind, url, text, more = '') => '<a class="' + kind + '" href="' + esc(url) + '"' + more + '>' + text + '</a>';
 const button = (kind, act, text, more = '') => '<button type="button" class="' + kind + '" data-act="' + act + '"' + more + '>' + text + '</button>';
@@ -21,8 +25,8 @@ const leaf = path => path.slice(path.lastIndexOf('/') + 1);
 
 export function mount(target) {
   box = target;
-  box.innerHTML = '<div class="doc-container" id="docContainer"><div data-part="top"></div><div data-part="head"></div><div data-part="find"></div><article class="prose" id="docProse"></article><div data-part="edit"></div><div data-part="foot"></div></div>'
-    + '<div class="menu-popover is-fixed" id="moreMenu" role="menu" aria-label="Document options"></div><dialog class="modal-window" id="readingModal" aria-label="Text size"></dialog>';
+  box.innerHTML = '<div class="doc-container" id="docContainer"><div data-part="top"></div><div data-part="head"></div><div data-part="find"></div><div class="page-surface" hidden></div><article class="prose" id="docProse"></article><div data-part="edit"></div><div data-part="foot"></div></div>'
+    + '<div class="menu-popover is-fixed" id="moreMenu" role="menu" aria-label="Document options"></div><div class="menu-popover is-fixed" id="tocMenu" role="dialog" aria-label="On this page"></div><dialog class="modal-window" id="readingModal" aria-label="Text size"></dialog>';
   part = name => $('[data-part="' + name + '"]', box);
   shade = document.createElement('div');
   shade.className = 'panel-backdrop';
@@ -69,6 +73,7 @@ export function unmount() {
   narrow.removeEventListener('change', hold);
   removeEventListener('resize', reach);
   unmark();
+  closeSurface();
   $('#main').inert = false;
   panel.remove(); shade.remove();
   shown = ''; spot = page = facts = said = null;
@@ -82,15 +87,22 @@ export function update() {
   const key = (spot ? spot.tree.id : at.project) + '\n' + at.file;
   if (key !== shown) {
     pen?.leave();
+    closeSurface();
     shown = key; id = spot ? spot.tree.id : at.project; file = at.file;
     page = facts = diff = said = null; started = false; reads++;
     mode = 'outline'; tab = 'details'; opened = {}; finding = false; query = ''; hits = []; hit = 0; arrived = '';
     hold();
   }
+  if (isPage(file) && !pages) loadPages();
   list = spot && isLocal(spot.project, spot.tree) && !problemOf(spot.project, spot.tree) ? docList(spot) : null;
   if (spot && !started && isLocal(spot.project, spot.tree) && !problemOf(spot.project, spot.tree)) { started = true; void load(); }
   draw();
 }
+function loadPages() {
+  pages = {};
+  void Promise.all([import('./page-html.js'), sheet('page-html')]).then(([module]) => { pages = module; }, error => { pages = { error }; }).then(() => { if (isPage(file)) draw(); });
+}
+function closeSurface() { surface?.destroy(); surface = null; }
 /** Something changed on this device: the same file is read again, without a flash. */
 export function refresh() { if (writing()) void pen.check(); else if (started) void load(); }
 
@@ -99,9 +111,11 @@ async function load() {
   const mine = ++reads, project = id, q = '?path=' + encodeURIComponent(file);
   const ask = path => api(path, { project }).catch(error => ({ error }));
   let text, review;
+  // An image or a PDF has no accepted text, no lines to compare and no metadata: nothing else is asked.
+  const asset = ASSET.test(file);
   // Both answers must be about the same bytes: a file saved between the two is read again.
   for (let tries = 0; tries < 3; tries++) {
-    [text, review] = await Promise.all([ask('/api/file' + q), ask('/api/file/review-base' + q)]);
+    [text, review] = await Promise.all([ask('/api/file' + q), asset ? { available: false } : ask('/api/file/review-base' + q)]);
     if (mine !== reads) return;
     if (text.error || review.error || sameBytes(text, review)) break;
   }
@@ -113,7 +127,8 @@ async function load() {
   // What follows can be slow: the text never waits for it.
   const later = (promise, keep) => promise.then(value => { if (mine === reads) { keep(value); draw(); } });
   void later(ask('/api/docs/navigation'), value => { order = !value.error && value.index ? (value.sequence || []).map(doc => doc.path) : null; });
-  if (text.error || text.exists === false) return;
+  if (asset) facts = { error: true };
+  if (asset || text.error || text.exists === false) return;
   void later(ask('/api/file/diff' + q), value => { diff = value.error ? null : value; });
   void later(ask('/api/context-hub/document-inspect?' + new URLSearchParams({ path: file, projectId: id, locationId: id })), value => { facts = value; });
 }
@@ -124,7 +139,7 @@ function verdict() {
   const { text, review } = page, doc = list?.find(d => d.path === file), base = review.error || review.available === false ? null : review;
   const kind = base?.changeKind || 'unchanged', reviewed = base?.baseline === 'review', differs = kind !== 'unchanged', gone = Boolean(text.error) || text.exists === false;
   const content = gone ? '' : text.content || '', updated = !gone && when(text.updatedAt) ? 'Updated ' + when(text.updatedAt) : '';
-  const answer = (state, parts, card = null, shownText = content) => ({ state, content: shownText, meta: [...parts, 'Markdown'].filter(Boolean).join(' · '), card, gone: gone && shownText === '' });
+  const answer = (state, parts, card = null, shownText = content) => ({ state, content: shownText, meta: [...parts, HTML.test(file) ? 'HTML' : 'Markdown'].filter(Boolean).join(' · '), card, gone: gone && shownText === '' });
   if (list && !doc?.watched && !doc?.pending && !gone) return answer(text.readOnly ? 'readonly' : 'unwatched', [text.readOnly ? 'Read only' : 'Not watched', updated]);
   const counted = Number.isInteger(spot.tree.localReviewCount), queued = facts?.trust?.contentVerification === 'needs-review';
   // Right after a save, the list of the Hub can still hold the state of the moment before: the file and its record, read now, say it is accepted.
@@ -266,7 +281,7 @@ async function diagrams(root) {
 // ---------- Writing ----------
 const writing = () => Boolean(pen?.isOpen());
 const writer = async () => { [pen] = await Promise.all([import('./edition.js'), sheet('edition')]); return pen; };
-const editable = () => Boolean(said && !said.locked && !said.card && page && !page.text.error);
+const editable = () => Boolean(!isPage(file) && said && !said.locked && !said.card && page && !page.text.error);
 const notLoaded = () => toast('Not loaded. Check the connection and try again.');
 async function edit({ at = where(), offset = null, draft = null } = {}) {
   if (opening || writing() || !draft && !editable()) return;
@@ -294,7 +309,7 @@ function done({ at, changed: other, wrote }) {
 }
 /** A text that was typed here and that no save has confirmed comes back by itself, whatever the state of the file. */
 async function recover(mine, text) {
-  if (writing() || opening || text.readOnly || text.error && text.error.status !== 404) return;
+  if (isPage(file) || writing() || opening || text.readOnly || text.error && text.error.status !== 404) return;
   const start = 'context-room:juice-draft:' + id + '\n' + file + '\n';
   try { if (!Object.keys(localStorage).some(key => key.startsWith(start))) return; } catch { return; }
   try {
@@ -358,13 +373,17 @@ function draw() {
   if (!spot) stop = !hub.value && !hub.error ? LOADING : hub.value ? missing('This project is not in Context Room any more', 'It may have been removed on this device.', link('btn-secondary', href(), 'All projects')) : missing('Context Room could not be read', esc(hub.error.message), again);
   else if (wrong) stop = missing(esc(wrong), 'The project folder cannot be read on this device.', back + again);
   else if (!isLocal(spot.project, spot.tree)) stop = missing('This project has no local copy', 'Open it in the classic view to read its shared documents.', link('btn-secondary', old(), 'Open the classic view') + back);
-  else if (!page || !known) stop = LOADING;
+  else if (pages?.error && isPage(file)) stop = missing('Could not open this file', 'The viewer could not be loaded.', back + again);
+  else if (!page || !known || isPage(file) && !pages?.openHtml) stop = LOADING;
   else {
     view = verdict();
     const { error } = page.text;
     if (view.gone) stop = error?.status === 404 || !error ? missing('This file no longer exists', 'It may have been moved or deleted.', back + again + (view.card ? link('btn-secondary', old(), 'Enter review') : '')) : missing('Could not open this file', esc(error.message), back + again);
   }
   const box = part('head'), body = $('#docProse');
+  if (stop) closeSurface();
+  frameAs(!stop && isPage(file));
+  if (!stop && isPage(file)) { drawPage(view, top); return; }
   if (stop) {
     said = null;
     document.title = title + ' — Context Room';
@@ -380,14 +399,13 @@ function draw() {
   const heads = sections(text.outline, title), locked = view.state === 'readonly', [before, after] = neighbours();
   said = { ...view, title, heads, before, after, locked };
   document.title = title + ' — ' + spot.project.title + ' — Context Room';
-  const more = kind => button(kind, 'more', '⋯', ' aria-label="More options" aria-haspopup="menu" aria-expanded="false" data-key="' + kind + '"' + (kind === 'quiet-icon-btn' ? ' id="moreMenuBtn"' : ''));
-  paint(part('top'), '<div class="top-line">' + top + '<div class="top-controls">' + (locked ? '' : link('quiet-btn', old(), 'Discuss')) + more('quiet-icon-btn') + '</div></div>');
+  paint(part('top'), '<div class="top-line">' + top + '<div class="top-controls">' + (locked ? '' : link('quiet-btn', old(), 'Discuss')) + moreAs('quiet-icon-btn') + '</div></div>');
   paint(box, '<h1 class="doc-title">' + esc(title) + '</h1><div class="doc-meta">' + esc(view.meta.replace(locked && view.meta === 'Read only · Markdown' ? ' · Markdown' : /$^/, '')) + '</div>'
     + (view.card ? '<div class="review-waiting-card"><div><div class="review-waiting-title">' + view.card.title + '</div><div class="review-waiting-sub">' + view.card.sub + '</div></div>' + link('btn-yellow', old(), 'Enter review') + '</div>' : '')
-    + '<div class="mobile-actions">' + (locked || view.card ? '' : button('btn-secondary', 'edit', 'Edit', ' data-key="edit"')) + (locked ? '' : link('btn-secondary', old(), 'Discuss')) + more('btn-secondary') + '</div>'
+    + '<div class="mobile-actions">' + (locked || view.card ? '' : button('btn-secondary', 'edit', 'Edit', ' data-key="edit"')) + (locked ? '' : link('btn-secondary', old(), 'Discuss')) + moreAs('btn-secondary') + '</div>'
     + (heads.length ? '<div class="mobile-toc"><button type="button" class="mobile-toc-btn" data-act="toc" data-key="toc" aria-expanded="' + Boolean(opened.toc) + '"><span>On this page</span><span aria-hidden="true">▾</span></button><div class="mobile-toc-list' + (opened.toc ? ' is-open' : '') + '">' + contents(heads) + '</div></div>' : ''));
-  paint(part('find'), finding ? '<div class="find-bar" role="search"><input class="find-input" id="findInput" type="text" placeholder="Find" aria-label="Find in this page" autocomplete="off" autocapitalize="off" spellcheck="false" data-key="find">'
-    + button('find-btn', 'find-prev', '‹', ' aria-label="Previous match"') + button('find-btn', 'find-next', '›', ' aria-label="Next match"') + button('find-btn', 'find-exact', 'Exact', ' aria-pressed="false" title="Match upper and lower case"') + '<span class="find-count" role="status"></span>' + button('find-btn is-close', 'find-close', '×', ' aria-label="Close find"') + '</div>' : '');
+  paint(part('find'), findBar());
+
   body.hidden = false;
   if (body.dataset.of !== shown || drawnHtml !== text.html) {
     const keep = body.dataset.of === shown ? scroller.scrollTop : null;
@@ -408,13 +426,42 @@ function draw() {
   onScroll();
 }
 let drawnHtml = null;
+const findBar = () => finding ? '<div class="find-bar" role="search"><input class="find-input" id="findInput" type="text" placeholder="Find" aria-label="Find in this page" autocomplete="off" autocapitalize="off" spellcheck="false" data-key="find">'
+    + button('find-btn', 'find-prev', '‹', ' aria-label="Previous match"') + button('find-btn', 'find-next', '›', ' aria-label="Next match"') + button('find-btn', 'find-exact', 'Exact', ' aria-pressed="false" title="Match upper and lower case"') + '<span class="find-count" role="status"></span>' + button('find-btn is-close', 'find-close', '×', ' aria-label="Close find"') + '</div>' : '';
+const moreAs = kind => button(kind, 'more', '⋯', ' aria-label="More options" aria-haspopup="menu" aria-expanded="false" data-key="' + kind + '"' + (kind === 'quiet-icon-btn' ? ' id="moreMenuBtn"' : ''));
+/** The same screen for a text and for a page: only its frame changes. */
+function frameAs(paged) {
+  for (const node of [$('#docContainer', box), panel, shade]) node.classList.toggle('is-page', paged);
+  $('.page-surface', box).hidden = !paged;
+}
+function drawPage(view, top) {
+  const asset = ASSET.test(file), locked = view.state === 'readonly', [before, after] = neighbours(), body = $('#docProse');
+  body.hidden = true; body.dataset.of = ''; body.replaceChildren();
+  surface ||= (asset ? pages.openAsset : pages.openHtml)($('.page-surface', box), { id, file, annotateUrl: old(), home: moreButton, openId,
+    openPath: (path, fragment, fresh) => leave(docUrl(id, path) + fragment, fresh),
+    changed: what => { draw(); if (what && finding) search(); } });
+  surface.zoom(chosen() / SIZES[0]);
+  // JavaScript is only offered for the file as it is now, never for the text under a change that waits.
+  if (asset) surface.show(page.text); else surface.show(view.content, view.card && view.state !== 'dependency' ? '' : page.text.contentHash, page.text);
+  const title = titleOf(surface.heads()), heads = sections(surface.heads(), title);
+  said = { ...view, title, heads, before, after, locked, asset };
+  document.title = title + ' — ' + spot.project.title + ' — Context Room';
+  paint(part('top'), '<div class="app-line">' + top + '<div class="app-controls">' + (surface.canRun() ? button('quiet-btn', 'run', 'Run JavaScript', ' data-key="run"') : '')
+    + (asset ? '' : button('quiet-btn', 'headings', 'On this page', ' id="tocBtn" aria-haspopup="dialog" aria-expanded="false" data-key="headings"')) + (locked ? '' : link('quiet-btn', old(), 'Discuss')) + moreAs('quiet-icon-btn') + '</div></div>');
+  paint(part('head'), view.card ? '<div class="review-bar"><div class="review-bar-text"><strong>' + view.card.title + '</strong><span>' + view.card.sub + '</span></div>' + link('btn-yellow', old(), 'Enter review') + '</div>' : '');
+  paint(part('find'), findBar()); paint(part('foot'), '');
+  drawPanel();
+  settle(true);
+  surface.land();
+}
+function leave(url, fresh) { if (fresh) open(url, '_blank', 'noopener'); else go(url); }
 const decode = text => { try { return decodeURIComponent(text); } catch { return text; } };
 
 // ---------- Right panel ----------
 function connections() {
   const nodes = facts?.connections?.nodes || [], me = nodes.find(n => n.path === facts.document?.path), seen = new Set();
   return (facts?.connections?.edges || []).map(edge => ({ type: edge.type, out: edge.from === me?.id, doc: nodes.find(n => n.id === (edge.from === me?.id ? edge.to : edge.from)) }))
-    .concat([...document.querySelectorAll('#docProse a[data-doc-link-resolved]')].map(a => ({ type: 'link', out: true, doc: { path: a.dataset.docLinkResolved } })))
+    .concat((surface ? surface.links() : [...document.querySelectorAll('#docProse a[data-doc-link-resolved]')].map(a => a.dataset.docLinkResolved)).map(path => ({ type: 'link', out: true, doc: { path } })))
     .filter(({ type, out, doc }) => doc?.path && doc !== me && doc.path !== file && !seen.has(type + out + doc.path) && seen.add(type + out + doc.path));
 }
 /** The graph only knows the documents that declare an ID: without it, « Linked from » cannot be answered. */
@@ -463,7 +510,8 @@ function drawPanel() {
     html = '<div class="side-panel-head"><h2>Context</h2>' + button('quiet-icon-btn', 'panel-close', '×', ' id="panelClose" aria-label="Close Context" data-key="panel-close"') + '</div><div class="panel-tabs" role="tablist" aria-label="Context">'
       + [['details', 'Details'], ['links', 'Links'], ['depends', 'Depends on']].map(([key, name]) => '<button type="button" class="panel-tab" role="tab" data-act="tab" data-tab="' + key + '" data-key="tab-' + key + '" id="tab-' + key + '" aria-controls="panelBody" aria-selected="' + (tab === key) + '" tabindex="' + (tab === key ? 0 : -1) + '">' + name + '</button>').join('')
       + '</div><div id="panelBody" role="tabpanel" aria-labelledby="tab-' + tab + '">' + panelTab() + '</div>';
-  } else {
+  } else if (surface) html = '';
+  else {
     const related = once(connections().filter(l => !IMAGE.test(l.doc.path))).slice(0, 5);
     html = (said.heads.length ? section('On this page', contents(said.heads)) : '') + (related.length ? section('Related', '<ul class="related-list">' + related.map(({ doc }) => '<li>' + link('related-link', docUrl(id, doc.path), esc(nameOf(doc))) + '</li>').join('') + '</ul>') : '')
       + (said.locked || said.card || writing() ? '' : '<div class="right-footer">' + button('edit-doc-btn', 'edit', PENCIL + '<span>Edit document</span>', ' data-key="edit"') + '</div>');
@@ -473,12 +521,12 @@ function drawPanel() {
   mark();
 }
 const changed = () => Boolean(diff?.changed && diff.available !== false && diff.patch);
-/** Below 1120 px the panel is a drawer: the page behind it waits. */
+/** Below 1120 px, and over a page, the panel is a drawer: what is behind it waits. */
 function hold() {
   const open = mode !== 'outline';
   panel.classList.toggle('is-open', open);
   shade.classList.toggle('is-open', open);
-  $('#main').inert = open && narrow.matches;
+  $('#main').inert = open && (narrow.matches || Boolean(surface));
 }
 function openPanel(next) { mode = next; drawPanel(); $('#panelClose', panel)?.focus({ preventScroll: true }); }
 function closePanel() {
@@ -493,6 +541,7 @@ const moreButton = () => [...box.querySelectorAll('[data-act="more"]')].find(b =
 // does not find a place again. The line being read, and its distance from the edge, do.
 export function where() {
   if (writing()) return pen.where();
+  if (surface) return surface.where();
   const text = $('#docProse'), edge = scroller.getBoundingClientRect().top, seen = nodes => [...nodes].find(node => node.getBoundingClientRect().bottom > edge);
   const block = said && text && scroller.scrollTop ? seen(text.children) : null, line = block && (seen(block.querySelectorAll('[data-line-number]')) || block);
   const top = line?.dataset.lineNumber ? line.getBoundingClientRect().top - edge : Infinity;
@@ -513,6 +562,7 @@ export function back(at) {
 // ---------- Sections ----------
 function jump(slug, { quiet: silent = false } = {}) {
   if (writing()) { const head = said.heads.find(h => h.slug === slug); if (head) pen.jump(head.index); return Boolean(head); }
+  if (surface) { closeMenu(); surface.jump(slug); return true; }
   const target = [...document.querySelectorAll('#docProse [data-heading-id]')].find(h => h.dataset.headingId === slug);
   if (!target) { if (!silent) toast('This section is not in the document.'); return false; }
   arrived = '#' + encodeURIComponent(slug);
@@ -553,9 +603,9 @@ function reach() {
 
 // ---------- Find in page: the text is marked, never changed ----------
 export function find() {
-  if (!said) return;
+  if (!said || said.asset) return;
   if (writing()) { void pen.find(); return; }
-  if (mode !== 'outline' && narrow.matches) closePanel();
+  if (mode !== 'outline' && (narrow.matches || surface)) closePanel();
   if (!finding) { finding = true; draw(); search(); }
   const input = $('#findInput', box);
   input.value = query;
@@ -563,12 +613,13 @@ export function find() {
   input.select();
   input.scrollIntoView({ block: 'nearest' });
 }
-const unmark = () => { globalThis.CSS?.highlights?.delete('juice-find'); globalThis.CSS?.highlights?.delete('juice-find-now'); };
+const unmark = () => { surface?.unmark(); globalThis.CSS?.highlights?.delete('juice-find'); globalThis.CSS?.highlights?.delete('juice-find-now'); };
 const HIDDEN = '.md-sign, .markdown-marker, .markdown-frontmatter, .table-sep, .fence, .is-title-twin, .mermaid-source, svg, script, style';
 function search(follow = false) {
   hits = [];
   const wanted = exact ? query : query.toLowerCase();
-  if (wanted.trim()) for (const line of box.querySelectorAll('#docProse :is(.markdown-line:not(.md-row), .md-cell, .plain-text)')) {
+  if (surface) hits = surface.search(query, exact);
+  else if (wanted.trim()) for (const line of box.querySelectorAll('#docProse :is(.markdown-line:not(.md-row), .md-cell, .plain-text)')) {
     if (line.closest(HIDDEN)) continue;
     const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT, node => node.parentElement.closest(HIDDEN) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT), nodes = [];
     let text = '';
@@ -593,7 +644,8 @@ function showHit(follow) {
   toggle?.setAttribute('aria-pressed', String(exact));
   toggle?.classList.toggle('is-active', exact);
   if (!now) return;
-  if (globalThis.Highlight && CSS.highlights) { CSS.highlights.set('juice-find', new Highlight(...hits)); const one = new Highlight(now); one.priority = 1; CSS.highlights.set('juice-find-now', one); }
+  if (surface) surface.mark(hits, now);
+  else if (globalThis.Highlight && CSS.highlights) { CSS.highlights.set('juice-find', new Highlight(...hits)); const one = new Highlight(now); one.priority = 1; CSS.highlights.set('juice-find-now', one); }
   else if (!follow) { const chosen = getSelection(); chosen.removeAllRanges(); chosen.addRange(now); }
   if (document.activeElement?.closest?.('.find-bar')) now.startContainer.parentElement.scrollIntoView({ block: 'center' });
 }
@@ -606,12 +658,12 @@ export function escape() { if (finding) closeFind(); else if (mode !== 'outline'
 
 // ---------- Text size ----------
 const chosen = () => SIZES.find(n => n === Number(setting('reading-size'))) || SIZES[0];
-function size() { $('#docContainer', box).style.setProperty('--read', chosen()); }
+function size() { $('#docContainer', box).style.setProperty('--read', chosen()); surface?.zoom(chosen() / SIZES[0]); }
 function sizes() {
   const modal = $('#readingModal', box);
   modal.innerHTML = '<div class="modal-header"><h2 class="modal-title">Text size</h2>' + button('kbd', 'modal-close', 'Esc', ' aria-label="Close"') + '</div><div class="modal-body"><div class="size-pills" role="group" aria-label="Text size">'
     + SIZES.map(n => button('size-pill' + (n === chosen() ? ' is-active' : ''), 'size', n + (n === 17 ? ' Standard' : ''), ' data-size="' + n + '" aria-pressed="' + (n === chosen()) + '"')).join('')
-    + '</div><label class="page-buttons-label"><input type="checkbox" id="pageButtons"' + (setting('page-buttons') === '1' ? ' checked' : '') + '><span>Page buttons</span></label><p class="modal-note">Kept on this device only.</p></div>';
+    + '</div>' + (surface ? '' : '<label class="page-buttons-label"><input type="checkbox" id="pageButtons"' + (setting('page-buttons') === '1' ? ' checked' : '') + '><span>Page buttons</span></label>') + '<p class="modal-note">Kept on this device only.</p></div>';
   if (!modal.open) { modal.showModal(); modal.onclose = () => moreButton()?.focus({ preventScroll: true }); }
   $('.size-pill.is-active', modal).focus();
 }
@@ -621,20 +673,25 @@ function more(target) {
   const menu = $('#moreMenu', box), { before, after, locked } = said, entry = (act, text, after = '') => button('menu-item', act, '<span>' + text + '</span>' + after, ' role="menuitem"');
   const page = (doc, text) => doc ? link('menu-item', docUrl(id, doc.path), text, ' role="menuitem"') : '';
   const line = '<div class="menu-divider"></div>';
-  menu.innerHTML = entry('context', 'Context') + link('menu-item', classic({ project: id, view: 'graph', file }), 'Local graph', ' role="menuitem"') + line
-    + entry('find', 'Find in page', '<span class="kbd">/</span>') + entry('sizes', 'Text size') + (changed() ? entry('changes', 'Changes since last commit') : '')
+  // Between a phone and a wide window, no Edit button has a place: it is here, for a keyboard and for who does not tap the text.
+  menu.innerHTML = (narrow.matches && innerWidth > 820 && editable() ? entry('edit', 'Edit document') : '') + entry('context', 'Context') + link('menu-item', classic({ project: id, view: 'graph', file }), 'Local graph', ' role="menuitem"') + line
+    + (said.asset ? '' : entry('find', 'Find in page', '<span class="kbd">/</span>') + entry('sizes', 'Text size')) + (changed() ? entry('changes', 'Changes since last commit') : '') + (surface?.hasScripts() ? line + entry('source', 'View HTML and JavaScript') : '')
     + (before || after ? line + page(before, 'Previous file') + page(after, 'Next file') : '') + (locked ? '' : line + entry('delete', 'Delete…'));
+  drop(target, menu);
+}
+function drop(target, menu) {
   openMenu(target, menu);
   const at = target.getBoundingClientRect(), high = menu.offsetHeight, below = at.bottom + 6;
   menu.style.left = Math.max(8, Math.min(at.right, innerWidth - 8) - menu.offsetWidth) + 'px';
   menu.style.top = Math.max(8, Math.min(below, innerHeight - high - 8)) + 'px';
   menuAt = scroller.scrollTop;
 }
-async function openId(selector) {
+async function openId(selector, fresh = false) {
   try {
     const found = await api('/api/context-hub/document-resolve?' + new URLSearchParams({ selector, projectId: id, locationId: id }), { project: id });
     const anchor = found.anchor || selector.split('#')[1] || '';
-    if (found.path === file && anchor) jump(decode(anchor)); else if (found.path) location.assign(docUrl(id, found.path) + (anchor ? '#' + anchor : ''));
+    const url = found.path && docUrl(id, found.path) + (anchor ? '#' + anchor : '');
+    if (surface && url) leave(url, fresh); else if (found.path === file && anchor) jump(decode(anchor)); else if (url) location.assign(url);
   } catch { toast('This document was not found in the project.'); }
 }
 function onClick(event) {
@@ -661,7 +718,9 @@ function onClick(event) {
     edit: () => void edit(),
     delete: () => { closeMenu(); moreButton()?.focus({ preventScroll: true }); writer().then(p => p.remove({ project: id, file, done: () => { void docsOf(id).load(); go(href({ project: id }), { replace: true }); } }), notLoaded); },
     revert: () => { writer().then(p => p.revert({ project: id, file, revision: diff.revision, done: answer => { if (answer.deleted) { go(href({ project: id }), { replace: true }); return; } diff = null; closePanel(); void load(); } }), notLoaded); },
-    retry: () => { void refreshHub(); if (spot) { void docsOf(id).load(); if (started) void load(); } },
+    run: () => surface.run(said.title), source: () => { closeMenu(); surface.source(said.title); },
+    headings: () => { const menu = $('#tocMenu', box); pages.outlineMenu(menu, said.heads); drop(target, menu); if (menu.classList.contains('is-open')) $('input', menu)?.focus({ preventScroll: true }); },
+    retry: () => { if (pages?.error) loadPages(); void refreshHub(); if (spot) { void docsOf(id).load(); if (started) void load(); } },
   }[act];
   if (run) run();
 }

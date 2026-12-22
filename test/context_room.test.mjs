@@ -8317,8 +8317,9 @@ test("HTML files open as sandboxed visual previews without source editing", () =
   assert.match(visualStyles, /@media \(max-width: 760px\)[^\n]*\.cr-flow \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
   assert.match(visualStyles, /\.cr-metrics/);
   assert.match(visualStyles, /\.cr-callout/);
-  assert.match(html, /theme\.setAttribute\("data-context-room-visual-system", currentFileThemeId\(\)\)/);
-  assert.match(html, /doc\.documentElement\.dataset\.contextRoomTheme = currentFileThemeId\(\)/);
+  assert.match(html, /theme\.setAttribute\("data-context-room-visual-system", look\.theme\)/);
+  assert.match(html, /doc\.documentElement\.dataset\.contextRoomTheme = look\.theme/);
+  assert.match(html, /htmlPreviewDocument\(source, \{ theme: currentFileThemeId\(\)/);
   assert.match(html, /function applyFileTheme\(themeId = currentFileThemeId\(\), colorMode = currentColorModePreference\(\)\)[\s\S]*document\.querySelector\("iframe\.html-preview-frame"\)[\s\S]*renderViewer\(\);/);
   assert.match(html, /function renderHtmlDocumentPreview\(text, filePath = state\.selected\)/);
   assert.match(html, /class="html-preview-frame" sandbox="allow-same-origin allow-scripts" referrerpolicy="no-referrer"/);
