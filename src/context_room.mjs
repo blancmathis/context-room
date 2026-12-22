@@ -28467,7 +28467,8 @@ export function contextRoomWebAssetBundle(codexPromptMutationNonce = "", ownerMu
     const script = source.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/);
     if (!style || !script) throw new Error("Context Room web assets could not be extracted from the application shell");
     const css = style[1];
-    const js = versionWebSource(script[1]);
+    // The comments are for the people who read the source: the browser gets the code without its comment lines.
+    const js = versionWebSource(script[1].replace(/^[ \t]*\/\/.*\n/gm, ""));
     const cssHash = createHash("sha256").update(css).digest("hex").slice(0, 16);
     const jsHash = createHash("sha256").update(js).digest("hex").slice(0, 16);
     const cssPath = `/assets/context-room.${cssHash}.css`;

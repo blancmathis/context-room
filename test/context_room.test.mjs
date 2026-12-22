@@ -8,6 +8,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import test from "node:test";
+import vm from "node:vm";
 import { NOTEBOOK_WEB_ASSETS } from "../src/notebook_web_assets.mjs";
 import { homeReviewGroups } from "../src/ui/app.mjs";
 import { lastDocument } from "../src/ui/hub-home.mjs";
@@ -228,6 +229,16 @@ test("rendered app inline script parses before the browser boots it", () => {
   assert.match(script, /diffLinesEqual\(left\[i\], right\[j\]\)/);
   assert.match(script, /function reviewIdentityContentForUi\(content\)/);
   assert.match(script, /function onlyIgnoredReviewMetadataChanged\(leftContent, rightContent\)/);
+});
+
+test("the served script loses its comment lines, and nothing else", () => {
+  const script = extractInlineAppScript(renderAppHtml());
+  // In a comment, "${)" means nothing; in a text on several lines it breaks the script. So every line taken away is a comment.
+  new vm.Script(script.replace(/^[ \t]*\/\/.*$/gm, "// ${)"));
+  assert.throws(() => new vm.Script("const text = `\n// ${)\n`;"), SyntaxError);
+  const { js } = contextRoomWebAssetBundle("test-prompt-nonce");
+  assert.doesNotMatch(js, /^[ \t]*\/\//m);
+  new vm.Script(js);
 });
 
 test("served web shell keeps CSS and JavaScript in versioned cacheable assets", () => {
