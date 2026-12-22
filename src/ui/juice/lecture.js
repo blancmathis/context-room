@@ -79,8 +79,13 @@ export function refresh() { if (started) void load(); }
 async function load() {
   const mine = ++reads, project = id, q = '?path=' + encodeURIComponent(file);
   const ask = path => api(path, { project }).catch(error => ({ error }));
-  const [text, review] = await Promise.all([ask('/api/file' + q), ask('/api/file/review-base' + q)]);
-  if (mine !== reads) return;
+  let text, review;
+  // Both answers must be about the same bytes: a file saved between the two is read again.
+  for (let tries = 0; tries < 3; tries++) {
+    [text, review] = await Promise.all([ask('/api/file' + q), ask('/api/file/review-base' + q)]);
+    if (mine !== reads) return;
+    if (text.error || review.error || sameBytes(text, review)) break;
+  }
   // The Hub does not answer for a moment: the text already on screen stays.
   if (page && !page.text.error && text.error && !text.error.status) return;
   page = { text, review };
@@ -93,6 +98,7 @@ async function load() {
   void later(ask('/api/context-hub/document-inspect?' + new URLSearchParams({ path: file, projectId: id, locationId: id })), value => { facts = value; });
 }
 
+const sameBytes = (text, review) => !text.contentHash || !review.currentHash || text.contentHash === review.currentHash;
 /** Which text is on screen, and what a human has said about it. Only a base marked « review » was accepted by a human. */
 function verdict() {
   const { text, review } = page, doc = list?.find(d => d.path === file), base = review.error || review.available === false ? null : review;
@@ -105,7 +111,7 @@ function verdict() {
   if (waiting) {
     const title = '1 proposed change awaiting your review';
     if (reviewed && kind !== 'added') {
-      if (!differs) return answer('dependency', ['Accepted version', updated], { title: 'A document it depends on has changed', sub: 'You are reading the accepted version. Check that it is still right.' });
+      if (!differs) return answer('dependency', ['Accepted version', updated], { title: facts?.trust?.dependencyFreshness === 'needs-review' ? 'A document it depends on has changed' : 'This document is awaiting your review', sub: 'You are reading the accepted version. Check that it is still right.' });
       return answer('waiting', ['Accepted version'], { title: gone ? 'A deletion is awaiting your review' : title, sub: 'You are reading the accepted version.' }, base.baseContent || '');
     }
     if (base && !base.baseline && differs && kind !== 'added' && base.baseContent) return answer('waiting', ['Last committed version'], { title, sub: 'You are reading the last committed version. Nobody has accepted it here.' }, base.baseContent);
@@ -114,7 +120,7 @@ function verdict() {
   if (text.readOnly) return answer('readonly', ['Read only']);
   if (spot.tree.trustOffered) return answer('new', ['Not accepted yet', updated]);
   // No count yet, or no accepted version on record: the page does not claim one.
-  return reviewed && !differs && counted ? answer('accepted', ['Accepted version', updated]) : answer('unknown', [updated]);
+  return reviewed && !differs && counted && sameBytes(text, review) ? answer('accepted', ['Accepted version', updated]) : answer('unknown', [updated]);
 }
 
 // ---------- Text: the engine of the classic page, then links and images made safe ----------
@@ -202,9 +208,9 @@ async function picture(img) {
   if (img.alt) figure.append(put('span', leaf(path) + ' — ' + img.alt, { className: 'doc-caption', ariaHidden: 'true' }));
 }
 
-// ---------- Diagrams: drawn on this device; a line that names an address or a script is left out ----------
+// ---------- Diagrams: drawn on this device; a line that names an address or a script is left out, and the page says so ----------
 let drawing = null, drawings = 0;
-const UNSAFE = /\b(?:callback|javascript:|file:)|\/\/|\\|url\s*\(|\bimg\s*:|<\/?[A-Za-z][^>]*>|^\s*%%\{|^\s*click\s/i;
+const UNSAFE = /\b(?:callback|javascript:|file:)|\/\/|^\s*(?:style|classDef|linkStyle)\b.*\\|url\s*\(|\bimg\s*:|<\/?[A-Za-z][^>]*>|^\s*%%\{/i, CLICK = /^\s*click\s/i;
 async function diagrams(root) {
   const figures = [...root.querySelectorAll('[data-mermaid-document]')];
   if (!figures.length) return;
@@ -222,8 +228,11 @@ async function diagrams(root) {
     try {
       const mermaid = await drawing;
       mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, suppressErrorRendering: true, theme: document.documentElement.dataset.theme === 'light' ? 'neutral' : 'dark' });
-      const { svg } = await mermaid.render('juice-diagram-' + ++drawings, source.replace(/^\s*---\n[\s\S]*?\n---\n/, '').split('\n').filter(line => !UNSAFE.test(line)).join('\n'));
+      const lines = source.replace(/\r\n?/g, '\n').replace(/^\s*---\n[\s\S]*?\n---\n/, '').split('\n').filter(line => !CLICK.test(line)), safe = lines.filter(line => !UNSAFE.test(line.replace(/<br\s*\/?>/gi, ' '))), left = lines.length - safe.length;
+      const { svg } = await mermaid.render('juice-diagram-' + ++drawings, safe.join('\n'));
       holder.innerHTML = svg;
+      if (left) $('figcaption > span', figure).textContent = 'Mermaid diagram · ' + left + (left === 1 ? ' line' : ' lines') + ' left out: an address or a script';
+      reach();
     } catch (error) { holder.textContent = 'This diagram could not be drawn: ' + error.message; }
   }
 }
