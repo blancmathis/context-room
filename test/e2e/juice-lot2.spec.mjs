@@ -3,6 +3,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { effectiveMemoryWebappSettings } from "../../src/context_room.mjs";
 import { juiceHub } from "./juice-hub.mjs";
 
 // The start page and the full list of changes of the new page (/?ui=juice), with every decision they can take.
@@ -36,7 +37,8 @@ const ok = (page) => page.locator(".modal-backdrop [data-ok]");
 const toast = (page) => page.locator("#toast");
 const desktopOnly = (info) => test.skip(info.project.name === "chromium-mobile", "keyboard and mouse");
 const file = (entry, doc) => path.join(entry.folder, hub.path(entry.title, doc));
-/** What the server says, read again on each call. */
+/** What the server says, read again on each call. It follows a write by itself, or reads the projects again after thirty seconds. */
+const FOLLOW = { timeout: 60_000 };
 const state = (page) => page.evaluate(async () => (await fetch("/api/context-hub")).json());
 const waiting = async (page, entry) => (await state(page)).projects.find((p) => p.id === entry.id).localReviewCount;
 const paths = async (page, entry) => (await state(page)).projects.find((p) => p.id === entry.id).localReviews.map((r) => r.path);
@@ -147,6 +149,7 @@ test("accept a batch, then undo one acceptance", async ({ page }) => {
 });
 
 test("a version that changed meanwhile is never accepted, rejected or snoozed", async ({ page }) => {
+  test.setTimeout(240_000);
   const doc = "Retry rules", target = file(hub.atlas, doc);
   let version = 0;
   for (const [button, text] of [["Accept 1", "Nothing was accepted."], ["Reject 1", "Nothing was rejected."], ["Snooze…", "Nothing was snoozed."]]) {
@@ -158,7 +161,7 @@ test("a version that changed meanwhile is never accepted, rejected or snoozed", 
     await refused(page, text);
     expect(await paths(page, hub.atlas)).toContain(hub.path("Atlas", doc));
     expect(fs.readFileSync(target, "utf8")).toContain("Version " + version);
-    await expect(row(page, doc)).toContainText("Changed since selected");
+    await expect(row(page, doc)).toContainText("Changed since selected", FOLLOW);
     await expect(page.locator(".select-count")).toHaveText("0 selected");
   }
   expect(Object.keys((await state(page)).attention.snoozes)).toHaveLength(0);
@@ -228,6 +231,7 @@ test("snooze until tomorrow, then return now", async ({ page }) => {
 });
 
 test("files removed together are confirmed together", async ({ page }) => {
+  test.setTimeout(150_000);
   await list(page);
   const set = page.locator("[data-set]");
   await set.click();
@@ -249,12 +253,13 @@ test("files removed together are confirmed together", async ({ page }) => {
   await agree(page);
   await ok(page).click();
   await expect(toast(page)).toHaveText("3 removals confirmed");
-  await expect.poll(() => paths(page, hub.quarry)).toEqual(["docs/notes/system-prompt.md"]);
+  await expect.poll(() => paths(page, hub.quarry), FOLLOW).toEqual(["docs/notes/system-prompt.md"]);
 });
 
 test("a path an agent took out of review is put back, or stays out", async ({ page }) => {
   await list(page);
   const notice = page.locator(".notice", { hasText: "meeting-notes.md" }), removals = async () => (await state(page)).projects.find((p) => p.id === hub.willow.id).worktrees.flatMap((tree) => tree.watchRemovals || []);
+  await expect.poll(async () => (await removals()).length, FOLLOW).toBe(2);
   const [first, second] = await removals();
   await expect(notice).toContainText("1 change still waits.");
   const other = [first, second].find((r) => r.path.includes("reading-list"));
@@ -266,7 +271,9 @@ test("a path an agent took out of review is put back, or stays out", async ({ pa
   await expect(toast(page)).toContainText("is under review again");
   await expect(page.locator(".notice-card")).toHaveCount(0);
   expect((await removals()).filter((r) => r.waiting !== false)).toHaveLength(0);
-  expect(fs.readFileSync(path.join(hub.willow.folder, ".context-room/settings.json"), "utf8")).toContain("meeting-notes.md");
+  const { watchAllow } = effectiveMemoryWebappSettings(hub.willow.folder, { readOnly: true });
+  expect(watchAllow).toContain("docs/journal/meeting-notes.md");
+  expect(watchAllow).not.toContain("docs/journal/reading-list.md");
 });
 
 test("trust reads its list on the click only, and can be undone", async ({ page }) => {
@@ -321,7 +328,7 @@ test("a project whose folder is gone can be hidden, and put back", async ({ page
   fs.renameSync(folder, folder + "-away");
   try {
     await page.goto(hub.page(id));
-    await expect(page.locator(".notice-title")).toHaveText("Folder not found");
+    await expect(page.locator(".notice-title")).toHaveText("Folder not found", FOLLOW);
     await page.getByRole("button", { name: "Hide project" }).click();
     await expect(toast(page)).toContainText("Pine is hidden from the Projects list");
     expect(await hidden()).toBe(true);

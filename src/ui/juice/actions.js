@@ -106,11 +106,18 @@ const board = (title, back) => open({ label: title, back, wide: true, focus: '[d
 const empty = text => '<div class="search-empty" role="status">' + esc(text) + '</div>';
 const stop = (message, error) => Object.assign(error || new Error(message), { message, final: true });
 
+/** Asks the Hub until its answer is younger than this moment: it reads the projects again thirty seconds after the last time, at the latest. */
+let late = 0;
+async function follow(since = Date.now(), turn = 0) {
+  clearTimeout(late);
+  await refreshHub();
+  if (turn < 6 && Date.parse(hub.value?.freshness?.generatedAt || '') < since) late = setTimeout(follow, [2, 4, 8, 17, 5, 10][turn] * 1000, since, turn + 1);
+}
 /** The server took the decision: the rows leave now, the Hub is asked again behind. */
 function settled(rows) {
   rows.forEach(r => gone.set(r.id, r.token));
   emit();
-  void refreshHub();
+  follow();
 }
 function attention(value) {
   if (hub.value && value) hub.value.attention = value;
@@ -142,7 +149,7 @@ export function accept(rows, done) {
     async run() {
       let answer;
       try { answer = await api('/api/context-hub/accept', { method: 'POST', body: { items: items(batch), requestId } }); }
-      catch (error) { if (error.status === 409) { void refreshHub(); stop(staleText(error.details, 'Nothing was accepted.'), error); } throw error; }
+      catch (error) { if (error.status === 409) { follow(); stop(staleText(error.details, 'Nothing was accepted.'), error); } throw error; }
       return finish(batch, answer.errors || [], 'accepted', done, accept);
     },
   });
@@ -162,7 +169,7 @@ export async function reject(rows, done) {
   let challenge = null;
   if (batch.length > 1 || !files) {
     try { challenge = await api('/api/context-hub/reject-challenge', { method: 'POST', body: { items: items(batch) } }); }
-    catch (error) { void refreshHub(); toast(error.status === 409 ? 'A change got a new version. Look at it, then select again.' : 'Not possible now: ' + reason(error)); return; }
+    catch (error) { follow(); toast(error.status === 409 ? 'A change got a new version. Look at it, then select again.' : 'Not possible now: ' + reason(error)); return; }
   }
   ask({
     title: 'Reject ' + count(batch.length) + '?', own: true, ok: 'Reject ' + batch.length, busy: 'Rejecting…',
@@ -175,7 +182,7 @@ export async function reject(rows, done) {
       let answer;
       try { answer = await api('/api/context-hub/reject', { method: 'POST', body: { items: items(batch), ...(challenge ? { challengeId: challenge.challengeId } : {}) } }); }
       catch (error) {
-        if (error.status === 409) { void refreshHub(); stop(staleText(error.details, 'Nothing was rejected.'), error); }
+        if (error.status === 409) { follow(); stop(staleText(error.details, 'Nothing was rejected.'), error); }
         throw error;
       }
       return finish(batch, answer.errors || [], 'rejected', done, reject);
@@ -330,7 +337,7 @@ export function cleanup() {
         catch (error) {
           // The server answers 500 to an old revision: only a new look at the list tells it from a failure.
           const now = error.status >= 500 ? await api(url + '/preview', { method: 'POST', body: { days: body.days, projectIds: body.projectIds } }).catch(() => null) : null;
-          if (error.status === 409 || now && now.revision !== revision) { void refreshHub(); stop('The older changes are not the same any more. Cancel, then look at the new list.', error); }
+          if (error.status === 409 || now && now.revision !== revision) { follow(); stop('The older changes are not the same any more. Cancel, then look at the new list.', error); }
           throw error;
         }
         const failed = answer.errors?.length || 0, done = Array.isArray(answer.applied) ? answer.applied.length : answer.applied ?? n - failed;
@@ -357,7 +364,7 @@ export function confirmRemovals({ tree, key, paths, guarded }, done) {
     async run() {
       let answer;
       try { answer = await api('/api/docqa/review-deletions', { method: 'POST', project: tree, body: { key, paths, protectedAcknowledged: guarded } }); }
-      catch (error) { if (error.status === 409) { void refreshHub(); stop('The removed files are not the same any more. Nothing was confirmed. Close, then open the set again.', error); } throw error; }
+      catch (error) { if (error.status === 409) { follow(); stop('The removed files are not the same any more. Nothing was confirmed. Close, then open the set again.', error); } throw error; }
       const ok = new Set((answer.confirmed || []).map(c => c.path || c)), kept = (answer.skipped || []).length;
       settled(queue().rows.filter(r => r.tree === tree && ok.has(r.path)));
       done?.();
@@ -381,7 +388,7 @@ export async function trust({ project, tree }) {
     const text = value.reason === 'too_many_files' ? 'This project has ' + value.count + ' files waiting, more than the ' + value.maxFiles + ' one trust can take. Shorten Documents to review in Settings, or review the files one by one.'
       : value.reason === 'has_accepted_versions' ? 'This project already has accepted versions. Review its files one by one.' : 'No file is waiting for a first acceptance.';
     ask({ title: 'Nothing to trust in one step', text: [text, outside], cancel: 'Close', large: true });
-    void refreshHub();
+    follow();
     return;
   }
   ask({
@@ -392,7 +399,7 @@ export async function trust({ project, tree }) {
       let answer;
       try { answer = await api(where, { method: 'POST', body: { projectId: tree.id, items: files, requestId } }); }
       catch (error) {
-        if (error.status === 409) { void refreshHub(); stop(error.code === 'trust_current_stale' ? 'Files changed since this list was shown. Nothing was trusted. Cancel, then open it again to see the new list.' : error.message, error); }
+        if (error.status === 409) { follow(); stop(error.code === 'trust_current_stale' ? 'Files changed since this list was shown. Nothing was trusted. Cancel, then open it again to see the new list.' : error.message, error); }
         throw error;
       }
       trusted.set(tree.id, { ...answer.receipt, count: answer.count, projectId: tree.id, projectTitle: project.title });
@@ -409,7 +416,7 @@ export function confirmLocation({ project, tree }) {
     html: '<div class="path-box"><div class="path-box-label">' + esc(project.title) + '</div><div class="mono">' + esc(tree.root) + '</div></div>', check: 'This is the same folder, not a copy or a replacement.', ok: 'Confirm location', busy: 'Checking…',
     async run() {
       try { await api('/api/context-hub/confirm-location', { method: 'POST', body }); }
-      catch (error) { if (error.status === 409) { void refreshHub(); stop(error.message, error); } throw error; }
+      catch (error) { if (error.status === 409) { follow(); stop(error.message, error); } throw error; }
       await refreshHub();
       return project.title + ' location confirmed';
     },
@@ -421,7 +428,7 @@ export async function watchRemoval(tree, id, action) {
     await api('/api/context-hub/watch-removal', { method: 'POST', body: { projectId: tree, id, action } });
     toast(name + (action === 'restore' ? ' is under review again' : ' stays out of review'));
   } catch (error) { toast(error.status === 409 ? 'Already decided in another window.' : 'Not saved: ' + reason(error)); }
-  await refreshHub();
+  await follow();
 }
 export async function hideProject(project, hidden) {
   try {
