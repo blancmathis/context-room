@@ -106,8 +106,6 @@ export function docsOf(id) {
   }
   return entry;
 }
-/** Without asking the server: are the documents of this folder already here? */
-export const hasDocs = id => Boolean(docs.get(id)?.files);
 const byName = (a, b) => a.localeCompare(b, 'en');
 const isHost = p => p.space === 'notebooks' || p.title === 'Context Room Hub' || /\/\.context-room\/hub\/host$/.test(p.root || '');
 /** Every project a human can open, in their own order, then by name. */
@@ -390,11 +388,10 @@ function refresh() {
   if (refreshTimer) return;
   refreshTimer = setTimeout(() => {
     refreshTimer = 0; refreshedAt = Date.now();
-    void refreshHub();
-    const shown = projectAt(place().project)?.tree.id;
+    const at = () => projectAt(place().project), shown = at()?.tree.id;
     for (const id of docs.keys()) if (id !== shown) docs.delete(id);
-    docs.get(shown)?.load();
-    screen?.refresh?.();
+    // The Hub answers first: a folder that is gone is not read again.
+    void refreshHub().then(() => { const spot = at(); if (spot && !problemOf(spot.project, spot.tree)) { docs.get(spot.tree.id)?.load(); screen?.refresh?.(); } });
   }, Math.max(150, refreshedAt + 2000 - Date.now()));
 }
 function lost() {

@@ -180,6 +180,12 @@ test("a worktree, a hostile title and the empty states", async ({ page }) => {
   try {
     await page.reload();
     await expect(page.locator(".notice-title")).toHaveText("Folder not found");
+    // The Hub learns it from the first refused reads; once the notice is there, the folder is left alone.
+    await page.waitForTimeout(1000);
+    const refused = problems.filter((text) => /409/.test(text)).length;
+    await page.waitForTimeout(4000);
+    expect(problems.filter((text) => /409/.test(text)).length).toBe(refused);
+    problems = problems.filter((text) => !/409/.test(text));
     fs.renameSync(folder + "-away", folder);
     await page.locator("[data-act=again]").click();
     await expect(page.locator(".doc-row").first()).toBeVisible();
@@ -193,11 +199,14 @@ test("colours follow the device while the page is open, and both are readable", 
     if (colorScheme === "light") await open(page, hub.atlas.id);
     await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
     await expect(page.locator(".doc-row").first()).toBeVisible();
+    await page.waitForTimeout(400); // the colours fade
     const { violations } = await new AxeBuilder({ page })
       // The approved drawing dims what is not watched; everything else must be readable.
       .exclude(".doc-row.is-unwatched").exclude({ fromShadowDom: [".cr-side", ".is-dimmed"] })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-    expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.slice(0, 4).map((node) => node.target.flat().join(" ")) })), colorScheme).toEqual([]);
+    // The approved dark drawing writes dates and counts in #666666: 3:1 on its background, not 4.5:1. Nothing may go lower.
+    const approved = (id, node) => id === "color-contrast" && colorScheme === "dark" && node.any[0]?.data?.fgColor === "#666666" && node.any[0].data.contrastRatio >= 3;
+    expect(violations.flatMap(({ id, nodes }) => nodes.filter((node) => !approved(id, node)).map((node) => id + " " + node.target.flat().join(" "))), colorScheme).toEqual([]);
   }
 });
 

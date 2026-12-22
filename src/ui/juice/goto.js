@@ -1,9 +1,9 @@
 /** Juice — « Go to » (⌘K): projects, proposals, documents of every project, agents and settings. */
 import { documentLabel, folderLabel } from '/assets/document-library.mjs';
-import { $, api, classic, docList, esc, go, hasDocs, href, hub, onData, projectAt, projects, proposalsOf, shadow, waitingIn } from './socle.js';
+import { $, api, classic, docList, esc, go, href, hub, onData, projectAt, projects, proposalsOf, shadow, waitingIn } from './socle.js';
 
 const MOST = 6;
-let modal, input, results, back = null, items = [], at = 0, moved = false;
+let modal, input, results, back = null, backRoot = document, items = [], at = 0, moved = false;
 let found = { query: '', files: [], text: [] }, seq = 0, timer = 0, pending = false, enter = false, failed = false;
 
 export const isOpen = () => Boolean(modal?.classList.contains('is-open'));
@@ -37,9 +37,9 @@ function search(query, tries = 0) {
 }
 
 /** The real title comes from the documents of the project: asked for the few that show first, never for every project. */
-function reviews(most = Infinity) {
+function reviews(most) {
   return projects().flatMap(p => (p.localReviews || []).map(r => ({ p, r }))).slice(0, most).map(({ p, r }) => {
-    const spot = projectAt(r.worktreeId || p.id) || { project: p, tree: p }, doc = (hasDocs(spot.tree.id) || most <= 4) && docList(spot)?.find(d => d.path === r.path);
+    const spot = projectAt(r.worktreeId || p.id) || { project: p, tree: p }, doc = docList(spot)?.find(d => d.path === r.path);
     return { title: doc?.title || documentLabel(r.path, ''), sub: sub(p.title, folderOf(r.path)), url: classic({ project: r.worktreeId || p.id, view: 'file', file: r.path }) };
   });
 }
@@ -65,7 +65,7 @@ function groups(query) {
     seen.add(id);
     documents.push({ title: documentLabel(file.path, file.title), sub: sub(file.projectTitle, folderOf(file.path)), match: file.snippet, url: classic({ project: file.projectId, view: 'file', file: file.path }) });
   }
-  return [['To review', pick(reviews())], ['Projects', pick(list)],
+  return [['Projects', pick(list)],
     ['Proposals', pick(projects().flatMap(p => proposalsOf(p).map(x => ({ title: x.title, sub: sub(p.title, x.shared ? 'Shared' : 'From an agent'), url: x.url }))))],
     ['Documents', documents],
     ['Agents', pick(projects().flatMap(p => ['Skills', 'MCP servers'].map(title => ({ title, sub: p.title, url: classic({ project: p.id }) }))))], ['Settings', pick(settings())]];
@@ -101,6 +101,7 @@ export function open() {
   if (isOpen()) return;
   back = document.activeElement;
   while (back?.shadowRoot?.activeElement) back = back.shadowRoot.activeElement;
+  backRoot = back?.getRootNode() || document;
   modal.classList.add('is-open');
   input.value = '';
   found = { query: '', files: [], text: [] };
@@ -113,7 +114,10 @@ export function close({ focus = true } = {}) {
   if (!isOpen()) return;
   modal.classList.remove('is-open');
   clearTimeout(timer); seq++; enter = false;
-  if (focus) back?.focus?.({ preventScroll: true });
+  if (!focus) return;
+  // The page may have been drawn again meanwhile: the same button then has another node.
+  if (back && !back.isConnected && back.dataset.key) back = backRoot.querySelector('[data-key="' + CSS.escape(back.dataset.key) + '"]');
+  back?.focus?.({ preventScroll: true });
 }
 export function key(event) {
   if (event.key === 'Escape') close();
