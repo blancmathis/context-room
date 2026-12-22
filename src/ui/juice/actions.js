@@ -40,6 +40,8 @@ function close() {
   const target = from?.isConnected && from !== document.body ? from : key && $('[data-key="' + CSS.escape(key) + '"]');
   (target || $('#main')).focus({ preventScroll: true });
 }
+/** For the windows of another module: the same single window. */
+export { open, close };
 /** Escape, Cancel or a tap outside: back to the list it came from, when there is one. */
 function leave() {
   if (!win || win.busy) return;

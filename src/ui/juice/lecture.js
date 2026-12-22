@@ -1,7 +1,7 @@
 /** Juice — reading screen: one Markdown document, its outline, its context, find in page and the ⋯ menu.
- * Reading only: Edit, Discuss, Enter review, graph, Revert and Delete open the classic page at the same file. */
+ * Writing, Delete and Revert live in edition.js, loaded on the first use. Discuss, Enter review and the graph open the classic page at the same file. */
 import { createMarkdownRenderer } from '/assets/ui/markdown.mjs';
-import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, href, hub, isLocal, openMenu, paint, place, problemOf, projectAt, refreshHub, remember, settle, toast, when } from './socle.js';
+import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, go, href, hub, isLocal, menuOpen, openMenu, paint, place, problemOf, projectAt, refreshHub, remember, settle, sheet, toast, when } from './socle.js';
 
 const SIZES = [17, 18, 20, 22, 24, 26], IMAGE = /\.(?:png|jpe?g|gif|webp|avif|svg)$/i, WEB = /^https?:\/\//i;
 const PENCIL = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/></svg>';
@@ -9,6 +9,7 @@ const narrow = matchMedia('(max-width: 1120px)');
 let box, panel, shade, part, scroller, shown = '', spot = null, id = '', file = '', list = null;
 let page = null, facts = null, diff = null, order = null, reads = 0, started = false;
 let mode = 'outline', tab = 'details', opened = {}, finding = false, query = '', exact = false, hits = [], hit = 0, arrived = '', said = null;
+let pen = null, opening = false, press = null;
 
 const link = (kind, url, text, more = '') => '<a class="' + kind + '" href="' + esc(url) + '"' + more + '>' + text + '</a>';
 const button = (kind, act, text, more = '') => '<button type="button" class="' + kind + '" data-act="' + act + '"' + more + '>' + text + '</button>';
@@ -20,7 +21,7 @@ const leaf = path => path.slice(path.lastIndexOf('/') + 1);
 
 export function mount(target) {
   box = target;
-  box.innerHTML = '<div class="doc-container" id="docContainer"><div data-part="top"></div><div data-part="head"></div><div data-part="find"></div><article class="prose" id="docProse"></article><div data-part="foot"></div></div>'
+  box.innerHTML = '<div class="doc-container" id="docContainer"><div data-part="top"></div><div data-part="head"></div><div data-part="find"></div><article class="prose" id="docProse"></article><div data-part="edit"></div><div data-part="foot"></div></div>'
     + '<div class="menu-popover is-fixed" id="moreMenu" role="menu" aria-label="Document options"></div><dialog class="modal-window" id="readingModal" aria-label="Text size"></dialog>';
   part = name => $('[data-part="' + name + '"]', box);
   shade = document.createElement('div');
@@ -36,6 +37,11 @@ export function mount(target) {
   narrow.addEventListener('change', hold);
   addEventListener('resize', reach);
   for (const area of [box, panel]) area.addEventListener('click', onClick);
+  // A tap on the text opens it for writing; the module comes while the finger is still down.
+  for (const area of [box, panel]) area.addEventListener('pointerdown', event => {
+    press = { x: event.clientX, y: event.clientY, busy: !getSelection().isCollapsed || menuOpen() };
+    if (event.target.closest('#docProse, [data-act="edit"]') && editable()) void writer().catch(() => {});
+  });
   box.addEventListener('input', event => { if (event.target.id === 'findInput') { query = event.target.value; hit = 0; search(true); } });
   box.addEventListener('change', event => { if (event.target.id === 'pageButtons') { setting('page-buttons', event.target.checked ? '1' : '0'); draw(); } });
   box.addEventListener('keydown', event => {
@@ -57,6 +63,7 @@ export function mount(target) {
   size();
 }
 export function unmount() {
+  pen?.leave();
   reads++;
   scroller.removeEventListener('scroll', onScroll);
   narrow.removeEventListener('change', hold);
@@ -72,6 +79,7 @@ export function update() {
   spot = projectAt(at.project);
   const key = (spot ? spot.tree.id : at.project) + '\n' + at.file;
   if (key !== shown) {
+    pen?.leave();
     shown = key; id = spot ? spot.tree.id : at.project; file = at.file;
     page = facts = diff = said = null; started = false; reads++;
     mode = 'outline'; tab = 'details'; opened = {}; finding = false; query = ''; hits = []; hit = 0; arrived = '';
@@ -82,7 +90,7 @@ export function update() {
   draw();
 }
 /** Something changed on this device: the same file is read again, without a flash. */
-export function refresh() { if (started) void load(); }
+export function refresh() { if (writing()) void pen.check(); else if (started) void load(); }
 
 // ---------- Reading ----------
 async function load() {
@@ -99,6 +107,7 @@ async function load() {
   if (page && !page.text.error && text.error && !text.error.status) return;
   page = { text, review };
   draw();
+  void recover(mine, text);
   // What follows can be slow: the text never waits for it.
   const later = (promise, keep) => promise.then(value => { if (mine === reads) { keep(value); draw(); } });
   void later(ask('/api/docs/navigation'), value => { order = !value.error && value.index ? (value.sequence || []).map(doc => doc.path) : null; });
@@ -250,6 +259,70 @@ async function diagrams(root) {
   }
 }
 
+// ---------- Writing ----------
+const writing = () => Boolean(pen?.isOpen());
+const writer = async () => { [pen] = await Promise.all([import('./edition.js'), sheet('edition')]); return pen; };
+const editable = () => Boolean(said && !said.locked && !said.card && page && !page.text.error);
+const notLoaded = () => toast('Not loaded. Check the connection and try again.');
+async function edit({ at = where(), offset = null, draft = null } = {}) {
+  if (opening || writing() || !draft && !editable()) return;
+  const key = shown, name = titleOf(prose(page.text.content || '').outline);
+  opening = true;
+  try {
+    await writer();
+    if (key !== shown || !page) return;
+    finding = false; hits = []; mode = 'outline'; unmark(); closeMenu();
+    await pen.open({ project: id, file, name, box: part('edit'), scroller, render: text => engine.renderMarkdownLines(text, { sourceFaithful: true }), redraw: draw, done }, draft || { text: page.text.content, hash: page.text.contentHash }, { at, offset });
+  } catch { notLoaded(); } finally { opening = false; }
+}
+/** Back to reading, at the line that was on screen. */
+function done({ at, changed: other, wrote }) {
+  if (wrote) {
+    page.text = { ...page.text, exists: true, error: undefined, content: wrote.content, contentHash: wrote.contentHash, updatedAt: wrote.updatedAt || page.text.updatedAt };
+    // Saving is accepting: the server has moved the accepted version with the file.
+    if (wrote.accepted) page.review = { available: true, changeKind: 'unchanged', baseline: 'review', baseContent: wrote.content, currentHash: wrote.contentHash };
+  }
+  draw();
+  back(at);
+  ([...document.querySelectorAll('[data-act="edit"]')].find(b => b.offsetParent) || $('#main')).focus({ preventScroll: true });
+  const key = shown;
+  void load().then(() => { if (other && key === shown && !writing()) back(at); });
+}
+/** A text that was typed here and that no save has confirmed comes back by itself, whatever the state of the file. */
+async function recover(mine, text) {
+  if (writing() || opening || text.readOnly || text.error && text.error.status !== 404) return;
+  const start = 'context-room:juice-draft:' + id + '\n' + file + '\n';
+  try { if (!Object.keys(localStorage).some(key => key.startsWith(start))) return; } catch { return; }
+  try {
+    const draft = await (await writer()).draftOf(id, file, text.content || '');
+    if (!draft || mine !== reads) return;
+    await edit({ at: history.state?.at || null, draft });
+    toast('Your unsaved text is back.');
+  } catch { notLoaded(); }
+}
+/** One tap on the text, and not on a link, a box, a diagram or a selection. */
+async function tap(event) {
+  const start = press;
+  if (!event.target.closest('#docProse') || event.target.closest('input, summary, [data-mermaid-document]') || !start || start.busy || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10 || !getSelection().isCollapsed || !editable()) return;
+  const key = shown;
+  try { await writer(); } catch { notLoaded(); return; }
+  if (key !== shown || !editable()) return;
+  const line = event.target.closest('[data-line-number]'), offset = pen.offsetAt(event, page.text.content, $('#docProse'));
+  void edit({ at: line ? { line: line.dataset.lineNumber, top: line.getBoundingClientRect().top - scroller.getBoundingClientRect().top } : where(), offset });
+}
+function drawEditing() {
+  const outline = engine.markdownOutline(pen.text()), title = titleOf(outline), view = spot && page && list ? verdict() : { state: 'unknown', meta: 'Markdown' };
+  said = { ...view, title, heads: sections(outline, title), before: null, after: null, locked: false, card: null };
+  document.title = title + ' — ' + (spot?.project.title || 'Project') + ' — Context Room';
+  paint(part('top'), '<div class="top-line">' + crumbs() + '<div class="top-controls">' + pen.controls() + '</div></div>');
+  paint(part('head'), '<h1 class="doc-title">' + esc(title) + '</h1><div class="doc-meta">' + esc(view.meta) + '</div><div class="mobile-actions">' + pen.controls() + '</div>');
+  paint(part('find'), ''); paint(part('foot'), '');
+  $('#docProse').hidden = true;
+  drawPanel();
+  pen.status();
+  settle(true);
+}
+
 // ---------- Page ----------
 const isTwin = (heading, title) => heading.trim() === title || title.startsWith(heading.trim() + ' · ');
 const titleOf = outline => list?.find(d => d.path === file)?.title || outline.find(h => h.level === 1)?.text || leaf(file);
@@ -274,6 +347,7 @@ function crumbs() {
 }
 /** Every state goes through here: the same parts, in the same order. */
 function draw() {
+  if (writing()) { drawEditing(); return; }
   const wrong = spot && problemOf(spot.project, spot.tree), known = spot && (list || docsOf(id).error);
   let title = leaf(file) || 'Document', stop = '', top = crumbs(), view = null, text = null;
   const back = link('btn-secondary', href({ project: id }), 'Back to ' + esc(spot?.project.title)), again = button('quiet-btn', 'retry', 'Retry');
@@ -306,7 +380,7 @@ function draw() {
   paint(part('top'), '<div class="top-line">' + top + '<div class="top-controls">' + (locked ? '' : link('quiet-btn', old(), 'Discuss')) + more('quiet-icon-btn') + '</div></div>');
   paint(box, '<h1 class="doc-title">' + esc(title) + '</h1><div class="doc-meta">' + esc(view.meta.replace(locked && view.meta === 'Read only · Markdown' ? ' · Markdown' : /$^/, '')) + '</div>'
     + (view.card ? '<div class="review-waiting-card"><div><div class="review-waiting-title">' + view.card.title + '</div><div class="review-waiting-sub">' + view.card.sub + '</div></div>' + link('btn-yellow', old(), 'Enter review') + '</div>' : '')
-    + '<div class="mobile-actions">' + (locked || view.card ? '' : link('btn-secondary', old(), 'Edit')) + (locked ? '' : link('btn-secondary', old(), 'Discuss')) + more('btn-secondary') + '</div>'
+    + '<div class="mobile-actions">' + (locked || view.card ? '' : button('btn-secondary', 'edit', 'Edit', ' data-key="edit"')) + (locked ? '' : link('btn-secondary', old(), 'Discuss')) + more('btn-secondary') + '</div>'
     + (heads.length ? '<div class="mobile-toc"><button type="button" class="mobile-toc-btn" data-act="toc" data-key="toc" aria-expanded="' + Boolean(opened.toc) + '"><span>On this page</span><span aria-hidden="true">▾</span></button><div class="mobile-toc-list' + (opened.toc ? ' is-open' : '') + '">' + contents(heads) + '</div></div>' : ''));
   paint(part('find'), finding ? '<div class="find-bar" role="search"><input class="find-input" id="findInput" type="text" placeholder="Find" aria-label="Find in this page" autocomplete="off" autocapitalize="off" spellcheck="false" data-key="find">'
     + button('find-btn', 'find-prev', '‹', ' aria-label="Previous match"') + button('find-btn', 'find-next', '›', ' aria-label="Next match"') + button('find-btn', 'find-exact', 'Exact', ' aria-pressed="false" title="Match upper and lower case"') + '<span class="find-count" role="status"></span>' + button('find-btn is-close', 'find-close', '×', ' aria-label="Close find"') + '</div>' : '');
@@ -375,7 +449,7 @@ function changes() {
   const lines = diff.patch.split('\n'), from = lines.findIndex(line => line.startsWith('@@')), marks = from < 0 ? [] : lines.slice(from).filter(line => /^[+-]/.test(line) && line.length > 1);
   return '<div class="side-panel-head"><h2>Changes <span class="change-count">+' + diff.additions + ' −' + diff.deletions + '</span></h2>' + button('quiet-btn', 'panel-close', 'Hide', ' id="panelClose"') + '</div>'
     + marks.slice(0, 400).map(line => '<div class="diff-line ' + (line[0] === '+' ? 'is-add' : 'is-del') + '">' + (line[0] === '+' ? '+ ' : '− ') + esc(line.slice(1)) + '</div>').join('')
-    + (marks.length > 400 ? quiet('The first 400 lines are shown.') : '') + (said.locked ? '' : link('quiet-btn revert-link', old(), 'Revert…'));
+    + (marks.length > 400 ? quiet('The first 400 lines are shown.') : '') + (said.locked ? '' : button('quiet-btn revert-link', 'revert', 'Revert…'));
 }
 function drawPanel() {
   let html;
@@ -388,7 +462,7 @@ function drawPanel() {
   } else {
     const related = once(connections().filter(l => !IMAGE.test(l.doc.path))).slice(0, 5);
     html = (said.heads.length ? section('On this page', contents(said.heads)) : '') + (related.length ? section('Related', '<ul class="related-list">' + related.map(({ doc }) => '<li>' + link('related-link', docUrl(id, doc.path), esc(nameOf(doc))) + '</li>').join('') + '</ul>') : '')
-      + (said.locked || said.card ? '' : '<div class="right-footer">' + link('edit-doc-btn', old(), PENCIL + '<span>Edit document</span>') + '</div>');
+      + (said.locked || said.card || writing() ? '' : '<div class="right-footer">' + button('edit-doc-btn', 'edit', PENCIL + '<span>Edit document</span>', ' data-key="edit"') + '</div>');
   }
   paint(panel, html);
   hold();
@@ -414,12 +488,14 @@ const moreButton = () => [...box.querySelectorAll('[data-act="more"]')].find(b =
 // The parts of a long document that were never on screen have a guessed height, so a distance from the top
 // does not find a place again. The line being read, and its distance from the edge, do.
 export function where() {
+  if (writing()) return pen.where();
   const text = $('#docProse'), edge = scroller.getBoundingClientRect().top, seen = nodes => [...nodes].find(node => node.getBoundingClientRect().bottom > edge);
   const block = said && text && scroller.scrollTop ? seen(text.children) : null, line = block && (seen(block.querySelectorAll('[data-line-number]')) || block);
   const top = line?.dataset.lineNumber ? line.getBoundingClientRect().top - edge : Infinity;
   return top < scroller.clientHeight ? { line: line.dataset.lineNumber, top } : null;
 }
 export function back(at) {
+  if (writing()) return pen.back(at);
   const line = at && said && $('#docProse [data-line-number="' + Number(at.line) + '"]');
   if (!line) return false;
   const land = () => { scroller.scrollTop += line.getBoundingClientRect().top - scroller.getBoundingClientRect().top - at.top; };
@@ -431,6 +507,7 @@ export function back(at) {
 
 // ---------- Sections ----------
 function jump(slug, { quiet: silent = false } = {}) {
+  if (writing()) { const head = said.heads.find(h => h.slug === slug); if (head) pen.jump(head.index); return Boolean(head); }
   const target = [...document.querySelectorAll('#docProse [data-heading-id]')].find(h => h.dataset.headingId === slug);
   if (!target) { if (!silent) toast('This section is not in the document.'); return false; }
   arrived = '#' + encodeURIComponent(slug);
@@ -449,7 +526,8 @@ let menuAt = 0;
 function closeMenuOnScroll() { if ($('#moreMenu', box).classList.contains('is-open') && Math.abs(scroller.scrollTop - menuAt) > 8) closeMenu(); }
 /** The section being read, in the outline. */
 function mark() {
-  const heads = [...document.querySelectorAll('#docProse [data-heading-id]')], line = scroller.getBoundingClientRect().top + 60;
+  if (writing()) for (const h of said.heads) { const line = pen.lineAt(h.index); if (line) line.dataset.headingId = h.slug; }
+  const heads = [...document.querySelectorAll((writing() ? '#docHighlighter' : '#docProse') + ' [data-heading-id]')], line = scroller.getBoundingClientRect().top + 60;
   const listed = new Set(said.heads.map(h => h.slug)), end = scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
   const shownHeads = heads.filter(h => listed.has(h.dataset.headingId)), passed = shownHeads.filter(h => h.getBoundingClientRect().top <= line);
   const now = (end ? shownHeads.at(-1) : passed.at(-1) || shownHeads[0])?.dataset.headingId;
@@ -471,6 +549,7 @@ function reach() {
 // ---------- Find in page: the text is marked, never changed ----------
 export function find() {
   if (!said) return;
+  if (writing()) { void pen.find(); return; }
   if (mode !== 'outline' && narrow.matches) closePanel();
   if (!finding) { finding = true; draw(); search(); }
   const input = $('#findInput', box);
@@ -518,7 +597,7 @@ function closeFind() {
   finding = false; hits = []; unmark(); draw();
   (moreButton() || $('#main')).focus({ preventScroll: true });
 }
-export function escape() { if (finding) closeFind(); else if (mode !== 'outline') closePanel(); }
+export function escape() { if (finding) closeFind(); else if (mode !== 'outline') closePanel(); else if (writing()) void pen.finish(); }
 
 // ---------- Text size ----------
 const chosen = () => SIZES.find(n => n === Number(setting('reading-size'))) || SIZES[0];
@@ -539,7 +618,7 @@ function more(target) {
   const line = '<div class="menu-divider"></div>';
   menu.innerHTML = entry('context', 'Context') + link('menu-item', classic({ project: id, view: 'graph', file }), 'Local graph', ' role="menuitem"') + line
     + entry('find', 'Find in page', '<span class="kbd">/</span>') + entry('sizes', 'Text size') + (changed() ? entry('changes', 'Changes since last commit') : '')
-    + (before || after ? line + page(before, 'Previous file') + page(after, 'Next file') : '') + (locked ? '' : line + link('menu-item', old(), 'Delete…', ' role="menuitem"'));
+    + (before || after ? line + page(before, 'Previous file') + page(after, 'Next file') : '') + (locked ? '' : line + entry('delete', 'Delete…'));
   openMenu(target, menu);
   const at = target.getBoundingClientRect(), high = menu.offsetHeight, below = at.bottom + 6;
   menu.style.left = Math.max(8, Math.min(at.right, innerWidth - 8) - menu.offsetWidth) + 'px';
@@ -555,7 +634,9 @@ async function openId(selector) {
 }
 function onClick(event) {
   const target = event.target.closest('a, button');
-  if (!target || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (!target) { void tap(event); return; }
+  if (target.dataset.act?.startsWith('edit-')) { pen?.run(target.dataset.act); return; }
   const { act, jump: to, docAnchor, docLinkCr: cr, docLinkResolved: path, docLinkAnchor: anchor, folder } = target.dataset;
   if (to || docAnchor || path === file && anchor) { event.preventDefault(); if (opened.toc) { opened.toc = false; draw(); } jump(decode((to || docAnchor || anchor).replace(/^#/, ''))); return; }
   if (cr) { event.preventDefault(); void openId(cr); return; }
@@ -572,6 +653,9 @@ function onClick(event) {
     sizes: () => { closeMenu(); sizes(); }, size: () => { setting('reading-size', target.dataset.size); size(); sizes(); }, 'modal-close': () => $('#readingModal', box).close(),
     toc: () => { opened.toc = !opened.toc; draw(); }, fold: () => { opened[target.dataset.fold] = !opened[target.dataset.fold]; drawPanel(); }, tab: () => { tab = target.dataset.tab; drawPanel(); },
     copy: () => copy(file, 'Path copied'), 'page-up': () => turn(-1), 'page-down': () => turn(1),
+    edit: () => void edit(),
+    delete: () => { closeMenu(); moreButton()?.focus({ preventScroll: true }); writer().then(p => p.remove({ project: id, file, done: () => { void docsOf(id).load(); go(href({ project: id }), { replace: true }); } }), notLoaded); },
+    revert: () => { writer().then(p => p.revert({ project: id, file, revision: diff.revision, done: answer => { if (answer.deleted) { go(href({ project: id }), { replace: true }); return; } diff = null; closePanel(); void load(); } }), notLoaded); },
     retry: () => { void refreshHub(); if (spot) { void docsOf(id).load(); if (started) void load(); } },
   }[act];
   if (run) run();

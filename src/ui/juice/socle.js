@@ -48,7 +48,7 @@ const isJuice = url => url.origin === location.origin && url.pathname === '/' &&
 // ---------- API ----------
 const wait = ms => new Promise(done => setTimeout(done, ms));
 let hubProject = '';
-export async function api(path, { method = 'GET', body, project = '', signal } = {}) {
+export async function api(path, { method = 'GET', body, project = '', signal, keepalive } = {}) {
   const read = method === 'GET';
   for (let tried = 1, busy = 1; ;) {
     const headers = {};
@@ -57,7 +57,7 @@ export async function api(path, { method = 'GET', body, project = '', signal } =
     if (!read) headers['x-context-room-owner-nonce'] = window.state.ownerMutationNonce;
     if (body) headers['content-type'] = 'application/json';
     let response;
-    try { response = await fetch(path, { method, headers, body: body && JSON.stringify(body), signal, cache: 'no-store' }); }
+    try { response = await fetch(path, { method, headers, body: body && (typeof body === 'string' ? body : JSON.stringify(body)), signal, keepalive, cache: 'no-store' }); }
     catch (error) {
       if (error.name === 'AbortError' || !read || tried >= 3) throw error;
       await wait(180 * tried++);
@@ -402,7 +402,7 @@ async function pair() {
 }
 /** The classic page runs an agent's command (open this file…): go there with the same window id. */
 function runCommand() {
-  if (typing(document.activeElement) || gotoWindow?.isOpen() || $('.modal-backdrop.is-open, .is-selecting')) { setTimeout(runCommand, 1500); return; }
+  if (typing(document.activeElement) || gotoWindow?.isOpen() || $('.modal-backdrop.is-open, .is-selecting, .markdown-editor-shell')) { setTimeout(runCommand, 1500); return; }
   const at = place();
   location.assign(classic({ project: at.project }));
 }
