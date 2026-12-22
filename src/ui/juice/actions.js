@@ -1,5 +1,5 @@
 /** Juice — the decisions a human takes on what waits for review, each one in a small window. The server stays the only judge. */
-import { $, api, closeMenu, emit, esc, folderOf, hub, keyOf, nameOf, plural, projects, refreshHub, toast, when } from './socle.js';
+import { $, api, closeMenu, emit, esc, folderOf, follow, hub, keyOf, nameOf, plural, projects, refreshHub, toast, when } from './socle.js';
 import { gone, queue, tick } from './revue.js';
 
 const MOST = 200; // items of one batch, as on the server
@@ -106,13 +106,6 @@ const board = (title, back) => open({ label: title, back, wide: true, focus: '[d
 const empty = text => '<div class="search-empty" role="status">' + esc(text) + '</div>';
 const stop = (message, error) => Object.assign(error || new Error(message), { message, final: true });
 
-/** Asks the Hub until its answer is younger than this moment: it reads the projects again thirty seconds after the last time, at the latest. */
-let late = 0;
-async function follow(since = Date.now(), turn = 0) {
-  clearTimeout(late);
-  await refreshHub();
-  if (turn < 6 && Date.parse(hub.value?.freshness?.generatedAt || '') < since) late = setTimeout(follow, [2, 4, 8, 17, 5, 10][turn] * 1000, since, turn + 1);
-}
 /** The server took the decision: the rows leave now, the Hub is asked again behind. */
 function settled(rows) {
   rows.forEach(r => gone.set(r.id, r.token));

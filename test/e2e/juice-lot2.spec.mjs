@@ -65,6 +65,8 @@ test("the start page shows what waits, and leads to it", async ({ page }, info) 
   await page.addInitScript((recent) => localStorage.setItem("context-room-goto-recent", JSON.stringify(recent)), [{ projectId: hub.atlas.id, path: "docs/gone.md", at: Date.now() }, { projectId: hub.atlas.id, path: hub.path("Atlas", "Glossary"), at: Date.now() - 3_600_000 }]);
   await home(page);
   await expect(page.locator(".resume-title")).toHaveText("Glossary");
+  const last = new URL(await page.locator(".resume-card").getAttribute("href"), hub.origin).searchParams;
+  expect([last.get("ui"), last.get("view"), last.get("file")]).toEqual(["juice", "file", hub.path("Atlas", "Glossary")]);
   await expect(page.locator(".proposal-row, .proposal-block .review-group > *")).not.toHaveCount(0);
   await expect(page.locator("#screen")).toContainText("Rewrite the sync guide");
   const north = group(page, "Northstar"), enter = new URL(await north.locator(".enter-review-btn").getAttribute("href"), hub.origin);

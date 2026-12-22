@@ -40,7 +40,10 @@ function address(juice, next) {
 export const href = (next = {}) => address(true, next);
 /** Same place in the classic page, for what the new page does not show yet. */
 export const classic = (next = {}) => address(false, next);
-const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && ['', 'hub', 'changes'].includes(url.searchParams.get('view') || '');
+/** A Markdown document opens in this page; any other file opens in the classic one. */
+const READS = /\.(?:md|markdown)$/i;
+export const docUrl = (project, file) => (READS.test(file) ? href : classic)({ project, view: 'file', file });
+const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'file' && READS.test(url.searchParams.get('file') || ''));
 
 // ---------- API ----------
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -92,13 +95,24 @@ export const refreshHub = single(async () => {
   if (!hub.value?.projects.some(p => p.available && p.localReviewCount === null)) unread = 0;
   else if (unread < 10) unreadTimer = setTimeout(refreshHub, Math.min(30_000, 1000 * 2 ** unread++));
 });
+/** Asks the Hub until its answer is younger than this moment: it reads the projects again thirty seconds after the last time, at the latest. */
+let late = 0;
+export async function follow(since = Date.now(), turn = 0) {
+  clearTimeout(late);
+  await refreshHub();
+  if (turn < 6 && Date.parse(hub.value?.freshness?.generatedAt || '') < since) late = setTimeout(follow, [2, 4, 8, 17, 5, 10][turn] * 1000, since, turn + 1);
+}
 export function docsOf(id) {
   let entry = docs.get(id);
   if (!entry) {
     entry = { files: null, error: null };
     entry.load = single(async () => {
       try { entry.files = (await api('/api/context-hub/project-docs?projectId=' + encodeURIComponent(id))).files || []; entry.error = null; }
-      catch (error) { entry.error = error; }
+      catch (error) {
+        entry.error = error;
+        // The folder is not the one the Hub knows any more: only a younger answer of the Hub can say why.
+        if (error.status === 409) void follow();
+      }
       emit();
     });
     docs.set(id, entry);
@@ -233,9 +247,7 @@ export async function copy(text, said) {
 }
 
 // ---------- Screens and history ----------
-const SCREENS = { projet: () => import('./projet.js') };
-SCREENS.accueil = () => import('./accueil.js');
-SCREENS.changements = () => import('./changements.js');
+const SCREENS = { projet: () => import('./projet.js'), lecture: () => import('./lecture.js'), accueil: () => import('./accueil.js'), changements: () => import('./changements.js') };
 const SHEETS = { accueil: ['revue', 'actions'], changements: ['revue', 'actions'] };
 const sheets = new Map();
 /** One stylesheet of this folder, asked once, ready when it resolves. `screen`: it belongs to a screen and leaves with it. */
@@ -253,15 +265,15 @@ export function sheet(name, screen = '') {
 let screen = null, screenName = '', turn = 0;
 const scroller = () => $('.main-scroll');
 let wanted = null, scrollTimer = 0;
-const keepScroll = () => { clearTimeout(scrollTimer); if (wanted === null) history.replaceState({ ...history.state, scroll: scroller().scrollTop }, ''); };
+const keepScroll = () => { clearTimeout(scrollTimer); if (wanted === null) history.replaceState({ ...history.state, scroll: scroller().scrollTop, at: screen?.where?.() }, ''); };
 /** Called by a screen after it has drawn; `ready` once its data is there. */
 export function settle(ready) {
   if (wanted === null) return;
-  scroller().scrollTop = wanted;
+  if (!wanted || !screen?.back?.(history.state?.at)) scroller().scrollTop = wanted;
   if (ready || !wanted) wanted = null;
 }
 async function show() {
-  const at = place(), name = at.view === 'changes' ? 'changements' : at.project ? 'projet' : 'accueil', mine = ++turn;
+  const at = place(), name = at.view === 'file' ? 'lecture' : at.view === 'changes' ? 'changements' : at.project ? 'projet' : 'accueil', mine = ++turn;
   closeMenu();
   gotoWindow?.close({ focus: false });
   sidebar(false);
@@ -269,10 +281,12 @@ async function show() {
   if (mine !== turn) return;
   if (screenName !== name) {
     screen?.unmount();
-    $('#screen').textContent = '';
+    // A new box for each screen: what the last one listened to goes away with it.
+    const box = $('#screen').cloneNode(false);
+    $('#screen').replaceWith(box);
     document.querySelectorAll('link[data-screen]').forEach(link => { link.disabled = !link.dataset.screen.split(' ').includes(name); });
     screen = module; screenName = name;
-    screen.mount($('#screen'));
+    screen.mount(box);
   }
   emit();
   if (document.activeElement === document.body) $('#main').focus({ preventScroll: true });

@@ -1,6 +1,6 @@
 /** Juice — « Go to » (⌘K): projects, proposals, documents of every project, agents and settings. */
 import { documentLabel, folderLabel } from '/assets/document-library.mjs';
-import { $, api, classic, docList, esc, go, href, hub, onData, projectAt, projects, proposalsOf, shadow, waitingIn } from './socle.js';
+import { $, api, classic, docList, docUrl, esc, go, href, hub, onData, projectAt, projects, proposalsOf, shadow, waitingIn } from './socle.js';
 
 const MOST = 6;
 let modal, input, results, back = null, backRoot = document, items = [], at = 0, moved = false;
@@ -63,7 +63,7 @@ function groups(query) {
     const id = file.projectId + '\n' + file.path;
     if (seen.has(id) || documents.length === MOST) continue;
     seen.add(id);
-    documents.push({ title: documentLabel(file.path, file.title), sub: sub(file.projectTitle, folderOf(file.path)), match: file.snippet, url: classic({ project: file.projectId, view: 'file', file: file.path }) });
+    documents.push({ title: documentLabel(file.path, file.title), sub: sub(file.projectTitle, folderOf(file.path)), match: file.snippet, url: docUrl(file.projectId, file.path) });
   }
   return [['Projects', pick(list)],
     ['Proposals', pick(projects().flatMap(p => proposalsOf(p).map(x => ({ title: x.title, sub: sub(p.title, x.shared ? 'Shared' : 'From an agent'), url: x.url }))))],

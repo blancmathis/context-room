@@ -1,5 +1,5 @@
 /** Juice — start page: where you were, what waits for you, and on a phone the agents and the projects. */
-import { $, act, api, classic, closeMenu, docsOf, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, toast, waitingIn, when } from './socle.js';
+import { $, act, api, classic, closeMenu, docsOf, docUrl, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, toast, waitingIn, when } from './socle.js';
 import { agentsOf } from './barre.js';
 import { ALL_CLEAR, LOUPE, doubts, enter, incomplete, optionsMenu, pill, proposalBlock, queue, sinceVisit, unreachable, waitingCard } from './revue.js';
 
@@ -31,7 +31,7 @@ function resume() {
     if (error || (files && !file)) continue;
     const at = Number(entry.at);
     return '<div class="resume-block">' + head('Resume', at ? '<span class="section-meta">' + esc(when(new Date(at).toISOString())) + '</span>' : '')
-      + '<a class="resume-card" href="' + esc(classic({ project: spot.tree.id, view: 'file', file: entry.path })) + '"><div class="resume-text"><div class="resume-title">' + esc(nameOf(entry.path, file?.title || '')) + '</div><div class="resume-path"><span>' + esc(spot.project.title) + '</span><span aria-hidden="true">›</span><span>' + esc(folderOf(entry.path)) + '</span></div></div><span class="resume-cta">Continue reading</span></a></div>';
+      + '<a class="resume-card" href="' + esc(docUrl(spot.tree.id, entry.path)) + '"><div class="resume-text"><div class="resume-title">' + esc(nameOf(entry.path, file?.title || '')) + '</div><div class="resume-path"><span>' + esc(spot.project.title) + '</span><span aria-hidden="true">›</span><span>' + esc(folderOf(entry.path)) + '</span></div></div><span class="resume-cta">Continue reading</span></a></div>';
   }
   return '';
 }

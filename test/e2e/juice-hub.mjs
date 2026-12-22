@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createLocalDocumentationProposal, createMemoryServer, initializeContextRoomProject, reduceWatchedPathsByAgent, removeWatchedPathByAgent, submitLocalDocumentationProposal, writeDocReviewDecision, writeGlobalContextRoomPreferences } from "../../src/context_room.mjs";
 import { contextHubHostRoot, registerContextHubProject } from "../../src/context_hub.mjs";
+import { HOSTILE_PAGE, READING_PAGE, READING_RULES, READ_ONLY, SYNC, SYNC_CHANGE, SYNC_ORDER } from "./juice-pages.mjs";
 
 // A temporary Hub with the names of the design's demo site (Atlas, Field Notes, …), for the new page (/?ui=juice).
 // The real ~/.context-room and the Hub on 4319 are never read.
@@ -48,26 +49,26 @@ export async function juiceHub({ port = 0, decisions = false } = {}) {
     for (const [name, titles] of Object.entries(folders)) for (const raw of titles) {
       const html = raw.endsWith("*"), doc = raw.replace("*", "");
       const rel = "docs/" + slug(name) + "/" + (doc === "How offline sync works" ? "offline-sync" : slug(doc)) + (html ? ".html" : ".md");
-      docs.push([rel, body(doc, html), doc]);
+      docs.push([rel, doc === "How offline sync works" ? SYNC : body(doc, html), doc]);
       paths.set(title + "/" + doc, rel);
     }
     for (const [rel, content] of [...docs, ...Object.entries(files)]) {
       fs.mkdirSync(path.dirname(path.join(folder, rel)), { recursive: true });
       fs.writeFileSync(path.join(folder, rel), content);
     }
-    initializeContextRoomProject(folder, { title, allowedPaths: ["docs/"], watchAllow });
+    const { configPath } = initializeContextRoomProject(folder, { title, allowedPaths: ["docs/"], watchAllow });
     if (accepted) for (const [rel] of [...docs, ...Object.keys(files).filter((name) => name !== "CLAUDE.md" || !files["AGENTS.md"]).map((name) => [name])]) if (files[rel] || watchAllow.some((scope) => rel === scope || scope.endsWith("/") && rel.startsWith(scope))) writeDocReviewDecision(folder, rel, { status: "verified" });
     // Dates like the demo: a few recent files, then one day each.
     docs.forEach(([rel, , doc], index) => {
       const at = title === "Atlas" && AGO[doc] ? Date.now() - AGO[doc] * 60_000 : Date.now() - (2 + index % 19) * 86_400_000;
       fs.utimesSync(path.join(folder, rel), at / 1000, at / 1000);
     });
-    return { title, folder, id: registerContextHubProject(folder, { title }).id };
+    return { title, folder, configPath, id: registerContextHubProject(folder, { title }).id };
   };
   const change = (entry, doc, minutes) => {
     const file = path.join(entry.folder, paths.get(entry.title + "/" + doc));
     const before = fs.readFileSync(file, "utf8");
-    fs.writeFileSync(file, before.replace("must never do.", "must never do. It waits twice as long each time."));
+    fs.writeFileSync(file, before.replace("must never do.", "must never do. It waits twice as long each time.").replace(...SYNC_CHANGE));
     const at = Date.now() / 1000 - minutes * 60;
     fs.utimesSync(file, at, at);
   };
@@ -78,11 +79,16 @@ export async function juiceHub({ port = 0, decisions = false } = {}) {
     .filter(([, raw]) => !["Pricing notes", "Release cadence"].includes(raw))
     .map(([name, raw]) => "docs/" + slug(name) + "/" + (raw === "How offline sync works" ? "offline-sync" : slug(raw)) + (raw.endsWith("*") ? ".html" : ".md"));
   const atlas = project("Atlas", ATLAS, { watchAllow: watched, files: { "CLAUDE.md": "# Atlas\n\nRead docs/ first.\n", "AGENTS.md": "# Atlas\n\nRead docs/ first.\n", ".claude/skills/atlas-release/SKILL.md": "---\nname: atlas-release\ndescription: Prepare a release of Atlas.\n---\n\nFollow the checklist.\n" } });
+  fs.writeFileSync(path.join(atlas.folder, "docs/engineering/sync-order.svg"), SYNC_ORDER);
   const notes = project("Field Notes", FIELD_NOTES);
   for (const [doc, minutes] of Object.entries(AGO)) change(atlas, doc, minutes);
   change(notes, "Interview guide", 300);
   change(notes, "Research consent", 400);
-  const others = Object.fromEntries(OTHERS.map((title) => [title, project(title, title === "Tide" ? { ...FILL, Product: [HOSTILE] } : FILL)]));
+  const others = Object.fromEntries(OTHERS.map((title) => [title, project(title, title === "Tide" ? { ...FILL, Product: [HOSTILE] } : FILL, title === "Orbit" ? { files: { "AGENTS.md": READ_ONLY, "docs/engineering/reading-page.md": READING_PAGE, "docs/engineering/reading-rules.md": READING_RULES, "docs/engineering/hostile-page.md": HOSTILE_PAGE } } : {})]));
+  // Orbit is for reading: a file nobody may edit here, and a file nobody has accepted.
+  const orbitSettings = others.Orbit.configPath;
+  fs.writeFileSync(orbitSettings, JSON.stringify({ ...JSON.parse(fs.readFileSync(orbitSettings, "utf8")), readOnlyPaths: ["AGENTS.md"] }, null, 2) + "\n");
+  fs.writeFileSync(path.join(others.Orbit.folder, "docs/engineering/new-page.md"), "# New page\n\nAn agent wrote this page. No human has read it yet.\n");
   // One project with two Git worktrees.
   const git = (...args) => execFileSync("git", ["-C", others.Northstar.folder, "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", ...args], { stdio: "pipe" });
   git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-q", "-m", "Start");
@@ -111,6 +117,7 @@ export async function juiceHub({ port = 0, decisions = false } = {}) {
     path: (title, doc) => paths.get(title + "/" + doc),
     list: origin + "/?ui=juice&hub=1&view=changes",
     page: (id, query = "") => origin + "/?ui=juice&hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=hub" + query,
+    read: (id, file, query = "") => origin + "/?ui=juice&hub=1&project=" + encodeURIComponent(id) + "&view=file&file=" + encodeURIComponent(file) + query,
     async close() {
       await new Promise((resolve) => { runtime.server.close(resolve); runtime.server.closeAllConnections?.(); });
       await runtime.waitForShutdown?.();

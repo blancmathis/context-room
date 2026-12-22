@@ -1,5 +1,5 @@
 /** Juice — project page: what waits for review, pinned documents, and every document by folder. */
-import { $, act as run, api, byFolder, classic, closeMenu, copy, docList, docsOf, esc, go, href, hub, isLocal, keyOf, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, settle, toast, tools, when } from './socle.js';
+import { $, act as run, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, go, href, hub, isLocal, keyOf, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, settle, toast, tools, when } from './socle.js';
 
 const CHEVRON = size => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3,4.5 6,7.5 9,4.5"/></svg>';
 const LOUPE = (size, style = '') => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + style + '><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>';
@@ -185,7 +185,7 @@ function readOrder(id) {
 export function refresh() { for (const key of [...pages.keys(), ...orders.keys()]) stale.add(key); }
 
 // ---------- Documents ----------
-const openUrl = path => classic({ project: spot.tree.id, view: 'file', file: path });
+const openUrl = path => docUrl(spot.tree.id, path);
 function mark(text) {
   const at = query.trim() ? text.toLowerCase().indexOf(query.trim().toLowerCase()) : -1, to = at + query.trim().length;
   return at < 0 ? esc(text) : esc(text.slice(0, at)) + '<span class="search-highlight">' + esc(text.slice(at, to)) + '</span>' + esc(text.slice(to));
@@ -240,12 +240,12 @@ export function escape() {
 
 // ---------- Menu of one document ----------
 function rowMenu(row, x, y) {
-  const { path } = row.dataset, doc = list.find(d => d.path === path), menu = $('#docRowMenu', box), url = openUrl(path);
+  const { path } = row.dataset, doc = list.find(d => d.path === path), menu = $('#docRowMenu', box), url = openUrl(path), old = classic({ project: shown, view: 'file', file: path });
   if (!doc) return;
   closeMenu();
   menu.dataset.path = path;
-  menu.innerHTML = link('menu-item" role="menuitem', url, 'Open') + link('menu-item" role="menuitem', classic({ project: shown, view: 'graph', file: path }), 'Open local graph') + link('menu-item" role="menuitem', url, doc.watched ? 'Stop watching' : 'Watch this file')
-    + '<button type="button" class="menu-item" role="menuitem" data-act="pin">' + (pins().some(isPin(path)) ? 'Unpin from project page' : 'Pin to project page') + '</button><button type="button" class="menu-item" role="menuitem" data-act="copy-path">Copy path</button><div class="menu-divider"></div>' + link('menu-item" role="menuitem', url, 'Delete…');
+  menu.innerHTML = link('menu-item" role="menuitem', url, 'Open') + link('menu-item" role="menuitem', classic({ project: shown, view: 'graph', file: path }), 'Open local graph') + link('menu-item" role="menuitem', old, doc.watched ? 'Stop watching' : 'Watch this file')
+    + '<button type="button" class="menu-item" role="menuitem" data-act="pin">' + (pins().some(isPin(path)) ? 'Unpin from project page' : 'Pin to project page') + '</button><button type="button" class="menu-item" role="menuitem" data-act="copy-path">Copy path</button><div class="menu-divider"></div>' + link('menu-item" role="menuitem', old, 'Delete…');
   openMenu($('.row-more-btn', row), menu);
   const { width, height } = menu.getBoundingClientRect();
   menu.style.left = Math.min(Math.max(8, x), innerWidth - width - 8) + 'px';
