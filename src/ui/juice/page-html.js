@@ -27,7 +27,7 @@ export function openHtml(host, { id, file, changed, openPath, openId, home }) {
     if (gone || source === null) return;
     theme = root.dataset.theme;
     const text = htmlPreviewDocument(source, { ...look(), links: parsed => inlineLinkedStyles(parsed, file, {
-      hosted: false, project: id, resolve: normalizedDocumentLinkPath, read: (path, project) => api('/api/file?path=' + encodeURIComponent(path), { project }), shows: (path, project) => !gone && path === file && project === id, redraw: render,
+      hosted: false, project: id, resolve: normalizedDocumentLinkPath, read: (query, project) => api('/api/file?' + query, { project }), shows: (path, project) => !gone && path === file && project === id, redraw: render,
     }) });
     if (text === drawn) return;
     if (doc) keep = top();

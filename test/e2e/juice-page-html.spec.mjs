@@ -58,6 +58,20 @@ test("a page fills the reading zone, with its own look", async ({ page }) => {
   await expect(page).not.toHaveTitle(/Field guide/);
 });
 
+test("a page shows the pictures and the fonts of its project, and nothing of the web", async ({ page }) => {
+  for (const at of [hub.read(orbit().id, P + "photos.html"), hub.read(orbit().id, P + "photos.html").replace("ui=juice&", "")]) {
+    await page.goto(at);
+    await expect(frame(page).locator("h1")).toHaveText("Photos");
+    await expect.poll(() => page.locator("iframe.html-preview-frame").evaluate(async (node) => {
+      const doc = node.contentDocument, wall = (id) => node.contentWindow.getComputedStyle(doc.getElementById(id)).backgroundImage.slice(0, 20);
+      return { near: doc.getElementById("near").naturalWidth, web: doc.getElementById("web").getAttribute("src"), wall: wall("wall"), card: wall("card"), fonts: [...doc.fonts].map((font) => font.family.replaceAll('"', "") + " " + font.status).sort() };
+    })).toEqual({ near: 320, web: null, wall: 'url("data:image/png;', card: 'url("data:image/png;', fonts: ["Plate loaded", "Sheet loaded"] });
+  }
+  expect(visits).toEqual([]);
+  // The policy stops the wall of the web before it leaves (no visit above); the browser still names it.
+  problems = problems.filter((text) => !/\/wall\.png/.test(text));
+});
+
 test("On this page: a section is found and opened, also inside a closed tab", async ({ page }) => {
   await read(page, GUIDE);
   const button = page.getByRole("button", { name: "On this page" }), menu = page.locator("#tocMenu"), items = menu.locator(".menu-item");

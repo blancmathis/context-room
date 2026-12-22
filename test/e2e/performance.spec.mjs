@@ -269,14 +269,14 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   expect(zlib.brotliCompressSync(scopePicker.body).length).toBeLessThan(2_550);
 
   // Lot I (2026-11-30): the cr-* styles of HTML previews left the main script (262 947 -> 254 458) and load with
-  // the first HTML page: 7 735, limit +10 %.
+  // the first HTML page: 7 735, limit +10 %. Since 2026-12-23 a page also gets the pictures and the fonts of its project: 9 155, limit +5 %.
   const visualStyles = await new Promise((resolve, reject) => http.get(new URL("/assets/ui/visual-document-styles.mjs", samples[0].jsUrls[0]), (response) => {
     const chunks = [];
     response.on("data", (chunk) => chunks.push(chunk));
     response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
   }).on("error", reject));
   expect(visualStyles.status).toBe(200);
-  expect(zlib.brotliCompressSync(visualStyles.body).length).toBeLessThan(8_500);
+  expect(zlib.brotliCompressSync(visualStyles.body).length).toBeLessThan(9_600);
 
   await page.waitForTimeout(2_000);
   const idleStartedAt = Date.now();

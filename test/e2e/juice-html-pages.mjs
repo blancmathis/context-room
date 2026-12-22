@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import zlib from "node:zlib";
 
 // HTML pages, an image and a PDF for the temporary Hub (juice-hub.mjs, option `pages`): what a page may do, and what it must never do.
@@ -63,6 +64,13 @@ const secret = (doc) => [...doc.querySelectorAll("meta")].map((m) => m.content).
 })();
 </script></body></html>
 `;
+/** Pictures and fonts of the project, named in each place a page can name one; the ones of the web beside them. */
+const photos = (outside) => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Photos</title><link rel="stylesheet" href="look/photos.css">
+<style>@font-face{font-family:Plate;src:url("look/plate%20one.woff2") format("woff2")} h1{font-family:Plate} #web-wall{height:20px;background:url(${outside}/wall.png)}</style></head>
+<body><h1>Photos</h1><p>Two plates.</p><img id="near" src="picture.png?v=2" alt="Near"><img id="web" src="${outside}/photo.png" alt="Web">
+<div id="wall" style="height:20px;background:url('picture.png')"></div><div id="card">Card</div><div id="web-wall"></div></body></html>
+`;
 
 function chunk(name, data) {
   const body = Buffer.concat([Buffer.from(name), data]), size = Buffer.alloc(4), sum = Buffer.alloc(4);
@@ -89,4 +97,6 @@ export const htmlFiles = (outside) => ({
   "docs/pages/guide.html": GUIDE, "docs/pages/guide.css": "h1 { color: rgb(1, 120, 90); }\n", "docs/pages/live.html": LIVE, "docs/pages/hostile.html": hostile(outside),
   "docs/pages/remote.html": "<!doctype html><title>Remote</title><h1>Remote</h1><script src=\"" + outside + "/only.js\"></script>",
   "docs/pages/picture.png": png(320, 200), "docs/pages/report.pdf": pdf(3), "docs/pages/broken.png": "not a picture",
+  "docs/pages/photos.html": photos(outside), "docs/pages/look/plate one.woff2": fs.readFileSync(new URL("../../node_modules/katex/dist/fonts/KaTeX_Fraktur-Regular.woff2", import.meta.url)),
+  "docs/pages/look/photos.css": "@font-face { font-family: Sheet; src: url(plate%20one.woff2); }\n#card { font-family: Sheet; background: url(../picture.png); }\n",
 });

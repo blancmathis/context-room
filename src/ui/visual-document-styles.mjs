@@ -426,30 +426,59 @@ export default function contextRoomVisualDocumentStyles(styles) {
   ].join("\n");
 }
 
-// A page's relative stylesheets are read from the project and inlined: the preview's policy loads no file.
-// A missing one answers exists:false and the page stays plain. `page` is the screen that shows the document.
+// A page's own stylesheets, pictures and fonts (relative paths) are read from the project and written into the page:
+// the preview's policy loads no file, and an address of the web stays blocked. A missing one stays out.
+// `page` is the screen that shows the document.
 /* global api, state, IS_HOSTED_REVIEW, normalizedDocumentLinkPath, renderViewer, captureEditorViewState, restoreEditorViewState */
-const linked = new Map();
+const linked = new Map(), FONT = /\.(?:woff2?|ttf|otf)$/i, PICTURE = /\.(?:png|jpe?g|gif|webp|avif|svg)$/i;
 const classicPage = () => ({
   hosted: IS_HOSTED_REVIEW, project: state.activeProjectLocationId || "", resolve: normalizedDocumentLinkPath,
-  read: (path, project) => api("/api/file?path=" + encodeURIComponent(path), { targetProjectId: project || undefined }),
+  read: (query, project) => api("/api/file?" + query, { targetProjectId: project || undefined }),
   shows: (filePath, project) => state.selected === filePath && (state.activeProjectLocationId || "") === project,
   redraw() { const view = captureEditorViewState(); renderViewer(); restoreEditorViewState(view); },
 });
 export function inlineLinkedStyles(doc, filePath = state.selected, page = classicPage()) {
-  for (const link of doc.querySelectorAll("link[rel~=stylesheet]")) {
-    const href = link.getAttribute("href") || "";
-    const path = !page.hosted && filePath && !/^(?:[a-z]+:|\/|#)/i.test(href) ? page.resolve(filePath, href) : "";
-    const project = page.project, key = project + "\0" + path, known = path && linked.get(key);
-    if (path && (!known || Date.now() - known.at > 30_000)) {
-      linked.set(key, { at: Date.now(), css: known?.css ?? null });
-      page.read(path, project).then((file) => file?.content || "", () => "").then((css) => {
-        linked.set(key, { at: Date.now(), css });
-        if (css !== (known?.css ?? null) && page.shows(filePath, project)) page.redraw();
-      });
+  const project = page.project, reads = [];
+  // What one page can carry: beyond it, a picture stays out.
+  let room = 16_000_000;
+  const own = (from, to) => {
+    if (page.hosted || !from || /^(?:[a-z]+:|\/|#)/i.test(to)) return "";
+    let path = to.split(/[?#]/)[0];
+    try { path = decodeURIComponent(path); } catch {}
+    return page.resolve(from, path);
+  };
+  /** What the file holds; empty while it is read for the first time, and when it cannot be read. */
+  const held = (path) => {
+    const key = project + "\0" + path, known = linked.get(key), was = known?.value || "";
+    if (!known || Date.now() - known.at > 30_000) {
+      linked.set(key, { at: Date.now(), value: was });
+      reads.push(page.read(new URLSearchParams({ path, ...(FONT.test(path) && { font: 1 }) }), project).then((file) => file?.dataUrl || file?.content || "", () => "").then((value) => {
+        linked.set(key, { at: Date.now(), value });
+        return value !== was;
+      }));
     }
-    const css = known?.css;
-    if (css) { const style = doc.createElement("style"); style.textContent = css.replace(/<\/style/gi, "<\\/style"); link.replaceWith(style); }
+    return was;
+  };
+  const media = (path) => { const value = held(path); room -= value.length; return room < 0 ? "" : value; };
+  const withFiles = (css, from) => css.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (whole, quote, to) => {
+    const path = own(from, to.trim());
+    if (!FONT.test(path) && !PICTURE.test(path)) return whole;
+    // Nothing to show: an address that holds nothing keeps the rule around a picture right; a font is left out of its list.
+    const value = media(path) || (PICTURE.test(path) ? "data:," : "");
+    return value ? 'url("' + value + '")' : "none";
+  });
+  for (const style of doc.querySelectorAll("style")) if (/url\(/i.test(style.textContent)) style.textContent = withFiles(style.textContent, filePath);
+  for (const node of doc.querySelectorAll("[style*='url(' i]")) node.setAttribute("style", withFiles(node.getAttribute("style"), filePath));
+  for (const link of doc.querySelectorAll("link[rel~=stylesheet]")) {
+    const path = own(filePath, link.getAttribute("href") || ""), css = path && held(path);
+    if (css) { const style = doc.createElement("style"); style.textContent = withFiles(css, path).replace(/<\/style/gi, "<\\/style"); link.replaceWith(style); }
     else link.remove();
   }
+  for (const image of doc.querySelectorAll("img[data-cr-src]")) {
+    const path = own(filePath, image.dataset.crSrc);
+    if (PICTURE.test(path)) image.src = media(path) || "data:,";
+    image.removeAttribute("data-cr-src");
+  }
+  // One drawing for all that came, not one for each file.
+  if (reads.length) void Promise.all(reads).then((news) => { if (news.some(Boolean) && page.shows(filePath, project)) page.redraw(); });
 }

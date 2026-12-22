@@ -117,6 +117,7 @@ import {
   readGlobalReviewLedger,
   readGlobalContextRoomPreferences,
   readMemoryFile,
+  readProjectFont,
   readInteractiveHtmlFile,
   readMemoryWebappSettings,
   readReviewGateSettings,
@@ -3929,6 +3930,25 @@ test("Explorer lists image assets and diagram sources without treating binary fi
   assert.equal(openedSvg.mimeType, "image/svg+xml");
   assert.match(openedSvg.dataUrl, /^data:image\/svg\+xml;base64,/);
   assert.match(readMemoryFile(root, "docs/flow.mmd").content, /flowchart LR/);
+});
+
+test("a font is read only for the page that names it, and only inside the project", async () => {
+  const root = makeRoot();
+  fs.mkdirSync(path.join(root, "docs"));
+  fs.mkdirSync(path.join(root, "node_modules"));
+  const font = Buffer.from("wOF2 not a real font"), outside = path.join(makeRoot(), "away.woff2");
+  for (const file of ["docs/plate.woff2", "docs/plate.TTF", "node_modules/hidden.woff2", ".env.woff2"]) fs.writeFileSync(path.join(root, file), font);
+  fs.writeFileSync(outside, font);
+  fs.symlinkSync(outside, path.join(root, "docs", "link.woff2"));
+  fs.writeFileSync(path.join(root, "docs", "guide.md"), "# Guide\n");
+  initializeContextRoomProject(root, { allowedPaths: ["docs/"], watchAllow: ["docs/"] });
+
+  assert.equal(readProjectFont(root, "docs/plate.woff2").dataUrl, "data:font/woff2;base64," + font.toString("base64"));
+  assert.match(readProjectFont(root, "docs/plate.TTF").dataUrl, /^data:font\/ttf;base64,/);
+  for (const file of ["docs/guide.md", "docs/link.woff2", "../away.woff2", outside, "node_modules/hidden.woff2", ".env.woff2"]) assert.throws(() => readProjectFont(root, file), { code: "file_path_not_allowed" }, file);
+  assert.throws(() => readProjectFont(root, "docs/none.woff2"), { code: "file_not_found" });
+  assert.throws(() => readMemoryFile(root, "docs/plate.woff2", { readOnly: true }));
+  assert.equal(listMemoryFiles(root).some((file) => /woff2$|ttf$/i.test(file.path)), false);
 });
 
 test("explorer listing can show project files outside watched docs as read-only", () => {

@@ -941,6 +941,8 @@ const PROJECT_VISUAL_ASSET_TYPES = new Map([
   [".svg", "image/svg+xml"],
   [".pdf", "application/pdf"],
 ]);
+// Only for the HTML page that names it (`font=1`): a font is not a document, so no list and no reader shows one.
+const PROJECT_FONT_TYPES = new Map([[".woff2", "font/woff2"], [".woff", "font/woff"], [".ttf", "font/ttf"], [".otf", "font/otf"]]);
 const PROJECT_DIAGRAM_SOURCE_EXTENSIONS = new Set([".mmd", ".mermaid", ".puml", ".plantuml", ".dot", ".gv", ".drawio"]);
 const PROJECT_TEXT_FILENAMES = new Set([
   "Dockerfile",
@@ -27206,6 +27208,11 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       sendJson(res, 200, file);
       return;
     }
+    if (url.searchParams.get("font") === "1") {
+      assertManagedProjectRootIdentity(root, expectedRootIdentity);
+      sendJson(res, 200, readProjectFont(root, relPath));
+      return;
+    }
     sendJson(res, 200, maskedAgentConfigFile(readMemoryFile(root, relPath, { readOnly: true, expectedRootIdentity })));
     return;
   }
@@ -27351,31 +27358,42 @@ function fileKindForPath(relPath) {
   return "text";
 }
 
-function isProjectReadableMemoryPath(relPath, root = process.cwd(), { allowMissing = false } = {}) {
+function isProjectReadableMemoryPath(relPath, root = process.cwd(), { allowMissing = false, font = false } = {}) {
   const normalized = normalizeRelPath(String(relPath || ""));
   if (!normalized || normalized.startsWith("../") || normalized.includes("/../") || path.isAbsolute(normalized)) return false;
   const contextRoomRuntime = normalized.startsWith(CONFIG_DIR + "/");
   if (normalized.startsWith("~") || (isBlockedPath(normalized) && !isSafeEnvSamplePath(normalized)) || (hasSkippedPathSegment(normalized) && !contextRoomRuntime)) return false;
-  if (!isProjectTextFile(normalized) && !isProjectVisualAssetFile(normalized)) return false;
+  if (font ? !projectFontMimeType(normalized) : !isProjectTextFile(normalized) && !isProjectVisualAssetFile(normalized)) return false;
   const resolvedRoot = path.resolve(root);
   const abs = path.resolve(resolvedRoot, normalized);
   if (abs === resolvedRoot || !abs.startsWith(`${resolvedRoot}${path.sep}`)) return false;
   if (!projectPathIsContained(resolvedRoot, abs, { allowMissing })) return false;
   if (!fs.existsSync(abs)) return allowMissing;
   if (!fs.statSync(abs).isFile()) return false;
-  return fs.statSync(abs).size <= (isProjectVisualAssetFile(normalized) ? MAX_VISUAL_ASSET_BYTES : MAX_FILE_BYTES);
+  return fs.statSync(abs).size <= (font || isProjectVisualAssetFile(normalized) ? MAX_VISUAL_ASSET_BYTES : MAX_FILE_BYTES);
 }
 
-function resolveProjectReadableMemoryPath(root, relPath) {
+function resolveProjectReadableMemoryPath(root, relPath, { font = false } = {}) {
   const normalized = normalizeRelPath(String(relPath || ""));
-  if (!isProjectReadableMemoryPath(normalized, root)) {
+  if (!isProjectReadableMemoryPath(normalized, root, { font })) {
     // A path that would be readable if it existed is missing, not refused: the reader says so by code.
-    if (isProjectReadableMemoryPath(normalized, root, { allowMissing: true })) throw sharedRequestError(`File not found: ${relPath}`, 404, "file_not_found", { path: normalized });
+    if (isProjectReadableMemoryPath(normalized, root, { allowMissing: true, font })) throw sharedRequestError(`File not found: ${relPath}`, 404, "file_not_found", { path: normalized });
     throw sharedRequestError(`Path not allowed in context room: ${relPath}`, 403, "file_path_not_allowed", { path: normalized });
   }
   const abs = path.resolve(root, normalized);
   assertProjectPathContained(root, abs, { label: relPath });
   return abs;
+}
+
+function projectFontMimeType(relPath) {
+  return PROJECT_FONT_TYPES.get(path.extname(normalizeRelPath(String(relPath || ""))).toLowerCase()) || "";
+}
+
+/** The font file an HTML page of the project names in its styles. The same paths are refused as for a document. */
+export function readProjectFont(root, relPath) {
+  const normalized = normalizeRelPath(String(relPath || ""));
+  const bytes = fs.readFileSync(resolveProjectReadableMemoryPath(root, normalized, { font: true }));
+  return { path: normalized, dataUrl: `data:${projectFontMimeType(normalized)};base64,${bytes.toString("base64")}`, binary: true, exists: true, readOnly: true };
 }
 
 function readProjectVisualAsset(root, relPath) {

@@ -59,7 +59,7 @@ export async function juiceHub({ port = 0, decisions = false, pages = "" } = {})
       fs.writeFileSync(path.join(folder, rel), content);
     }
     const { configPath } = initializeContextRoomProject(folder, { title, allowedPaths: ["docs/"], watchAllow });
-    if (accepted) for (const [rel] of [...docs, ...Object.keys(files).filter((name) => name !== "CLAUDE.md" || !files["AGENTS.md"]).map((name) => [name])]) if (files[rel] || watchAllow.some((scope) => rel === scope || scope.endsWith("/") && rel.startsWith(scope))) writeDocReviewDecision(folder, rel, { status: "verified" });
+    if (accepted) for (const [rel] of [...docs, ...Object.keys(files).filter((name) => !name.endsWith(".woff2") && (name !== "CLAUDE.md" || !files["AGENTS.md"])).map((name) => [name])]) if (files[rel] || watchAllow.some((scope) => rel === scope || scope.endsWith("/") && rel.startsWith(scope))) writeDocReviewDecision(folder, rel, { status: "verified" });
     // Dates like the demo: a few recent files, then one day each.
     docs.forEach(([rel, , doc], index) => {
       const at = title === "Atlas" && AGO[doc] ? Date.now() - AGO[doc] * 60_000 : Date.now() - (2 + index % 19) * 86_400_000;

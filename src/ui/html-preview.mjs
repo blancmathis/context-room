@@ -5,6 +5,8 @@
  *   document's explicit script-src 'none' still forbids all author scripts; do not relax that CSP when changing
  *   this sandbox.
  * - htmlPreviewDocument: the reader and the visual diff are always static, even for an accepted page.
+ *   A picture of the project keeps its path in data-cr-src: look.links reads it and puts the picture itself there
+ *   (inlineLinkedStyles). The frame never asks for an address.
  * - htmlAnchorTarget: the section an anchor names, its text without the sign, and its element, if any.
  * - wireHtmlFrame: handlers installed from outside the document, once for each document the frame loads. */
 // #region html preview
@@ -32,6 +34,7 @@ function htmlPreviewDocument(source, look) {
       } else if (name === "data-cr-document" && !/^[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?)+$/i.test(value)) {
         element.removeAttribute(attribute.name);
       } else if (["src", "srcset", "poster"].includes(name) && !/^data:(?:image|font|audio|video)\//i.test(value)) {
+        if (name === "src" && element.localName === "img") element.dataset.crSrc = value;
         element.removeAttribute(attribute.name);
       } else if (name === "http-equiv" && value.toLowerCase() === "refresh") {
         element.remove();
