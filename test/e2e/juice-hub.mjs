@@ -2,8 +2,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createLocalDocumentationProposal, createMemoryServer, initializeContextRoomProject, reduceWatchedPathsByAgent, removeWatchedPathByAgent, submitLocalDocumentationProposal, writeDocReviewDecision, writeGlobalContextRoomPreferences } from "../../src/context_room.mjs";
-import { contextHubHostRoot, registerContextHubProject } from "../../src/context_hub.mjs";
+import { createContextRoomDeviceService, createLocalDocumentationProposal, createMemoryServer, initializeContextRoomProject, reduceWatchedPathsByAgent, removeWatchedPathByAgent, submitLocalDocumentationProposal, writeDocReviewDecision, writeGlobalContextRoomPreferences } from "../../src/context_room.mjs";
+import { contextHubHostRoot, registerContextHubProject, registerContextHubSharedRepository } from "../../src/context_hub.mjs";
+import { connectSharedContext, initializeSharedRepository } from "../../src/shared_context.mjs";
+import { removeNotebookSharedFixture } from "../fixtures/notebook_shared.mjs";
 import { htmlFiles } from "./juice-html-pages.mjs";
 import { HOSTILE_PAGE, READING_PAGE, READING_RULES, READ_ONLY, SYNC, SYNC_CHANGE, SYNC_ORDER } from "./juice-pages.mjs";
 
@@ -34,13 +36,14 @@ function body(title, html) {
 }
 
 /** `decisions`: more projects, one for each kind of decision of the start page and of the list.
+ * `settings`: devices can connect, and two shared repositories exist; Harbor is connected to the first one.
  * `pages`: the address the hostile page of Orbit tries to reach; HTML pages, an image and a PDF come with it (juice-html-pages.mjs). */
-export async function juiceHub({ port = 0, decisions = false, pages = "" } = {}) {
+export async function juiceHub({ port = 0, decisions = false, pages = "", settings = false } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cr-juice-")));
   const previous = {};
   for (const key of ["HOME", "CONTEXT_ROOM_HUB_HOME", "CONTEXT_ROOM_SHARED_HOME", "CONTEXT_ROOM_REVIEW_AUTHORITY_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GIT_CONFIG_GLOBAL"]) {
     previous[key] = process.env[key];
-    process.env[key] = key === "GIT_CONFIG_GLOBAL" ? "/dev/null" : path.join(base, key);
+    process.env[key] = key === "GIT_CONFIG_GLOBAL" ? "/dev/null" : path.join(base, key === "CONTEXT_ROOM_SHARED_HOME" && settings ? "HOME/.context-room-shared" : key);
   }
   fs.mkdirSync(process.env.HOME, { recursive: true });
   const paths = new Map();
@@ -111,23 +114,48 @@ export async function juiceHub({ port = 0, decisions = false, pages = "" } = {})
   const more = decisions ? decisionProjects({ project, change, paths }) : {};
   const globalPreferencesPath = path.join(base, "preferences.json");
   writeGlobalContextRoomPreferences({ appearance: { colorMode: "system" }, explorer: { computerRoot: process.env.HOME } }, globalPreferencesPath);
-  const runtime = createMemoryServer({ root: hostRoot, registerInHub: false, globalPreferencesPath });
+  const shared = settings ? [sharedRepository(base, "handbook", "Handbook", ["Harbor", "Atlas"]), sharedRepository(base, "lab", "Lab", [])] : [];
+  if (settings) {
+    connectSharedContext(others.Harbor.folder, { repository: shared[0], projectId: "harbor" });
+    others.Harbor.id = registerContextHubProject(others.Harbor.folder, { title: "Harbor", shared: { repository: shared[0], projectId: "harbor" } }).id;
+  }
+  const deviceService = settings ? createContextRoomDeviceService({ root: hostRoot, stateRoot: path.join(base, "devices"), discovery: { enabled: false } }) : null;
+  await deviceService?.listen();
+  const runtime = createMemoryServer({ root: hostRoot, registerInHub: false, globalPreferencesPath, deviceService });
   await new Promise((resolve) => runtime.server.listen(port, "127.0.0.1", resolve));
   const origin = "http://127.0.0.1:" + runtime.server.address().port;
   return {
-    base, origin, atlas, notes, fresh, empty, others, ...more, change,
+    base, origin, atlas, notes, fresh, empty, others, ...more, change, shared, runtime, deviceService,
     path: (title, doc) => paths.get(title + "/" + doc),
     list: origin + "/?ui=juice&hub=1&view=changes",
+    settings: (id, name = "", query = "") => origin + "/?ui=juice&hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=settings&settings=" + name + query,
     page: (id, query = "") => origin + "/?ui=juice&hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=hub" + query,
     read: (id, file, query = "") => origin + "/?ui=juice&hub=1&project=" + encodeURIComponent(id) + "&view=file&file=" + encodeURIComponent(file) + query,
     async close() {
       await new Promise((resolve) => { runtime.server.close(resolve); runtime.server.closeAllConnections?.(); });
       await runtime.waitForShutdown?.();
+      await deviceService?.close();
       for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
       // A scan still running can write here once more: try again.
+      if (settings) for (let tries = 0; fs.existsSync(base) && tries < 10; tries++) try { removeNotebookSharedFixture(base); } catch { await new Promise((resolve) => setTimeout(resolve, 300)); }
       await fs.promises.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
     },
   };
+}
+
+/** A team's repository on this disk: accepted docs for each project. */
+function sharedRepository(base, name, title, titles) {
+  const remote = path.join(base, name + ".git"), seed = path.join(base, name + "-seed"), git = (...args) => execFileSync("git", ["-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", ...args], { cwd: fs.existsSync(seed) ? seed : base, stdio: "pipe" });
+  git("init", "-q", "--bare", "--initial-branch=main", remote); git("clone", "-q", remote, seed);
+  initializeSharedRepository(seed, { name: title });
+  fs.writeFileSync(path.join(seed, "projects.json"), JSON.stringify({ version: 1, projects: titles.map((item) => ({ id: slug(item), title: item })) }));
+  for (const item of titles) {
+    fs.mkdirSync(path.join(seed, "projects", slug(item), "docs"), { recursive: true });
+    fs.writeFileSync(path.join(seed, "projects", slug(item), "docs/README.md"), "# " + item + "\n");
+  }
+  git("add", "-A"); git("commit", "-q", "-m", "Start"); git("push", "-q", "origin", "main");
+  registerContextHubSharedRepository(remote);
+  return remote;
 }
 
 function decisionProjects({ project, change, paths }) {

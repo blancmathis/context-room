@@ -42,7 +42,7 @@ const loadDevices = () => load('devices', () => api('/api/devices'));
 
 // ---------- Writes ----------
 const lines = new Map(), wanted = new Map(), failures = new Map();
-let running = 0;
+let running = 0, wrote = false;
 /** One write at a time for one place. */
 function serial(scope, work) {
   const next = (lines.get(scope) || Promise.resolve()).then(work);
@@ -57,10 +57,12 @@ function change(scope, id, value, write, { every = false } = {}) {
   failures.delete(key);
   running++;
   emit();
-  return serial(scope, () => every || wanted.get(key) === mine ? write(AbortSignal.timeout(60_000)) : null).catch(error => {
+  return serial(scope, () => every || wanted.get(key) === mine ? write(AbortSignal.timeout(60_000)) : null).then(() => { if (from === where) wrote = true; }, error => {
     if (wanted.get(key) !== mine) return;
     failures.set(key, { from, error, again: () => change(scope, id, value, write, { every }) });
     if (screen !== visit || from !== where) toast('Not saved. ' + why(error));
+    // No answer does not mean that nothing was written: ask again.
+    if (box && !error.status && !error.final) refresh();
   }).finally(() => {
     if (wanted.get(key) === mine) wanted.delete(key);
     running--;
@@ -153,10 +155,10 @@ function appearance() {
       + '<div class="sound-btns">' + CUES.map(([cue, text]) => button('cue ' + cue, text, () => import('/assets/ui/sounds.mjs').then(sound => sound.playCue(cue, (pref('sounds', 'volume') ?? 0))).catch(() => toast('The sound did not load.')), { more: ' data-sound' })).join('') + '</div>')
     + row(name('Show hidden files'), toggle('hidden', 'Show hidden files', pref('appearance', 'showHiddenFiles'), on => setPref('appearance', 'showHiddenFiles', on).then(readAgain)))
     + row(words('Send a selection to Codex', note(recording || 'Works in the classic view')), '<div class="row-right">' + (recording ? button('record', 'Press the keys…', stopRecording, { kind: 'btn-secondary', more: ' data-recording' })
-      : keys ? '<span class="kbd">' + esc(formatShortcutForPlatform(keys)) + '</span>' + button('record', 'Change', record, { label: 'Change the shortcut' }) + button('clear keys', 'Clear', () => setPref('shortcuts', 'codexReference', ''), { label: 'Clear the shortcut' }) : button('record', 'Record shortcut', record, { kind: 'btn-secondary' })) + '</div>')
+      : keys ? '<span class="kbd">' + esc(formatShortcutForPlatform(keys).replace(/[⌘⌃⌥⇧]/g, '$& ')) + '</span>' + button('clear keys', 'Clear', () => setPref('shortcuts', 'codexReference', ''), { label: 'Clear the shortcut' }) : button('record', 'Record shortcut', record, { kind: 'btn-secondary' })) + '</div>')
     + row(name('Codex Prompt Center'), door('Open', classic({ view: 'codex-prompts' }))));
 }
-const RECORD = 'Hold ⌘, Ctrl or Alt and press a key. Escape keeps the old one.';
+const RECORD = 'Hold ⌘, Ctrl or Alt and press a key. Escape stops.';
 function record() { recording = RECORD; emit(); $('[data-recording]', body)?.focus(); }
 function stopRecording() { recording = ''; emit(); }
 
@@ -295,7 +297,7 @@ function chooseFolder() {
 }
 
 let adding = null;
-const ONLINE = { online: 'Online', 'cached-offline': 'Cached offline' };
+const ONLINE = { online: 'Online', 'cached-offline': 'Offline, last copy shown' };
 const repoList = () => hub.value?.sharedRepositories || [];
 const linked = repository => projects({ hidden: true }).filter(p => p.mode !== 'shared' && p.shared?.repository === repository);
 const repoName = r => r.name || r.repository.replace(/\.git$/, '').split(/[/:]/).pop();
@@ -322,7 +324,7 @@ function repos() {
     + list((adding ? tall('<div><label class="field-label" for="repoUrl">Git repository</label><input type="text" class="text-input mono" id="repoUrl" data-key="repo url" placeholder="git@github.com:org/docs.git" autocomplete="off" spellcheck="false" aria-describedby="repoWhy" value="' + esc(adding.text) + '"' + (adding.busy ? ' readonly' : '') + '><p class="field-why" id="repoWhy" role="alert">' + esc(adding.wrong) + '</p></div><div class="row-head">' + note('An SSH or HTTPS address, or a folder on this Mac') + '<div class="row-right">' + button('repo cancel', 'Cancel', () => { adding = null; emit(); }, { off: adding.busy }) + button('repo add', adding.busy ? 'Adding…' : 'Add', addRepository, { kind: 'btn-secondary', off: adding.busy }) + '</div></div>') : '')
       + (repoList().map(r => {
         const title = repoName(r), used = linked(r.repository).length;
-        return row(words(title, note(r.repository, true), note((ONLINE[r.availability] || (r.status === 'invalid' ? 'Invalid' : 'Unavailable')) + ' · ' + plural(r.projects?.length || 0, 'shared project'))), '<div class="menu-wrap">' + button('repo menu ' + r.repository, '⋯', () => {}, { kind: 'quiet-icon-btn', label: 'Actions for ' + title, more: ' data-menu aria-haspopup="menu" aria-expanded="false"' })
+        return row(words(title, note(r.repository, true), note((r.availability ? (ONLINE[r.availability] || 'Unavailable') + ' · ' + plural(r.projects?.length || 0, 'shared project') + (used ? ' · ' + used + ' connected here' : '') : 'Checking…'))), '<div class="menu-wrap">' + button('repo menu ' + r.repository, '⋯', () => {}, { kind: 'quiet-icon-btn', label: 'Actions for ' + title, more: ' data-menu aria-haspopup="menu" aria-expanded="false"' })
           + '<div class="menu-popover" role="menu">' + button('repo remove ' + r.repository, '<span>Remove…' + (used ? '<span class="menu-item-note">Disconnect its projects first</span>' : '') + '</span>', () => window_({
             title: 'Remove ' + title + '?', text: 'Its local copy stays on this Mac until you delete it.', ok: 'Remove', busy: 'Removing…',
             run: async () => { await serial('repos', () => api('/api/context-hub/shared-repositories', { method: 'DELETE', body: { repository: r.repository } })); await refreshHub(); return title + ' removed.'; },
@@ -353,7 +355,7 @@ const setProject = (id, key, value, make, options) => change('p:' + id, key, val
 
 // What to review
 const MODES = [['recursive-live', 'All files, and new ones'], ['recursive-current', 'Files that exist today'], ['direct-live', 'This folder only, and new ones'], ['direct-current', 'This folder only, files that exist today']];
-const unfolded = new Set(), whole = new Set();
+const unfolded = new Set(), whole = new Set(), seen = new Set();
 /** The server reviews every AGENTS.md, whatever the list says. */
 const always = path => path.slice(path.lastIndexOf('/') + 1) === 'AGENTS.md';
 const scopeOf = ({ watchAllow = [], watchRules = [] }) => ({ watchAllow, watchRules });
@@ -419,7 +421,7 @@ function review(id, settings, found, locked) {
     };
     if (dir) acts.set('mode ' + key, pick);
     return '<div class="tree-row" style="--deep:' + depth + '"><div class="tree-left">' + (dir ? button('open ' + key, open ? '▾' : '▸', () => { if (!unfolded.delete(key)) { unfolded.add(key); void loadFolder(id, path); } emit(); }, { kind: 'tree-expand-btn', label: item.name + ': what is inside', more: ' aria-expanded="' + open + '"' }) : '<span class="tree-expand-btn" aria-hidden="true"></span>')
-      + button('check ' + key, state === 'on' ? '✓' : state ? '−' : '', press_, { kind: 'check-btn' + (state === 'on' ? ' is-checked' : state ? ' is-indeterminate' : ''), label: 'Review ' + item.name, off: locked || fixed, more: ' role="checkbox" aria-checked="' + (state === 'some' ? 'mixed' : state === 'on') + '"' }) + '<span class="row-name">' + esc(item.name) + '</span>' + (fixed ? note('Always reviewed') : dir ? note(plural(item.count, 'document')) : '') + '</div>'
+      + button('check ' + key, state === 'on' ? '✓' : state ? '−' : '', press_, { kind: 'check-btn' + (state === 'on' ? ' is-checked' : state ? ' is-indeterminate' : ''), label: 'Review ' + item.name, off: locked || fixed, more: ' role="checkbox" aria-checked="' + (state === 'some' ? 'mixed' : state === 'on') + '"' }) + '<span class="row-name">' + esc(item.name) + '</span>' + (fixed ? note('Always reviewed') : dir ? '<span class="row-note" title="' + plural(item.count, 'document') + '">' + item.count + '</span>' : '') + '</div>'
       + (dir && state ? '<select class="select-quiet" data-pick="' + esc('mode ' + key) + '" data-key="' + esc('mode ' + key) + '" aria-label="' + esc('What to review in ' + item.name) + '"' + (locked ? ' disabled' : '') + '>' + (mode ? '' : '<option value="some" disabled selected>Some files</option>') + MODES.map(([value, text]) => '<option value="' + value + '"' + (value === mode ? ' selected' : '') + '>' + text + '</option>').join('') + '</select>' : '') + '</div>' + (open ? inside(path, depth + 1) : '');
   };
   const inside = (dir, depth) => {
@@ -534,6 +536,8 @@ function git(id, settings, found, locked) {
 let choose = { repository: '', project: '', busy: false, wrong: '' };
 function shared(id, settings, { project }) {
   const title = project.title, now = project.shared, all = repoList(), mine = '/api/context-hub/project-shared-context';
+  // The first answer of the Hub does not say yet what is connected.
+  if (!project.mode) return BONES;
   if (now?.repository) {
     const r = all.find(x => x.repository === now.repository), repository = r ? repoName(r) : now.repository, there = r?.projects?.find(p => p.id === now.projectId)?.title || now.projectTitle || now.projectId || '';
     return list(row(name(title + ' is connected to ' + repository + (there ? ' / ' + there : '')), button('disconnect', 'Disconnect…', () => window_({
@@ -589,7 +593,7 @@ function header(at) {
   const back = text => '<button type="button" class="mobile-only-back"' + press('back', goBack) + '>← ' + esc(text) + '</button>';
   if (!at) return back(origin()) + '<div class="page-header"><h1 class="page-title">Settings</h1></div>';
   const project = spot()?.project, bad = [...failures.values()].filter(f => f.from === where), wrong = [...drafts.values()].some(d => d.wrong), again = bad.filter(f => !f.error.final), ready = at in MAC || project;
-  const state = bad.length || wrong ? '<div class="save-indicator is-error"><span>Not saved</span>' + (again.length ? button('retry', 'Retry', () => again.forEach(f => f.again())) : '') + '</div>' : ready ? '<div class="save-indicator' + (running ? ' is-saving' : '') + '" role="status"><span>' + (running ? 'Saving…' : 'Saved') + '</span></div>' : '';
+  const state = bad.length || wrong ? '<div class="save-indicator is-error"><span>Not saved</span>' + (again.length ? button('retry', 'Retry', () => again.forEach(f => f.again())) : '') + '</div>' : ready ? '<div class="save-indicator' + (running ? ' is-saving' : '') + '" role="status"><span>' + (running ? 'Saving…' : wrote ? 'Saved' : '') + '</span></div>' : '';
   return back('Settings') + '<div class="page-header"><div><h1 class="page-title">' + (MAC[at] || ONE[at]) + '</h1><div class="page-subtitle">' + (at in MAC ? 'This Mac · every project' : project ? esc(project.title) + ' · this project only' : 'One project at a time') + '</div></div>' + state + '</div>'
     + (bad.length ? '<p class="set-why" role="alert">' + esc([...new Set(bad.map(f => why(f.error)))].join(' ')) + '</p>' : '');
 }
@@ -610,14 +614,21 @@ function read() {
   if (!entry('devices').asked) void loadDevices();
   if (!id || problemOf(spot().project, spot().tree) || !isLocal(spot().project, spot().tree)) return;
   if (!entry('p:' + id).asked) void loadProject(id);
-  if (at === 'review') { docsOf(id); if (!entry('f:' + id + ':').asked) void loadFolder(id, ''); }
+  if (at !== 'review') return;
+  const docs = docsOf(id).files, root = entry('f:' + id + ':');
+  if (!root.asked) void loadFolder(id, '');
+  // One folder holds every document: it is open from the start.
+  if (!docs || !root.value || seen.has(id)) return;
+  seen.add(id);
+  const full = root.value.filter(item => item.dir && docs.some(file => file.path.startsWith(item.path + '/')));
+  if (full.length === 1) { unfolded.add(id + ':' + full[0].path); void loadFolder(id, full[0].path); }
 }
 export function update() {
   if (!box) return;
   const at = section(), key = at + '|' + (spot()?.tree.id || '');
   if (key !== where) {
     if (where !== null) leave();
-    where = key; recording = ''; edited = ''; adding = null;
+    where = key; wrote = false; recording = ''; edited = ''; adding = null;
     choose = { repository: '', project: '', busy: false, wrong: '' };
     late = false; pointer = false; picking = false;
     if (writes(document.activeElement)) document.activeElement.blur();
