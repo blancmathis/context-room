@@ -689,6 +689,7 @@ export function escape() {
       if (own && own.value !== before && !own.hold) { own.value = before; own.apply(before); }
     }
     active.blur();
+    emit();
     return;
   }
   if (adding && !adding.busy) { adding = null; emit(); return; }

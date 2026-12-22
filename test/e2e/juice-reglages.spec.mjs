@@ -500,25 +500,27 @@ test("the order of the projects: buttons, the mouse, and automatic again", async
   await open(page, "", "projects");
   const names = () => page.locator("[data-drag] .row-name").allTextContents(), order = async () => (await (await page.request.get(hub.origin + "/api/context-hub/attention")).json()).projectOrder;
   await expect(page.locator("[data-drag]").first()).toBeVisible();
-  // The automatic order follows the work of the other tests, until the Hub has read it all.
+  // By their keys: a project and its shared copy have the same name. The Hub reads its list again after the other tests.
+  const three = async () => (await page.locator("[data-drag]").evaluateAll((all) => all.map((item) => item.dataset.drag))).slice(0, 3);
   let last = "";
   await expect.poll(async () => { const now = (await names()).join(), same = now === last; last = now; return same; }, { timeout: 40_000, intervals: [4000] }).toBe(true);
-  const [one, two, three] = await names();
+  const [a, b, c] = await three();
   await expect(act(page, "auto")).toBeDisabled();
-  await page.getByRole("button", { name: "Move " + two + " up", exact: true }).first().click();
-  await expect.poll(async () => (await names()).slice(0, 3)).toEqual([two, one, three]);
+  await act(page, "up " + b).click();
+  await expect.poll(three).toEqual([b, a, c]);
   await saved(page);
   expect((await order()).length).toBeGreaterThan(2);
-  await page.getByRole("button", { name: "Move " + three + " to the top", exact: true }).first().click();
-  await expect.poll(async () => (await names()).slice(0, 3)).toEqual([three, two, one]);
+  await act(page, "to the top " + c).click();
+  await expect.poll(three).toEqual([c, b, a]);
   if (info.project.name !== "chromium-mobile") {
     await page.locator("[data-drag]").nth(2).dragTo(page.locator("[data-drag]").first(), { targetPosition: { x: 200, y: 4 } });
-    await expect.poll(async () => (await names()).slice(0, 3)).toEqual([one, three, two]);
+    await expect.poll(three).toEqual([a, c, b]);
   }
   await saved(page);
   await act(page, "auto").click();
-  await expect.poll(async () => (await names()).slice(0, 3)).toEqual([one, two, three]);
   await expect.poll(async () => (await order()).length).toBe(0);
+  await expect(act(page, "auto")).toBeDisabled();
+  await expect.poll(async () => { const now = await three(); return now.indexOf(b) < 0 || now.indexOf(c) < 0 || now.indexOf(b) < now.indexOf(c); }).toBe(true);
 });
 
 test("shared repositories and shared docs: add, connect, disconnect, remove", async ({ page }) => {
