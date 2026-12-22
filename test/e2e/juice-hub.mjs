@@ -115,7 +115,8 @@ export async function juiceHub({ port = 0, decisions = false } = {}) {
       await new Promise((resolve) => { runtime.server.close(resolve); runtime.server.closeAllConnections?.(); });
       await runtime.waitForShutdown?.();
       for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
-      fs.rmSync(base, { recursive: true, force: true });
+      // A scan still running can write here once more: try again.
+      await fs.promises.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
     },
   };
 }
