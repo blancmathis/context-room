@@ -394,6 +394,6 @@ test("@perf the reading screen stays small, and the classic page is not loaded",
   // The diagram viewer comes only with a document that has a diagram.
   expect(other).toEqual([]);
   expect(sizes.html).toBeLessThan(2_500);
-  expect(sizes.css).toBeLessThan(17_000);
-  expect(sizes.js).toBeLessThan(52_000);
+  expect(sizes.css).toBeLessThan(14_000);
+  expect(sizes.js).toBeLessThan(44_000);
 });
