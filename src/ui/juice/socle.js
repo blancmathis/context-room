@@ -249,7 +249,7 @@ export async function copy(text, said) {
 // ---------- Screens and history ----------
 const SCREENS = { projet: () => import('./projet.js'), lecture: () => import('./lecture.js'), accueil: () => import('./accueil.js'), changements: () => import('./changements.js') };
 /** The first one is the drawing of the screen: only the screen that is open has it. The others stay. */
-const SHEETS = { projet: ['projet'], lecture: ['lecture'], accueil: ['revue', 'actions'], changements: ['revue', 'actions'] };
+const SHEETS = { projet: ['projet'], lecture: ['lecture', 'texte'], accueil: ['revue', 'actions'], changements: ['revue', 'actions'] };
 const sheets = new Map();
 /** One stylesheet of this folder, asked once, ready when it resolves. `own`: the drawing of a screen, it waits for that screen to open. */
 export function sheet(name, own = false) {

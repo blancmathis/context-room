@@ -1,0 +1,68 @@
+/* Juice — the text of a document, for the reading screen and the review. The signs of Markdown stay in the page, hidden. */
+:root { --bg-code: #1a1a19; }
+[data-theme="light"] { --bg-code: #efeee9; }
+
+/* Text */
+.prose { font-size: calc((var(--read, 17) - 2) * 1px); line-height: 1.68; color: var(--ink-primary); }
+.prose .markdown-line { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prose :is(.md-sign, .markdown-marker, .markdown-frontmatter, .table-sep, .is-title-twin, .markdown-line.fence) { display: none; }
+.prose .markdown-section { content-visibility: auto; contain-intrinsic-size: auto 600px; }
+.prose .markdown-line.blank { height: 16px; line-height: 0; }
+.prose :is(.blank + .blank, .blank:first-child, .blank:last-child, .is-title-twin + .blank, .markdown-frontmatter + .blank, :is(.h1, .h2, .h3, .h4) + .blank, .blank:has(+ :is(.h1, .h2, .h3, .h4))) { display: none; }
+.prose :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 24px; font-weight: 600; line-height: 1.35; color: var(--ink-white); outline-offset: 4px; }
+.prose :is(h1, h2, h3, h4, h5, h6):focus:not(:focus-visible) { outline: 0; }
+.prose h1.markdown-line { margin: 34px 0 12px; font-size: 1.4em; }
+.prose h2.markdown-line { margin: 34px 0 12px; font-size: 1.2em; letter-spacing: -0.01em; }
+.prose :is(h3, h4, h5, h6).markdown-line { margin: 24px 0 8px; font-size: 1.04em; line-height: 1.4; }
+.prose a { color: var(--ink-white); text-decoration: underline; text-decoration-color: var(--line-panel); text-underline-offset: 3px; }
+.prose a:hover { text-decoration-color: currentColor; }
+.prose .markdown-list-group { margin: 0 0 2px; padding: 0; list-style: none; }
+.prose .markdown-list-group:has(+ .markdown-list-group) { margin-bottom: 0; }
+.prose li.markdown-line { position: relative; margin: 0 0 7px calc(22px + var(--deep, 0) * 22px); }
+.prose .markdown-list-group:not(:has(+ .markdown-list-group)) > li:last-child { margin-bottom: 0; }
+.prose ul > li.markdown-line { list-style: disc; }
+.prose ol > li.markdown-line > .markdown-marker { display: block; position: absolute; right: 100%; margin-right: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.prose li.is-task { margin-left: calc(var(--deep, 0) * 24px); margin-bottom: 8px; padding-left: 24px; list-style: none; }
+.prose ol > li.is-task { margin-left: calc(22px + var(--deep, 0) * 24px); }
+.prose li.is-task > input { position: absolute; left: 0; top: calc(0.84em - 7px); width: 14px; height: 14px; margin: 0; accent-color: var(--ink-secondary); }
+.prose :is(.markdown-inline-code, code) { padding: 1px 5px; background: var(--bg-code); border: 1px solid var(--line-divider); border-radius: 4px; font-family: var(--font-mono); font-size: 0.88em; }
+.prose :is(.code-block, .plain-text) { margin: 0 0 4px; padding: 14px 16px; overflow-x: auto; background: var(--bg-code); border: 1px solid var(--line-divider); border-radius: 8px; font-family: var(--font-mono); font-size: 13px; line-height: 1.55; }
+.prose .plain-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.prose .code-block .markdown-line { min-height: 1.55em; width: max-content; min-width: 100%; white-space: pre; overflow-wrap: normal; }
+.prose .quote { padding: 2px 0 2px 16px; border-left: 2px solid var(--line-panel); color: var(--ink-secondary); }
+.prose .quote:not(.quote + .quote) { margin-top: 4px; }
+.prose .quote:not(:has(+ .quote)) { margin-bottom: 4px; }
+.prose .markdown-line.hr { height: 1px; margin: 12px 0; overflow: hidden; background: var(--line-divider); color: transparent; }
+.table-wrap { margin-bottom: 6px; overflow-x: auto; border: 1px solid var(--line-divider); border-radius: 8px; }
+.prose .markdown-table { display: table; width: 100%; min-width: 440px; border-collapse: collapse; font-size: 13px; }
+.prose .markdown-table .md-row:not(.table-sep) { display: table-row; white-space: normal; }
+.prose .markdown-table .md-pipe { display: none; }
+.prose .markdown-table .md-cell { display: table-cell; padding: 9px 14px; border-bottom: 1px solid var(--line-divider); vertical-align: top; overflow-wrap: break-word; }
+.prose .markdown-table .md-row:last-child .md-cell { border-bottom: 0; }
+.prose .markdown-table .is-head .md-cell { background: var(--bg-row); color: var(--ink-secondary); font-weight: 500; }
+.prose .markdown-image:not([src]) { display: none; }
+.doc-figure { display: block; margin: 6px 0 10px; padding: 18px; background: var(--bg-row); border: 1px solid var(--line-divider); border-radius: 10px; text-align: center; white-space: normal; }
+.doc-figure img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.doc-caption { display: block; margin-top: 12px; font-size: 12px; line-height: 1.5; color: var(--ink-muted); }
+.prose .image-name, .doc-empty { color: var(--ink-muted); }
+.markdown-doc-link-missing { text-decoration: underline dotted; }
+
+/* Diagrams */
+.mermaid-document { margin: 6px 0 10px; padding: 14px 16px; background: var(--bg-row); border: 1px solid var(--line-divider); border-radius: 10px; }
+.mermaid-document .mermaid-render { overflow-x: auto; white-space: pre-wrap; font-size: 13px; }
+.mermaid-document svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.mermaid-document .mermaid-source { margin: 0; overflow-x: auto; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; white-space: pre; }
+.mermaid-document[data-view-mode="rendered"] .mermaid-source, .mermaid-document:not([data-view-mode]) .mermaid-source, .mermaid-document[data-view-mode="source"] .mermaid-render { display: none; }
+.mermaid-document[data-view-mode="split"] .mermaid-source { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-divider); }
+.mermaid-document figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; font-size: 12px; color: var(--ink-muted); }
+.mermaid-view-modes { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line-divider); border-radius: 7px; }
+.mermaid-view-modes button { height: 24px; padding: 0 9px; border: 0; border-radius: 5px; background: transparent; color: var(--ink-secondary); font: inherit; font-size: 12px; cursor: pointer; }
+.mermaid-view-modes button.active { background: var(--bg-selected); color: var(--ink-white); }
+.diagram-links { font-size: 12px; } .diagram-links:empty { display: none; }
+
+@media (max-width: 820px) {
+  .prose { font-size: calc(var(--read, 17) * 1px); }
+}
+.is-touch .mermaid-view-modes button { min-height: 44px; }
+.is-touch .prose li.is-task { padding-left: 34px; }
+.is-touch .prose li.is-task > input { width: 22px; height: 22px; top: calc(0.84em - 11px); }

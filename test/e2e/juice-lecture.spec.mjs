@@ -133,7 +133,7 @@ test("the sidebar, the project page and Go to open this screen, for a text and f
   const inside = (url) => url.searchParams.get("ui") === "juice" && url.searchParams.get("view") === "file";
   await page.locator(".doc-row", { hasText: "Data model" }).first().locator("a").first().click();
   await page.waitForURL(inside);
-  await expect(page.locator(".doc-title")).toHaveText("Data model");
+  await expect(page.locator("h1.doc-title")).toHaveText("Data model");
   const row = page.locator("#sidebar .tree-doc-btn.is-active");
   await expect(row).toContainText("Data model");
   await page.locator("#sidebar .tree-doc-btn", { hasText: "Conflict resolution" }).click();
