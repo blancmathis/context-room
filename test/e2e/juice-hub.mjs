@@ -122,7 +122,8 @@ export async function juiceHub({ port = 0, decisions = false } = {}) {
 
 function decisionProjects({ project, change, paths }) {
   // Four files removed together in one Git folder; one of them is protected.
-  const quarry = project("Quarry", { Notes: ["Old survey", "Old budget", "Old roster", "System prompt", "Kept page"] });
+  // The page that stays shares no sentence with them: the server would read one removal as a rename.
+  const quarry = project("Quarry", { Notes: ["Old survey", "Old budget", "Old roster", "System prompt"] }, { files: { "docs/notes/kept-page.md": "# Kept\n\nBlue stones lie along the river bank since last spring.\n" } });
   const git = (...args) => execFileSync("git", ["-C", quarry.folder, "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", ...args], { stdio: "pipe" });
   git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-q", "-m", "Start");
   quarry.id = registerContextHubProject(quarry.folder, { title: "Quarry" }).id;

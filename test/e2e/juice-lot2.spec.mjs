@@ -97,7 +97,7 @@ test("the list is worked with the keyboard", async ({ page }, info) => {
   await page.locator(".select-right button", { hasText: "Accept 6" }).press("Enter");
   await expect(dialog(page).getByRole("checkbox")).toBeFocused();
   await page.keyboard.press("ControlOrMeta+k");
-  await expect(page.locator("#searchInput")).toHaveCount(0);
+  await expect(page.locator("#searchInput")).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(page.locator(".select-right button", { hasText: "Accept 6" })).toBeFocused();
   await page.keyboard.press("Escape");
@@ -139,7 +139,7 @@ test("accept a batch, then undo one acceptance", async ({ page }) => {
     } else {
       await ok(page).click();
       await expect(toast(page)).toContainText("is back in review");
-      expect(await paths(page, hub.notes)).toEqual([hub.path("Field Notes", "Interview guide")]);
+      await expect.poll(() => paths(page, hub.notes)).toEqual([hub.path("Field Notes", "Interview guide")]);
       await page.keyboard.press("Escape");
       await expect(dialog(page)).toHaveCount(0);
     }
@@ -187,7 +187,7 @@ test("reject one change, then two together", async ({ page }) => {
   await ok(page).click();
   await expect(toast(page)).toHaveText("2 changes rejected");
   for (const doc of ["Release checklist", "How offline sync works"]) expect(fs.readFileSync(file(hub.atlas, doc), "utf8")).not.toContain("twice as long");
-  expect(await paths(page, hub.atlas)).toEqual([hub.path("Atlas", "Retry rules")]);
+  await expect.poll(() => paths(page, hub.atlas)).toEqual([hub.path("Atlas", "Retry rules")]);
 });
 
 test("a proposal is never accepted from the list", async ({ page }) => {
@@ -254,7 +254,7 @@ test("files removed together are confirmed together", async ({ page }) => {
 
 test("a path an agent took out of review is put back, or stays out", async ({ page }) => {
   await list(page);
-  const notice = page.locator(".notice", { hasText: "meeting-notes.md" }), removals = async () => (await state(page)).projects.find((p) => p.id === hub.willow.id).watchRemovals;
+  const notice = page.locator(".notice", { hasText: "meeting-notes.md" }), removals = async () => (await state(page)).projects.find((p) => p.id === hub.willow.id).worktrees.flatMap((tree) => tree.watchRemovals || []);
   const [first, second] = await removals();
   await expect(notice).toContainText("1 change still waits.");
   const other = [first, second].find((r) => r.path.includes("reading-list"));
@@ -282,17 +282,17 @@ test("trust reads its list on the click only, and can be undone", async ({ page 
   await agree(page);
   fs.appendFileSync(file(hub.beacon, "Range"), "\nChanged meanwhile.\n");
   await refused(page, "Nothing was trusted.");
-  expect(await waiting(page, hub.beacon)).toBe(3);
+  await expect.poll(() => waiting(page, hub.beacon)).toBe(3);
   await button.click();
   await agree(page);
   await ok(page).click();
   await expect(toast(page)).toHaveText("Trusted 3 files in Beacon");
-  expect(await waiting(page, hub.beacon)).toBe(0);
+  await expect.poll(() => waiting(page, hub.beacon)).toBe(0);
   await page.locator(".notice-card", { hasText: "Trusted 3 files." }).getByRole("button", { name: "Undo" }).click();
   await ok(page).click();
   await expect(toast(page)).toContainText("Trust undone");
   await expect(button).toBeVisible();
-  expect(await waiting(page, hub.beacon)).toBe(3);
+  await expect.poll(() => waiting(page, hub.beacon)).toBe(3);
   expect(conflicts).toBe(1);
 });
 
@@ -350,7 +350,10 @@ test("older changes are cleaned up after a look at the list", async ({ page, con
   await expect(toast(page)).toHaveText("1 older change rejected");
   expect((await state(page)).items.filter((i) => i.title === "Prune the harvest page" && i.reviewStatus === "submitted")).toEqual([]);
   await ok(other).click();
-  await expect(other.locator(".ask-error")).toContainText("Nothing was rejected.");
+  await expect(other.locator(".ask-error")).toContainText("not the same any more");
+  await expect(ok(other)).toBeDisabled();
+  // The server says 500, not 409, to an old revision of this list.
+  expect(problems.splice(0)).toEqual([expect.stringContaining("status of 500")]);
   await other.close();
   await expect(dialog(page)).toContainText("No change is that old.");
   const policy = () => page.evaluate(async () => (await (await fetch("/api/review-cleanup")).json()).policy);

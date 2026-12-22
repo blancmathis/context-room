@@ -175,7 +175,7 @@ export async function reject(rows, done) {
       let answer;
       try { answer = await api('/api/context-hub/reject', { method: 'POST', body: { items: items(batch), ...(challenge ? { challengeId: challenge.challengeId } : {}) } }); }
       catch (error) {
-        if (error.status === 409) { void refreshHub(); stop(error.details?.stale ? staleText(error.details, 'Nothing was rejected.') : error.message + ' Close, then select again.', error); }
+        if (error.status === 409) { void refreshHub(); stop(staleText(error.details, 'Nothing was rejected.'), error); }
         throw error;
       }
       return finish(batch, answer.errors || [], 'rejected', done, reject);
@@ -327,7 +327,12 @@ export function cleanup() {
       async run() {
         let answer;
         try { answer = await api(url + '/apply', { method: 'POST', body }); }
-        catch (error) { if (error.status === 409 || /changed/.test(error.message)) { void refreshHub(); stop('The older changes are not the same any more. Nothing was rejected. Cancel, then look at the new list.', error); } throw error; }
+        catch (error) {
+          // The server answers 500 to an old revision: only a new look at the list tells it from a failure.
+          const now = error.status >= 500 ? await api(url + '/preview', { method: 'POST', body: { days: body.days, projectIds: body.projectIds } }).catch(() => null) : null;
+          if (error.status === 409 || now && now.revision !== revision) { void refreshHub(); stop('The older changes are not the same any more. Cancel, then look at the new list.', error); }
+          throw error;
+        }
         const failed = answer.errors?.length || 0, done = Array.isArray(answer.applied) ? answer.applied.length : answer.applied ?? n - failed;
         settled([]);
         return plural(done, 'older change') + ' rejected' + (failed ? ' · ' + failed + ' not possible' : '');
@@ -397,7 +402,6 @@ export async function trust({ project, tree }) {
   });
 }
 /** The disk answers again under a new number: only the server can say so, and only the owner can confirm it. */
-export const canConfirm = tree => tree.unavailableReason === 'identity to confirm' && typeof tree.confirmRootIdentity === 'string';
 export function confirmLocation({ project, tree }) {
   const body = { projectId: tree.id, expectedRoot: tree.root, expectedRootIdentity: tree.confirmRootIdentity };
   ask({
@@ -411,7 +415,6 @@ export function confirmLocation({ project, tree }) {
     },
   });
 }
-export const removalName = path => esc(path.replace(/ #\w+$/, '').split('/').filter(Boolean).pop() || path);
 export async function watchRemoval(tree, id, action) {
   const removal = projects({ hidden: true }).flatMap(p => [p, ...(p.worktrees || [])]).flatMap(t => t.watchRemovals || []).find(r => r.id === id), name = (removal?.path || 'This path').replace(/ #\w+$/, '').split('/').filter(Boolean).pop();
   try {
