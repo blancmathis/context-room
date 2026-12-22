@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createLocalDocumentationProposal, createMemoryServer, initializeContextRoomProject, reduceWatchedPathsByAgent, removeWatchedPathByAgent, submitLocalDocumentationProposal, writeDocReviewDecision, writeGlobalContextRoomPreferences } from "../../src/context_room.mjs";
 import { contextHubHostRoot, registerContextHubProject } from "../../src/context_hub.mjs";
+import { htmlFiles } from "./juice-html-pages.mjs";
 import { HOSTILE_PAGE, READING_PAGE, READING_RULES, READ_ONLY, SYNC, SYNC_CHANGE, SYNC_ORDER } from "./juice-pages.mjs";
 
 // A temporary Hub with the names of the design's demo site (Atlas, Field Notes, …), for the new page (/?ui=juice).
@@ -32,8 +33,9 @@ function body(title, html) {
     : "# " + title + "\n\n" + text + "\n\nThe step runs again every 30 seconds until it works.\n";
 }
 
-/** `decisions`: more projects, one for each kind of decision of the start page and of the list. */
-export async function juiceHub({ port = 0, decisions = false } = {}) {
+/** `decisions`: more projects, one for each kind of decision of the start page and of the list.
+ * `pages`: the address the hostile page of Orbit tries to reach; HTML pages, an image and a PDF come with it (juice-html-pages.mjs). */
+export async function juiceHub({ port = 0, decisions = false, pages = "" } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cr-juice-")));
   const previous = {};
   for (const key of ["HOME", "CONTEXT_ROOM_HUB_HOME", "CONTEXT_ROOM_SHARED_HOME", "CONTEXT_ROOM_REVIEW_AUTHORITY_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GIT_CONFIG_GLOBAL"]) {
@@ -84,7 +86,7 @@ export async function juiceHub({ port = 0, decisions = false } = {}) {
   for (const [doc, minutes] of Object.entries(AGO)) change(atlas, doc, minutes);
   change(notes, "Interview guide", 300);
   change(notes, "Research consent", 400);
-  const others = Object.fromEntries(OTHERS.map((title) => [title, project(title, title === "Tide" ? { ...FILL, Product: [HOSTILE] } : FILL, title === "Orbit" ? { files: { "AGENTS.md": READ_ONLY, "docs/engineering/reading-page.md": READING_PAGE, "docs/engineering/reading-rules.md": READING_RULES, "docs/engineering/hostile-page.md": HOSTILE_PAGE } } : {})]));
+  const others = Object.fromEntries(OTHERS.map((title) => [title, project(title, title === "Tide" ? { ...FILL, Product: [HOSTILE] } : FILL, title === "Orbit" ? { files: { "AGENTS.md": READ_ONLY, "docs/engineering/reading-page.md": READING_PAGE, "docs/engineering/reading-rules.md": READING_RULES, "docs/engineering/hostile-page.md": HOSTILE_PAGE, ...(pages ? htmlFiles(pages) : {}) } } : {})]));
   // Orbit is for reading: a file nobody may edit here, and a file nobody has accepted.
   const orbitSettings = others.Orbit.configPath;
   fs.writeFileSync(orbitSettings, JSON.stringify({ ...JSON.parse(fs.readFileSync(orbitSettings, "utf8")), readOnlyPaths: ["AGENTS.md"] }, null, 2) + "\n");

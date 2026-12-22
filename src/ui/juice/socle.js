@@ -40,8 +40,8 @@ function address(juice, next) {
 export const href = (next = {}) => address(true, next);
 /** Same place in the classic page, for what the new page does not show yet. */
 export const classic = (next = {}) => address(false, next);
-/** A Markdown document opens in this page; any other file opens in the classic one. */
-const READS = /\.(?:md|markdown)$/i;
+/** Texts, HTML pages, images and PDFs open in this page; any other file opens in the classic one. */
+const READS = /\.(?:md|markdown|html?|png|jpe?g|gif|webp|avif|svg|pdf)$/i;
 export const docUrl = (project, file) => (READS.test(file) ? href : classic)({ project, view: 'file', file });
 const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'file' && READS.test(url.searchParams.get('file') || ''));
 
