@@ -60,6 +60,20 @@ test("each block keeps the line of its source", async ({ page }) => {
   for (const [number, index, text] of blocks) { expect(index).toBe(number - 1); expect(plain(text)).toContain(plain(lines[index] || "")); }
 });
 
+test("a numbered list shows its numbers, beside the text", async ({ page }) => {
+  await read(page, hub.atlas.id, SYNC_FILE);
+  const items = page.locator("#docProse ol > li");
+  await expect(items).toHaveCount(3);
+  for (let i = 0; i < 3; i += 1) {
+    const number = items.nth(i).locator("> .markdown-marker");
+    await expect(number).toBeVisible();
+    await expect(number).toHaveText(`${i + 1}.`);
+    const [mark, item, prose] = await Promise.all([number, items.nth(i), page.locator("#docProse")].map((box) => box.boundingBox()));
+    expect(mark.x + mark.width).toBeLessThanOrEqual(item.x);
+    expect(mark.x).toBeGreaterThanOrEqual(prose.x - 1);
+  }
+});
+
 test("the page says what is known, and nothing more", async ({ page }) => {
   await read(page, orbit().id, READING);
   await expect(page.locator(".doc-meta")).toHaveText(/^Accepted version · Updated .+ · Markdown$/);
