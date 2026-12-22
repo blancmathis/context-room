@@ -6,10 +6,11 @@ import { NOTEBOOK_WEB_ASSETS } from './notebook_web_assets.mjs';
 const aliases = ['local-proposal-review', 'local-draft-editor', 'review-cleanup', 'review-history', 'connected-devices', 'hub-doc-links', 'hub-home', 'document-library', 'project-page', 'new-document'];
 export const WEB_ASSETS = new Map([...NOTEBOOK_WEB_ASSETS,
   ...['workspace', 'reading'].map(name => ['/assets/ui/' + name + '.css', { file: 'ui/' + name + '.css', type: 'text/css; charset=utf-8' }]),
-  ...['commun', 'barre', 'goto', 'projet', 'lecture', 'page-html', 'revue', 'actions', 'edition'].map(name => ['/assets/ui/juice/' + name + '.css', { file: 'ui/juice/' + name + '.css', type: 'text/css; charset=utf-8' }]),
-  ...['socle', 'barre', 'goto', 'projet', 'lecture', 'page-html', 'revue', 'accueil', 'changements', 'actions', 'edition'].map(name => ['/assets/ui/juice/' + name + '.js', { file: 'ui/juice/' + name + '.js', type: 'text/javascript; charset=utf-8' }]),
+  ...['commun', 'barre', 'goto', 'projet', 'lecture', 'page-html', 'revue', 'actions', 'edition', 'reglages'].map(name => ['/assets/ui/juice/' + name + '.css', { file: 'ui/juice/' + name + '.css', type: 'text/css; charset=utf-8' }]),
+  ...['socle', 'barre', 'goto', 'projet', 'lecture', 'page-html', 'revue', 'accueil', 'changements', 'actions', 'edition', 'reglages'].map(name => ['/assets/ui/juice/' + name + '.js', { file: 'ui/juice/' + name + '.js', type: 'text/javascript; charset=utf-8' }]),
   ['/assets/ui/doc-save.mjs', { file: 'ui/doc-save.mjs', type: 'text/javascript; charset=utf-8' }],
   ['/assets/ui/markdown.mjs', { file: 'ui/markdown.mjs', type: 'text/javascript; charset=utf-8' }],
+  ...['shortcuts', 'sounds'].map(name => ['/assets/ui/' + name + '.mjs', { file: 'ui/' + name + '.mjs', type: 'text/javascript; charset=utf-8' }]),
   ['/assets/ui/html-preview.mjs', { file: 'ui/html-preview.mjs', type: 'text/javascript; charset=utf-8' }],
   ...['inter', 'newsreader', 'source-code-pro'].map(name => ['/assets/fonts/' + name + '.woff2', { file: 'ui/fonts/' + name + '.woff2', type: 'font/woff2' }]),
   ...aliases.map(name => ['/assets/' + name + '.mjs', { file: 'ui/' + name + '.mjs', type: 'text/javascript; charset=utf-8' }]),

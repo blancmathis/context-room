@@ -4,6 +4,7 @@
 // a checked folder keeps its neighbours: the folder entry is replaced by the entries beside the item.
 
 /* global api, escapeHtml */
+import { clean, glob, scopeFolder, stateOf, toggleScope } from './review-scope.mjs';
 
 const style = document.createElement('style');
 style.textContent = `
@@ -23,13 +24,6 @@ style.textContent = `
 `;
 document.head.append(style);
 
-const clean = (line) => String(line || '').trim().replace(/^\.\//, '');
-const glob = (line) => /[*?[\]{}]/.test(line);
-const has = (list, entry) => list.includes(entry.path) || list.includes(entry.path + '/');
-// 'on': the entry or a folder above it is in the list; 'some': an entry below it is.
-const stateOf = (entry, list) => list.some((line) => line.endsWith('/') ? (entry.path + (entry.dir ? '/' : '')).startsWith(line) : line === entry.path) ? 'on'
-  : entry.dir && list.some((line) => line.startsWith(entry.path + '/')) ? 'some' : '';
-
 // Open folders outlive a render of Settings: a background refresh must not close what the person opened.
 const opened = new Map();
 
@@ -42,18 +36,8 @@ export function mountScopePicker(box, field, projectId) {
     field.value = [...new Set(list)].join('\n');
     field.dispatchEvent(new Event('input', { bubbles: true }));
   };
-  // Every page of one folder: a split must not drop the entries of a second page.
   const load = async (dir) => {
-    if (!kids.has(dir)) {
-      const entries = [];
-      let cursor = '0';
-      while (cursor != null) {
-        const page = await api('/api/context-hub/project-explorer?' + new URLSearchParams({ projectId, path: dir, cursor, limit: 1000 }));
-        entries.push(...page.entries.map((item) => ({ path: item.path, name: item.name, dir: item.type === 'directory' })));
-        cursor = page.nextCursor;
-      }
-      kids.set(dir, entries);
-    }
+    if (!kids.has(dir)) kids.set(dir, await scopeFolder(api, projectId, dir));
     return kids.get(dir);
   };
   const rows = (dir, depth, list) => (kids.get(dir) || []).map((entry) => {
@@ -74,24 +58,7 @@ export function mountScopePicker(box, field, projectId) {
       + '<form data-sp-add><input aria-label="Add a path" placeholder="Add a path, e.g. notes/"><button class="secondary" type="submit">Add</button></form>';
     box.querySelectorAll('[data-some]').forEach((input) => { input.indeterminate = true; });
   };
-  const toggle = async (path) => {
-    let list = lines();
-    const all = [...kids.values()].flat();
-    const entry = all.find((item) => item.path === path);
-    const inside = (line) => line.startsWith(path + '/');
-    if (stateOf(entry, list) !== 'on') return write([...list.filter((line) => !inside(line)), path + (entry.dir ? '/' : '')]);
-    if (has(list, entry)) return write(list.filter((line) => line !== path && line !== path + '/' && !inside(line)));
-    // Inside a checked folder: that folder gives way to what lies beside the item, level by level.
-    const above = list.find((line) => line.endsWith('/') && path.startsWith(line));
-    list = list.filter((line) => line !== above);
-    for (let dir = above.slice(0, -1); dir !== path;) {
-      const next = (await load(dir)).find((item) => path === item.path || path.startsWith(item.path + '/'));
-      for (const item of kids.get(dir)) if (item !== next) list.push(item.path + (item.dir ? '/' : ''));
-      if (!next) break;
-      dir = next.path;
-    }
-    write(list);
-  };
+  const toggle = async (path) => write(await toggleScope([...kids.values()].flat().find((item) => item.path === path), lines(), load));
   box.addEventListener('change', (event) => {
     const input = event.target;
     if (input.dataset.spLine) write(lines().filter((line) => line !== input.dataset.spLine));
