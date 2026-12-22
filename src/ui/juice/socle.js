@@ -248,15 +248,16 @@ export async function copy(text, said) {
 
 // ---------- Screens and history ----------
 const SCREENS = { projet: () => import('./projet.js'), lecture: () => import('./lecture.js'), accueil: () => import('./accueil.js'), changements: () => import('./changements.js') };
-const SHEETS = { accueil: ['revue', 'actions'], changements: ['revue', 'actions'] };
+/** The first one is the drawing of the screen: only the screen that is open has it. The others stay. */
+const SHEETS = { projet: ['projet'], lecture: ['lecture'], accueil: ['revue', 'actions'], changements: ['revue', 'actions'] };
 const sheets = new Map();
-/** One stylesheet of this folder, asked once, ready when it resolves. `screen`: it belongs to a screen and leaves with it. */
-export function sheet(name, screen = '') {
+/** One stylesheet of this folder, asked once, ready when it resolves. `own`: the drawing of a screen, it waits for that screen to open. */
+export function sheet(name, own = false) {
   if (!sheets.has(name)) sheets.set(name, new Promise(done => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
     link.href = '/assets/ui/juice/' + name + '.css';
-    if (screen) link.dataset.screen = screen;
+    if (own) { link.dataset.sheet = name; link.media = 'not all'; }
     link.onload = link.onerror = done;
     document.head.append(link);
   }));
@@ -277,14 +278,14 @@ async function show() {
   closeMenu();
   gotoWindow?.close({ focus: false });
   sidebar(false);
-  const [module] = await Promise.all([SCREENS[name](), ...(SHEETS[name] || []).map((part, i) => sheet(part, i ? '' : 'accueil changements'))]);
+  const [module] = await Promise.all([SCREENS[name](), ...SHEETS[name].map((part, i) => sheet(part, !i))]);
   if (mine !== turn) return;
   if (screenName !== name) {
     screen?.unmount();
     // A new box for each screen: what the last one listened to goes away with it.
     const box = $('#screen').cloneNode(false);
     $('#screen').replaceWith(box);
-    document.querySelectorAll('link[data-screen]').forEach(link => { link.disabled = !link.dataset.screen.split(' ').includes(name); });
+    document.querySelectorAll('link[data-sheet]').forEach(link => { link.media = link.dataset.sheet === SHEETS[name][0] ? 'all' : 'not all'; });
     screen = module; screenName = name;
     screen.mount(box);
   }
