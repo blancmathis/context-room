@@ -1,0 +1,274 @@
+/** Juice — project page: what waits for review, pinned documents, and every document by folder. */
+import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, esc, go, href, hub, isLocal, keyOf, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, settle, toast, when } from './socle.js';
+
+const CHEVRON = size => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3,4.5 6,7.5 9,4.5"/></svg>';
+const LOUPE = (size, style = '') => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + style + '><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>';
+const SORTS = [['folder', 'By folder'], ['date', 'By date'], ['reading', 'Reading order']];
+const FEW = 12, MANY = 120;
+let box, part, shown = '', spot = null, list = null, finding = false, query = '', folds = {}, all = new Set(), sort = 'folder';
+
+export function mount(target) {
+  box = target;
+  box.innerHTML = '<div class="project-inner" id="projectInner"><div data-part="top"></div><div data-part="find"></div><div data-part="list"></div></div><div class="menu-popover is-fixed" id="docRowMenu" role="menu" aria-label="Document options"></div>';
+  part = name => $('[data-part="' + name + '"]', box);
+  sort = remember('sort') || 'folder';
+  box.addEventListener('click', onClick);
+  box.addEventListener('contextmenu', event => {
+    const row = event.target.closest('.doc-row');
+    if (row) { event.preventDefault(); rowMenu(row, event.clientX, event.clientY); }
+  });
+  box.addEventListener('input', event => { if (event.target.id === 'findInput') { query = event.target.value; drawList(); } });
+}
+export function unmount() { shown = ''; spot = null; }
+
+export function update() {
+  const at = place();
+  spot = projectAt(at.project);
+  const id = spot ? spot.tree.id : at.project;
+  if (id !== shown) {
+    shown = id; finding = false; query = ''; all = new Set();
+    folds = remember('folds ' + id) || {};
+  }
+  document.title = (spot ? spot.project.title + ' — ' : '') + 'Context Room';
+  if (!spot) { nothing(at.project); return; }
+  const { project, tree } = spot, local = isLocal(project, tree), wrong = problemOf(project, tree);
+  const docs = local && !wrong ? docsOf(id) : null;
+  list = docs ? docList(spot) : null;
+  if (list) { readPins(project); readOrder(id); }
+  paint(part('top'), header(docs) + (wrong ? problem(wrong) : '') + (docs ? notices(docs) + strips() + pinned() : !wrong ? strips() : ''));
+  paint(part('find'), list?.length ? '<div class="find-bar" id="findBar">' + LOUPE(14, ' style="color:var(--ink-muted)"') + '<input class="find-input" id="findInput" type="text" placeholder="Find in ' + esc(project.title) + '…" aria-label="Find in ' + esc(project.title) + '" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="find-count" id="findCount" role="status"></span><button type="button" class="kbd" id="findEscBtn" aria-label="Close find">Esc</button></div>' : '');
+  if (!wrong && !local) paint(part('list'), card('This project has no local copy on this device.'));
+  else if (wrong) paint(part('list'), '');
+  else drawList();
+  settle(Boolean(!docs || list || docs.error));
+}
+
+const card = (text, action = '') => '<div class="state-card"><div class="state-card-text">' + text + '</div>' + action + '</div>';
+const link = (kind, url, text) => '<a class="' + kind + '" href="' + esc(url) + '">' + text + '</a>';
+const LOADING = '<div class="loading-head" role="status"><span class="spinner"></span><span>Reading the docs…</span></div>' + [42, 34, 50, 38, 46, 30].map(w => '<div class="skeleton-row"><div class="skeleton-bar" style="width:' + w + '%"></div><div class="skeleton-bar" style="width:12%"></div></div>').join('');
+
+/** Home is still the classic page; an address may also name a project that is gone. */
+function nothing(asked) {
+  list = null;
+  paint(part('top'), ''); paint(part('find'), '');
+  const html = !hub.value ? hub.error ? card('Context Room could not be read. ' + esc(hub.error.message), '<button type="button" class="secondary-btn" data-act="again">Try again</button>') : LOADING
+    : asked ? card('This project is not in Context Room any more.', link('secondary-btn', href(), 'All projects'))
+      : card('Choose a project, or press ⌘K to go to a document.', link('secondary-btn', classic(), 'Open the home page'));
+  paint(part('list'), html);
+  settle(Boolean(hub.value || hub.error));
+}
+
+// ---------- Top of the page ----------
+function header(docs) {
+  const { project, tree } = spot, id = tree.id, trees = project.worktrees || [], waiting = tree.localReviewCount;
+  const name = t => esc(t.branch || t.root?.split('/').pop() || t.id);
+  const facts = [
+    '<span>' + [list ? plural(list.length, 'document') : '', project.shared || project.mode === 'shared' ? 'Shared' : 'Local'].filter(Boolean).join(' · ') + '</span>',
+    trees.length > 1 ? '<span class="worktree-wrap"><button type="button" class="worktree-btn" id="worktreeBtn" data-act="worktrees" data-key="worktrees" aria-haspopup="menu" aria-expanded="false"><span>' + name(tree) + '</span>' + CHEVRON(10) + '</button><div class="menu-popover align-left" id="worktreeMenu" role="menu" aria-label="Worktrees">'
+      + trees.map(t => '<a class="menu-item" role="menuitemradio" aria-checked="' + (t.id === id) + '" href="' + esc(href({ project: t.id })) + '"><span style="font-family:var(--font-mono);font-size:12px">' + name(t) + '</span><span class="menu-check">' + (t.id === id ? '✓' : '') + '</span></a>').join('') + '</div></span>' : '',
+    list?.length && waiting === 0 && !proposalsOf(project).length && !tree.trustOffered ? '<span>Nothing to review</span>' : '',
+  ].filter(Boolean).join('<span>·</span>');
+  const page = classic({ project: id }), item = (text, url) => link('menu-item" role="menuitem', url, text);
+  return '<a class="mobile-back-link" id="mobileBackBtn" href="' + esc(href()) + '">← All projects</a><div class="project-header"><div class="project-title-block"><h1 class="project-title">' + esc(project.title) + '</h1><div class="project-subtitle">' + facts + '</div></div><div class="header-actions">'
+    + (list?.length ? '<button type="button" class="header-btn' + (finding ? ' is-active' : '') + '" id="findBtn" data-act="find" data-key="find" aria-expanded="' + finding + '">' + LOUPE(13) + '<span class="label-full">Find in ' + esc(project.title) + '</span><span class="label-short">Find</span></button>' : '')
+    + (docs ? '<a class="header-btn" id="addDocBtn" href="' + esc(classic({ project: id, view: 'new-doc' })) + '"><span class="label-full">+ Add document</span><span class="label-short">+ Add</span></a>' : '')
+    + '<button type="button" class="header-btn" id="manageBtn" data-act="manage" data-key="manage" aria-haspopup="menu" aria-expanded="false">Manage</button><div class="menu-popover align-right" id="manageMenu" role="menu" aria-label="Manage">'
+    + item('Notebooks', page) + (docs ? item('Document graph', classic({ project: id, view: 'graph' })) + item('New folder…', page) : '') + '<div class="menu-divider"></div>'
+    + item('Review settings', classic({ project: id, view: 'settings', settings: 'review-trust' })) + (tree.root ? '<button type="button" class="menu-item" role="menuitem" data-act="copy-root">Copy path</button>' : '')
+    + '<a class="menu-item" role="menuitem" target="_blank" rel="noopener" href="' + esc(href({ project: id, workspace: crypto.randomUUID() })) + '" data-act="window">Open in new workspace</a><div class="menu-divider"></div>' + item('Hide from the Projects list', page) + '</div></div></div>';
+}
+const notice = ({ title, desc = '', path = '', actions = '', error = false }) => '<div class="notice-card' + (error ? ' is-error" role="alert' : '') + '"><div class="notice-body"><div class="notice-title">' + title + '</div>' + (path ? '<div class="notice-path">' + esc(path) + '</div>' : '') + (desc ? '<div class="notice-desc">' + desc + '</div>' : '') + '</div>' + (actions ? '<div class="notice-actions">' + actions + '</div>' : '') + '</div>';
+function problem(wrong) {
+  const { tree } = spot, page = classic({ project: tree.id });
+  return wrong === 'Folder not found'
+    ? notice({ error: true, title: 'Folder not found', path: tree.root, desc: 'Put the folder back at this place, then check again. Or hide the project: nothing is deleted.', actions: '<button type="button" class="secondary-btn" data-act="again" data-key="again">Check again</button>' + link('secondary-btn', page, 'Hide project') })
+    : notice({ error: true, title: esc(wrong), path: tree.root, desc: 'Context Room does not read this folder until you decide.', actions: link('secondary-btn', page, 'Open in the classic view') });
+}
+function notices(docs) {
+  const { tree } = spot, page = esc(classic({ project: tree.id })), left = (tree.watchRemovals || []).filter(r => r.waiting !== false);
+  let html = '';
+  if (docs.error) html += notice({ error: true, title: 'The list of files could not be read.', desc: list ? 'Showing the last list.' : esc(docs.error.message), actions: '<button type="button" class="secondary-btn" data-act="reread" data-key="reread">Retry</button>' });
+  if (tree.localReviewError) html += notice({ error: true, title: 'The review state could not be read.', desc: esc(typeof tree.localReviewError === 'string' ? tree.localReviewError : tree.localReviewError.message) });
+  for (const r of left.slice(0, 2)) {
+    const at = new Date(r.at), doc = list?.find(d => d.path === r.path);
+    html += notice({ title: esc(doc?.title || r.path) + ' left review' + (r.actor ? ' · ' + esc(r.actor) : '') + (isNaN(at) ? '' : ' · ' + at.getDate() + ' ' + at.toLocaleString('en', { month: 'short' }) + ', ' + at.toTimeString().slice(0, 5)) + '.', desc: 'Agents can change it without your review.',
+      actions: link('secondary-btn', page, 'Restore') + link('secondary-btn', page, 'Keep it out') });
+  }
+  if (left.length > 2) html += notice({ title: plural(left.length - 2, 'more file') + ' left review.', actions: link('secondary-btn', page, 'See them') });
+  if (tree.trustOffered) html += notice({ title: 'First review. No files are approved for agents yet.', desc: 'Review them one by one, or preview the list.', actions: link('primary-yellow-btn', page, 'Preview files to trust…') + link('secondary-btn', classic({ project: tree.id, view: 'settings', settings: 'review-trust' }), 'Review settings') });
+  return html;
+}
+function strips() {
+  const { project, tree } = spot;
+  if (tree.trustOffered) return '';
+  const n = tree.localReviewCount || 0, first = (project.localReviews || []).find(r => !r.worktreeId || r.worktreeId === tree.id);
+  const enter = (url, label) => '<a class="enter-review-btn" href="' + esc(url) + '" aria-label="' + esc(label) + '"><span>Enter review</span><span class="arrow" aria-hidden="true">→</span></a>', pill = count => '<span class="pending-count-pill">' + count + '</span>';
+  const rows = [];
+  if (n) rows.push(pill(n) + '<span class="review-strip-text"><span class="text-full">' + plural(n, 'change') + ' awaiting review</span><span class="text-short">' + (n === 1 ? 'change' : 'changes') + ' to review</span></span></div>' + enter(classic({ project: tree.id, ...(first ? { view: 'file', file: first.path } : {}) }), 'Enter review, ' + plural(n, 'change')));
+  for (const p of proposalsOf(project)) rows.push(pill(p.files) + '<span class="strip-name"><span class="review-strip-text">' + esc(p.title) + '</span><span class="strip-sub">' + (p.shared ? 'Shared proposal' : 'Proposal from an agent') + '</span></span></div>' + enter(p.url, 'Enter review, ' + p.title));
+  return rows.map((row, i) => '<div class="review-strip' + (i < rows.length - 1 ? ' has-next' : '') + '"><div class="review-strip-left">' + row + '</div>').join('');
+}
+
+// ---------- Pinned documents: the « file » shortcuts of the project; every other shortcut stays as it is ----------
+const pages = new Map(), stale = new Set();
+function readPins(project) {
+  const key = keyOf(project), old = pages.get(key);
+  if (pages.has(key) && !stale.has(key)) return;
+  stale.delete(key);
+  if (!old) pages.set(key, null);
+  // While a new answer is on its way the last one stays on screen; a change made meanwhile wins.
+  api('/api/context-hub/project-page?project=' + encodeURIComponent(key))
+    .then(({ page, revision }) => { if ((pages.get(key) || null) === (old || null) && !old?.busy) { pages.set(key, { tiles: page.tiles, revision, busy: 0, saving: Promise.resolve() }); update(); } })
+    .catch(() => { if (!pages.get(key)) pages.delete(key); });
+}
+const pins = () => (pages.get(keyOf(spot.project))?.tiles || []).filter(tile => tile.type === 'file');
+const pinName = path => list?.find(d => d.path === path)?.title || path.split('/').pop();
+function pinned() {
+  const tiles = pins();
+  if (!tiles.length) return '';
+  return '<div class="pinned-section"><span class="pinned-label">Pinned</span><div class="pinned-list">' + tiles.map(({ path }, i) => '<div class="pinned-chip"><a class="pinned-link" href="' + esc(openUrl(path)) + '">' + esc(pinName(path)) + '</a><button type="button" class="pinned-more" data-act="pin-menu" data-key="pin ' + esc(path) + '" aria-haspopup="menu" aria-expanded="false" aria-label="Pinned item options: ' + esc(pinName(path)) + '">⋯</button><div class="menu-popover align-right" role="menu" data-path="' + esc(path) + '">'
+    + (i ? '<button type="button" class="menu-item" role="menuitem" data-pin="-1">Move left</button>' : '') + (i < tiles.length - 1 ? '<button type="button" class="menu-item" role="menuitem" data-pin="1">Move right</button>' : '') + (tiles.length > 1 ? '<div class="menu-divider"></div>' : '') + '<button type="button" class="menu-item" role="menuitem" data-pin="0">Remove</button></div></div>').join('') + '</div></div>';
+}
+function savePins(change, said) {
+  const { project } = spot, key = keyOf(project), page = pages.get(key);
+  if (!page) { toast('The pinned documents are not read yet. Try again.'); return; }
+  // The first pin keeps the default shortcuts of the classic page: one per top-level folder.
+  const now = page.tiles || [...new Set((list || []).filter(d => d.folder).map(d => d.folder.split('/')[0]))].map(path => ({ type: 'folder', path, size: 'half' }));
+  page.tiles = change([...now]);
+  page.busy++;
+  update();
+  page.saving = page.saving.then(async () => {
+    if (pages.get(key) !== page) return;
+    try {
+      const answer = await api('/api/context-hub/project-page', { method: 'POST', body: { project: key, page: { tiles: page.tiles }, expectedRevision: page.revision } });
+      page.revision = answer.revision;
+      toast(said);
+    } catch (error) { pages.delete(key); toast('Not saved: ' + error.message); update(); } finally { page.busy--; }
+  });
+}
+const isPin = path => tile => tile.type === 'file' && tile.path === path;
+function togglePin(path) {
+  if (pins().some(isPin(path))) savePins(tiles => tiles.filter(t => !isPin(path)(t)), 'Removed from the project page');
+  else if (pages.get(keyOf(spot.project))?.tiles?.length >= 60) toast('A project page holds 60 shortcuts at most.');
+  else savePins(tiles => [...tiles, { type: 'file', path, size: 'half' }], 'Pinned to the project page');
+}
+function movePin(path, step) {
+  if (!step) { togglePin(path); return; }
+  savePins(tiles => {
+    const files = tiles.map((t, i) => t.type === 'file' ? i : -1).filter(i => i >= 0), from = tiles.findIndex(isPin(path)), to = files[files.indexOf(from) + step];
+    if (to !== undefined) [tiles[from], tiles[to]] = [tiles[to], tiles[from]];
+    return tiles;
+  }, 'Moved');
+}
+
+// ---------- Reading order: the index of the project, when it has one ----------
+const orders = new Map();
+function readOrder(id) {
+  if (orders.has(id) && !stale.has(id)) return;
+  stale.delete(id);
+  if (!orders.has(id)) orders.set(id, null);
+  api('/api/docs/navigation', { project: id })
+    .then(value => { orders.set(id, value.index ? new Map((value.sequence || []).map((step, i) => [step.path, i])) : null); if (value.index && id === shown) update(); })
+    .catch(() => { if (!orders.get(id)) orders.delete(id); });
+}
+/** Something changed on this device: the answers already here are asked again. */
+export function refresh() { for (const key of [...pages.keys(), ...orders.keys()]) stale.add(key); }
+
+// ---------- Documents ----------
+const openUrl = path => classic({ project: spot.tree.id, view: 'file', file: path });
+function mark(text) {
+  const at = query.trim() ? text.toLowerCase().indexOf(query.trim().toLowerCase()) : -1, to = at + query.trim().length;
+  return at < 0 ? esc(text) : esc(text.slice(0, at)) + '<span class="search-highlight">' + esc(text.slice(at, to)) + '</span>' + esc(text.slice(to));
+}
+const docRow = (doc, tag) => '<div class="doc-row' + (doc.watched ? '' : ' is-unwatched') + '" data-path="' + esc(doc.path) + '"><a class="doc-row-main" href="' + esc(openUrl(doc.path)) + '"><span class="doc-title" title="' + esc(doc.title) + '">' + mark(doc.title) + '</span></a><div class="doc-row-right">'
+  + (tag ? '<span class="doc-folder-tag">' + mark(doc.place) + '</span>' : '') + (doc.pending ? '<span class="pending-tag">Pending</span>' : '') + (doc.watched ? '' : '<span class="unwatched-tag">Not watched</span>')
+  + '<time class="doc-date" datetime="' + esc(doc.at) + '">' + esc(when(doc.at)) + '</time><button type="button" class="row-more-btn" data-act="row" data-key="row ' + esc(doc.path) + '" aria-haspopup="menu" aria-expanded="false" aria-label="Document options: ' + esc(doc.title) + '">⋯</button></div></div>';
+const cut = (docs, id) => all.has(id) || docs.length <= FEW ? [docs, 0] : [docs.slice(0, FEW), docs.length - FEW];
+const more = (id, n) => n ? '<button type="button" class="folder-more-btn" data-all="' + esc(id) + '" data-key="all ' + esc(id) + '">+ ' + n + ' more</button>' : '';
+
+function drawList() {
+  if (!list) { paint(part('list'), docsOf(shown).error ? '' : LOADING); return; }
+  if (!list.length) { paint(part('list'), card('No documents yet. Add a Markdown or HTML file to this project.', link('secondary-btn', classic({ project: shown, view: 'new-doc' }), '+ Add document'))); return; }
+  const words = query.trim().toLowerCase(), order = orders.get(shown), by = sort === 'reading' && !order ? 'folder' : sort;
+  $('#findBar', box).classList.toggle('is-open', finding);
+  $('#findBtn', box)?.classList.toggle('is-active', finding);
+  $('#findBtn', box)?.setAttribute('aria-expanded', String(finding));
+  const hits = finding && words ? list.filter(d => d.title.toLowerCase().includes(words) || d.place.toLowerCase().includes(words)) : list;
+  $('#findCount', box).textContent = finding && words ? hits.length + (hits.length === 1 ? ' match of ' : ' matches of ') + list.length : '';
+  const away = list.filter(d => !d.watched).length, choices = SORTS.filter(([id]) => id !== 'reading' || order);
+  let html = '<div class="list-meta-bar"><span>' + (away ? away + ' not watched' : '') + '</span><div class="sort-wrap"><button type="button" class="sort-btn" id="sortBtn" data-act="sort" data-key="sort" aria-haspopup="menu" aria-expanded="false"><span>' + SORTS.find(([id]) => id === by)[1] + '</span>' + CHEVRON(10) + '</button><div class="menu-popover align-right" id="sortMenu" role="menu" aria-label="Order">'
+    + choices.map(([id, name]) => '<button type="button" class="menu-item" role="menuitemradio" aria-checked="' + (id === by) + '" data-sort="' + id + '"><span>' + name + '</span><span class="menu-check">' + (id === by ? '✓' : '') + '</span></button>').join('') + '</div></div></div>';
+  if (!hits.length) html += card('No matches for “' + esc(query.trim()) + '”.');
+  else if (by === 'folder' && !(finding && words)) {
+    html += byFolder(hits).map((group, i) => {
+      // A large project opens on its first folder and on those that wait for you.
+      const shut = folds[group.folder] ?? (list.length > MANY && i > 0 && !group.docs.some(d => d.pending)), [docs, rest] = cut(group.docs, group.folder);
+      return '<section class="folder-group' + (shut ? ' is-closed' : '') + '"><button type="button" class="folder-head" aria-expanded="' + !shut + '" data-folder="' + esc(group.folder) + '" data-key="folder ' + esc(group.folder) + '"><span class="folder-head-left"><span class="folder-chevron">' + CHEVRON(11) + '</span><span>' + esc(group.name) + '</span></span><span class="folder-count">' + group.docs.length + '</span></button><div class="doc-list">' + (shut ? '' : docs.map(d => docRow(d)).join('') + more(group.folder, rest)) + '</div></section>';
+    }).join('');
+  } else {
+    const rank = d => order?.get(d.path) ?? Infinity;
+    const sorted = [...hits].sort((a, b) => by === 'reading' ? (rank(a) === rank(b) ? a.path.localeCompare(b.path) : rank(a) - rank(b)) : by === 'date' ? String(b.at).localeCompare(String(a.at)) : 0);
+    const id = ' ' + by, most = all.has(id) ? sorted.length : 100;
+    html += '<div class="doc-list">' + sorted.slice(0, most).map(d => docRow(d, true)).join('') + more(id, Math.max(0, sorted.length - most)) + '</div>';
+  }
+  paint(part('list'), html);
+}
+export function find() {
+  if (!list?.length) return;
+  finding = true;
+  drawList();
+  $('#findInput', box).focus();
+  $('#findInput', box).select();
+}
+export function escape() {
+  if (!finding) return;
+  finding = false; query = '';
+  $('#findInput', box).value = '';
+  drawList();
+  $('#findBtn', box)?.focus({ preventScroll: true });
+}
+
+// ---------- Menu of one document ----------
+function rowMenu(row, x, y) {
+  const { path } = row.dataset, doc = list.find(d => d.path === path), menu = $('#docRowMenu', box), url = openUrl(path);
+  if (!doc) return;
+  closeMenu();
+  menu.dataset.path = path;
+  menu.innerHTML = link('menu-item" role="menuitem', url, 'Open') + link('menu-item" role="menuitem', classic({ project: shown, view: 'graph', file: path }), 'Open local graph') + link('menu-item" role="menuitem', url, doc.watched ? 'Stop watching' : 'Watch this file')
+    + '<button type="button" class="menu-item" role="menuitem" data-act="pin">' + (pins().some(isPin(path)) ? 'Unpin from project page' : 'Pin to project page') + '</button><button type="button" class="menu-item" role="menuitem" data-act="copy-path">Copy path</button><div class="menu-divider"></div>' + link('menu-item" role="menuitem', url, 'Delete…');
+  openMenu($('.row-more-btn', row), menu);
+  const { width, height } = menu.getBoundingClientRect();
+  menu.style.left = Math.min(Math.max(8, x), innerWidth - width - 8) + 'px';
+  menu.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + 'px';
+}
+
+function onClick(event) {
+  const button = event.target.closest('button, .menu-item'), row = event.target.closest('.doc-row');
+  if (!button) {
+    // The whole row opens its document, like its name.
+    if (row && !event.target.closest('a') && !event.metaKey && !event.ctrlKey && !String(getSelection())) go(openUrl(row.dataset.path));
+    return;
+  }
+  const { act, all: every, folder, sort: next, pin } = button.dataset, menuPath = button.closest('.menu-popover')?.dataset.path;
+  const open = { worktrees: '#worktreeMenu', manage: '#manageMenu', sort: '#sortMenu' }[act];
+  if (open) { openMenu(button, $(open, box)); return; }
+  if (act === 'pin-menu') { openMenu(button, button.nextElementSibling); return; }
+  if (act === 'row') {
+    if (button.getAttribute('aria-expanded') === 'true') { closeMenu(); return; }
+    const at = button.getBoundingClientRect();
+    rowMenu(row, at.right - 215, at.bottom + 4);
+    return;
+  }
+  if (button.matches('.menu-item')) closeMenu({ focus: button.tagName === 'BUTTON' });
+  if (act === 'find') { if (finding) escape(); else find(); }
+  else if (button.id === 'findEscBtn') escape();
+  else if (act === 'again') refreshHub().then(() => { if (spot && problemOf(spot.project, spot.tree)) toast('Still not there.'); });
+  else if (act === 'reread') docsOf(shown).load();
+  else if (act === 'copy-root') copy(spot.tree.root, 'Path copied');
+  else if (act === 'copy-path') copy(menuPath, 'Path copied');
+  else if (act === 'pin') togglePin(menuPath);
+  else if (pin !== undefined) movePin(menuPath, Number(pin));
+  else if (next) { sort = next; remember('sort', next); drawList(); }
+  else if (every !== undefined) { all.add(every); drawList(); }
+  else if (folder !== undefined) { folds[folder] = button.getAttribute('aria-expanded') === 'true'; remember('folds ' + shown, folds); drawList(); }
+}

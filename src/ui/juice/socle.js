@@ -1,0 +1,468 @@
+/** Juice — base of the new page: addresses, API, data, live events, keyboard, menus, theme and touch.
+ * Every screen is a module with mount(box), update(), unmount(), and optional find() and escape(). */
+import { documentLabel, folderLabel } from '/assets/document-library.mjs';
+
+const root = document.documentElement;
+export const $ = (selector, box = document) => box.querySelector(selector);
+export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+export const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+const stored = {
+  get(key, box = sessionStorage) { try { return box.getItem(key) || ''; } catch { return ''; } },
+  set(key, value, box = sessionStorage) { try { box.setItem(key, value); } catch { /* private window */ } },
+};
+/** Small per-tab memory (folds, sort): never project data. */
+export function remember(key, value) {
+  if (value !== undefined) return stored.set('context-room:juice:' + key, JSON.stringify(value));
+  try { return JSON.parse(stored.get('context-room:juice:' + key) || 'null'); } catch { return null; }
+}
+
+// ---------- The only two globals: the tablet application reads them ----------
+window.state = { ownerMutationNonce: $('meta[name="context-room-owner-nonce"]')?.content || '' };
+window.openContextRoomNativeConversation = async () => { throw new Error('Notebooks are still in the classic view: open the notebook there.'); };
+
+// ---------- Addresses ----------
+const WORKSPACE = /^[A-Za-z0-9_-]{8,120}$/;
+export const workspaceId = [new URLSearchParams(location.search).get('workspace') || '', stored.get('context-room:workspace-id')]
+  .find(id => WORKSPACE.test(id)) || crypto.randomUUID();
+stored.set('context-room:workspace-id', workspaceId);
+export function place() {
+  const q = new URLSearchParams(location.search);
+  return { project: q.get('project') || '', view: q.get('view') || 'hub', file: q.get('file') || '' };
+}
+function address(juice, next) {
+  const q = new URLSearchParams(juice ? { ui: 'juice', hub: '1' } : { hub: '1' });
+  q.set('workspace', next.workspace || workspaceId);
+  for (const [name, value] of Object.entries(next)) if (name !== 'workspace' && value) q.set(name, value);
+  if (next.project && !next.view) q.set('view', 'hub');
+  return '/?' + q;
+}
+/** Address inside the new page. */
+export const href = (next = {}) => address(true, next);
+/** Same place in the classic page, for what the new page does not show yet. */
+export const classic = (next = {}) => address(false, next);
+const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && ['', 'hub'].includes(url.searchParams.get('view') || '');
+
+// ---------- API ----------
+const wait = ms => new Promise(done => setTimeout(done, ms));
+let hubProject = '';
+export async function api(path, { method = 'GET', body, project = '', signal } = {}) {
+  const read = method === 'GET';
+  for (let tried = 1, busy = 1; ;) {
+    const headers = {};
+    if (hubProject) headers['x-context-room-project'] = hubProject;
+    if (project && !project.startsWith('shared:')) headers['x-context-room-target-project'] = project;
+    if (!read) headers['x-context-room-owner-nonce'] = window.state.ownerMutationNonce;
+    if (body) headers['content-type'] = 'application/json';
+    let response;
+    try { response = await fetch(path, { method, headers, body: body && JSON.stringify(body), signal, cache: 'no-store' }); }
+    catch (error) {
+      if (error.name === 'AbortError' || !read || tried >= 3) throw error;
+      await wait(180 * tried++);
+      continue;
+    }
+    if (!hubProject) hubProject = response.headers.get('x-context-room-project') || '';
+    const answer = await response.json().catch(() => ({}));
+    if (response.ok) return answer;
+    if (answer.code === 'context_hub_registry_busy' && busy <= 4) { await wait(1000 * busy++); continue; }
+    if (/^context_room_project_(changed|identity_required)$/.test(answer.code) && read && tried < 3) { hubProject = ''; tried++; continue; }
+    throw Object.assign(new Error(answer.error || answer.message || 'Context Room answered ' + response.status + '.'), { status: response.status, code: answer.code || '', details: answer });
+  }
+}
+
+// ---------- Data shared by the sidebar, « Go to » and the screens ----------
+export const hub = { value: null, error: null };
+const docs = new Map(), listeners = new Set();
+export const onData = listener => { listeners.add(listener); return () => listeners.delete(listener); };
+const emit = () => listeners.forEach(listener => listener());
+/** One request at a time; a call made while one runs asks for one more. */
+function single(work) {
+  let running = null, again = false;
+  return () => {
+    if (running) { again = true; return running; }
+    running = (async () => { do { again = false; await work(); } while (again); })().finally(() => { running = null; });
+    return running;
+  };
+}
+let unread = 0, unreadTimer = 0;
+export const refreshHub = single(async () => {
+  try { hub.value = await api('/api/context-hub'); hub.error = null; } catch (error) { hub.error = error; }
+  emit();
+  // A count that is not known yet arrives a little later: ask again, more and more slowly.
+  clearTimeout(unreadTimer);
+  if (!hub.value?.projects.some(p => p.available && p.localReviewCount === null)) unread = 0;
+  else if (unread < 10) unreadTimer = setTimeout(refreshHub, Math.min(30_000, 1000 * 2 ** unread++));
+});
+export function docsOf(id) {
+  let entry = docs.get(id);
+  if (!entry) {
+    entry = { files: null, error: null };
+    entry.load = single(async () => {
+      try { entry.files = (await api('/api/context-hub/project-docs?projectId=' + encodeURIComponent(id))).files || []; entry.error = null; }
+      catch (error) { entry.error = error; }
+      emit();
+    });
+    docs.set(id, entry);
+    entry.load();
+  }
+  return entry;
+}
+/** Without asking the server: are the documents of this folder already here? */
+export const hasDocs = id => Boolean(docs.get(id)?.files);
+const byName = (a, b) => a.localeCompare(b, 'en');
+const isHost = p => p.space === 'notebooks' || p.title === 'Context Room Hub' || /\/\.context-room\/hub\/host$/.test(p.root || '');
+/** Every project a human can open, in their own order, then by name. */
+export function projects({ hidden = false } = {}) {
+  const away = new Set(hub.value?.attention?.hiddenProjects || []);
+  const rank = p => Number.isInteger(p.priorityRank) ? p.priorityRank : Infinity;
+  return (hub.value?.projects || []).filter(p => !isHost(p) && (hidden || !away.has(p.projectKey || 'local:' + p.id)))
+    .sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)) || byName(a.title || a.id, b.title || b.id));
+}
+export const keyOf = p => p.projectKey || 'local:' + p.id;
+export function projectAt(id) {
+  const project = id && (hub.value?.projects || []).find(p => p.id === id || p.projectKey === id || p.worktrees?.some(w => w.id === id));
+  if (!project) return null;
+  const tree = project.worktrees?.find(w => w.id === id) || project.worktrees?.find(w => w.id === project.id) || project.worktrees?.[0]
+    || { ...project, branch: project.worktree?.branch || '' };
+  return { project, tree };
+}
+/** Same rule as the classic page: a Shared project without a local copy is not an error. */
+export function problemOf(project, tree = project) {
+  if (project.mode === 'shared' || !tree.root || tree.available !== false) return '';
+  const why = tree.unavailableReason || 'Not available';
+  return why === 'folder missing' || why.includes('(not reachable)') ? 'Folder not found' : why[0].toUpperCase() + why.slice(1);
+}
+export const isLocal = (project, tree) => Boolean(tree.root) && project.mode !== 'shared';
+export const waitingIn = project => project.toReviewCount ?? project.localReviewCount;
+export function proposalsOf(project) {
+  return (hub.value?.items || []).filter(item => item.type !== 'local' && (item.projectKey ? item.projectKey === keyOf(project) : item.projectId === project.id))
+    .map(item => ({
+      id: item.id, title: item.title || 'Proposal', files: item.fileCount ?? item.files?.length ?? 0, shared: item.type !== 'local-proposal',
+      url: item.type === 'local-proposal' ? classic({ project: project.id })
+        : classic({ view: 'proposal', project: project.id, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
+    }));
+}
+const INSTRUCTIONS = /^(?:AGENTS|CLAUDE|SKILL)(?:\.[\w-]+)*\.md$/i;
+const leaf = path => path.slice(path.lastIndexOf('/') + 1);
+/** Documents ready to show: name, folder, waiting and watched marks. */
+export function docList({ project, tree }) {
+  const files = docsOf(tree.id).files;
+  if (!files) return null;
+  const waiting = new Set((project.localReviews || []).filter(r => !r.worktreeId || r.worktreeId === tree.id).map(r => r.path));
+  const list = files.map(file => {
+    const folder = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '';
+    return { path: file.path, title: INSTRUCTIONS.test(leaf(file.path)) ? leaf(file.path) : documentLabel(file.path, file.title), folder,
+      place: folder ? folderLabel(folder) || folder : 'Project folder', at: file.updatedAt, watched: file.watched !== false, pending: waiting.has(file.path) };
+  });
+  const seen = new Map();
+  for (const doc of list) seen.set(doc.folder + '\n' + doc.title, (seen.get(doc.folder + '\n' + doc.title) || 0) + 1);
+  for (const doc of list) if (seen.get(doc.folder + '\n' + doc.title) > 1) doc.title += ' · ' + leaf(doc.path);
+  return list;
+}
+/** Folders by name, the files at the top of the project last. */
+export function byFolder(list) {
+  const groups = new Map();
+  for (const doc of list) groups.has(doc.folder) ? groups.get(doc.folder).docs.push(doc) : groups.set(doc.folder, { folder: doc.folder, name: doc.place, docs: [doc] });
+  return [...groups.values()].sort((a, b) => !a.folder - !b.folder || byName(a.name, b.name));
+}
+export function when(iso) {
+  const at = new Date(iso), seconds = (Date.now() - at) / 1000;
+  if (!iso || isNaN(at)) return '';
+  if (seconds < 60) return 'just now';
+  if (seconds < 3600) return Math.floor(seconds / 60) + ' min ago';
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  if (at >= midnight) return Math.floor(seconds / 3600) + ' h ago';
+  if (at >= midnight - 86_400_000) return 'Yesterday';
+  return at.getDate() + ' ' + at.toLocaleString('en', { month: 'short' }) + (at.getFullYear() === new Date().getFullYear() ? '' : ' ' + at.getFullYear());
+}
+
+// ---------- Drawing: same text, nothing happens; an open menu or the focus never disappears ----------
+const drawn = new WeakMap(), later = new Map();
+export function paint(box, html) {
+  if (drawn.get(box) === html) { later.delete(box); return; }
+  if (menu && box.contains(menu.button)) { later.set(box, html); return; }
+  const active = box.getRootNode().activeElement, key = active && box.contains(active) ? active.dataset.key : '';
+  box.innerHTML = html;
+  drawn.set(box, html);
+  if (key) $('[data-key="' + CSS.escape(key) + '"]', box)?.focus({ preventScroll: true });
+}
+
+// ---------- Menus ----------
+let menu = null;
+export const menuOpen = () => Boolean(menu);
+export function openMenu(button, box) {
+  const same = menu?.box === box && menu.button === button;
+  closeMenu();
+  if (same) return;
+  menu = { button, box };
+  box.classList.add('is-open');
+  button.setAttribute('aria-expanded', 'true');
+  $('.menu-item', box)?.focus({ preventScroll: true });
+}
+export function closeMenu({ focus = false } = {}) {
+  if (!menu) return;
+  const { button, box } = menu;
+  menu = null;
+  box.classList.remove('is-open');
+  button.setAttribute('aria-expanded', 'false');
+  if (focus) button.focus({ preventScroll: true });
+  const waiting = [...later];
+  later.clear();
+  waiting.forEach(([target, html]) => paint(target, html));
+}
+function menuKeys(event) {
+  const items = [...menu.box.querySelectorAll('.menu-item')], at = items.indexOf(menu.box.getRootNode().activeElement);
+  const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? items.length - 1 : at - 1, Home: 0, End: items.length - 1 }[event.key];
+  if (event.key === 'Escape') closeMenu({ focus: true });
+  else if (to !== undefined) items[(to + items.length) % items.length]?.focus();
+  else { if (event.key === 'Tab') closeMenu({ focus: true }); return; }
+  event.preventDefault();
+}
+
+// ---------- Messages ----------
+let toastTimer = 0;
+export function toast(text) {
+  const box = $('#toast');
+  box.textContent = text;
+  box.classList.add('is-visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => box.classList.remove('is-visible'), 2600);
+}
+export async function copy(text, said) {
+  try { await navigator.clipboard.writeText(text); toast(said); } catch { toast('Copy is not allowed here: ' + text); }
+}
+
+// ---------- Screens and history ----------
+const SCREENS = { projet: () => import('./projet.js') };
+let screen = null, screenName = '', turn = 0;
+const scroller = () => $('.main-scroll');
+let wanted = null, scrollTimer = 0;
+const keepScroll = () => { clearTimeout(scrollTimer); if (wanted === null) history.replaceState({ ...history.state, scroll: scroller().scrollTop }, ''); };
+/** Called by a screen after it has drawn; `ready` once its data is there. */
+export function settle(ready) {
+  if (wanted === null) return;
+  scroller().scrollTop = wanted;
+  if (ready) wanted = null;
+}
+async function show() {
+  const name = 'projet', mine = ++turn;
+  closeMenu();
+  gotoWindow?.close({ focus: false });
+  sidebar(false);
+  const module = await SCREENS[name]();
+  if (mine !== turn) return;
+  if (screenName !== name) {
+    screen?.unmount();
+    $('#screen').textContent = '';
+    document.querySelectorAll('link[data-screen]').forEach(link => { link.disabled = link.dataset.screen !== name; });
+    screen = module; screenName = name;
+    screen.mount($('#screen'));
+  }
+  emit();
+  if (document.activeElement === document.body) $('#main').focus({ preventScroll: true });
+  present();
+}
+export function go(target, { replace = false } = {}) {
+  const url = new URL(target, location.href);
+  if (!isJuice(url)) { keepScroll(); location.assign(url); return; }
+  if (url.href === location.href) { sidebar(false); return; }
+  if (!replace) keepScroll();
+  wanted = 0;
+  history[replace ? 'replaceState' : 'pushState']({ scroll: 0 }, '', url);
+  void show();
+}
+export function sidebar(open) {
+  $('#sidebar').classList.toggle('is-open', open);
+  $('#sidebarBackdrop').classList.toggle('is-open', open);
+  $('#mobileMenuBtn').setAttribute('aria-expanded', String(open));
+}
+
+// ---------- Keyboard ----------
+let gotoWindow = null;
+export const openGoto = () => { closeMenu(); sidebar(false); gotoWindow?.open(); };
+const ARROWS = {
+  ArrowUp: '#breadcrumbNav [data-step="-1"]', ArrowDown: '#breadcrumbNav [data-step="1"]',
+  ArrowLeft: '#breadcrumbNav [data-act="prev"], #pdfPrevBtn', ArrowRight: '#breadcrumbNav [data-act="next"], #pdfNextBtn',
+};
+const typing = node => Boolean(node?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(node?.tagName || ''));
+function onKey(event) {
+  if (event.defaultPrevented || event.isComposing) return;
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    if (gotoWindow?.isOpen()) gotoWindow.close(); else openGoto();
+    return;
+  }
+  if (gotoWindow?.isOpen()) { gotoWindow.key(event); return; }
+  if (menu) { menuKeys(event); return; }
+  if (event.key === 'Escape') {
+    if ($('#sidebar').classList.contains('is-open')) { sidebar(false); $('#mobileMenuBtn').focus(); } else screen?.escape?.();
+    return;
+  }
+  if (event.metaKey || event.ctrlKey || event.altKey || typing(event.composedPath()[0])) return;
+  if (event.key === '/' && screen?.find) { event.preventDefault(); screen.find(); return; }
+  const button = !event.shiftKey && ARROWS[event.key] && $(ARROWS[event.key]);
+  if (button) { event.preventDefault(); if (!event.repeat) button.click(); }
+}
+function onClick(event) {
+  const path = event.composedPath();
+  if (menu && !path.includes(menu.box) && !path.includes(menu.button)) closeMenu();
+  if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = path.find(node => node.tagName === 'A' && node.href);
+  if (!link || link.target || link.hasAttribute('download')) return;
+  const url = new URL(link.href);
+  if (url.origin !== location.origin) return;
+  event.preventDefault();
+  go(url);
+}
+
+// ---------- Colours and touch: they follow the device while the page is open ----------
+const hosts = new Set([root]);
+export function shadow(host, sheet) {
+  const box = host.attachShadow({ mode: 'open' }), link = document.createElement('link');
+  host.style.visibility = 'hidden';
+  link.rel = 'stylesheet';
+  link.href = sheet;
+  link.onload = link.onerror = () => { host.style.visibility = ''; };
+  box.append(link);
+  hosts.add(host);
+  touch();
+  return box;
+}
+const coarse = matchMedia('(pointer: coarse)'), light = matchMedia('(prefers-color-scheme: light)');
+const touch = () => hosts.forEach(host => host.classList.toggle('is-touch', coarse.matches));
+let colorMode = stored.get('context-room:juice-mode', localStorage) || 'system';
+function colour() {
+  root.dataset.theme = ['light', 'dark'].includes(colorMode) ? colorMode : light.matches ? 'light' : 'dark';
+  $('meta[name="theme-color"]').content = root.dataset.theme === 'light' ? '#f7f6f2' : '#141313';
+}
+async function readSettings() {
+  try {
+    colorMode = (await api('/api/settings')).settings?.appearance?.colorMode || 'system';
+    stored.set('context-room:juice-mode', colorMode, localStorage);
+    colour();
+  } catch { /* the last known colours stay */ }
+}
+
+// ---------- This window, for the agents that work beside it ----------
+const clientInstanceId = crypto.randomUUID();
+let session = {}, lastPresence = '', lastPresenceAt = 0, presenceTimer = 0;
+async function register({ required = false } = {}) {
+  const visible = document.visibilityState === 'visible';
+  if (!visible && !required) return;
+  const at = place(), found = projectAt(at.project), project = found?.project, tree = found?.tree;
+  const body = { workspaceId, clientInstanceId, projectId: tree?.id || '', scopeProjectId: project ? project.shared?.projectId || keyOf(project) : '',
+    projectTitle: project?.title || '', locationId: tree?.id || '', worktree: tree?.branch || tree?.root || '', view: at.view, folder: '', file: at.file, proposal: '',
+    label: session.label || '', sessionId: session.sessionId || '', visible, focused: visible && document.hasFocus(), url: location.href, title: document.title };
+  const text = JSON.stringify(body);
+  if (!required && text === lastPresence && Date.now() - lastPresenceAt < 2000) return;
+  lastPresence = text; lastPresenceAt = Date.now();
+  await api('/api/workspaces/register', { method: 'POST', body });
+}
+function present() { clearTimeout(presenceTimer); presenceTimer = setTimeout(() => register().catch(() => {}), 300); }
+async function pair() {
+  const asked = new URLSearchParams(location.hash.slice(1)), token = asked.get('pair');
+  if (!token) return;
+  history.replaceState(history.state, '', location.pathname + location.search);
+  try {
+    const answer = await api('/api/workspaces/pair', { method: 'POST', body: { workspaceId, token } });
+    session = { sessionId: answer.workspace?.sessionId || asked.get('session') || '', label: answer.workspace?.label || asked.get('label') || '' };
+    toast('This window is paired with ' + (session.label || 'the agent') + '.');
+  } catch (error) { toast('Pairing did not work: ' + error.message); }
+}
+/** The classic page runs an agent's command (open this file…): go there with the same window id. */
+function runCommand() {
+  if (typing(document.activeElement) || gotoWindow?.isOpen()) { setTimeout(runCommand, 1500); return; }
+  const at = place();
+  location.assign(classic({ project: at.project }));
+}
+async function readCommand() {
+  const { command } = await api('/api/workspaces/' + encodeURIComponent(workspaceId) + '/command');
+  if (!command?.id || Date.now() - Date.parse(command.createdAt) > 60_000) return;
+  const done = Object.keys(localStorage).some(key => key.startsWith('context-room:last-agent-command-id:' + workspaceId + ':') && localStorage.getItem(key) === command.id);
+  if (!done) runCommand();
+}
+
+// ---------- Live events ----------
+const CURSOR = 'context-room:runtime-event-cursor:' + workspaceId;
+let cursor = Number(stored.get(CURSOR)) || 0, source = null, failures = 0, lostTimer = 0, wasLost = false, resynced = false, refreshTimer = 0, refreshedAt = 0;
+const setCursor = value => { cursor = Number(value) || 0; stored.set(CURSOR, String(cursor)); };
+/** Something changed: read again what is on screen, at most every 2 seconds. */
+function refresh() {
+  if (refreshTimer) return;
+  refreshTimer = setTimeout(() => {
+    refreshTimer = 0; refreshedAt = Date.now();
+    void refreshHub();
+    const shown = projectAt(place().project)?.tree.id;
+    for (const id of docs.keys()) if (id !== shown) docs.delete(id);
+    docs.get(shown)?.load();
+    screen?.refresh?.();
+  }, Math.max(150, refreshedAt + 2000 - Date.now()));
+}
+function lost() {
+  lostTimer ||= setTimeout(() => { wasLost = true; $('#offlineLine').textContent = 'Hub unreachable · reconnecting…'; $('#offlineLine').hidden = false; }, 8000);
+}
+function connected() {
+  failures = 0;
+  clearTimeout(lostTimer); lostTimer = 0;
+  $('#offlineLine').hidden = true;
+  if (wasLost) { wasLost = false; toast('Hub reconnected'); refresh(); }
+}
+function connect() {
+  source?.close();
+  resynced = false;
+  source = new EventSource('/api/runtime-events?workspace=' + encodeURIComponent(workspaceId) + '&since=' + cursor);
+  source.addEventListener('ready', event => {
+    const { cursor: at, instanceId } = JSON.parse(event.data), known = stored.get(CURSOR + ':instance');
+    connected();
+    if (known && known !== instanceId && !resynced) { setCursor(at); refresh(); } else if (!known) setCursor(at);
+    stored.set(CURSOR + ':instance', instanceId || '');
+  });
+  source.addEventListener('runtime', event => {
+    const message = JSON.parse(event.data);
+    if (message.type === 'resync-required') { resynced = true; setCursor(message.cursor); refresh(); return; }
+    if (message.cursor <= cursor) return;
+    setCursor(message.cursor);
+    if (message.type === 'workspace-command') runCommand(); else refresh();
+  });
+  source.onerror = () => {
+    lost();
+    if (source.readyState === EventSource.CLOSED) setTimeout(connect, Math.min(30_000, 1000 * 2 ** failures++));
+  };
+}
+
+// ---------- Start ----------
+async function start() {
+  const asked = new URL(location.href);
+  if (!isJuice(asked)) { asked.searchParams.delete('ui'); location.replace(asked); return; }
+  asked.searchParams.set('workspace', workspaceId);
+  history.scrollRestoration = 'manual';
+  wanted = history.state?.scroll || 0;
+  history.replaceState(history.state, '', asked);
+  colour(); touch();
+  coarse.addEventListener('change', touch);
+  light.addEventListener('change', colour);
+  addEventListener('keydown', onKey);
+  addEventListener('click', onClick);
+  addEventListener('popstate', () => { clearTimeout(scrollTimer); wanted = history.state?.scroll || 0; void show(); });
+  addEventListener('pagehide', keepScroll);
+  addEventListener('focus', present);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { present(); void readSettings(); } });
+  scroller().addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(keepScroll, 120); }, { passive: true });
+  for (const type of ['wheel', 'touchmove']) scroller().addEventListener(type, () => { wanted = null; }, { passive: true });
+  $('#mobileBrand').href = href();
+  $('#mobileMenuBtn').onclick = () => sidebar(true);
+  $('#mobileSearchBtn').onclick = openGoto;
+  $('#sidebarBackdrop').onclick = () => sidebar(false);
+  onData(() => screen?.update());
+  void refreshHub().then(present);
+  void readSettings();
+  const [bar, finder] = await Promise.all([import('./barre.js'), import('./goto.js')]);
+  bar.mount($('#sidebar'));
+  finder.mount($('#goto'));
+  gotoWindow = finder;
+  await show();
+  connect();
+  setInterval(() => { if (!document.hidden && source?.readyState !== EventSource.OPEN) refresh(); }, 60_000);
+  await register({ required: true }).then(pair).then(readCommand).catch(() => {});
+  import('/assets/ui/perso-reload.mjs').catch(() => {});
+}
+void start();

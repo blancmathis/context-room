@@ -1,0 +1,267 @@
+import fs from "node:fs";
+import zlib from "node:zlib";
+import { test, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { juiceHub, HOSTILE } from "./juice-hub.mjs";
+
+// The new page (/?ui=juice): start page, frame, sidebar, « Go to » and project page, on real data.
+let hub;
+test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub(); });
+test.afterAll(async () => { await hub?.close(); });
+
+let problems;
+test.beforeEach(async ({ page }) => {
+  problems = [];
+  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  page.on("pageerror", (error) => problems.push(String(error)));
+  page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob):/.test(request.url())) problems.push("outside: " + request.url()); });
+});
+test.afterEach(() => { expect(problems).toEqual([]); });
+
+const open = async (page, id, query) => { await page.goto(hub.page(id, query)); await expect(page.locator(".project-title")).toBeVisible(); };
+const row = (page, title) => page.locator(".doc-row", { hasText: title }).first();
+const param = (page, name) => new URL(page.url()).searchParams.get(name);
+const desktopOnly = (info) => test.skip(info.project.name === "chromium-mobile", "keyboard and mouse");
+
+test("the project page shows the real project and links to the classic review", async ({ page }) => {
+  await open(page, hub.atlas.id);
+  await expect(page.locator(".project-title")).toHaveText("Atlas");
+  await expect(page.locator(".project-subtitle")).toContainText("40 documents · Local");
+  await expect(page.locator(".review-strip")).toHaveCount(2);
+  await expect(page.locator(".pending-tag")).toHaveCount(4);
+  await expect(page.locator(".doc-row.is-unwatched")).toHaveCount(3);
+  const enter = page.locator(".enter-review-btn").first(), target = new URL(await enter.getAttribute("href"), hub.origin);
+  expect(target.searchParams.get("ui")).toBeNull();
+  await enter.click();
+  await page.waitForURL((url) => !url.searchParams.has("ui") && url.searchParams.get("view") === "file");
+  expect(param(page, "file")).toMatch(/^docs\//);
+  await page.goBack();
+  await expect(page.locator(".project-title")).toHaveText("Atlas");
+  problems = problems.filter((text) => !/classic/.test(text));
+});
+
+test("Go to: the keyboard finds a project and a document", async ({ page }, info) => {
+  desktopOnly(info);
+  await open(page, hub.atlas.id);
+  await page.locator("#findBtn").focus();
+  await page.keyboard.press("ControlOrMeta+k");
+  const input = page.locator("#searchInput");
+  await expect(input).toBeFocused();
+  await expect(page.locator(".search-group-label").first()).toHaveText("To review");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#findBtn")).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+k");
+  await input.fill("orbit");
+  await expect(page.locator(".search-result-item").first()).toContainText("Orbit");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".project-title")).toHaveText("Orbit");
+  expect(param(page, "ui")).toBe("juice");
+  await page.keyboard.press("ControlOrMeta+k");
+  await input.fill("glossary");
+  await expect(page.locator(".search-group-label", { hasText: "Documents" })).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator(".search-result-item.is-selected")).toHaveAttribute("id", "hit-1");
+  expect(await input.getAttribute("aria-activedescendant")).toBe("hit-1");
+  await input.fill("nothing like this");
+  await expect(page.locator(".search-empty")).toContainText("No result");
+});
+
+test("find in the project, order and folders", async ({ page }, info) => {
+  desktopOnly(info);
+  await open(page, hub.atlas.id);
+  await expect(page.locator(".doc-row").first()).toBeVisible();
+  await page.keyboard.press("/");
+  await expect(page.locator("#findInput")).toBeFocused();
+  await page.keyboard.type("sync");
+  await expect(page.locator("#findCount")).toHaveText(/^\d+ matches of 40$/);
+  await expect(page.locator(".search-highlight").first()).toHaveText(/sync/i);
+  await page.locator("#findInput").fill("zzz");
+  await expect(page.locator(".state-card")).toHaveText("No matches for “zzz”.");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#findBar")).not.toBeVisible();
+  await expect(page.locator("#findBtn")).toBeFocused();
+  await page.locator("#sortBtn").press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#sortBtn")).toContainText("By date");
+  await expect(page.locator('.doc-row[data-path^="docs/"]').first()).toContainText("How offline sync works");
+  await page.reload();
+  await expect(page.locator("#sortBtn")).toContainText("By date");
+  await page.locator("#sortBtn").click();
+  await page.locator("#sortMenu [data-sort=folder]").click();
+  const head = page.locator(".folder-head", { hasText: "Engineering" });
+  await expect(page.locator(".folder-more-btn")).toHaveText("+ 1 more");
+  await page.locator(".folder-more-btn").click();
+  await expect(page.locator(".folder-more-btn")).toHaveCount(0);
+  await head.click();
+  await expect(head).toHaveAttribute("aria-expanded", "false");
+  await page.reload();
+  await expect(head).toHaveAttribute("aria-expanded", "false");
+  await head.click();
+});
+
+test("Back finds the place in the page again", async ({ page }, info) => {
+  desktopOnly(info);
+  await open(page, hub.atlas.id);
+  await expect(page.locator(".doc-row").first()).toBeVisible();
+  const at = () => page.evaluate(() => document.querySelector(".main-scroll").scrollTop);
+  await page.mouse.move(800, 600);
+  await page.mouse.wheel(0, 700);
+  await expect.poll(at).toBeGreaterThan(600);
+  await page.waitForTimeout(250);
+  const kept = await at();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.locator("#searchInput").fill("field notes");
+  await expect(page.locator(".search-result-item").first()).toContainText("Field Notes");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".project-title")).toHaveText("Field Notes");
+  expect(await at()).toBe(0);
+  await page.goBack();
+  await expect(page.locator(".project-title")).toHaveText("Atlas");
+  await expect.poll(at).toBe(kept);
+  await page.goForward();
+  await expect(page.locator(".project-title")).toHaveText("Field Notes");
+  // A full reload keeps the place too.
+  await page.goBack();
+  await expect.poll(at).toBe(kept);
+  await page.waitForTimeout(250);
+  await page.reload();
+  await expect.poll(at).toBe(kept);
+});
+
+test("a pinned document stays pinned, and other shortcuts are kept", async ({ page }, info) => {
+  desktopOnly(info);
+  await open(page, hub.notes.id);
+  const pin = async (title, name) => {
+    await row(page, title).hover();
+    await row(page, title).locator(".row-more-btn").click();
+    await page.locator("#docRowMenu").getByRole("menuitem", { name }).click();
+  };
+  await pin("Card sort results", "Pin to project page");
+  await expect(page.locator(".pinned-chip")).toHaveCount(1);
+  await pin("Session checklist", "Pin to project page");
+  await expect(page.locator(".pinned-link")).toHaveText(["Card sort results", "Session checklist"]);
+  await page.locator(".pinned-more").nth(1).click();
+  await page.getByRole("menuitem", { name: "Move left" }).click();
+  await expect(page.locator(".pinned-link")).toHaveText(["Session checklist", "Card sort results"]);
+  await expect(page.locator("#toast")).toHaveText("Moved");
+  await page.reload();
+  await expect(page.locator(".pinned-link")).toHaveText(["Session checklist", "Card sort results"]);
+  await pin("Session checklist", "Unpin from project page");
+  await expect(page.locator(".pinned-link")).toHaveText(["Card sort results"]);
+  await expect(page.locator("#toast")).toHaveText("Removed from the project page");
+  const key = await page.evaluate(async (id) => { const { projects } = await (await fetch("/api/context-hub")).json(); const p = projects.find((x) => x.id === id); return p.projectKey || p.id; }, hub.notes.id);
+  const saved = await page.evaluate(async (key) => (await (await fetch("/api/context-hub/project-page?project=" + encodeURIComponent(key))).json()).page.tiles, key);
+  expect(saved.filter((tile) => tile.type === "folder").map((tile) => tile.path).sort()).toEqual(["docs"]);
+  expect(saved.filter((tile) => tile.type === "file")).toHaveLength(1);
+});
+
+test("a worktree, a hostile title and the empty states", async ({ page }) => {
+  await open(page, hub.others.Northstar.id);
+  await page.locator("#worktreeBtn").click();
+  await page.locator("#worktreeMenu").getByRole("menuitemradio", { name: "pricing-page" }).click();
+  await expect(page.locator("#worktreeBtn")).toContainText("pricing-page");
+  expect(param(page, "project")).toBe(hub.others.Northstar.branch);
+  await open(page, hub.others.Tide.id);
+  await expect(row(page, HOSTILE)).toBeVisible();
+  expect(await page.evaluate(() => [window.hacked, document.querySelectorAll("#screen img").length])).toEqual([undefined, 0]);
+  await open(page, hub.empty.id);
+  await expect(page.locator(".state-card")).toContainText("No documents yet.");
+  await open(page, hub.fresh.id);
+  await expect(page.locator(".notice-title")).toHaveText("First review. No files are approved for agents yet.");
+  await page.goto(hub.page("not-a-project"));
+  await expect(page.locator(".state-card")).toContainText("not in Context Room any more");
+  await page.goto(hub.page());
+  await expect(page.locator(".state-card")).toContainText("Choose a project");
+  // The folder goes away while the page is open.
+  await open(page, hub.others.Pine.id);
+  const { folder } = hub.others.Pine;
+  fs.renameSync(folder, folder + "-away");
+  try {
+    await page.reload();
+    await expect(page.locator(".notice-title")).toHaveText("Folder not found");
+    fs.renameSync(folder + "-away", folder);
+    await page.locator("[data-act=again]").click();
+    await expect(page.locator(".doc-row").first()).toBeVisible();
+  } finally { if (fs.existsSync(folder + "-away")) fs.renameSync(folder + "-away", folder); }
+});
+
+test("colours follow the device while the page is open, and both are readable", async ({ page }, info) => {
+  desktopOnly(info);
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    if (colorScheme === "light") await open(page, hub.atlas.id);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+    await expect(page.locator(".doc-row").first()).toBeVisible();
+    const { violations } = await new AxeBuilder({ page })
+      // The approved drawing dims what is not watched; everything else must be readable.
+      .exclude(".doc-row.is-unwatched").exclude({ fromShadowDom: [".cr-side", ".is-dimmed"] })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.slice(0, 4).map((node) => node.target.flat().join(" ")) })), colorScheme).toEqual([]);
+  }
+});
+
+test("touch: large targets, no zoom on a field, nothing behind a hover", async ({ browser }, info) => {
+  for (const viewport of info.project.name === "chromium-mobile" ? [{ width: 390, height: 844 }] : [{ width: 1180, height: 820 }]) {
+    const context = await browser.newContext({ viewport, hasTouch: true, isMobile: true }), page = await context.newPage();
+    await open(page, hub.atlas.id);
+    await expect(page.locator(".doc-row").first()).toBeVisible();
+    await expect(page.locator(".row-more-btn").first()).toHaveCSS("opacity", "1");
+    if (viewport.width < 820) { await page.locator("#mobileMenuBtn").tap(); await expect(page.locator("#sidebar")).toHaveClass(/is-open/); }
+    await expect(page.locator(".tree-folder").first()).toBeVisible();
+    // The area that reacts, with what ::before and ::after add around the drawing.
+    const small = () => page.evaluate(() => {
+      const nodes = [], walk = (box) => box.querySelectorAll("*").forEach((node) => { if (node.matches("a, button, input, [role=menuitem]")) nodes.push(node); if (node.shadowRoot) walk(node.shadowRoot); });
+      walk(document);
+      return nodes.filter((node) => node.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((node) => {
+        let { width, height } = node.getBoundingClientRect();
+        for (const side of ["::before", "::after"]) { const s = getComputedStyle(node, side); if (s.position === "absolute" && s.content !== "none") { width = Math.max(width, parseFloat(s.width) || 0); height = Math.max(height, parseFloat(s.height) || 0); } }
+        return { what: node.id || node.className || node.tagName, width: Math.round(width), height: Math.round(height), font: node.tagName === "INPUT" ? parseFloat(getComputedStyle(node).fontSize) : 16 };
+      }).filter((n) => n.width && (n.width < 40 || n.height < 40 || n.font < 16));
+    });
+    expect(await small()).toEqual([]);
+    if (viewport.width < 820) { await page.locator("#sidebarBackdrop").tap({ position: { x: 370, y: 400 } }); await expect(page.locator("#sidebar")).not.toHaveClass(/is-open/); }
+    await page.locator(".row-more-btn").first().tap();
+    await expect(page.locator("#docRowMenu")).toBeVisible();
+    expect(await small()).toEqual([]);
+    await page.locator("#docRowMenu [data-act=copy-path]").waitFor();
+    await page.locator(".project-title").tap();
+    await expect(page.locator("#docRowMenu")).not.toBeVisible();
+    await page.locator("#findBtn").tap();
+    await expect(page.locator("#findInput")).toBeFocused();
+    expect(await small()).toEqual([]);
+    await page.locator(viewport.width < 820 ? "#mobileSearchBtn" : "#sidebar button[aria-label*='Go to']").tap();
+    await expect(page.locator("#searchInput")).toBeFocused();
+    expect(await small()).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await context.close();
+  }
+});
+
+test("@perf the new page stays small and quick", async ({ page }, info) => {
+  test.skip(info.project.name !== "chromium-desktop", "measured once");
+  const files = new Map(), classic = [];
+  page.on("response", async (response) => {
+    const { pathname } = new URL(response.url()), kind = pathname === "/" ? "html" : pathname.endsWith(".css") ? "css" : /\.m?js$/.test(pathname) ? "js" : "";
+    if (/\/ui\/app\.(mjs|css)$/.test(pathname)) classic.push(pathname);
+    if (kind && !files.has(pathname)) files.set(pathname, { kind, size: zlib.brotliCompressSync(await response.body()).length });
+  });
+  await open(page, hub.atlas.id);
+  await expect(page.locator(".doc-row").first()).toBeVisible();
+  await page.waitForLoadState("load");
+  await page.waitForTimeout(500);
+  const boots = [];
+  for (let i = 0; i < 5; i++) {
+    await page.reload();
+    await expect(page.locator(".doc-row").first()).toBeVisible();
+    boots.push(await page.evaluate(() => performance.getEntriesByName("first-contentful-paint")[0].startTime));
+  }
+  const sizes = { html: 0, css: 0, js: 0 };
+  for (const { kind, size } of files.values()) sizes[kind] += size;
+  console.log("juice sizes (brotli)", JSON.stringify(sizes), "first paint", boots.map(Math.round).join(" "));
+  expect(classic).toEqual([]);
+  expect(sizes.html).toBeLessThan(2_500);
+  expect(sizes.css).toBeLessThan(14_000);
+  expect(sizes.js).toBeLessThan(34_000);
+  expect(boots.sort((a, b) => a - b)[2]).toBeLessThan(400);
+});

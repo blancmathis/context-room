@@ -1,0 +1,118 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createLocalDocumentationProposal, createMemoryServer, initializeContextRoomProject, submitLocalDocumentationProposal, writeDocReviewDecision, writeGlobalContextRoomPreferences } from "../../src/context_room.mjs";
+import { contextHubHostRoot, registerContextHubProject } from "../../src/context_hub.mjs";
+
+// A temporary Hub with the names of the design's demo site (Atlas, Field Notes, …), for the new page (/?ui=juice).
+// The real ~/.context-room and the Hub on 4319 are never read.
+const ATLAS = {
+  Guide: ["Start here*", "How a change travels*", "What stays on your device*", "Find*"],
+  Overview: ["Welcome to Atlas", "How Atlas works", "Project roadmap", "Glossary", "Release history", "Known limits"],
+  Engineering: ["System overview", "Data model", "How offline sync works", "Retry rules", "Release checklist", "Conflict resolution", "Local cache schema", "Background queue limits", "Storage migration v4", "Telemetry events", "Sync error codes", "API rate limits", "Sync speed*"],
+  Product: ["Product vision", "User journeys", "Onboarding flow", "Offline banner copy", "Export formats", "Keyboard shortcuts", "Search experience", "Pricing notes", "Launch report*"],
+  Decisions: ["Decision log", "Platform strategy", "Permissions model", "Local first", "Why Markdown", "Release cadence"],
+};
+const FIELD_NOTES = {
+  Research: ["Interview guide", "Research consent", "Session checklist", "Card sort results", "Diary study prompts", "Moderator script"],
+  Overview: ["Welcome", "Roadmap"],
+};
+const FILL = { Overview: ["Welcome", "Roadmap", "Glossary"], Engineering: ["System overview", "Data model"], Product: ["Product vision"] };
+const OTHERS = ["Orbit", "Meridian", "Northstar", "Forma", "Sunday Studio", "Ledger", "Harbor", "Kite", "Tide", "Pine"];
+const AGO = { "How offline sync works": 18, "How a change travels": 40, "Retry rules": 60, "Release checklist": 180 };
+export const HOSTILE = "A <img src=x onerror=window.hacked=1> title";
+export const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+function body(title, html) {
+  const text = title + " says how this part behaves, and what it must never do.";
+  return html
+    ? "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>" + title + "</title></head><body><h1>" + title + "</h1><p>" + text + "</p></body></html>\n"
+    : "# " + title + "\n\n" + text + "\n\nThe step runs again every 30 seconds until it works.\n";
+}
+
+export async function juiceHub({ port = 0 } = {}) {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cr-juice-")));
+  const previous = {};
+  for (const key of ["HOME", "CONTEXT_ROOM_HUB_HOME", "CONTEXT_ROOM_SHARED_HOME", "CONTEXT_ROOM_REVIEW_AUTHORITY_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GIT_CONFIG_GLOBAL"]) {
+    previous[key] = process.env[key];
+    process.env[key] = key === "GIT_CONFIG_GLOBAL" ? "/dev/null" : path.join(base, key);
+  }
+  fs.mkdirSync(process.env.HOME, { recursive: true });
+  const paths = new Map();
+  const project = (title, folders, { accepted = true, watchAllow = ["docs/"], files = {} } = {}) => {
+    const folder = path.join(process.env.HOME, "Projects", slug(title));
+    const docs = [];
+    fs.mkdirSync(path.join(folder, "docs"), { recursive: true });
+    for (const [name, titles] of Object.entries(folders)) for (const raw of titles) {
+      const html = raw.endsWith("*"), doc = raw.replace("*", "");
+      const rel = "docs/" + slug(name) + "/" + (doc === "How offline sync works" ? "offline-sync" : slug(doc)) + (html ? ".html" : ".md");
+      docs.push([rel, body(doc, html), doc]);
+      paths.set(title + "/" + doc, rel);
+    }
+    for (const [rel, content] of [...docs, ...Object.entries(files)]) {
+      fs.mkdirSync(path.dirname(path.join(folder, rel)), { recursive: true });
+      fs.writeFileSync(path.join(folder, rel), content);
+    }
+    initializeContextRoomProject(folder, { title, allowedPaths: ["docs/"], watchAllow });
+    if (accepted) for (const [rel] of [...docs, ...Object.keys(files).filter((name) => name !== "CLAUDE.md" || !files["AGENTS.md"]).map((name) => [name])]) if (files[rel] || watchAllow.some((scope) => rel === scope || scope.endsWith("/") && rel.startsWith(scope))) writeDocReviewDecision(folder, rel, { status: "verified" });
+    // Dates like the demo: a few recent files, then one day each.
+    docs.forEach(([rel, , doc], index) => {
+      const at = title === "Atlas" && AGO[doc] ? Date.now() - AGO[doc] * 60_000 : Date.now() - (2 + index % 19) * 86_400_000;
+      fs.utimesSync(path.join(folder, rel), at / 1000, at / 1000);
+    });
+    return { title, folder, id: registerContextHubProject(folder, { title }).id };
+  };
+  const change = (entry, doc, minutes) => {
+    const file = path.join(entry.folder, paths.get(entry.title + "/" + doc));
+    const before = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(file, before.replace("must never do.", "must never do. It waits twice as long each time."));
+    const at = Date.now() / 1000 - minutes * 60;
+    fs.utimesSync(file, at, at);
+  };
+  const hostRoot = contextHubHostRoot();
+  fs.mkdirSync(hostRoot, { recursive: true });
+  initializeContextRoomProject(hostRoot, { title: "Context Room Hub", allowedPaths: [], watchAllow: [] });
+  const watched = Object.entries(ATLAS).flatMap(([name, titles]) => titles.map((raw) => [name, raw]))
+    .filter(([, raw]) => !["Pricing notes", "Release cadence"].includes(raw))
+    .map(([name, raw]) => "docs/" + slug(name) + "/" + (raw === "How offline sync works" ? "offline-sync" : slug(raw)) + (raw.endsWith("*") ? ".html" : ".md"));
+  const atlas = project("Atlas", ATLAS, { watchAllow: watched, files: { "CLAUDE.md": "# Atlas\n\nRead docs/ first.\n", "AGENTS.md": "# Atlas\n\nRead docs/ first.\n", ".claude/skills/atlas-release/SKILL.md": "---\nname: atlas-release\ndescription: Prepare a release of Atlas.\n---\n\nFollow the checklist.\n" } });
+  const notes = project("Field Notes", FIELD_NOTES);
+  for (const [doc, minutes] of Object.entries(AGO)) change(atlas, doc, minutes);
+  change(notes, "Interview guide", 300);
+  change(notes, "Research consent", 400);
+  const others = Object.fromEntries(OTHERS.map((title) => [title, project(title, title === "Tide" ? { ...FILL, Product: [HOSTILE] } : FILL)]));
+  // One project with two Git worktrees.
+  const git = (...args) => execFileSync("git", ["-C", others.Northstar.folder, "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", ...args], { stdio: "pipe" });
+  git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-q", "-m", "Start");
+  const branch = path.join(process.env.HOME, "Projects", "northstar-pricing");
+  git("worktree", "add", "-q", "-b", "pricing-page", branch);
+  // Registered again now that it is a Git folder: this is what groups the two worktrees.
+  others.Northstar.id = registerContextHubProject(others.Northstar.folder, { title: "Northstar" }).id;
+  others.Northstar.branch = registerContextHubProject(branch, { title: "Northstar" }).id;
+  const fresh = project("Compass", { Overview: ["Welcome", "Glossary"] }, { accepted: false });
+  const empty = project("Lantern", {});
+  // A proposal from an agent: four files of the sync guide.
+  const proposal = createLocalDocumentationProposal(atlas.folder, { title: "Rewrite the sync guide", description: "Shorter pages." });
+  for (const doc of ["System overview", "Data model", "Sync error codes", "Conflict resolution"]) {
+    const file = path.join(proposal.editRoot, paths.get("Atlas/" + doc));
+    fs.appendFileSync(file, "\nWritten again by an agent.\n");
+  }
+  submitLocalDocumentationProposal(atlas.folder, proposal.id);
+  const globalPreferencesPath = path.join(base, "preferences.json");
+  writeGlobalContextRoomPreferences({ appearance: { colorMode: "system" }, explorer: { computerRoot: process.env.HOME } }, globalPreferencesPath);
+  const runtime = createMemoryServer({ root: hostRoot, registerInHub: false, globalPreferencesPath });
+  await new Promise((resolve) => runtime.server.listen(port, "127.0.0.1", resolve));
+  const origin = "http://127.0.0.1:" + runtime.server.address().port;
+  return {
+    base, origin, atlas, notes, fresh, empty, others,
+    path: (title, doc) => paths.get(title + "/" + doc),
+    page: (id, query = "") => origin + "/?ui=juice&hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=hub" + query,
+    async close() {
+      await new Promise((resolve) => { runtime.server.close(resolve); runtime.server.closeAllConnections?.(); });
+      await runtime.waitForShutdown?.();
+      for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+      fs.rmSync(base, { recursive: true, force: true });
+    },
+  };
+}

@@ -1,0 +1,138 @@
+/** Juice — « Go to » (⌘K): projects, proposals, documents of every project, agents and settings. */
+import { documentLabel, folderLabel } from '/assets/document-library.mjs';
+import { $, api, classic, docList, esc, go, hasDocs, href, hub, onData, projectAt, projects, proposalsOf, shadow, waitingIn } from './socle.js';
+
+const MOST = 6;
+let modal, input, results, back = null, items = [], at = 0, moved = false;
+let found = { query: '', files: [], text: [] }, seq = 0, timer = 0, pending = false, enter = false, failed = false;
+
+export const isOpen = () => Boolean(modal?.classList.contains('is-open'));
+const folderOf = path => path.includes('/') ? folderLabel(path.slice(0, path.lastIndexOf('/'))) : '';
+const sub = (...parts) => parts.filter(Boolean).join(' · ');
+
+/** The server searches every project; an index that is not ready yet is asked again, a bounded number of times. */
+function search(query, tries = 0) {
+  clearTimeout(timer);
+  const mine = ++seq;
+  pending = Boolean(query);
+  if (!query) { failed = false; return; }
+  timer = setTimeout(async () => {
+    let again = 0;
+    try {
+      const answer = await api('/api/context-hub/document-search?scope=all&limit=40&query=' + encodeURIComponent(query));
+      if (mine !== seq) return;
+      found = { query, files: answer.files || [], text: answer.text || [] };
+      failed = false;
+      if (answer.building) again = Math.min(800, 100 * (tries + 1));
+    } catch {
+      if (mine !== seq) return;
+      failed = true;
+      again = Math.min(60_000, 5500 * 2 ** tries);
+    }
+    if (again && tries < 8) timer = setTimeout(() => mine === seq && search(query, tries + 1), again);
+    pending = Boolean(again && tries < 8 && !failed);
+    draw(true);
+    if (enter && !pending) { enter = false; choose(); }
+  }, tries ? 0 : 75);
+}
+
+/** The real title comes from the documents of the project: asked for the few that show first, never for every project. */
+function reviews(most = Infinity) {
+  return projects().flatMap(p => (p.localReviews || []).map(r => ({ p, r }))).slice(0, most).map(({ p, r }) => {
+    const spot = projectAt(r.worktreeId || p.id) || { project: p, tree: p }, doc = (hasDocs(spot.tree.id) || most <= 4) && docList(spot)?.find(d => d.path === r.path);
+    return { title: doc?.title || documentLabel(r.path, ''), sub: sub(p.title, folderOf(r.path)), url: classic({ project: r.worktreeId || p.id, view: 'file', file: r.path }) };
+  });
+}
+function settings() {
+  return [['Appearance', 'preferences'], ['Devices', 'preferences'], ['What to review', 'review-trust'], ['Agents', 'agent-environment'], ['Git protection', 'review-trust']]
+    .map(([title, id]) => ({ title, sub: 'Settings', url: classic({ view: 'settings', settings: id }) }));
+}
+function groups(query) {
+  const list = projects().map(p => ({ title: p.title, sub: waitingIn(p) ? waitingIn(p) + ' to review' : p.shared || p.mode === 'shared' ? 'Shared' : 'Project', url: href({ project: p.id }) }));
+  if (!query) {
+    const agents = projects().flatMap(p => proposalsOf(p).map(x => ({ title: x.title, sub: sub(p.title, 'Proposal'), url: x.url }))).slice(0, 2), waits = new Set(projects().filter(waitingIn).map(p => href({ project: p.id })));
+    return [['To review', [...agents, ...reviews(4 - agents.length)]], ['Projects', [...list].sort((a, b) => waits.has(b.url) - waits.has(a.url)).slice(0, MOST)]];
+  }
+  const words = query.toLowerCase().split(/\s+/), first = words[0];
+  const pick = l => l.filter(i => words.every(w => (i.title + ' ' + i.sub).toLowerCase().includes(w)))
+    .sort((a, b) => b.title.toLowerCase().startsWith(first) - a.title.toLowerCase().startsWith(first)).slice(0, MOST);
+  // Until the server answers for these words, only the known documents that still match stay.
+  const fits = f => found.query === query || words.every(w => (documentLabel(f.path, f.title) + ' ' + f.path + ' ' + f.projectTitle).toLowerCase().includes(w));
+  const seen = new Set(), documents = [];
+  for (const file of [...found.files, ...found.text].filter(fits)) {
+    const id = file.projectId + '\n' + file.path;
+    if (seen.has(id) || documents.length === MOST) continue;
+    seen.add(id);
+    documents.push({ title: documentLabel(file.path, file.title), sub: sub(file.projectTitle, folderOf(file.path)), match: file.snippet, url: classic({ project: file.projectId, view: 'file', file: file.path }) });
+  }
+  return [['To review', pick(reviews())], ['Projects', pick(list)],
+    ['Proposals', pick(projects().flatMap(p => proposalsOf(p).map(x => ({ title: x.title, sub: sub(p.title, x.shared ? 'Shared' : 'From an agent'), url: x.url }))))],
+    ['Documents', documents],
+    ['Agents', pick(projects().flatMap(p => ['Skills', 'MCP servers'].map(title => ({ title, sub: p.title, url: classic({ project: p.id }) }))))], ['Settings', pick(settings())]];
+}
+
+function draw(keep = false) {
+  if (!isOpen()) return;
+  const query = input.value.trim(), chosen = keep && moved ? items[at]?.url : '';
+  items = []; moved = Boolean(chosen);
+  const html = groups(query).filter(([, list]) => list.length).map(([name, list]) => '<div class="search-group-label" role="presentation">' + name + '</div>' + list.map(item => {
+    items.push(item);
+    return '<a class="search-result-item" role="option" tabindex="-1" id="hit-' + (items.length - 1) + '" href="' + esc(item.url) + '">' + (item.match ? '<span class="search-text-match"><span class="search-result-title">' + esc(item.title) + '</span><span class="search-result-text">' + esc(item.match) + '</span></span>' : '<span class="search-result-title">' + esc(item.title) + '</span>')
+      + '<span class="search-result-sub">' + esc(item.sub) + '</span></a>';
+  }).join('')).join('');
+  results.innerHTML = html || '<div class="search-empty" role="status">' + (!hub.value ? 'Reading your projects…' : pending ? 'Searching…' : failed ? 'The search did not answer. Trying again…' : query ? 'No result for “' + esc(query) + '”.' : 'No projects yet.') + '</div>';
+  mark(Math.max(0, chosen ? items.findIndex(i => i.url === chosen) : 0));
+}
+function mark(next) {
+  at = next;
+  results.querySelectorAll('.search-result-item').forEach((node, i) => { node.classList.toggle('is-selected', i === at); node.setAttribute('aria-selected', String(i === at)); });
+  const node = $('#hit-' + at, results);
+  if (node) input.setAttribute('aria-activedescendant', node.id); else input.removeAttribute('aria-activedescendant');
+  node?.scrollIntoView({ block: 'nearest' });
+}
+function choose() {
+  const item = items[at];
+  if (!item) return;
+  close({ focus: false });
+  go(item.url);
+}
+
+export function open() {
+  if (isOpen()) return;
+  back = document.activeElement;
+  while (back?.shadowRoot?.activeElement) back = back.shadowRoot.activeElement;
+  modal.classList.add('is-open');
+  input.value = '';
+  found = { query: '', files: [], text: [] };
+  search('');
+  draw();
+  input.focus();
+  api('/api/context-hub/document-search?scope=all&warm=1').catch(() => {});
+}
+export function close({ focus = true } = {}) {
+  if (!isOpen()) return;
+  modal.classList.remove('is-open');
+  clearTimeout(timer); seq++; enter = false;
+  if (focus) back?.focus?.({ preventScroll: true });
+}
+export function key(event) {
+  if (event.key === 'Escape') close();
+  else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { moved = true; if (items.length) mark((at + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); }
+  else if (event.key === 'Tab') { const esc = $('#searchEscBtn', modal); (modal.getRootNode().activeElement === input ? esc : input).focus(); }
+  else if (event.key === 'Enter' && modal.getRootNode().activeElement === input) { if (items.length) choose(); else enter = pending; }
+  else return;
+  event.preventDefault();
+}
+export function mount(host) {
+  const box = shadow(host, '/assets/ui/juice/goto.css'), wrap = document.createElement('div');
+  wrap.innerHTML = '<div class="modal-backdrop" id="searchModal" role="dialog" aria-modal="true" aria-label="Go to"><div class="modal-window"><div class="search-input-wrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg><input class="search-input" id="searchInput" type="text" role="combobox" aria-expanded="true" aria-controls="searchResults" aria-label="Go to" placeholder="Search projects, documents, agents or settings" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="kbd" id="searchEscBtn">Esc</button></div><div class="search-results" id="searchResults" role="listbox" aria-label="Results"></div><div class="search-footer"><span><span class="kbd">↑↓</span> to move</span><span><span class="kbd">Enter</span> to open</span><span><span class="kbd">Esc</span> to close</span></div></div></div>';
+  box.append(wrap);
+  modal = $('#searchModal', wrap); input = $('#searchInput', wrap); results = $('#searchResults', wrap);
+  input.addEventListener('input', () => { enter = false; search(input.value.trim()); draw(); });
+  results.addEventListener('mousemove', event => { const i = [...results.querySelectorAll('.search-result-item')].indexOf(event.target.closest('.search-result-item')); if (i >= 0 && i !== at) { moved = true; mark(i); } });
+  modal.addEventListener('click', event => {
+    if (event.target === modal || event.target.closest('#searchEscBtn')) close();
+    else if (event.target.closest('.search-result-item') && !event.metaKey && !event.ctrlKey) close({ focus: false });
+  });
+  onData(() => draw(true));
+}

@@ -4,6 +4,7 @@ import { webAppResponse, versionWebSource } from './web_app.mjs';
 import { assertProjectWriter, inspectProjectWriter } from './writer_authority.mjs';
 import { inspectLocalAudio } from './local_audio_diagnostics.mjs';
 import { renderAppShell } from "./ui/app.mjs";
+import { juicePage } from "./ui/juice/page.mjs";
 import { handleNotebookHttp, isNotebookMutation } from "./notebook_http.mjs";
 import { AssistantRuntime, handleAssistantHttp, assistantStorageRoot } from "./assistant_runtime.mjs";
 import { previewCodexProjectImport, applyCodexProjectImport } from "./codex_catalog.mjs";
@@ -24246,10 +24247,12 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       res.end();
       return;
     }
-    const bundle = contextRoomWebAssetBundle(promptMutationNonce, ownerMutationNonce, requestRuntimeProfile);
+    // The new page lives beside the old one until every screen has moved.
+    const juice = url.searchParams.get("ui") === "juice" && requestRuntimeProfile === "local";
     sendHtml(
       res,
-      bundle.html,
+      juice ? juicePage({ promptNonce: promptMutationNonce, ownerNonce: ownerMutationNonce })
+        : contextRoomWebAssetBundle(promptMutationNonce, ownerMutationNonce, requestRuntimeProfile).html,
       { frameAncestorPorts, method: req.method },
     );
     return;
