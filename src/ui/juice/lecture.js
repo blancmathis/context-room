@@ -416,7 +416,7 @@ const moreButton = () => [...box.querySelectorAll('[data-act="more"]')].find(b =
 export function where() {
   const text = $('#docProse'), edge = scroller.getBoundingClientRect().top, seen = nodes => [...nodes].find(node => node.getBoundingClientRect().bottom > edge);
   const block = said && text && scroller.scrollTop ? seen(text.children) : null, line = block && (seen(block.querySelectorAll('[data-line-number]')) || block);
-  const top = line?.dataset.lineNumber ? Math.round(line.getBoundingClientRect().top - edge) : Infinity;
+  const top = line?.dataset.lineNumber ? line.getBoundingClientRect().top - edge : Infinity;
   return top < scroller.clientHeight ? { line: line.dataset.lineNumber, top } : null;
 }
 export function back(at) {

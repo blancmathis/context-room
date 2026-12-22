@@ -155,10 +155,12 @@ test("sections and links: outline, address, document ID, and Back finds the plac
   await page.mouse.wheel(0, -900);
   await page.waitForTimeout(400);
   // The place is a line of the text: heights above it are known only once they were on screen.
-  const reading = () => page.evaluate(() => { const at = [...document.querySelectorAll('#docProse [data-heading-id^="step-"]')].map((h) => [h.dataset.headingId, Math.round(h.getBoundingClientRect().top)]).find(([, y]) => y >= 0 && y < innerHeight); return at && at.join(" "); });
+  const reading = () => page.evaluate(() => { const at = [...document.querySelectorAll('#docProse [data-heading-id^="step-"]')].map((h) => [h.dataset.headingId, Math.round(h.getBoundingClientRect().top)]).find(([, y]) => y >= 0 && y < innerHeight); return at || ["", 0]; });
+  // An engine rounds a scroll to a whole pixel.
+  const same = async () => { const [slug, y] = await reading(); return slug === kept[0] && Math.abs(y - kept[1]) <= 1; };
   expect(await top(page)).toBeGreaterThan(500);
   const kept = await reading();
-  expect(kept).toMatch(/^step-/);
+  expect(kept[0]).toMatch(/^step-/);
   await page.keyboard.press("ControlOrMeta+k");
   await page.locator("#searchInput").fill("reading rules");
   await expect(page.locator(".search-result-item").first()).toContainText("Reading rules");
@@ -167,9 +169,9 @@ test("sections and links: outline, address, document ID, and Back finds the plac
   expect(await top(page)).toBe(0);
   await page.goBack();
   await expect(page.locator(".doc-title")).toHaveText("Reading page");
-  await expect.poll(reading).toBe(kept);
+  await expect.poll(same).toBe(true);
   await page.reload();
-  await expect.poll(reading).toBe(kept);
+  await expect.poll(same).toBe(true);
   await read(page, orbit().id, READING);
   await page.locator("#docProse a", { hasText: "the rules" }).click();
   await expect(page.locator(".doc-title")).toHaveText("Reading rules");

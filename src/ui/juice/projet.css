@@ -138,7 +138,7 @@
 .is-touch .worktree-btn::after { inset: -11px -6px; }
 .is-touch .find-bar { height: 48px; }
 .is-touch .find-input { height: 46px; }
-.is-touch .find-bar .kbd::after { inset: -11px -8px; }
+.is-touch .find-bar .kbd::after { inset: -12px -8px; }
 .is-touch .find-bar .kbd { min-width: 34px; }
 @media (max-width: 820px) {
   .doc-row-main { min-height: 44px; }
