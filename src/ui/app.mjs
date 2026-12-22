@@ -1,8 +1,8 @@
 import fs from "node:fs";
 
-// The classic page has one inline script: it gets the shared Markdown renderer as text. Read from the file, never with
-// toString(): a loader may rewrite the function.
-const markdownRendererSource = fs.readFileSync(new URL("./markdown.mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1];
+// The classic page has one inline script: it gets the shared Markdown renderer and the shared save rules as text. Read
+// from the file, never with toString(): a loader may rewrite the function.
+const [markdownRendererSource, docSaveSource] = ["markdown", "doc-save"].map((name) => fs.readFileSync(new URL("./" + name + ".mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1]);
 
 export function isReviewProposal(item) {
   return item.type === "shared" || item.type === "local-proposal";
@@ -23163,6 +23163,7 @@ function renderDocumentView(text, filePath = state.selected) {
 }
 
 ${markdownRendererSource}
+${docSaveSource}
 
 function renderStandaloneMermaidDocument(source) {
   return '<figure class="mermaid-document standalone" data-mermaid-document data-view-mode="rendered"><div class="mermaid-render" data-mermaid-source>' + escapeHtml(source) + '</div><pre class="mermaid-source">' + escapeHtml(source) + '</pre><figcaption><span>Mermaid document</span>' + mermaidViewModeButtons("rendered") + '</figcaption><div class="diagram-links" data-diagram-links aria-label="Diagram links"></div></figure>';
@@ -24584,82 +24585,11 @@ function lightweightTextHash(value) {
   return text.length + ":" + (hash >>> 0).toString(36);
 }
 
-function splitMergeLines(text) {
-  const value = String(text || "");
-  if (!value) return { lines: [], trailingNewline: false };
-  const trailingNewline = value.endsWith("\n");
-  const lines = value.split("\n");
-  if (trailingNewline) lines.pop();
-  return { lines, trailingNewline };
-}
-
-function joinMergeLines(lines, trailingNewline = false) {
-  const text = lines.join("\n");
-  return text + (trailingNewline && (text || lines.length) ? "\n" : "");
-}
-
 function textOffsetForLineIndex(lines, lineIndex) {
   const safeIndex = Math.max(0, Math.min(Number(lineIndex) || 0, lines.length));
   let offset = 0;
   for (let index = 0; index < safeIndex; index += 1) offset += String(lines[index] || "").length + 1;
   return offset;
-}
-
-function changedLineRange(baseLines, nextLines) {
-  let start = 0;
-  while (start < baseLines.length && start < nextLines.length && baseLines[start] === nextLines[start]) start += 1;
-  let baseEnd = baseLines.length;
-  let nextEnd = nextLines.length;
-  while (baseEnd > start && nextEnd > start && baseLines[baseEnd - 1] === nextLines[nextEnd - 1]) {
-    baseEnd -= 1;
-    nextEnd -= 1;
-  }
-  return {
-    start,
-    baseEnd,
-    nextEnd,
-    replacement: nextLines.slice(start, nextEnd),
-    changed: start !== baseEnd || start !== nextEnd,
-  };
-}
-
-function buildDefaultMergeText(baseText, editorText, diskText) {
-  if (editorText === diskText) return editorText;
-  if (baseText === editorText) return diskText;
-  if (baseText === diskText) return editorText;
-  const base = splitMergeLines(baseText);
-  const editor = splitMergeLines(editorText);
-  const disk = splitMergeLines(diskText);
-  const editorChange = changedLineRange(base.lines, editor.lines);
-  const diskChange = changedLineRange(base.lines, disk.lines);
-  if (!editorChange.changed) return diskText;
-  if (!diskChange.changed) return editorText;
-  if (editorChange.baseEnd < diskChange.start || diskChange.baseEnd < editorChange.start) {
-    const merged = base.lines.slice();
-    const edits = [
-      { ...editorChange, source: "editor" },
-      { ...diskChange, source: "disk" },
-    ].sort((a, b) => b.start - a.start);
-    for (const edit of edits) merged.splice(edit.start, edit.baseEnd - edit.start, ...edit.replacement);
-    return joinMergeLines(merged, editor.trailingNewline || disk.trailingNewline || base.trailingNewline);
-  }
-  if (editorChange.replacement.join("\n") === diskChange.replacement.join("\n")) {
-    const merged = base.lines.slice();
-    merged.splice(editorChange.start, editorChange.baseEnd - editorChange.start, ...editorChange.replacement);
-    return joinMergeLines(merged, editor.trailingNewline || disk.trailingNewline || base.trailingNewline);
-  }
-  const start = Math.min(editorChange.start, diskChange.start);
-  const end = Math.max(editorChange.baseEnd, diskChange.baseEnd);
-  const merged = [
-    ...base.lines.slice(0, start),
-    "<<<<<<< your unsaved editor",
-    ...editor.lines.slice(editorChange.start, editorChange.nextEnd),
-    "=======",
-    ...disk.lines.slice(diskChange.start, diskChange.nextEnd),
-    ">>>>>>> current disk version",
-    ...base.lines.slice(end),
-  ];
-  return joinMergeLines(merged, editor.trailingNewline || disk.trailingNewline || base.trailingNewline);
 }
 
 function conflictResolutionContent(source) {
@@ -24673,10 +24603,6 @@ function conflictResolutionContent(source) {
     ? mergeEditor.value
     : buildDefaultMergeText(state.saved, editorText, conflict.diskContent || "");
   return { content, label: "the merged result", title: "Save merged result" };
-}
-
-function hasConflictMarkers(content) {
-  return /^(<<<<<<<|=======|>>>>>>>)/m.test(content);
 }
 
 function promptSaveConflictSource(source) {
@@ -25524,45 +25450,14 @@ async function startChangedFileInlineReview(path, diff, requestId = state.select
 }
 
 async function writeSelectedDiskFile(content, path = state.selected, options = {}) {
-  const expectedContentHash = options.expectedContentHash || activeFileConflict()?.diskHash || activeExternalChange()?.diskHash || state.savedHash;
-  if (!expectedContentHash) throw new Error("Refresh this file before saving it.");
-  const startup = startupSelectionRequest();
-  const keepalive = Boolean(options.keepalive);
-  // Lot N: the text goes to the project it was opened in, even after a switch.
-  const targetProjectId = state.selectedProjectId ?? undefined;
-  if (startup?.type === "startup-context") {
-    return api("/api/startup-context/file", {
-      keepalive,
-      targetProjectId,
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ order: startup.order, content, expectedContentHash }),
-    });
-  }
-  if (startup?.type === "startup-skill") {
-    return api("/api/startup-skills/file", {
-      keepalive,
-      targetProjectId,
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ folder: startup.folder, skill: startup.skill, content, expectedContentHash }),
-    });
-  }
-  if (startup?.type === "startup-hook") {
-    return api("/api/startup-hooks/file", {
-      keepalive,
-      targetProjectId,
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ order: startup.order, content, expectedContentHash }),
-    });
-  }
-  return api("/api/file/save-reviewed", {
-    keepalive,
-    targetProjectId,
+  const { route, body } = fileSaveRequest(startupSelectionRequest(), path, content, options.expectedContentHash || activeFileConflict()?.diskHash || activeExternalChange()?.diskHash || state.savedHash);
+  return api(route, {
+    keepalive: Boolean(options.keepalive),
+    // Lot N: the text goes to the project it was opened in, even after a switch.
+    targetProjectId: state.selectedProjectId ?? undefined,
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ path, content, expectedContentHash }),
+    body,
   });
 }
 
@@ -25857,8 +25752,8 @@ async function saveCurrentOnce(options = {}) {
   try {
     const viewState = captureEditorViewState();
     const content = activeEditor().value;
-    state.sentTexts = [content, ...(state.sentTexts || []).filter((text) => text !== content)].slice(0, 3);
-    const result = await writeSelectedDiskFile(content, state.selected, { keepalive: options.keepalive && new Blob([JSON.stringify(content)]).size < 60000 });
+    state.sentTexts = rememberSentText(state.sentTexts, content);
+    const result = await writeSelectedDiskFile(content, state.selected, { keepalive: options.keepalive && fitsKeepalive(content) });
     state.saved = content;
     state.savedHash = result.contentHash;
     workspaceUpdate("file-saved", { path: state.selected });
@@ -25883,13 +25778,13 @@ async function saveCurrentOnce(options = {}) {
     // nobody else wrote, so the save goes again on that revision. Another text on disk is never overwritten.
     if (error.code === "review_revision_conflict" && !options.retried && state.selected) {
       const disk = await readSelectedDiskFile(state.selected).catch(() => null);
-      if (disk?.exists && disk.contentHash && [state.saved, ...(state.sentTexts || [])].includes(disk.content)) {
+      if (isOwnDiskText(disk, state.saved, state.sentTexts)) {
         state.saved = disk.content;
         state.savedHash = disk.contentHash;
         return saveCurrentOnce({ ...options, retried: true });
       }
     }
-    if (error.code === "file_revision_conflict" || error.code === "review_revision_conflict") {
+    if (isDiskConflict(error)) {
       await checkSelectedFileConflict().catch(() => {});
       setStatus("Save blocked · the file changed on disk");
       return;
