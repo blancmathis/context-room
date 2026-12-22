@@ -1,5 +1,5 @@
 /** Juice — left sidebar: every project at home, the documents of one project inside it. */
-import { $, api, byFolder, classic, closeMenu, docList, docsOf, esc, href, hub, isLocal, onData, openGoto, openMenu, paint, place, plural, problemOf, projectAt, projects, proposalsOf, remember, shadow, waitingIn } from './socle.js';
+import { $, api, byFolder, classic, closeMenu, docList, docsOf, docUrl, esc, href, hub, isLocal, onData, openGoto, openMenu, paint, place, plural, problemOf, projectAt, projects, proposalsOf, remember, shadow, waitingIn } from './socle.js';
 
 const LOGO = '<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="16" height="32" rx="4" fill="#e8ed7c"/><rect x="13" width="3" height="32" fill="#e8ed7c"/><rect x="16" width="16" height="32" rx="4" fill="#f7cf26"/><rect x="16" width="3" height="32" fill="#f7cf26"/><polyline points="11,11 6,16 11,21" fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="21,11 26,16 21,21" fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const CHEVRON = '<span class="tree-chevron" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3,4.5 6,7.5 9,4.5"/></svg></span>';
@@ -36,12 +36,12 @@ function agentsOf(id) {
 function agentRows(id, level, docs) {
   const found = agentsOf(id);
   // Until the inspection answers, keep the place of the rows: nothing below may jump.
-  if (!found.files) return ['CLAUDE.md', 'AGENTS.md'].filter(name => docs?.some(d => d.path === name)).map(name => row({ title: name, url: classic({ project: id, view: 'file', file: name }) })).join('')
+  if (!found.files) return ['CLAUDE.md', 'AGENTS.md'].filter(name => docs?.some(d => d.path === name)).map(name => row({ title: name, url: docUrl(id, name) })).join('')
     + ['Skills', 'MCP servers'].map(title => row({ title, url: classic({ project: id }) })).join('');
   const here = level === 'global' ? l => l === 'global' : l => l !== 'global', count = list => list.filter(l => here(l.level)).reduce((n, l) => n + l.items.length, 0);
   const files = found.files.filter(f => here(f.level)), reader = { 'claude-code': 'Claude Code', codex: 'Codex' };
   const all = classic({ project: id });
-  return files.map(f => row({ title: f.name, after: f.path?.includes('/') && level !== 'global' ? side(f.path.slice(0, f.path.lastIndexOf('/'))) : reader[f.provider] ? side(reader[f.provider]) : '', url: level !== 'global' && f.path ? classic({ project: id, view: 'file', file: f.path }) : all })).join('')
+  return files.map(f => row({ title: f.name, after: f.path?.includes('/') && level !== 'global' ? side(f.path.slice(0, f.path.lastIndexOf('/'))) : reader[f.provider] ? side(reader[f.provider]) : '', url: level !== 'global' && f.path ? docUrl(id, f.path) : all })).join('')
     + row({ title: 'Skills', after: side(count(found.skills)), url: all }) + row({ title: 'MCP servers', after: side(count(found.mcp)), url: all });
 }
 
@@ -71,7 +71,7 @@ function inside({ project, tree }) {
   return html + byFolder(docs).map(group => {
     const name = id + ':' + group.folder, all = opened.has(name), shown = group.docs.filter((d, i) => all || i < FEW || d.pending || d.path === active), rest = group.docs.length - shown.length;
     const more = rest || all && group.docs.length > FEW ? '<li><button type="button" class="tree-more-btn" data-more="' + esc(name) + '" data-key="more ' + esc(name) + '">' + (rest ? '+ ' + rest + ' more' : 'Show fewer') + '</button></li>' : '';
-    return folder(name, group.name, shown.map(d => row({ title: d.title, after: d.pending ? DOT : '', on: d.path === active, dim: !d.watched, url: classic({ project: id, view: 'file', file: d.path }) })).join('') + more);
+    return folder(name, group.name, shown.map(d => row({ title: d.title, after: d.pending ? DOT : '', on: d.path === active, dim: !d.watched, url: docUrl(id, d.path) })).join('') + more);
   }).join('');
 }
 

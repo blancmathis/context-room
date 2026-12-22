@@ -30,6 +30,7 @@ export function juicePage({ promptNonce = '', ownerNonce = '' } = {}) {
 <link rel="manifest" href="/manifest.webmanifest" />
 <link rel="stylesheet" href="/assets/ui/juice/commun.css" />
 <link rel="stylesheet" href="/assets/ui/juice/projet.css" data-screen="projet" />
+<link rel="stylesheet" href="/assets/ui/juice/lecture.css" data-screen="lecture" />
 <script type="module" src="/assets/ui/web-app.mjs"></script>
 <script type="module" src="/assets/ui/juice/socle.js"></script>
 </head>

@@ -40,7 +40,10 @@ function address(juice, next) {
 export const href = (next = {}) => address(true, next);
 /** Same place in the classic page, for what the new page does not show yet. */
 export const classic = (next = {}) => address(false, next);
-const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && ['', 'hub'].includes(url.searchParams.get('view') || '');
+/** A Markdown document opens in this page; any other file opens in the classic one. */
+const READS = /\.(?:md|markdown)$/i;
+export const docUrl = (project, file) => (READS.test(file) ? href : classic)({ project, view: 'file', file });
+const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'file' && READS.test(url.searchParams.get('file') || ''));
 
 // ---------- API ----------
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -230,7 +233,7 @@ export async function copy(text, said) {
 }
 
 // ---------- Screens and history ----------
-const SCREENS = { projet: () => import('./projet.js') };
+const SCREENS = { projet: () => import('./projet.js'), lecture: () => import('./lecture.js') };
 let screen = null, screenName = '', turn = 0;
 const scroller = () => $('.main-scroll');
 let wanted = null, scrollTimer = 0;
@@ -242,7 +245,7 @@ export function settle(ready) {
   if (ready) wanted = null;
 }
 async function show() {
-  const name = 'projet', mine = ++turn;
+  const name = place().view === 'file' ? 'lecture' : 'projet', mine = ++turn;
   closeMenu();
   gotoWindow?.close({ focus: false });
   sidebar(false);
@@ -250,10 +253,12 @@ async function show() {
   if (mine !== turn) return;
   if (screenName !== name) {
     screen?.unmount();
-    $('#screen').textContent = '';
+    // A new box for each screen: what the last one listened to goes away with it.
+    const box = $('#screen').cloneNode(false);
+    $('#screen').replaceWith(box);
     document.querySelectorAll('link[data-screen]').forEach(link => { link.disabled = link.dataset.screen !== name; });
     screen = module; screenName = name;
-    screen.mount($('#screen'));
+    screen.mount(box);
   }
   emit();
   if (document.activeElement === document.body) $('#main').focus({ preventScroll: true });
