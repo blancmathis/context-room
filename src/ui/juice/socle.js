@@ -41,13 +41,14 @@ function address(juice, next) {
 export const href = (next = {}) => address(true, next);
 /** Same place in the classic page, for what the new page does not show yet. */
 export const classic = (next = {}) => address(false, next);
-/** Texts, HTML pages, images and PDFs open in this page; any other file opens in the classic one. */
-const READS = /\.(?:md|markdown|html?|png|jpe?g|gif|webp|avif|svg|pdf)$/i;
-export const docUrl = (project, file) => (READS.test(file) ? href : classic)({ project, view: 'file', file });
-/** « Enter review »: texts and pages are reviewed here (`here`: any file, inside a series); images, PDFs, notebooks and archives in the classic page. */
-const ELSEWHERE = /\.(?:png|jpe?g|gif|webp|avif|svg|pdf|ipynb|crnb|excalidraw|docx?|xlsx?|pptx?|zip|gz|mp[34]|mov|wav|woff2?|ttf|ico)$/i;
-export const reviewUrl = (project, file, here) => here || !ELSEWHERE.test(file) ? href({ project, view: 'file', file, review: 1 }) : classic({ project, view: 'file', file });
-const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes', 'settings', 'agents'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'proposal' && url.searchParams.get('proposal')?.startsWith('local-') || url.searchParams.get('view') === 'file' && (url.searchParams.has('review') || READS.test(url.searchParams.get('file') || '')));
+/** Every file opens and is reviewed in this page; only a notebook still does it in the classic one. */
+export const NOTEBOOK = /\.crnb$/i;
+/** Not text, and reviewed all the same: the two versions are shown side by side. */
+export const ASSET = /\.(?:png|jpe?g|gif|webp|avif|svg|pdf|docx|xlsx|pptx)$/i;
+export const docUrl = (project, file) => (NOTEBOOK.test(file) ? classic : href)({ project, view: 'file', file });
+/** `here`: any file, inside a series. */
+export const reviewUrl = (project, file, here) => here || !NOTEBOOK.test(file) ? href({ project, view: 'file', file, review: 1 }) : classic({ project, view: 'file', file });
+const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes', 'settings', 'agents'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'proposal' && url.searchParams.get('proposal')?.startsWith('local-') || url.searchParams.get('view') === 'file' && (url.searchParams.has('review') || !NOTEBOOK.test(url.searchParams.get('file') || '')));
 
 // ---------- API ----------
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -153,11 +154,14 @@ export const isLocal = (project, tree) => Boolean(tree.root) && project.mode !==
 /** A proposal of an agent of this device; the one of a team opens in the classic page. */
 export const proposalUrl = item => href({ view: 'proposal', project: item.projectId, proposal: item.proposalId });
 export const waitingIn = project => project.toReviewCount ?? project.localReviewCount;
+/** Pictures, PDFs and office files that wait in one folder: files of the review, not proposals. */
+export const assetsOf = id => (hub.value?.items || []).filter(item => isAsset(item) && item.projectId === id);
+export const isAsset = item => item.type === 'local-asset' && !NOTEBOOK.test(item.assetPath);
 export function proposalsOf(project) {
-  return (hub.value?.items || []).filter(item => item.type !== 'local' && (item.projectKey ? item.projectKey === keyOf(project) : item.projectId === project.id))
+  return (hub.value?.items || []).filter(item => item.type !== 'local' && !isAsset(item) && (item.projectKey ? item.projectKey === keyOf(project) : item.projectId === project.id))
     .map(item => ({
-      id: item.id, title: item.title || 'Proposal', files: item.fileCount ?? item.files?.length ?? 0, shared: item.type !== 'local-proposal',
-      url: item.type === 'local-proposal' ? proposalUrl(item)
+      id: item.id, title: item.title || 'Proposal', files: item.fileCount ?? item.files?.length ?? 0, shared: !item.type.startsWith('local-'), notebook: item.type === 'local-asset',
+      url: item.type === 'local-proposal' ? proposalUrl(item) : item.type === 'local-asset' ? classic({ project: item.projectId, view: 'file', file: item.assetPath })
         : classic({ view: 'proposal', project: project.id, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
     }));
 }

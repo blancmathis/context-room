@@ -9,6 +9,11 @@
 @keyframes juice-blink { 50% { opacity: 0; } }
 ::highlight(markdown-editor-selection) { background-color: color-mix(in srgb, var(--ink-secondary) 40%, transparent); }
 
+/* A text without a layout: every sign has the same width, a tab is four of them, as in the reader */
+.markdown-editor-shell.is-plain { padding: 14px 16px; background: var(--bg-code); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-divider); }
+.markdown-editor-shell.is-plain > :is(#docHighlighter, #docEditor) { font-family: var(--font-mono); font-size: calc(13px * var(--read, 17) / 17); line-height: 1.55; tab-size: 4; }
+.is-plain > .md-editor .markdown-line { min-height: 1.55em; }
+
 /* Every line of the source is here, with its signs */
 .md-editor .markdown-line { min-height: 1.68em; white-space: pre-wrap; overflow-wrap: anywhere; }
 .md-editor .markdown-line.blank { min-height: 1.1em; line-height: 1.1; }
@@ -78,6 +83,7 @@ body:has(.doc-container) > .modal-backdrop > .modal-window { margin: 0; }
   body:has(.doc-container) > .modal-backdrop .ask-actions > * { flex: none; }
 }
 .is-touch .markdown-editor-shell > :is(#docHighlighter, #docEditor) { font-size: calc(max(var(--read, 17), 16) * 1px); }
+.is-touch .markdown-editor-shell.is-plain > :is(#docHighlighter, #docEditor) { font-size: max(16px, calc(13px * var(--read, 17) / 17)); }
 .is-touch :is(.doc-container, .right-panel) .quiet-btn { min-height: 44px; }
 .is-touch :is(.disk-notice-actions, .find-bar, .modal-footer) button { min-height: 44px; }
 .is-touch .retry-link { min-width: 44px; min-height: 44px; }
