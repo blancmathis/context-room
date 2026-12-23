@@ -268,9 +268,9 @@ function retry() {
   if (!last) return;
   // The Hub started again: the page is opened again to speak to it, and says what is still not saved.
   if (last.reload) { own.unsent = { path: last.path, why: '', again: last.again }; keep(); location.reload(); return; }
-  failure = null;
   if (last.path !== file) { move(last.path); return; }
   if (!ready()) return;
+  failure = null;
   // The write may have arrived: the file is read first, then the same gesture is made again on the same version.
   void load().then(() => {
     if (file !== last.path || !box) return;
