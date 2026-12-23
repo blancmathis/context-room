@@ -182,14 +182,15 @@ function correct(node, from, count) {
 function leaveField(area) {
   if (field !== area) return;
   field = null;
-  if (box && area.isConnected) { drawn = ''; draw(); }
+  if (box && area.isConnected) draw();
 }
 /** From the menu: the first text that can be corrected, or the whole file. */
 function startCorrection() {
   const node = $('[data-edit]', box);
   if (node) { node.scrollIntoView({ block: 'center' }); correct(node, ...node.dataset.edit.split(':').map(Number)); return; }
   frame('<article class="md-doc"><h1 class="md-h1">' + esc(nameOf(file)) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(file) + '</span></div><div class="diff-box is-proposed"><div class="diff-box-label">Proposed</div></div></article>');
-  drawn = '';
+  // An HTML page is decided when it is seen as a page.
+  if (isPage(file)) drawn = '';
   correct($('.diff-box', box), 0, now().split('\n').length);
 }
 function undoCorrection() {
@@ -351,7 +352,7 @@ function drawBar() {
   clearTimeout(shownTimer);
   if (known() && !busy && performance.now() - shownAt <= 300) shownTimer = setTimeout(drawBar, 310 - (performance.now() - shownAt));
   const list = all(), n = list.findIndex(f => f.path === file), can = open(), able = ready(), off = able ? '' : ' disabled', blocked = able && clash !== file ? '' : ' disabled', whole = known() && data.kind !== 'modified';
-  const left = can && !whole ? changesOf().filter(b => !b.decision) : [], page = known() && !data.media && isPage(file), some = page ? can && !whole && sides?.total || 0 : left.length, saves = can && (corrected() || Object.values(partsOf()).includes('reject')) ? corrected() ? 'Save and accept' : 'Accept file' : 'Accept file';
+  const left = can && !whole ? changesOf().filter(b => !b.decision) : [], page = known() && !data.media && isPage(file), some = page ? can && !whole && sides?.total || 0 : left.length, saves = can && corrected() ? 'Save and accept' : 'Accept file';
   const text = !can || data.media ? '' : data.kind === 'added' ? 'New file' : data.kind === 'deleted' ? 'This file is removed' : page ? sides?.words || '' : left.length ? plural(left.length, 'change') + ' left' : changesOf().length ? 'All changes decided' : 'No change in the text';
   const next = kind => button(kind, 'next', n < list.length - 1 ? 'Next file' : 'Finish', ' data-key="go-' + kind + '"');
   line(box, {
