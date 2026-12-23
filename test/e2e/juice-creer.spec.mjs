@@ -158,7 +158,7 @@ test("each refusal stays in the window, keeps the text and says what to do", asy
 });
 
 test("the Hub stops: the window keeps everything, and the same press works when it is back", async ({ page }) => {
-  allowed.push(/ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_INCOMPLETE_CHUNKED|ERR_CONNECTION_RESET|status of 503/);
+  allowed.push(/Could not connect to the server|network connection was lost|ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_INCOMPLETE_CHUNKED|ERR_CONNECTION_RESET|status of 503/);
   await newDoc(page, hub.others.Forma);
   await el(page, "title").fill("Offline plan");
   await hub.stop();

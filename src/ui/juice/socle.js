@@ -412,8 +412,10 @@ export async function readSettings() {
 export function showColour(mode) { asked = mode; colour(); }
 /** The short sound under a button, as in the classic page. */
 let beat = 0;
+/** The last button pressed: Safari does not focus it, and a window still gives the focus back to it. */
+export let pressed = null;
 function onBeat(event) {
-  const button = event.composedPath().find(node => node.tagName === 'BUTTON'), { enabled, volume } = prefs.value?.sounds || {};
+  const button = pressed = event.composedPath().find(node => node.tagName === 'BUTTON'), { enabled, volume } = prefs.value?.sounds || {};
   if (!enabled || !(volume > 0) || !button || button.disabled || button.dataset.sound || Date.now() - beat < 35) return;
   beat = Date.now();
   import('/assets/ui/sounds.mjs').then(sounds => sounds.playCue('interaction', volume)).catch(() => {});
@@ -531,7 +533,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { present(); void readSettings(); } });
   scroller().addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(keepScroll, 120); }, { passive: true });
   for (const type of ['wheel', 'touchmove']) scroller().addEventListener(type, () => { wanted = null; }, { passive: true });
-  for (const type of ['keydown', 'pointerdown']) addEventListener(type, () => { wanted = null; });
+  for (const type of ['keydown', 'pointerdown']) addEventListener(type, () => { wanted = pressed = null; });
   $('#mobileBrand').href = href();
   $('#mobileMenuBtn').onclick = () => sidebar(true);
   $('#mobileSearchBtn').onclick = openGoto;

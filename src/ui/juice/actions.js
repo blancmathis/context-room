@@ -1,5 +1,5 @@
 /** Juice — the decisions a human takes on what waits for review, each one in a small window. The server stays the only judge. */
-import { $, api, closeMenu, emit, esc, folderOf, follow, hub, keyOf, nameOf, plural, place, projects, refreshHub, sheet, sidebar, toast, when } from './socle.js';
+import { $, api, closeMenu, emit, esc, folderOf, follow, hub, keyOf, nameOf, plural, place, pressed, projects, refreshHub, sheet, sidebar, toast, when } from './socle.js';
 import { hide, queue, tick } from './revue.js';
 
 const MOST = 200; // items of one batch, as on the server
@@ -14,6 +14,7 @@ let win = null;
 function open({ label, html, wide = false, back = null, focus = '' }) {
   let from = win ? win.from : document.activeElement;
   while (from?.shadowRoot?.activeElement) from = from.shadowRoot.activeElement;
+  if (!win && pressed?.offsetParent && (from === document.body || from === $('#main'))) from = pressed;
   // From the sidebar of a phone: it closes, and its button is where one comes back.
   if (!win && $('#sidebar').classList.contains('is-open')) { sidebar(false); from = $('#mobileMenuBtn'); }
   win?.box.remove();
@@ -27,9 +28,9 @@ function open({ label, html, wide = false, back = null, focus = '' }) {
   box.innerHTML = '<div class="modal-window' + (wide ? '' : ' is-small') + '" tabindex="-1">' + html + '</div>';
   document.body.append(box);
   const mine = win = { box, from, back, busy: false };
-  let pressed = null;
-  box.addEventListener('pointerdown', event => { pressed = event.target; });
-  box.addEventListener('click', event => { if (event.target.closest('[data-close]') || (event.target === box && pressed === box)) leave(); });
+  let down = null;
+  box.addEventListener('pointerdown', event => { down = event.target; });
+  box.addEventListener('click', event => { if (event.target.closest('[data-close]') || (event.target === box && down === box)) leave(); });
   (focus && $(focus, box) || $('.modal-window', box)).focus({ preventScroll: true });
   return mine;
 }
