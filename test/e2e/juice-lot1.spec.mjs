@@ -25,7 +25,7 @@ const row = (page, title) => page.locator(".doc-row", { hasText: title }).first(
 const param = (page, name) => new URL(page.url()).searchParams.get(name);
 const desktopOnly = (info) => test.skip(info.project.name === "chromium-mobile", "keyboard and mouse");
 
-test("the project page shows the real project and links to the classic review", async ({ page }) => {
+test("the project page shows the real project and leads to its review", async ({ page }) => {
   await open(page, hub.atlas.id);
   await expect(page.locator(".project-title")).toHaveText("Atlas");
   await expect(page.locator(".project-subtitle")).toContainText("40 documents · Local");
@@ -33,9 +33,10 @@ test("the project page shows the real project and links to the classic review", 
   await expect(page.locator(".pending-tag")).toHaveCount(4);
   await expect(page.locator(".doc-row.is-unwatched")).toHaveCount(3);
   const enter = page.locator(".enter-review-btn").first(), target = new URL(await enter.getAttribute("href"), hub.origin);
-  expect(target.searchParams.get("ui")).toBeNull();
+  expect(target.searchParams.get("ui")).toBe("juice");
   await enter.click();
-  await page.waitForURL((url) => !url.searchParams.has("ui") && url.searchParams.get("view") === "file");
+  await page.waitForURL((url) => url.searchParams.get("review") === "1" && url.searchParams.get("view") === "file");
+  await expect(page.locator("#reviewProse")).toBeVisible();
   expect(param(page, "file")).toMatch(/^docs\//);
   await page.goBack();
   await expect(page.locator(".project-title")).toHaveText("Atlas");

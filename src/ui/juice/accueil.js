@@ -1,7 +1,7 @@
 /** Juice — start page: where you were, what waits for you, and on a phone the agents and the projects. */
 import { $, act, api, classic, closeMenu, docsOf, docUrl, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, toast, waitingIn, when } from './socle.js';
 import { agentsOf } from './barre.js';
-import { ALL_CLEAR, LOUPE, doubts, enter, incomplete, optionsMenu, pill, proposalBlock, queue, sinceVisit, unreachable, waitingCard } from './revue.js';
+import { ALL_CLEAR, LOUPE, doubts, entry, incomplete, optionsMenu, pill, proposalBlock, queue, sinceVisit, unreachable, waitingCard } from './revue.js';
 
 const phone = matchMedia('(max-width: 820px)'), FEW = 3;
 let box = null, every = new Set(), opened = new Set(), allProjects = false;
@@ -39,7 +39,7 @@ function groupOf(group) {
   const n = group.rows.length, small = phone.matches, open = !small || opened.has(group.key), all = every.has(group.key), name = pill(n) + '<span class="review-group-name">' + esc(group.name) + '</span>';
   return '<div class="review-group"><div class="review-group-head' + (open ? '' : ' is-collapsed') + '">'
     + (small ? '<button type="button" class="review-group-left" data-open="' + esc(group.key) + '" data-key="open ' + esc(group.key) + '" aria-expanded="' + open + '">' + name + '</button>' : '<a class="review-group-left" href="' + esc(href({ project: group.tree })) + '">' + name + '</a>')
-    + enter(group.rows[0].url, group.name) + '</div>'
+    + entry(group) + '</div>'
     + (open ? (all ? group.rows : group.rows.slice(0, FEW)).map(r => '<a class="review-item-row" href="' + esc(r.url) + '"><span class="review-item-title" title="' + esc(r.path) + '">' + esc(r.title) + '</span><span class="review-item-meta">' + (r.flag ? '<span class="review-item-flag">' + r.flag + '</span>' : '') + '<span>' + esc(r.place) + '</span></span></a>').join('')
       + (n > FEW ? '<button type="button" class="show-all-row" data-every="' + esc(group.key) + '" data-key="every ' + esc(group.key) + '" aria-expanded="' + all + '">' + (all ? 'Show fewer' : 'Show all ' + n) + '</button>' : '') : '') + '</div>';
 }
