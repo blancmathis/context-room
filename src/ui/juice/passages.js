@@ -89,9 +89,10 @@ export function words({ before, after, decisions, path }, options = () => ({})) 
   }).join('');
   return { html, places };
 }
-/** A new or a removed file where some blocks only moved: those stay calm, the rest is a change. `moved`: their lines, { line, text }. */
+/** A new or a removed file where some blocks only moved: those and the title stay calm in the new file and leave the removed one, the rest is a change. `moved`: their lines, { line, text }. */
 export function pieces({ text, path, moved, sign, correct }) {
-  const lines = text.replace(/\n$/, '').split('\n'), scan = scanner(text, path), kept = new Set(moved.flatMap(m => m.text.split('\n').map((_, i) => m.line - 1 + i))), runs = [];
+  const lines = text.replace(/\n$/, '').split('\n'), scan = scanner(text, path), kept = new Set(moved.flatMap(m => m.text.split('\n').map((_, i) => m.line - 1 + i))), runs = [], first = lines.findIndex(line => line.trim());
+  if (!scan.plain && /^#\s+\S/.test(lines[first]) && lines[first].length < 200 && lines.slice(first + 1).some(line => line.trim())) kept.add(first);
   let blank = [];
   lines.forEach((line, n) => {
     if (!line.trim()) { blank.push(line); return; }
@@ -101,7 +102,7 @@ export function pieces({ text, path, moved, sign, correct }) {
     blank = [];
   });
   return runs.map(run => {
-    if (run.still) return calm(run.lines, scan);
+    if (run.still) { const text = calm(run.lines, scan); return sign === 'del' ? '' : text; }
     const at = scan.at, rows = run.lines.map((line, index) => ({ row: { type: sign, line }, index }));
     return '<div class="diff-passage" role="group" aria-label="Change"><div class="diff-grid is-single">' + version(rows, sign, new Map(), scan, sign === 'del' ? 'Accepted · Removed' : 'Proposed · Added', correct ? place(at, rows.length) : '') + '</div></div>';
   }).join('');
@@ -157,11 +158,11 @@ export function line(box, { nav = '', where = '', share = 0, words = '', steps =
   const pos = '<span class="step-pos">' + (nth < 0 ? 1 : nth + 1) + ' of ' + some + '</span>', part = name => $('[data-part="' + name + '"]', box);
   const note = '<span class="review-status' + (say.bad ? ' is-error' : '') + '" role="status" title="' + esc([say.text, say.why].filter(Boolean).join(' · ')) + '">' + esc(say.text) + '</span>' + (say.act || '');
   paint(part('bar'), '<div class="app-line is-review"><nav class="breadcrumb" id="breadcrumbNav" aria-label="Review">' + nav + (where ? where + '<span class="review-sep"></span>' : '')
-    + (steps ? button('quiet-btn change-count', 'nextpassage', words + ' ↓', ' data-step="1" data-key="count" title="Go to the next change"') : words ? '<span class="change-count">' + words + '</span>' : '')
+    + (steps && some === 1 ? button('quiet-btn change-count', 'nextpassage', words + ' ↓', ' data-step="1" data-key="count" title="Go to the next change"') : words ? '<span class="change-count">' + words + '</span>' : '')
     + (steps && some > 1 ? '<span class="change-stepper"><button type="button" class="quiet-icon-btn" data-step="-1" data-key="up" aria-label="Previous change" title="Previous change (↑)">↑</button>' + pos + '<button type="button" class="quiet-icon-btn" data-step="1" data-key="down" aria-label="Next change" title="Next change (↓)">↓</button></span>' : '')
     + sides('') + note + '</nav><div class="app-controls">' + controls
     + button('quiet-icon-btn', 'more', '⋯', ' id="moreBtn" data-key="more" aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div>' + (where ? '<span class="review-progress"><span style="width:' + share + '%"></span></span>' : '') + '</div>');
-  paint(part('strip'), (!where && !say.text ? '' : '<div class="mobile-progress-strip"><div class="mobile-progress-meta">' + nav + where + note + '</div>' + (where ? '<div class="progress-track"><div style="width:' + share + '%"></div></div>' : '') + '</div>') + (page ? '<div class="page-tools">' + (sides('m') || '<span>' + words + '</span>') + '<span class="spacer"></span>' + (steps ? (some > 1 ? button('quiet-icon-btn', 'nextpassage', '↑', ' data-step="-1" data-key="m-up" aria-label="Previous change"') + pos : '') + button('quiet-btn', 'nextpassage', 'Next ↓', ' data-step="1" data-key="m-down" aria-label="Next change"') : '') + button('quiet-icon-btn', 'more', '⋯', ' data-key="m-more" aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div>' : ''));
+  paint(part('strip'), (!where && !say.text ? '' : '<div class="mobile-progress-strip"><div class="mobile-progress-meta">' + nav + where + note + '</div>' + (where ? '<div class="progress-track"><div style="width:' + share + '%"></div></div>' : '') + '</div>') + (page ? '<div class="page-tools">' + (sides('m') || '<span>' + words + '</span>') + '<span class="spacer"></span>' + (steps ? (some > 1 ? button('quiet-icon-btn', 'nextpassage', '↑', ' data-step="-1" data-key="m-up" aria-label="Previous change"') + pos : '') + button('quiet-btn', 'nextpassage', 'Next change ↓', ' data-step="1" data-key="m-down"') : '') + button('quiet-icon-btn', 'more', '⋯', ' data-key="m-more" aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div>' : ''));
   paint(part('low'), low ? '<div class="mobile-decision-bar"><div class="mobile-decision-grid' + (two ? ' is-two' : '') + '">' + low + '</div></div>' : '');
   const jump = $('#jumpFirstChangeBtn', box);
   if (jump) { jump.textContent = words; jump.hidden = !steps; }

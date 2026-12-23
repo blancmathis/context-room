@@ -19,7 +19,7 @@ const reviews = {
   Maple: docs("Alpha", "Bravo", "Charlie", "Delta"), Cedar: { before: { "docs/plan.md": plan() } }, Birch: { before: { "docs/plan.md": plan() } }, Hazel: { before: { "docs/plan.md": plan() } },
   Aspen: docs("Alpha", "Bravo"), Rowan: docs("Alpha", "Bravo", "Charlie"), Linden: docs("Alpha", "Bravo"), Juniper: docs("Alpha", "Bravo"), Alder: docs("Alpha"),
   Poplar: { before: { "docs/old.md": short("Old"), "docs/name.md": short("Name") } }, Spruce: { before: { "docs/status.md": STATUS } }, Larch: docs("Alpha", "Bravo", "Charlie"),
-  Holly: { before: { "docs/guide.html": PAGE("old") } }, Osier: { before: { "docs/flow.mmd": "flowchart LR\n  A[Agent] --> B[Human]\n", "docs/picture.png": PNG } },
+  Holly: { before: { "docs/guide.html": PAGE("old") } }, Osier: { before: { "docs/flow.mmd": "flowchart LR\n  A[Agent] --> B[Human]\n" } },
   Sorrel: docs("Alpha", "Bravo", "Charlie"), Fern: { before: { "docs/plan.md": plan(), "docs/zulu.md": short("Zulu") } }, Tansy: docs("Alpha", "Bravo"), Yarrow: { before: { "docs/menu.md": Buffer.from("# Menu\n\nLe café est prêt.\n", "latin1") } },
 };
 let hub, R;
@@ -87,7 +87,7 @@ test("four files: accept, reject, later, stop; Continue, reload and Back keep th
   await expect(h1(page)).toHaveText("Delta");
   await act(page, "stop").click();
   await expect(page.locator(".finished-h1")).toHaveText("Review stopped");
-  await expect(results(page)).toHaveText(["Accepted", "Rejected", "Later", "Not reached"]);
+  await expect(results(page)).toHaveText(["Accepted", "Rejected", "Later", "Not decided"]);
   await page.locator("#continueReviewBtn").click();
   await expect(h1(page)).toHaveText("Delta");
   await page.goBack();
@@ -140,7 +140,7 @@ test("every passage refused: the file is rejected and nothing is written", async
   expect(entry.disk(file)).toBe(plan());
 });
 
-test("a corrected text is kept through a reload, undone, then saved and accepted", async ({ page }) => {
+test("a corrected text is kept through a reload, undone, then saved and accepted", async ({ page }, info) => {
   const entry = R.Hazel, file = "docs/plan.md", made = propose(entry, { [file]: plan(true, true) });
   await review(page, made, file);
   const box = page.locator("[data-edit]").first(), field = page.locator(".correct-field");
@@ -154,6 +154,8 @@ test("a corrected text is kept through a reload, undone, then saved and accepted
   await page.reload();
   await expect(passages(page).first()).toContainText("every ten days");
   expect(entry.disk(file)).toBe(plan());
+  // On a phone, the thumb bar keeps its three buttons: this one is in the menu.
+  if (phone(info)) await act(page, "more").click();
   await act(page, "undocorrection").click();
   await expect(passages(page).first()).toContainText("every single week");
   await expect(act(page, "undocorrection")).toHaveCount(0);
@@ -178,7 +180,7 @@ test("the project file changed meanwhile: not accepted, compared, then accepted"
   expect(entry.disk(file)).toBe(mine);
   await page.locator("#compareBtn").click();
   await expect(act(page, "accept")).toBeEnabled();
-  await expect(page.locator("#screen")).toContainText("The project file changed after the agent received it.");
+  await expect(status(page)).toHaveText("You compare with the file as it is now.");
   await expect(passages(page).first()).toContainText("really works");
   await expect(passages(page).first()).toContainText("Current project file");
   await act(page, "accept").click();
@@ -236,7 +238,9 @@ test("the Hub stops during the send: not saved, the correction stays, Retry send
   allowed.push(/./);
   await review(page, made, file);
   await page.locator("[data-edit]").first().click();
-  await page.locator(".correct-field").fill("Written by a person.");
+  // The field holds the empty line of the passage too: what it shows is what the file gets.
+  await expect(page.locator(".correct-field")).toHaveValue("\nWritten again by an agent.");
+  await page.locator(".correct-field").fill("\nWritten by a person.");
   await page.keyboard.press("Escape");
   await expect(act(page, "accept")).toBeEnabled();
   await hub.stop();
@@ -288,10 +292,12 @@ test("a removed file, a new one and a new name", async ({ page }) => {
 
 test("a block that moved is said in both files", async ({ page }) => {
   const entry = R.Spruce, [first, beta] = STATUS.split("## Beta");
-  const made = propose(entry, { "docs/status.md": first, "docs/beta.md": "# Beta page\n\n## Beta" + beta });
+  const made = propose(entry, { "docs/status.md": first, "docs/beta.md": "# Beta page\n\nSome new words.\n\n## Beta" + beta });
   await review(page, made, "docs/beta.md");
   const banner = page.locator('[data-part="checks"]');
   await expect(banner).toContainText("2 blocks moved here unchanged");
+  await expect(banner).not.toContainText("from Status");
+  await act(page, "fold").click();
   await expect(banner).toContainText("from Status");
   await expect(passages(page)).toHaveCount(1);
   await act(page, "next").click();
@@ -352,7 +358,10 @@ test("an HTML page stays closed in its frame, and is accepted", async ({ page })
 });
 
 test("a diagram, a picture and a format without a preview", async ({ page }) => {
-  const entry = R.Osier, more = Buffer.concat([PNG, Buffer.from([0])]), made = propose(entry, { "docs/flow.mmd": "flowchart LR\n  A[Agent] --> C[Review]\n", "docs/picture.png": more, "docs/table.xlsx": Buffer.from([80, 75, 3, 4, 0, 1, 2, 3]) });
+  const entry = R.Osier, more = Buffer.concat([PNG, Buffer.from([0])]);
+  // A picture of the project that the agent did not receive: the Hub compares the exact bytes of the two.
+  entry.put("docs/picture.png", PNG);
+  const made = propose(entry, { "docs/flow.mmd": "flowchart LR\n  A[Agent] --> C[Review]\n", "docs/picture.png": more, "docs/table.xlsx": Buffer.from([80, 75, 3, 4, 0, 1, 2, 3]) });
   await review(page, made, "docs/flow.mmd");
   await expect(page.locator(".proposal-diagram svg")).toHaveCount(2, { timeout: 30_000 });
   await act(page, "accept").click();

@@ -96,8 +96,8 @@ test("the page shows as a page: its changes are marked, browsed and compared, th
   await expect(page.locator(".step-pos").filter({ visible: true })).toHaveText("1 of 3");
   await expect(source(page)).toBeEmpty();
   // One change after the other, then round again.
-  await act(page, "nextpassage").focus();
-  const next = () => page.locator('[data-act="nextpassage"][data-step="1"]').filter({ visible: true }).first().click();
+  await page.locator('[data-step="1"]').filter({ visible: true }).first().focus();
+  const next = () => page.locator('[data-step="1"]').filter({ visible: true }).first().click();
   await next(); await next(); await next();
   await expect(page.locator(".step-pos").filter({ visible: true })).toHaveText("3 of 3");
   await expect(tags(page).nth(2)).toBeInViewport();

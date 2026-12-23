@@ -196,6 +196,7 @@ function startCorrection() {
   correct($('.diff-box', box), 0, now().split('\n').length);
 }
 function undoCorrection() {
+  closeMenu();
   if (busy) return;
   if (asset) asset.undo(); else { field = null; write(data.after); }
   own.said = ''; drawn = asset ? drawn : '';
@@ -270,12 +271,13 @@ function retry() {
   if (last.reload) { own.unsent = { path: last.path, why: '', again: last.again }; keep(); location.reload(); return; }
   if (last.path !== file) { move(last.path); return; }
   if (!ready()) return;
-  failure = null;
   // The write may have arrived: the file is read first, then the same gesture is made again on the same version.
-  void load().then(() => {
-    if (file !== last.path || !box) return;
-    if (decided()) { drawBar(); return; }
-    if (data?.token === last.again.token && !listError) void decide(last.again.verdict, last.again.block); else drawBar();
+  // « Not saved » stays said until then.
+  const from = source;
+  void relist().then(load).then(() => {
+    if (from !== source || file !== last.path || !box) return;
+    if (decided()) failure = null;
+    if (failure === last && !listError && data?.token === last.again.token) void decide(last.again.verdict, last.again.block); else drawBar();
   });
 }
 /** The file of the project changed: it is shown beside the version of the agent. */
@@ -342,32 +344,32 @@ function rejectRest() {
 function status() {
   const result = decided();
   if (busy && busy !== 'tool') return { text: 'Saving…' };
-  if (failure) return { bad: true, text: unsaved(nameOf(failure.path)), why: failure.why, act: button('quiet-btn', 'retry', failure.reload ? 'Reload' : 'Retry', ' data-key="retry"') };
+  if (failure) return { bad: true, text: unsaved(nameOf(failure.path)), why: failure.why, act: button('quiet-btn', 'retry', failure.reload ? 'Reload' : 'Retry', ' data-key="retry"' + (failure.reload || failure.path !== file || ready() ? '' : ' disabled')) };
   if (result === 'closed') return { text: own.said || 'Closed without a decision by you.' };
   if (result) return { text: (own.mine[file] ? 'You ' + result + ' this file.' : 'This file is already ' + result + '.') };
-  if (clash === file) return { bad: true, text: 'Not accepted. The file in your project changed.' };
+  if (clash === file) return { text: 'Not accepted. The file in your project changed.' };
   if (own.over) return { text: 'This proposal is closed.' };
   if (renewed === file) return { text: 'Changed since this review started. You decide on the version shown.' };
-  return { text: own.said || (corrected() ? 'You corrected this text.' : '') };
+  return { text: corrected() ? 'You corrected this text.' : own.said || own.why || '' };
 }
 function drawBar() {
   if (!box || !file) return;
   clearTimeout(shownTimer);
   if (known() && !busy && performance.now() - shownAt <= 300) shownTimer = setTimeout(drawBar, 310 - (performance.now() - shownAt));
   const list = all(), n = list.findIndex(f => f.path === file), can = open(), able = ready(), off = able ? '' : ' disabled', blocked = able && clash !== file ? '' : ' disabled', whole = known() && data.kind !== 'modified';
-  const left = can && !whole ? changesOf().filter(b => !b.decision) : [], page = known() && !data.media && isPage(file), some = page ? can && !whole && sides?.total || 0 : left.length, saves = can && corrected() ? 'Save and accept' : 'Accept file';
-  const text = !can || data.media ? '' : data.kind === 'added' ? 'New file' : data.kind === 'deleted' ? 'This file is removed' : page ? sides?.words || '' : left.length ? plural(left.length, 'change') + ' left' : changesOf().length ? 'All changes decided' : 'No change in the text';
+  const left = can && !whole ? changesOf().filter(b => !b.decision) : [], page = known() && !data.media && isPage(file), some = page ? can && !whole && sides?.total || 0 : whole ? can && !data.media ? box.querySelectorAll('.diff-passage').length : 0 : left.length, saves = can && corrected() ? 'Save and accept' : 'Accept file';
+  const text = !can || data.media ? '' : data.kind === 'added' ? 'New file' : data.kind === 'deleted' ? 'Removed file' : page ? sides?.words || '' : left.length ? plural(left.length, 'change') + ' left' : changesOf().length ? 'All changes decided' : 'No change in the text';
   const next = kind => button(kind, 'next', n < list.length - 1 ? 'Next file' : 'Finish', ' data-key="go-' + kind + '"');
   line(box, {
     nav: button('quiet-icon-btn', 'stop', '×', ' data-key="stop" aria-label="Stop this review" title="Stop this review. Your decisions are kept."') + button('quiet-icon-btn', 'prev', '‹', ' data-key="prev" aria-label="Previous file" title="Previous file (←)"' + (n > 0 ? '' : ' disabled')),
     where: '<span class="pos-wrap">' + button('pos-btn', 'files', 'File ' + (n + 1) + ' of ' + list.length + '<span class="pos-chev" aria-hidden="true">▾</span>', ' data-key="files" aria-haspopup="menu" aria-expanded="false" title="Files of this proposal"') + '</span>' + button('quiet-icon-btn', 'next', '›', ' data-key="next" aria-label="Next file" title="Next file (→)"'),
-    share: Math.round((n + 1) / list.length * 100), words: text, steps: some > 0, some, nth: page ? sides?.at ?? -1 : step, sides: low => sides?.buttons(low) || '', page, say: status(), able,
+    share: Math.round((n + 1) / list.length * 100), words: text, steps: some > (whole ? 1 : 0), some, nth: page ? sides?.at ?? -1 : step, sides: low => sides?.buttons(low) || '', page, say: status(), able,
     controls: !known() ? '' : !can ? next('btn-accept-main') : button('quiet-btn', 'later', 'Later <span class="kbd-line">L</span>', ' id="laterFileBtn" data-key="later" title="Decide later. The file stays in the proposal."')
       + button('quiet-btn', 'reject', 'Reject file <span class="kbd-line">R</span>', ' id="rejectFileBtn" data-key="reject" title="Leaves this file as it is in your project."' + off)
       + (corrected() ? button('quiet-btn', 'undocorrection', 'Undo correction', ' id="undoCorrectionBtn" data-key="undocorrection"' + (busy ? ' disabled' : '')) : '')
       + button('btn-accept-main', 'accept', '<span class="accept-label">' + saves + '</span> <span class="key-cap">A</span>', ' id="acceptFileBtn" data-key="accept" title="' + (known() && data.kind === 'deleted' ? 'Removes this file from your project.' : 'Writes this version in your project.') + '"' + blocked),
     low: !known() ? '' : !can ? next('btn-accept-main') : '<button type="button" class="btn-accept-main" data-act="accept" data-key="m-accept"' + blocked + '>' + saves + '</button><button type="button" class="btn-card-quiet" data-act="reject" data-key="m-reject"' + off + '>Reject file</button>'
-      + (corrected() ? button('btn-card-quiet', 'undocorrection', 'Undo correction', ' data-key="m-undo"') : button('btn-card-quiet', 'later', 'Later', ' data-key="m-later"')),
+      + button('btn-card-quiet', 'later', 'Later', ' data-key="m-later"'),
     two: false,
   });
 }
@@ -395,14 +397,14 @@ function drawChecks() {
   const d = data, can = open(), result = decided(), { here, away, count } = movedHere(), lost = own.drafts[file] && own.drafts[file].hash !== d.hash && !result ? own.drafts[file].text : '';
   if (can && !d.media) d.signals ||= d.kind === 'deleted' ? [] : reviewRiskSignals(d.before, d.after);
   const mode = permissionsOf(d.got), seen = can ? sides?.notice() : null;
-  paint(part, (clash === file ? notice('The file in your project changed after this proposal was made.', button('quiet-btn', 'compare', 'Compare with current file', ' id="compareBtn" data-key="compare"')) : '')
+  paint(part, (clash === file ? notice('The file in your project changed after this proposal was made.', button('passage-btn', 'compare', 'Compare with current file', ' id="compareBtn" data-key="compare"')) : '')
     + (result ? notice('Read only. This decision is taken; it cannot be taken back here.') : own.over ? notice('This proposal is closed. Nothing can be decided here now.') : '')
-    + (can && d.got.unseen ? notice('The agent did not have this file in its working copy. You compare the project file today with the agent\'s version.') : can && d.got.rebased ? notice('The project file changed after the agent received it. You compare the project file today with the agent\'s version.') : '')
+    + (can && d.got.unseen ? notice('The agent did not have this file in its working copy. You compare the project file today with the agent\'s version.') : '')
     + (can && d.kind === 'deleted' ? notice('Accepting removes this file. Its accepted text can be recovered.') : '') + (mode ? notice(esc(mode)) : '')
     + (!d.media && !d.clean ? notice('This file has letters that are not in UTF-8. It is accepted or rejected as a whole.') : '')
     + (lost ? banner('lost', 'Your corrected text was not saved', 'It is shown here.', '<pre class="plain-text">' + esc(lost) + '</pre>', '', Boolean(folded.lost)) : '')
-    + away.map(m => '<div class="check-banner"><div class="check-toggle"><span>' + (m.blocks === 1 ? '1 block is' : m.blocks + ' blocks are') + ' kept, unchanged, in <strong>' + esc(nameOf(m.to)) + '</strong></span></div></div>').join('')
-    + (count ? banner('moved', plural(count, 'block') + ' moved here unchanged', '', here.flatMap(m => m.parts.map(p => '<div class="check-item-row"><span class="check-line-num">Same text</span><span>' + quote(p.text) + ', from ' + esc(nameOf(m.from)) + '</span></div>')).join(''), '', !folded.moved) : '')
+    + away.map(m => '<div class="check-banner"><div class="check-toggle"><span>' + (m.blocks === 1 ? '1 block is' : m.blocks + ' blocks are') + ' kept, unchanged, in ' + esc(nameOf(m.to)) + '</span></div></div>').join('')
+    + (count ? '<div class="check-banner is-moved"><button type="button" class="check-toggle" data-act="fold" data-fold="moved" data-key="fold-moved" aria-expanded="' + Boolean(folded.moved) + '"><span>' + plural(count, 'block') + ' moved here unchanged</span><span class="chev" aria-hidden="true">▸</span></button>' + (folded.moved ? '<div class="check-body">' + here.flatMap(m => m.parts.map(p => '<div class="check-item-row"><span class="check-line-num">Same text</span><span>' + quote(p.text) + ', from ' + esc(nameOf(m.from)) + '</span></div>')).join('') + '</div>' : '') + '</div>' : '')
     + (sides?.said || '') + (seen ? banner('unseen', seen.title, seen.summary, seen.rows, button('quiet-btn', 'source', 'Show the changed lines', ' data-key="source"'), !folded.unseen) : '')
     + (can && !d.media ? risks(d.signals, folded) + docChecks(d.checks, folded) : ''));
 }
@@ -441,7 +443,7 @@ function draw() {
     places = made.places; body = made.html;
   }
   const head = MARKDOWN.test(file) && prose(kept ?? (d.kind === 'deleted' ? d.before : now())).outline[0], title = head?.level === 1 && head.text.length < 200 ? head.text : nameOf(file), sum = summarizeExternalReviewBlocks(buildExternalReviewBlocks(d.before, now()));
-  frame('<article class="md-doc"><div class="md-eyebrow">' + esc(source.origin + ' · ' + own.title) + '</div><h1 class="md-h1">' + esc(title) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(file).replaceAll('/', '/<wbr>') + '</span>' + (result ? '' : '<span class="md-dot">·</span>') + '<button type="button" class="md-changes-link" id="jumpFirstChangeBtn" data-act="nextpassage" hidden></button>'
+  frame('<article class="md-doc"><div class="md-eyebrow">' + esc(source.origin + ' · ' + own.title) + '</div><h1 class="md-h1">' + esc(title) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(file).replaceAll('/', '/<wbr>') + '</span>' + (result ? '' : '<span class="md-dot">·</span>') + (d.kind === 'modified' ? '<button type="button" class="md-changes-link" id="jumpFirstChangeBtn" data-act="nextpassage" hidden></button>' : '')
     + (result ? '' : d.kind === 'added' ? '<span class="md-new">This file is new</span>' : '<span class="md-stats">' + (d.kind === 'deleted' ? '' : '<span class="is-plus">+' + sum.additions + '</span> ') + '<span class="is-minus">−' + sum.deletions + '</span></span>')
     + button('quiet-icon-btn md-mobile-more', 'more', '⋯', ' aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div><div data-part="checks"></div><div class="prose' + kind + '" id="reviewProse">' + body + '</div>' + (isDiagram(extensionOf(file)) && !result ? '<div data-part="diagram"></div>' : '') + '</article>');
   const text = $('#reviewProse', box);
@@ -460,7 +462,7 @@ async function drawDiagram() {
 async function drawPage() {
   const path = file, d = data, mineText = decided() === 'accepted' ? own.mine[path]?.text ?? d.after : now(), key = [who, path, d.token, mineText === d.after ? '' : mineText].join('\n'), from = source;
   if (sides?.key === key) { shownNow(); drawChecks(); drawBar(); settle(true); return; }
-  frame('<div class="page-review"><div class="md-eyebrow">' + esc(source.origin + ' · ' + own.title) + '</div><div data-part="checks"></div><div class="page-host"></div></div>');
+  frame('<div class="page-review"><div data-part="checks"></div><div class="page-host"></div></div>');
   drawn = '';
   const mine = views;
   drawChecks(); drawBar();
@@ -500,12 +502,13 @@ function drawEnd() {
   file = ''; data = null; drawn = '';
   for (const part of ['bar', 'strip', 'low']) paint($('[data-part="' + part + '"]', box), '');
   const list = all(), rest = list.filter(f => !f.decision), can = waiting(), first = can.find(f => !own.later[f.path]) || can[0], stopped = own.ended === 'stopped' && can.length, how = result => list.filter(f => resultOf(f) === result).length;
-  const sub = [own.title, how('accepted') && how('accepted') + ' accepted', how('rejected') && how('rejected') + ' rejected', how('closed') && how('closed') + ' closed without a decision', how('later') && how('later') + ' for later'].filter(Boolean).join(' · ');
+  const sub = [own.title, how('accepted') && how('accepted') + ' accepted', how('rejected') && how('rejected') + ' rejected', how('closed') && how('closed') + ' closed without a decision', can.length && can.length + (can.every(f => own.later[f.path]) ? ' for later' : ' not decided')].filter(Boolean).join(' · ');
+  const sep = '<span class="breadcrumb-sep" aria-hidden="true">›</span>', crumb = (to, text) => link('breadcrumb-link', href(to), text);
   document.title = 'Review — ' + (own.title || 'Proposal') + ' — ' + home() + ' — Context Room';
   shut();
-  paint($('[data-part="page"]', box), '<div class="app-line"><nav class="breadcrumb" aria-label="Breadcrumb">' + link('', href(), 'Home') + '<span>/</span>' + link('', href({ project: at.project }), esc(home())) + '<span>/</span><span class="review-pos">Proposals</span></nav></div><div class="finished-wrap"><h1 class="finished-h1">' + (stopped ? 'Review stopped' : can.length ? plural(can.length, 'file') + ' left' : 'Review finished') + '</h1><p class="finished-sub">' + esc(sub) + '</p><div class="finished-list">'
-    + list.map(f => { const result = resultOf(f), kind = result === 'accepted' || result === 'rejected' ? ' is-' + result : ''; return '<div class="finished-row"><span class="finished-title">' + link('', url(f.path), esc(nameOf(f.path))) + '</span><span class="finished-result' + kind + '">' + (SAID[result] || (own.over ? 'Not decided' : 'Not reached')) + '</span></div>'; }).join('')
-    + '</div><p class="finished-sub">' + (rest.length && own.over ? 'This proposal is closed. Accepted files are in your project.' : 'Accepted files are in your project. Only what is left stays in the proposal.') + '</p><div class="finished-actions">'
+  paint($('[data-part="page"]', box), '<div class="app-line"><nav class="breadcrumb" aria-label="Breadcrumb">' + crumb({}, 'Home') + sep + crumb({ project: at.project }, esc(home())) + sep + crumb({ project: at.project }, 'Proposals') + '</nav></div><div class="finished-wrap is-proposal"><h1 class="finished-h1">' + (stopped ? 'Review stopped' : can.length ? plural(can.length, 'file') + ' left' : 'Review finished') + '</h1><p class="finished-sub">' + esc(sub) + (rest.length ? '<br>' + (own.over ? 'This proposal is closed. ' : '') + (how('accepted') ? 'Accepted files are in your project. ' : '') + (own.over ? '' : 'Only what is left stays in the proposal.') : '') + '</p><div class="finished-list">'
+    + list.map(f => { const result = resultOf(f), kind = result === 'accepted' || result === 'rejected' ? ' is-' + result : ''; return '<div class="finished-row"><span class="finished-title">' + link('', url(f.path), esc(nameOf(f.path))) + '</span><span class="finished-result' + kind + '">' + (SAID[result] || 'Not decided') + '</span></div>'; }).join('')
+    + '</div><div class="finished-actions">'
     + (first ? link('btn-yellow-pill', url(first.path), 'Continue', ' id="continueReviewBtn" data-key="continue"') + link('quiet-btn', href({ project: at.project }), 'Back to ' + esc(home())) : link('btn-yellow-pill', href({ project: at.project }), 'Back to ' + esc(home()), ' data-key="home"')) + '</div></div>');
   settle(true);
 }
@@ -521,7 +524,7 @@ function filesMenu(target) {
 /** A file that is not in the project yet has no page to discuss or to mark. */
 function menu(target) {
   const node = $('#moreMenu', box), result = decided(), there = known() && (data.kind === 'added' ? result === 'accepted' : !(data.kind === 'deleted' && result === 'accepted')), old = classic({ project: at.project, view: 'file', file }), item = (name, text) => button('menu-item', name, '<span>' + text + '</span>', ' role="menuitem"'), rule = '<div class="menu-divider"></div>';
-  node.innerHTML = (there ? link('menu-item', old, 'Discuss', ' role="menuitem"') + link('menu-item', old, 'Mark a passage', ' role="menuitem"') : '') + (correctable() ? item('correct', 'Correct the proposed text') : '') + (there || correctable() ? rule : '') + item('why', 'Why review this file') + item('context', 'Context')
+  node.innerHTML = (there ? link('menu-item', old, 'Discuss', ' role="menuitem"') + link('menu-item', old, 'Mark a passage', ' role="menuitem"') : '') + (correctable() ? item('correct', 'Correct the proposed text') : '') + (open() && corrected() && matchMedia('(max-width: 820px)').matches ? item('undocorrection', 'Undo correction') : '') + (there || correctable() ? rule : '') + item('why', 'Why review this file') + item('context', 'Context')
     + (sides && data.kind === 'modified' ? item('source', 'Changed lines') : '') + (there ? item('changes', 'Changes since last commit') + rule + item('delete', 'Delete…') : '');
   openUnder(target, node);
 }
