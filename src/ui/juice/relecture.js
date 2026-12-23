@@ -161,9 +161,13 @@ function forget(id) {
 /** A new answer about the file on screen. Another version is said, and nothing decided on the old one is kept. */
 function receive(next) {
   const id = item.id, result = flow.results[id];
+  let redo = false;
   if (!next.error && !next.other) {
     files.set(id, next);
     const seen = flow.seen[id], parts = flow.passages[id];
+    // Refused by the Hub: nothing is decided, so every change is shown again.
+    redo = parts && result === 'failed' && !buildExternalReviewBlocks(next.before, next.after, parts.decisions).some(b => b.kind === 'change' && !b.decision);
+    if (redo) delete flow.passages[id];
     if (parts && (parts.hash !== next.hash || parts.base !== next.base) && !isDone(result)) delete flow.passages[id];
     if (isDone(result) && next.record && next.changes && next.hash !== flow.hashes[id]) {
       forget(id);
@@ -180,7 +184,7 @@ function receive(next) {
     flow.seen[id] = next.hash;
     keep();
   }
-  if (same(data, next)) { next.checks = data.checking ? next.checks : data.checks; next.checking = false; next.signals = data.signals; next.diff = data.diff; data = next; drawBar(); return; }
+  if (!redo && same(data, next)) { next.checks = data.checking ? next.checks : data.checks; next.checking = false; next.signals = data.signals; next.diff = data.diff; data = next; drawBar(); return; }
   data = next;
   step = -1;
   draw();

@@ -367,6 +367,7 @@ test("Git holds another staged version: nothing is decided, the reason is said, 
     await expect(status(page)).toContainText("Not saved");
     await expect(act(page, "retry")).toHaveText("Retry");
     expect(entry.disk(file)).toBe(plan(true, true));
+    await expect(passages(page)).toHaveCount(2, { timeout: 15_000 });
     await page.reload();
     await expect(passages(page)).toHaveCount(2, { timeout: 30_000 });
     await expect(act(page, "accept")).toBeEnabled();
@@ -395,6 +396,7 @@ test("a merge conflict in Git is named, and decides nothing", async ({ page }) =
   await review(page, entry, file);
   await act(page, "accept").click();
   await expect(REASON(page)).toContainText("This file has a merge conflict in Git.");
+  await expect(passages(page).first()).toBeVisible({ timeout: 15_000 });
   expect(entry.disk(file)).toBe(disk);
   await page.reload();
   await expect(passages(page).first()).toBeVisible({ timeout: 30_000 });
