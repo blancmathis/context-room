@@ -1,0 +1,21 @@
+/* What a page without its own colours takes from the app */
+:is(.page-surface, .proposal-pdf) { color-scheme: dark; --file-bg: var(--bg-canvas); --file-panel-bg: var(--bg-row); --file-header-bg: var(--bg-hover); --file-fg: var(--ink-primary); --file-muted: #999999; --file-line: var(--line-divider); --file-h1: #6ca6f0; --file-h2: #f8d51c; --file-h3: #5dc997; --file-h4: #d96b6b; --file-code: var(--ink-primary); --fs: 13px; }
+[data-theme="light"] :is(.page-surface, .proposal-pdf) { color-scheme: light; --file-muted: #555550; --file-h1: #2563ab; --file-h2: #8a6d00; --file-h3: #147a52; --file-h4: #b83c3c; }
+
+/* Image and PDF: the viewer of the classic page */
+.dv-root { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--file-bg); color: var(--file-fg); outline-offset: -2px; }
+.dv-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 10px; border-bottom: 1px solid var(--file-line); color: var(--file-muted); font: var(--fs)/1.3 var(--font-mono); }
+.dv-info { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.dv-button { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; min-height: 48px; padding: 6px 12px; border: 1px solid var(--file-line); border-radius: 7px; background: var(--file-header-bg); color: var(--file-fg); font: 700 13px/1 var(--font-sans); }
+.dv-button:disabled { opacity: 0.45; }
+.dv-primary { border-color: var(--file-fg); }
+.dv-level { min-width: 52px; text-align: center; color: var(--file-fg); font: 700 13px/1 var(--font-mono); }
+.dv-stage { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; background: color-mix(in srgb, var(--file-bg) 95%, var(--file-fg) 5%); }
+.dv-content { margin: 0 auto; }
+.dv-content :is(img, canvas) { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+.dv-content .dv-canvas { background: #fff; }
+.dv-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--file-line); color: var(--file-fg); font: 700 13px/1 var(--font-sans); }
+.dv-page-input { width: 4em; height: 48px; padding: 4px 8px; border: 1px solid var(--file-line); border-radius: 7px; background: var(--file-bg); color: var(--file-fg); font: 700 14px/1 var(--font-mono); text-align: center; }
+.dv-page-message { min-width: 0; color: var(--file-muted); font: var(--fs)/1.3 var(--font-sans); }
+.dv-annotate[hidden] { display: none; }
+.dv-error { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: 420px; margin: 24px auto; padding: 18px; border: 1px solid var(--file-line); border-radius: 8px; }

@@ -20,6 +20,44 @@ export const engine = createMarkdownRenderer({
   // A path that is not in the list may still exist: the page does not say it is missing.
   docLinkCheck: () => 'unchecked',
 });
+/** A diagram file is drawn; its source is one click away. */
+export const DIAGRAM = /\.(?:mmd|mermaid)$/i;
+const figure = source => '<figure class="mermaid-document standalone" data-mermaid-document data-view-mode="rendered"><div class="mermaid-render" data-mermaid-source>' + esc(source) + '</div><pre class="mermaid-source">' + esc(source) + '</pre><figcaption><span>Diagram</span>' + engine.mermaidViewModeButtons('rendered') + '</figcaption><div class="diagram-links" data-diagram-links aria-label="Diagram links"></div></figure>';
+/** A text file as it is written. It comes in parts: a long file draws only what is on screen, and a place in it can be found again.
+ * `data-from`: where a part starts in the text, a line end being one sign. */
+const PART = 200;
+export function plainText(text) {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  // The end of the last line is not one more line to read.
+  if (lines.length > 1 && lines.at(-1) === '') lines.pop();
+  let html = '', from = 0;
+  for (let at = 0; at < lines.length; at += PART) {
+    const part = lines.slice(at, at + PART), words = part.join('\n');
+    // The parser drops a line end that comes first, and the one after an empty last line would not show.
+    html += '<pre class="plain-part" data-line-number="' + (at + 1) + '" data-from="' + from + '">' + (words[0] === '\n' ? '\n' : '') + esc(words) + (part.at(-1) === '' ? '\n' : '') + '</pre>';
+    from += words.length + 1;
+  }
+  return '<div class="plain-text">' + html + '</div>';
+}
+/** One line of a plain text, by its number: its place on screen. */
+export function plainLine(root, number) {
+  const part = [...root.querySelectorAll('.plain-part')].findLast(one => Number(one.dataset.lineNumber) <= number), node = part?.firstChild;
+  if (!node) return null;
+  let from = 0;
+  for (let left = number - part.dataset.lineNumber; left > 0; left--) { from = node.data.indexOf('\n', from) + 1; if (!from) return null; }
+  const range = document.createRange();
+  range.setStart(node, from);
+  range.setEnd(node, Math.min(from + 1, node.length));
+  return range;
+}
+/** The first line of a part that shows below `edge`. */
+export function plainLineAt(root, part, edge) {
+  const first = Number(part.dataset.lineNumber), count = part.textContent.split('\n').length;
+  let low = first, high = first + count - 1;
+  // A long line fills several rows on screen: the one before the first that starts lower is still being read.
+  while (low < high) { const half = Math.ceil((low + high) / 2), line = plainLine(root, half); if (line && line.getBoundingClientRect().top <= edge) low = half; else high = half - 1; }
+  return low;
+}
 export function prose(text, more = []) {
   const files = docsOf(id).files;
   if (made.text === text && made.files === files && made.file === file) return made;
@@ -27,7 +65,7 @@ export function prose(text, more = []) {
   const path = file.replace(/\.markdown$/i, '.md'), cut = engine.useSectionedMarkdownView(path, text), plain = !cut && engine.usePlainTextSurface(path, text);
   const outline = plain ? [] : engine.markdownOutline(text);
   const options = { renderMermaid: true, semantic: true, interactiveLinks: true, reader: true, figureLines: true, headingSlugs: new Map(outline.map(h => [h.index, h.slug])) };
-  return made = { text, files, file, outline, html: plain ? '<pre class="plain-text">' + esc(text) + '</pre>' : cut ? engine.renderMarkdownSections(text, outline, options) : engine.renderMarkdownLines(text, options) };
+  return made = { text, files, file, outline, html: plain ? !text ? '' : DIAGRAM.test(file) ? figure(text) : plainText(text) : cut ? engine.renderMarkdownSections(text, outline, options) : engine.renderMarkdownLines(text, options) };
 }
 export function put(kind, text, more = {}) { return Object.assign(document.createElement(kind), { textContent: text }, more); }
 export function dress(root, title) {

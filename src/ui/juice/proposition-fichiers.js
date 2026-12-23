@@ -1,7 +1,7 @@
-/** Juice — what a proposal holds besides text and pages: pictures, PDFs, notebooks, and formats without a preview.
+/** Juice — what a proposal or a changed file holds besides text and pages: pictures, PDFs, notebooks, and formats without a preview.
  * Same readers and same drawing tools as the classic window (proposal-media.mjs). Nothing is decided here. */
 import { bytesOf, canDraw, drawOnPicture, drawingPath, extensionOf, mountPdf, notebookDrawing, pictureType, renderDiagram } from '/assets/ui/proposal-media.mjs';
-import { api } from './socle.js';
+import { api, sheet } from './socle.js';
 
 const make = (tag, text = '', className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
 const press = (text, work) => { const node = make('button', text, 'quiet-btn'); node.type = 'button'; node.addEventListener('click', work); return node; };
@@ -13,10 +13,11 @@ addEventListener('beforeunload', event => { if (held.size) event.preventDefault(
 export const forget = start => { for (const key of held.keys()) if (key.startsWith(start)) held.delete(key); };
 
 /** The two versions side by side. `file`: the answer of the server; `key`: its version; `names`: the labels; `editable`: it waits for a decision;
- * `say`: a sentence for the person; `busy`: a tool works, nothing can be decided; `changed`: the correction began or ended. */
-export function open(host, { project, proposal, file, key, names, editable, say, busy, changed }) {
+ * `single`: nothing waits, only the version of the project is drawn; `say`: a sentence for the person; `busy`: a tool works, nothing can be decided; `changed`: the correction began or ended. */
+export function open(host, { project, proposal, file, key, names, editable, single, say, busy, changed }) {
   const family = key.slice(0, key.lastIndexOf('\n') + 1);
   const extension = extensionOf(file.path), ask = (url, { method, body } = {}) => api(url, { method, body, project }), scopeKey = JSON.stringify([location.origin, project, '', '']);
+  const waits = [];
   let gone = false, working = false, drawing = null, correction = editable && held.get(key) || '', shown = '', urls = [], readers = [];
   const works = value => { working = value; for (const node of host.querySelectorAll('button, input')) node.disabled = value; busy(value); };
   /** The correction is kept as it is on screen. */
@@ -39,6 +40,7 @@ export function open(host, { project, proposal, file, key, names, editable, say,
       image.alt = name + ': ' + file.path;
       image.src = URL.createObjectURL(new Blob([bytes], { type }));
       urls.push(image.src);
+      waits.push(new Promise(done => { image.onload = done; image.onerror = () => { image.replaceWith(make('p', size(bytes) + 'This picture cannot be shown here.', 'diff-note')); done(); }; }));
       body.append(image);
       if (free && canDraw(extension)) body.append(press('Draw on image', async event => {
         const button = event.currentTarget;
@@ -53,8 +55,8 @@ export function open(host, { project, proposal, file, key, names, editable, say,
     } else if (extension === 'pdf') {
       const reader = make('div', '', 'proposal-pdf');
       body.append(reader);
-      mountPdf(reader, bytes, { label: name, path: file.path, revision: file.revision, projectId: project, here: () => !gone && reader.isConnected })
-        .then(made => { readers.push(made); }).catch(() => { reader.replaceWith(make('p', size(bytes) + 'The PDF reader is unavailable here.', 'diff-note')); });
+      waits.push(sheet('viewer').then(() => mountPdf(reader, bytes, { label: name, path: file.path, revision: file.revision, projectId: project, here: () => !gone && reader.isConnected }))
+        .then(made => { if (reader.isConnected && !gone) readers.push(made); else made?.destroy(); return made?.ready; }).catch(() => { reader.replaceWith(make('p', size(bytes) + 'The PDF reader is unavailable here.', 'diff-note')); }));
     } else body.append(make('p', size(bytes) + 'Integrated preview is not available for this format yet.', 'diff-note'));
     return box;
   }
@@ -65,7 +67,7 @@ export function open(host, { project, proposal, file, key, names, editable, say,
   ]));
   const draw = () => {
     clear(); strip();
-    grid.replaceChildren(version(names[0], file.beforeBase64, false), version(correction ? 'Your correction' : names[1], correction || file.afterBase64, true), ...(shown ? [version('Your correction, not saved', held.get(shown), true, false)] : []));
+    grid.replaceChildren(...(single ? [] : [version(names[0], file.beforeBase64, false)]), version(correction ? 'Your correction' : names[1], correction || file.afterBase64, true), ...(shown ? [version('Your correction, not saved', held.get(shown), true, false)] : []));
   };
   draw();
 
@@ -94,6 +96,8 @@ export function open(host, { project, proposal, file, key, names, editable, say,
     tools.append(label, start, take);
   }
   return {
+    /** Every version is drawn, or says why it is not. */
+    ready: Promise.all(waits),
     get dirty() { return Boolean(correction); }, content: () => correction,
     undo() { note(''); draw(); },
     close() { gone = true; clear(); host.replaceChildren(); },

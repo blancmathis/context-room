@@ -1,4 +1,4 @@
-/** Juice — writing in the page: one Markdown document, saved while you type. Loaded on the first use.
+/** Juice — writing in the page: one text file, saved while you type. Loaded on the first use.
  *
  * What protects the text (the rules of a save are shared with the classic page, in doc-save.mjs):
  *   - the project and the file are fixed when the editor opens; a save never follows the address of the page;
@@ -160,7 +160,26 @@ function typed(mine) {
 // ---------- The editor in the page ----------
 export const isOpen = () => Boolean(job);
 export const text = () => job.source.value;
-/** `host`: { project, file, name, box, scroller, render, redraw, done }. `start`: the text on screen, or a draft; `at`: the line to keep in place; `offset`: the caret. */
+/** A text without a layout: only the lines that changed are drawn again, so a long file stays quick. */
+function drawPlain(layer, was, now) {
+  const most = Math.min(was.length, now.length);
+  let head = 0, tail = 0;
+  while (head < most && was[head] === now[head]) head++;
+  while (tail < most - head && was[was.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
+  const lines = [...layer.children], fresh = document.createDocumentFragment();
+  for (let i = head; i < now.length - tail; i++) {
+    const line = document.createElement('div');
+    line.className = 'markdown-line';
+    line.dataset.lineIndex = i;
+    line.textContent = now[i];
+    fresh.append(line);
+  }
+  layer.insertBefore(fresh, lines[was.length - tail] || null);
+  for (const line of lines.slice(head, was.length - tail)) line.remove();
+  if (was.length !== now.length) for (let i = 1; i <= tail; i++) lines[was.length - i].dataset.lineIndex = now.length - i;
+  return now;
+}
+/** `host`: { project, file, name, box, scroller, render, redraw, done }. Without `render`, the text has no layout. `start`: the text on screen, or a draft; `at`: the line to keep in place; `offset`: the caret. */
 export async function open(host, { text: content, saved = content, hash, sent = [], key = '' }, { at = null, offset = null } = {}) {
   if (job) return;
   const before = left.get(place(host.project, host.file));
@@ -172,10 +191,11 @@ export async function open(host, { text: content, saved = content, hash, sent = 
   if (key && key !== place(mine.project, mine.file) + pen && !mine.unkept) drop(key);
   await sheet('edition');
   if (mine !== job) return;
-  mine.box.innerHTML = '<div data-part="notice"></div><div class="markdown-editor-shell"><div class="md-editor" id="docHighlighter" aria-hidden="true"></div>'
+  mine.box.innerHTML = '<div data-part="notice"></div><div class="markdown-editor-shell' + (mine.render ? '' : ' is-plain') + '"><div class="md-editor" id="docHighlighter" aria-hidden="true"></div>'
     + '<textarea class="markdown-editor-input" id="docEditor" aria-label="Text of ' + esc(mine.name) + '" spellcheck="false" autocomplete="off"></textarea><div class="markdown-editor-caret" id="markdownEditorCaret" hidden></div></div>';
   const area = mine.area = $('#docEditor', mine.box), layer = mine.layer = $('#docHighlighter', mine.box);
-  const draw = () => { layer.innerHTML = mine.render(area.value); mine.core?.updateMarkdownEditorVisualSelection(); };
+  let drawn = [];
+  const draw = () => { if (mine.render) layer.innerHTML = mine.render(area.value); else drawn = drawPlain(layer, drawn, area.value.split('\n')); mine.core?.updateMarkdownEditorVisualSelection(); };
   let frame = 0;
   area.value = shown;
   draw();
@@ -251,7 +271,11 @@ export function jump(index) {
 }
 export const find = () => job.core?.openEditorFind();
 /** The place in the source of a point of the reader. */
-export const offsetAt = (event, source, reader) => createDocEditor({ el: () => null, state: {} }).readerSourceOffset(event, source.replace(/\r\n?/g, '\n'), reader);
+export function offsetAt(event, source, reader) {
+  // A plain text comes in parts: the place in one of them, then where that part starts.
+  const part = event.target.closest('.plain-part, .mermaid-source'), at = createDocEditor({ el: () => null, state: {} }).readerSourceOffset(event, source.replace(/\r\n?/g, '\n'), part || reader);
+  return part && at !== null ? at + Number(part.dataset.from || 0) : at;
+}
 
 // ---------- What the page shows around it ----------
 export const controls = () => button('quiet-icon-btn', 'undo', UNDO, ' aria-label="Undo" title="Undo" data-editor-undo data-key="undo"') + button('quiet-icon-btn', 'redo', REDO, ' aria-label="Redo" title="Redo" data-editor-redo data-key="redo"')

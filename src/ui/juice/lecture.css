@@ -17,6 +17,8 @@
 :is(.quiet-btn, .quiet-icon-btn):is(:hover, [aria-expanded="true"]) { background: var(--bg-hover); color: var(--ink-white); }
 .btn-secondary { display: inline-flex; align-items: center; justify-content: center; height: 30px; padding: 0 12px; border: 1px solid var(--line-rule); border-radius: 7px; background: var(--bg-row); color: var(--ink-primary); font: inherit; font-size: 12px; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; }
 .btn-secondary:hover { background: var(--bg-hover); }
+.template-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+.template-label { flex-basis: 100%; font-size: 13px; color: var(--ink-muted); }
 .btn-yellow { display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border-radius: 20px; background: var(--state-yellow); color: var(--ink-dark); font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; flex-shrink: 0; }
 .btn-yellow:hover { background: var(--state-yellow-hover); }
 .doc-title { margin: 0 0 10px; font-size: 32px; font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; color: var(--ink-white); overflow-wrap: anywhere; }

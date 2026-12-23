@@ -27,7 +27,9 @@
 .prose li.is-task > input { position: absolute; left: 0; top: calc(0.84em - 7px); width: 14px; height: 14px; margin: 0; accent-color: var(--ink-secondary); }
 .prose :is(.markdown-inline-code, code) { padding: 1px 5px; background: var(--bg-code); border: 1px solid var(--line-divider); border-radius: 4px; font-family: var(--font-mono); font-size: 0.88em; }
 .prose :is(.code-block, .plain-text) { margin: 0 0 4px; padding: 14px 16px; overflow-x: auto; background: var(--bg-code); border: 1px solid var(--line-divider); border-radius: 8px; font-family: var(--font-mono); font-size: 13px; line-height: 1.55; }
-.prose .plain-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.prose .plain-text { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.prose .plain-part { margin: 0; font: inherit; white-space: inherit; overflow-wrap: inherit; content-visibility: auto; contain-intrinsic-size: auto 4000px; }
+#docProse > .plain-text { font-size: calc(13px * var(--read, 17) / 17); }
 .prose .code-block .markdown-line { min-height: 1.55em; width: max-content; min-width: 100%; white-space: pre; overflow-wrap: normal; }
 .prose .quote { padding: 2px 0 2px 16px; border-left: 2px solid var(--line-panel); color: var(--ink-secondary); }
 .prose .quote:not(.quote + .quote) { margin-top: 4px; }

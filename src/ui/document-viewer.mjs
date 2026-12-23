@@ -107,6 +107,10 @@ function loadPdfjs() {
   pdfjsPromise ||= import(PDFJS_BASE + 'pdf.min.mjs').then(module => { module.GlobalWorkerOptions.workerSrc = PDFJS_BASE + 'pdf.worker.min.mjs'; return module; }).catch(error => { pdfjsPromise = null; throw error; });
   return pdfjsPromise;
 }
+async function parsePdf(asset) {
+  const pdfjs = await loadPdfjs();
+  return pdfjs.getDocument({ data: decodeDataUrl(asset.dataUrl), isEvalSupported: false, enableXfa: false, standardFontDataUrl: PDFJS_BASE + 'standard_fonts/', cMapUrl: PDFJS_BASE + 'cmaps/', cMapPacked: true, wasmUrl: PDFJS_BASE + 'wasm/', maxImageSize: MAX_CANVAS_PIXELS, canvasMaxAreaInBytes: MAX_CANVAS_PIXELS * 4 });
+}
 // The last opened PDF stays parsed, so the viewer can be rebuilt (the app redraws its panel) without parsing it again.
 let lastPdf = null;
 async function openPdf(asset) {
@@ -116,8 +120,7 @@ async function openPdf(asset) {
   lastPdf?.task?.destroy().catch(() => {});
   const entry = { key, task: null, promise: null };
   entry.promise = (async () => {
-    const pdfjs = await loadPdfjs();
-    entry.task = pdfjs.getDocument({ data: decodeDataUrl(asset.dataUrl), isEvalSupported: false, enableXfa: false, standardFontDataUrl: PDFJS_BASE + 'standard_fonts/', cMapUrl: PDFJS_BASE + 'cmaps/', cMapPacked: true, wasmUrl: PDFJS_BASE + 'wasm/', maxImageSize: MAX_CANVAS_PIXELS, canvasMaxAreaInBytes: MAX_CANVAS_PIXELS * 4 });
+    entry.task = await parsePdf(asset);
     // Another PDF may have been asked for while pdf.js loaded: nobody will destroy this task later, so do it now.
     if (lastPdf !== entry) entry.task.destroy().catch(() => {});
     return entry.task.promise;
@@ -130,16 +133,17 @@ async function openPdf(asset) {
 /**
  * Mounts the viewer into `host`. `asset` is the file read result (dataUrl, mimeType, bytes, contentHash).
  * `annotateUrl` makes Annotate a link to the page that can write (the new page has no notebook yet).
+ * `beside`: another PDF is on screen at the same time, so this one keeps its own document until destroy().
  * `annotate({ path, title, file })` opens the notebook; `existingPaths()` lists project paths already in use.
  */
-export function mountDocumentViewer(host, { asset, path, projectId = '', storage = globalThis.localStorage, annotate, annotateUrl, existingPaths = () => new Set(), retry } = {}) {
+export function mountDocumentViewer(host, { asset, path, projectId = '', storage = globalThis.localStorage, annotate, annotateUrl, existingPaths = () => new Set(), retry, beside = false } = {}) {
   const isPdf = asset.mimeType === 'application/pdf', noun = isPdf ? 'page' : 'image';
   host.textContent = '';
   const root = el('div', 'dv-root'); root.tabIndex = 0; root.setAttribute('role', 'group'); root.setAttribute('aria-label', (isPdf ? 'PDF viewer: ' : 'Image viewer: ') + path);
   const toolbar = el('div', 'dv-toolbar'), info = el('span', 'dv-info', (isPdf ? 'PDF' : (asset.mimeType || 'image').replace('image/', '').replace('+xml', '').replace('jpeg', 'jpg').toUpperCase()) + ' · ' + formatBytes(asset.bytes || 0));
   const stage = el('div', 'dv-stage'), content = el('div', 'dv-content'); stage.append(content);
   const form = el('form', 'dv-annotate'); form.hidden = true;
-  const state = { zoom: ZOOM_MIN, mode: 'fit', page: 1, pages: 1, natural: null, destroyed: false, renderToken: 0, persistTimer: 0, renderTimer: 0, pdf: null, pdfPage: null, renderTask: null, view: null, pointers: new Map(), pinch: null };
+  const state = { zoom: ZOOM_MIN, mode: 'fit', page: 1, pages: 1, natural: null, destroyed: false, renderToken: 0, persistTimer: 0, renderTimer: 0, pdf: null, pdfPage: null, task: null, renderTask: null, view: null, pointers: new Map(), pinch: null };
   let target = null; // <img> or <canvas>
   const wholeButton = button('Whole ' + noun, () => whole()), out = button('−', () => zoomBy(1 / 1.5), { aria: 'Zoom out' }), level = el('span', 'dv-level', '100 %'), zin = button('+', () => zoomBy(1.5), { aria: 'Zoom in' });
   level.setAttribute('aria-live', 'polite');
@@ -331,7 +335,11 @@ export function mountDocumentViewer(host, { asset, path, projectId = '', storage
     try {
       if (isPdf) {
         let pdf;
-        try { pdf = await openPdf(asset); } catch (error) {
+        try {
+          if (beside) { state.task = await parsePdf(asset); if (state.destroyed) { state.task.destroy().catch(() => {}); return; } }
+          pdf = await (beside ? state.task.promise : openPdf(asset));
+        } catch (error) {
+          if (state.destroyed) return;
           if (error?.name === 'InvalidPDFException' || error?.name === 'FormatError' || error?.name === 'MissingPDFException') throw error;
           if (error?.name === 'PasswordException') return showError({ title: 'This PDF is protected by a password.', detail: 'Context Room cannot open it.' }, false);
           return showError({ title: 'This browser cannot display this PDF.', detail: 'Update Android System WebView, or open the file in a recent browser.' });
@@ -361,6 +369,7 @@ export function mountDocumentViewer(host, { asset, path, projectId = '', storage
       state.destroyed = true; state.renderToken++; clearTimeout(state.persistTimer); clearTimeout(state.renderTimer); observer?.disconnect();
       state.renderTask?.cancel(); state.renderTask = null;
       try { state.pdfPage?.cleanup(); } catch { /* the document may already be released */ }
+      state.task?.destroy().catch(() => {});
       if (target instanceof HTMLCanvasElement) target.width = 0;
     },
   };

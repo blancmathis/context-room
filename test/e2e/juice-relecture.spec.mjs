@@ -299,7 +299,7 @@ test("a document of more than 2,000 lines", async ({ page }) => {
   await expect.poll(() => queued(page, R.Rowan), { timeout: 30_000 }).toEqual([]);
 });
 
-test("read only, code, checks, plain text, and an image that is reviewed elsewhere", async ({ page }) => {
+test("read only, code, checks, plain text, and an image", async ({ page }) => {
   await review(page, R.Linden, "AGENTS.md");
   await expect(act(page, "reject")).toHaveCount(0);
   await expect(passages(page).getByRole("button")).toHaveCount(1);
@@ -317,10 +317,9 @@ test("read only, code, checks, plain text, and an image that is reviewed elsewhe
   await expect(act(page, "accept")).toBeEnabled();
   await expect(passages(page)).toContainText("node b.mjs");
   await page.goto(urlOf(R.Linden, "docs/plan.png"));
-  await expect(page.getByRole("heading", { name: "This file is reviewed in the classic page" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open it there" })).toHaveAttribute("href", /^(?!.*ui=juice).*plan\.png/);
-  // An image is a queue item of its own, never a file of the series: nothing is decided here, and there is no next file.
-  await expect(act(page, "accept")).toHaveCount(0);
+  // An image is reviewed here too (juice-fichiers.spec.mjs); for the Hub it is a queue item of its own.
+  await expect(page.locator(".diff-box")).toHaveCount(2);
+  await expect(act(page, "accept")).toBeEnabled();
   await expect.poll(() => queued(page, R.Linden), { timeout: 30_000 }).toEqual(["AGENTS.md", "docs/code.md", "scripts/hook.json"]);
 });
 
