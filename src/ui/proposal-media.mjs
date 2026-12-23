@@ -39,7 +39,7 @@ export async function mountPdf(host, bytes, { label, path, revision = "", projec
   const asset = { dataUrl: "data:application/pdf;base64," + btoa(binary), mimeType: "application/pdf", bytes: bytes.length, contentHash: `${label}:${revision}:${path}` };
   const memory = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
   const { mountDocumentViewer } = await import("/assets/ui/document-viewer.mjs");
-  return here() ? mountDocumentViewer(host, { asset, path, projectId, storage: memory }) : null;
+  return here() ? mountDocumentViewer(host, { asset, path, projectId, storage: memory, beside: true }) : null;
 }
 
 /** Ink over a picture, at its original resolution. `tools`: the undo and redo buttons, the colour, the width, then the canvas. */

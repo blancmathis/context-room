@@ -2,7 +2,7 @@
  * The rules (passages, recomposition, sending, decision) are those of the classic page: /assets/ui/review-core.mjs.
  * A decision always speaks of the exact version on screen; the server stays the only judge. */
 import { acceptKeepsDisk, buildExternalReviewBlocks, createReviewSaves, reviewDecision, reviewRiskSignals, settleReviewFlow, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
-import { $, act, api, classic, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, nameOf, paint, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, toast, tools, when } from './socle.js';
+import { $, ASSET, NOTEBOOK, act, api, classic, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, nameOf, paint, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, toast, tools, when } from './socle.js';
 import { gone, hide, isDone, queue, series } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
@@ -13,6 +13,9 @@ const NOTHING = /Nothing was changed/, unsaved = (title, why = '') => 'Not saved
 let box = null, flow = null, item = null, data = null, shown = '', drawn = '', turn = 0, spot = null;
 /** The page on screen, when the file is one (relecture-html.js). */
 let sides = null, views = 0, deaf = null;
+/** A picture, a PDF or an office file on screen (proposition-fichiers.js), and the files whose decision is on its way. */
+let versions = null;
+const flying = new Set();
 let busy = '', step = -1, folded = {}, shownAt = 0, shownTimer = 0, leaving = false;
 /** Files already read, by id: the next one opens at once, then is read again. */
 const files = new Map(), kept = new Map();
@@ -103,7 +106,18 @@ function listOf(project) {
 }
 /** Two answers about one file do not speak of the same version. */
 const unsteady = () => new Error('This file is being written, or its letters are in an old encoding. Try again in a moment, or save it in UTF-8.');
+/** A file that is not text: its two versions come together, with the revision that a decision names. */
+async function readAsset(i) {
+  let file = null;
+  try { file = await api('/api/docqa/asset-file?path=' + encodeURIComponent(i.path), { project: i.projectId }); } catch (error) { if (error.status !== 404) return { error }; }
+  const waits = Boolean(file?.pending);
+  return {
+    asset: true, file, before: '', after: '', record: waits ? {} : null, unsure: false, away: !file || file.afterBase64 === null, hash: file?.revision || 'none', kind: file?.kind || 'deleted', base: 'asset', compared: true, locked: false,
+    changes: waits ? 1 : 0, plus: 0, minus: 0, checks: [], checking: false, signals: [], diff: null,
+  };
+}
 async function read(i) {
+  if (ASSET.test(i.path)) return readAsset(i);
   const q = '?path=' + encodeURIComponent(i.path), ask = path => api(path + q, { project: i.projectId }).catch(error => ({ error }));
   let text, base;
   for (let tries = 0; tries < 3; tries++) {
@@ -142,6 +156,8 @@ async function load() {
 /** The next file is read while this one is on screen. */
 async function ahead() {
   const next = flow.items.slice(flow.items.indexOf(item) + 1).find(i => !decided(i.id));
+  // Pictures and PDFs are heavy: only this one and the next are kept.
+  for (const [id, was] of files) if (was.asset && id !== item.id && id !== next?.id) files.delete(id);
   if (!next || files.has(next.id) || reviewUrl(next.projectId, next.path) !== urlOf(next)) return;
   const answer = await read(next);
   if (!answer.error && !answer.again && !answer.other) files.set(next.id, answer);
@@ -197,9 +213,10 @@ const staged = () => isPage(item.path) && data.kind !== 'added' && /^[^ ?]/.test
 const clash = () => /U|AA|DD/.test(data?.record?.gitStatus || '');
 const rejectKind = () => !data.changes && !data.away || data.locked || clash() || !data.compared || staged() ? '' : data.kind === 'added' ? 'new' : 'diff';
 /** The text has been on screen for a moment: a second tap meant for the page before decides nothing here. */
-const ready = () => Boolean(item && data && !data.error && !data.other && !data.unsure && data.hash && !clash() && !busy && !decided(item.id) && flow.results[item.id] !== 'saving' && drawn === item.id + '\n' + data.hash && performance.now() - shownAt > 300 && (data.compared || !data.changes));
+const ready = () => Boolean(item && data && !data.error && !data.other && !data.unsure && data.hash && !clash() && !busy && !flying.has(item.id) && !decided(item.id) && flow.results[item.id] !== 'saving' && drawn === item.id + '\n' + data.hash && performance.now() - shownAt > 300 && (data.compared || !data.changes));
 async function decide(verdict, block = '') {
   if (!ready() || verdict === 'reject' && !rejectKind()) return;
+  if (data.asset) { if (verdict === 'reject' && data.kind === 'added') removeNew(item, data); else await decideFile(item, data, verdict); return; }
   const i = item, d = data, earlier = { ...partsOf() }, { all, decisions, blocks, pending, refused, merged } = verdictOf(d.before, d.after, earlier, verdict, block);
   const note = value => { if (Object.keys(value).length) flow.passages[i.id] = { hash: d.hash, base: d.base, decisions: value }; else delete flow.passages[i.id]; keep(); };
   if (block && pending) {
@@ -246,6 +263,40 @@ async function decide(verdict, block = '') {
   send(i, decision);
   moved(i, (choice === 'accepted' ? 'Accepted ' : 'Rejected ') + i.title + (refused && choice === 'accepted' ? ', without ' + plural(refused, 'change') : '') + '.');
 }
+/** The Hub writes the version that was on screen, or refuses; its answer closes the decision. */
+async function settleFile(i, d, verdict) {
+  const answer = await api('/api/docqa/asset-decision', { method: 'POST', project: i.projectId, body: { path: i.path, decision: verdict === 'accept' ? 'accepted' : 'rejected', expectedRevision: d.hash } });
+  flow.results[i.id] = verdict === 'accept' ? 'accepted' : 'changes'; flow.choice[i.id] = verdict === 'accept' ? 'accepted' : 'rejected';
+  flow.hashes[i.id] = (verdict === 'accept' ? d.away : d.kind === 'added') ? '' : 'decided';
+  flow.alone = false; flow.changed = ''; flow.stale = false;
+  flow.failures = flow.failures.filter(f => f.itemId !== i.id);
+  if (answer.undoId) flow.receipts[i.id] = { asset: answer.undoId }; else delete flow.receipts[i.id];
+  hide(i.id, i.token);
+  files.delete(i.id);
+  keep();
+}
+async function decideFile(i, d, verdict) {
+  busy = i.id; flying.add(i.id); flow.changed = '';
+  flow.failures = flow.failures.filter(f => f.itemId !== i.id);
+  drawBar();
+  try { await settleFile(i, d, verdict); }
+  catch (error) {
+    // One code for every refusal of these files: only a changed file has a newer version to look at.
+    if (/revision/.test(error.code) && !/changed/i.test(error.message)) error.code = '';
+    if (item === i) busy = '';
+    flying.delete(i.id);
+    files.delete(i.id);
+    failed(i, error, { verdict });
+    if (item === i && box) { drawBar(); if (error.status === 409) void load(); } else { toast(unsaved(i.title, error.message)); emit(); }
+    return;
+  }
+  if (item === i) busy = '';
+  flying.delete(i.id);
+  void follow();
+  emit();
+  moved(i, (verdict === 'accept' ? 'Accepted ' : 'Rejected ') + i.title + '.');
+  if (item === i && box) void load();
+}
 function send(i, decision) {
   kept.set(i.id, { decision });
   flow.results[i.id] = 'saving';
@@ -270,6 +321,10 @@ function removeNew(i, d) {
     title: 'Remove ' + i.title + '?', text: 'It has no accepted version. Reject removes it from the project. A copy is kept in the project backups.', ok: 'Remove file', busy: 'Removing…',
     look: win => { $('[data-ok]', win.box).classList.add('is-danger'); },
     async run() {
+      if (d.asset) {
+        try { await settleFile(i, d, 'reject'); } catch (error) { if (error.status === 409) { void load(); error.final = true; } throw error; }
+        return () => { void follow(); moved(i, 'Rejected ' + i.title + '. The file is removed, a copy is kept.'); if (item === i && box) void load(); };
+      }
       const diff = d.diff || (d.diff = await api('/api/file/diff?path=' + encodeURIComponent(i.path), { project: i.projectId }));
       if (!diff.revision || diff.currentHash && diff.currentHash !== d.hash) { d.diff = null; void load(); throw Object.assign(new Error('This file changed since you opened it. Close, look at the new version, then decide again.'), { final: true }); }
       try { await api('/api/file/revert', { method: 'POST', project: i.projectId, body: { path: i.path, expectedRevision: diff.revision } }); }
@@ -323,14 +378,26 @@ function retry(id) {
 function undo() {
   const i = item, receipt = flow.receipts[i.id];
   if (!receipt) return;
-  void act('undo', { ...receipt, action: 'verified', path: i.path, projectId: i.projectId, projectTitle: i.projectTitle }, () => { tools.close(); flow.cut = Object.values(partsOf()).includes('reject'); forget(i.id); delete flow.seen[i.id]; flow.undone = 4; keep(); files.delete(i.id); data = null; draw(); void load(); });
+  const undone = () => { flow.cut = Object.values(partsOf()).includes('reject'); forget(i.id); delete flow.seen[i.id]; flow.undone = 4; keep(); files.delete(i.id); if (item !== i || !box) return; data = null; draw(); void load(); };
+  if (receipt.asset) {
+    void act('ask', {
+      title: 'Undo this acceptance?', text: 'The acceptance of ' + i.path + ' in ' + i.projectTitle + ' is removed. The file is not restored: it goes back to review against the version accepted before.', ok: 'Undo acceptance', busy: 'Undoing…', yellow: true,
+      async run() {
+        try { await api('/api/docqa/asset-undo', { method: 'POST', project: i.projectId, body: { path: i.path, undoId: receipt.asset } }); }
+        catch (error) { if (error.status === 409) throw Object.assign(new Error('This decision can no longer be undone. ' + error.message), { final: true }); throw error; }
+        return () => { void follow(); undone(); toast('Acceptance undone · ' + i.path + ' is back in review'); };
+      },
+    });
+    return;
+  }
+  void act('undo', { ...receipt, action: 'verified', path: i.path, projectId: i.projectId, projectTitle: i.projectTitle }, () => { tools.close(); undone(); });
 }
 
 // ---------- The bar ----------
 const pending = () => data && !data.error && !data.other ? buildExternalReviewBlocks(data.before, data.after, partsOf()).filter(b => b.kind === 'change' && !b.decision) : [];
 function status() {
   const id = item.id, bad = flow.failures.find(f => f.itemId === id) || flow.failures[0], who = bad && flow.items.find(i => i.id === bad.itemId);
-  if (busy || flow.results[id] === 'saving') return { text: 'Saving…' };
+  if (busy || flying.has(id) || flow.results[id] === 'saving') return { text: 'Saving…' };
   if (bad) return { bad: true, text: unsaved(who?.title || bad.path), why: bad.message, act: button('quiet-btn', 'retry', flow.stale ? 'Reload' : /newer version/.test(bad.message) ? 'Look again' : 'Retry', ' data-key="retry" data-id="' + esc(bad.itemId) + '"') };
   if (decided(id)) return { text: flow.choice[id] === 'elsewhere' ? flow.still === id ? 'Undone, but this version still counts as accepted.' : 'Nothing waits for review in this file.' : 'You ' + (flow.choice[id] === 'rejected' ? 'rejected' : 'accepted') + ' this file.' };
   if (clash()) return { text: 'This file has a merge conflict in Git. Resolve it, then decide.' };
@@ -342,7 +409,7 @@ function drawBar() {
   clearTimeout(shownTimer);
   if (data && !busy && performance.now() - shownAt <= 300) shownTimer = setTimeout(drawBar, 310 - (performance.now() - shownAt));
   const many = flow.items.length > 1, n = flow.items.indexOf(item), done = decided(item.id), able = ready(), kind = data && !data.error && !data.other ? rejectKind() : '', left = done ? [] : pending(), say = status(), off = able ? '' : ' disabled';
-  const known = data && !data.error && !data.other, words = !known ? '' : done ? '' : !data.changes ? data.away ? 'This file is removed' : data.record?.reviewReason === 'unverified-current' ? 'Not accepted yet' : noChange(data.before, data.after) : data.kind === 'added' ? 'New file' : data.away ? 'This file is removed' : isPage(item.path) ? sides?.words || '' : left.length ? plural(left.length, 'change') + ' left' : 'All changes decided';
+  const known = data && !data.error && !data.other, words = !known ? '' : done ? '' : !data.changes ? data.away ? 'This file is removed' : data.record?.reviewReason === 'unverified-current' ? 'Not accepted yet' : data.asset ? 'No change' : noChange(data.before, data.after) : data.kind === 'added' ? 'New file' : data.away ? 'This file is removed' : data.asset ? 'This file changed' : isPage(item.path) ? sides?.words || '' : left.length ? plural(left.length, 'change') + ' left' : 'All changes decided';
   const nav = many ? button('quiet-icon-btn', 'stop', '×', ' data-key="stop" aria-label="Stop this review" title="Stop this review. Your decisions are kept."') + button('quiet-icon-btn', 'prev', '‹', ' data-key="prev" aria-label="Previous file" title="Previous file (←)"' + (n ? '' : ' disabled')) : '';
   const where = many ? '<span class="review-pos">File ' + (n + 1) + ' of ' + flow.items.length + '</span>' + button('quiet-icon-btn', 'next', '›', ' data-key="next" aria-label="Next file" title="Next file (→)"') : '';
   const html = known && isPage(item.path), some = html ? !done && sides?.total || 0 : left.length, nth = html ? sides?.at ?? -1 : step, steps = some && data.kind !== 'added' && !data.away;
@@ -351,8 +418,8 @@ function drawBar() {
 }
 const doneControls = (kind, low = false) => (flow.receipts[item.id] && flow.choice[item.id] === 'accepted' ? button(kind, 'undo', 'Undo', ' data-key="undo' + low + '" title="The file goes back to review"') : '') + (flow.items.length > 1 ? button(low ? 'btn-accept-main' : 'btn-accept-main', 'next', 'Next file', ' data-key="go' + low + '"') : link(kind, data?.away || flow.hashes[item.id] === '' ? href({ project: item.projectId }) : docUrl(item.projectId, item.path), data?.away || flow.hashes[item.id] === '' ? 'Back to ' + esc(item.projectTitle) : 'Open document'));
 const controls = (done, kind, off, known) => done ? doneControls('quiet-btn') : !known ? '' : button('quiet-btn', 'later', 'Later <span class="kbd-line">L</span>', ' id="laterFileBtn" data-key="later" title="Decide later. ' + HERE + '"')
-  + (kind ? button('quiet-btn', 'reject', 'Reject file <span class="kbd-line">R</span>', ' id="rejectFileBtn" data-key="reject" title="' + (kind === 'new' ? 'Removes this new file, after a confirmation.' : 'Brings the whole file back to its accepted text.') + '"' + off) : '')
-  + button('btn-accept-main', 'accept', 'Accept file <span class="key-cap">A</span>', ' id="acceptFileBtn" data-key="accept" title="' + (data.changes ? 'Accepts every change that is not decided yet.' : 'This text is still right.') + '"' + off);
+  + (kind ? button('quiet-btn', 'reject', 'Reject file <span class="kbd-line">R</span>', ' id="rejectFileBtn" data-key="reject" title="' + (kind === 'new' ? 'Removes this new file, after a confirmation.' : 'Brings the whole file back to its accepted ' + (data.asset ? 'version.' : 'text.')) + '"' + off) : '')
+  + button('btn-accept-main', 'accept', 'Accept file <span class="key-cap">A</span>', ' id="acceptFileBtn" data-key="accept" title="' + (data.asset ? 'Accepts this version of the file.' : data.changes ? 'Accepts every change that is not decided yet.' : 'This text is still right.') + '"' + off);
 
 /** Where each change stands in the text on screen (passages.js draws it). */
 let places = new Map();
@@ -372,7 +439,7 @@ function drawChecks() {
 }
 
 // ---------- The page ----------
-const shut = () => { views++; sides?.close(); sides = null; };
+const shut = () => { views++; sides?.close(); versions?.close(); sides = versions = null; };
 const frame = html => { shut(); paint($('[data-part="page"]', box), html); };
 function draw() {
   if (!box || !item) return;
@@ -380,13 +447,14 @@ function draw() {
   document.title = item.title + ' — Review — ' + item.projectTitle + ' — Context Room';
   if (other) {
     data = { other: true }; drawn = '';
-    frame(card('This file is reviewed in the classic page', 'Images, PDFs and notebooks are not reviewed here yet. Nothing is decided on this screen.', link('btn-yellow', old, 'Open it there') + (flow.items.length > 1 ? button('btn-secondary', 'next', 'Next file ›') : ''), item.path));
+    frame(card('This file is reviewed in the classic page', (NOTEBOOK.test(item.path) ? 'Notebooks are' : 'This kind of file is') + ' not reviewed here yet. Nothing is decided on this screen.', link('btn-yellow', old, 'Open it there') + (flow.items.length > 1 ? button('btn-secondary', 'next', 'Next file ›') : ''), item.path));
     drawBar(); settle(true);
     return;
   }
   if (!data) { drawn = ''; frame(LOADING); drawBar(); settle(false); return; }
   if (data.error) { drawn = ''; frame(card('This file could not be read', esc(data.error.name === 'TypeError' ? 'Context Room does not answer.' : data.error.message), button('btn-yellow', 'again', 'Try again') + link('btn-secondary', old, 'Open the classic page'), item.path)); drawBar(); settle(true); return; }
   about(item.projectId, item.path);
+  if (data.asset) { void drawFile(); return; }
   if (isPage(item.path)) { void drawPage(); return; }
   const now = item.id + '\n' + data.hash, first = drawn !== now, done = decided(item.id), removed = data.away && !Object.values(partsOf()).includes('reject') && !(done && flow.choice[item.id] === 'rejected'), whole = data.kind === 'added' && data.changes && !done;
   // The title is written once: the one of the text, when it starts with a title.
@@ -432,6 +500,28 @@ async function drawPage() {
   drawChecks(); drawBar();
 }
 
+/** A picture, a PDF or a file without a preview: its accepted version and the one that waits, side by side. It can be decided once both are on screen. */
+async function drawFile() {
+  const i = item, d = data, done = decided(i.id), page = $('[data-part="page"]', box), key = 'review\n' + i.id + '\n' + d.hash + (done ? ':done' : '');
+  if (d.away && (done || !d.changes)) { drawn = ''; frame('<p class="doc-empty">' + (done && flow.choice[i.id] === 'accepted' ? 'This file is removed. Its removal is accepted.' : 'This file is not in the project any more.') + '</p>'); drawBar(); settle(true); return; }
+  if (versions?.key === key) { drawBar(); settle(true); return; }
+  frame('<!--' + drawn.length + shownAt + '-->');
+  drawn = '';
+  page.innerHTML = '<article class="md-doc is-wide"><h1 class="md-h1">' + esc(i.title) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(i.path).replaceAll('/', '/<wbr>') + '</span>' + (d.kind === 'added' && d.changes ? '<span class="md-dot">·</span><span class="md-new">This file is new</span>' : '')
+    + button('quiet-icon-btn md-mobile-more', 'more', '⋯', ' aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div><div data-part="asset"></div></article>';
+  drawBar();
+  const mine = views, made = await import('./proposition-fichiers.js').catch(() => null);
+  if (!box || mine !== views) return;
+  if (!made) { frame(card('This file could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), i.path)); settle(true); return; }
+  versions = made.open($('[data-part="asset"]', page), { project: i.projectId, file: { ...d.file, path: i.path }, key, names: ['Accepted', d.changes && !done ? 'Proposed' : 'In the project'], editable: false, single: !d.changes, say: text => toast(text), busy() {}, changed() {} });
+  versions.key = key;
+  settle(true);
+  await versions.ready;
+  if (mine !== views) return;
+  shownAt = performance.now(); drawn = i.id + '\n' + d.hash;
+  drawBar();
+}
+
 // ---------- The end of the series ----------
 function drawEnd() {
   item = null; data = null; shown = 'end'; drawn = '';
@@ -452,7 +542,7 @@ function drawEnd() {
 // ---------- The ⋯ menu ----------
 function menu(target) {
   const old = classic({ project: item.projectId, view: 'file', file: item.path }), node = $('#moreMenu', box), entry = (act, text) => button('menu-item', act, '<span>' + text + '</span>', ' role="menuitem"'), line = '<div class="menu-divider"></div>', known = data && !data.error && !data.other;
-  node.innerHTML = link('menu-item', old, 'Discuss', ' role="menuitem"') + link('menu-item', old, 'Mark a passage', ' role="menuitem"') + line + entry('why', 'Why review this file') + entry('context', 'Context') + (known && !data.away ? (sides && data.changes ? entry('source', 'Changed lines') : '') + entry('changes', 'Changes since last commit') : '') + (known && !data.away && !data.locked ? line + entry('delete', 'Delete…') : '');
+  node.innerHTML = link('menu-item', old, 'Discuss', ' role="menuitem"') + link('menu-item', old, 'Mark a passage', ' role="menuitem"') + line + entry('why', 'Why review this file') + entry('context', 'Context') + (known && !data.away ? (sides && data.changes ? entry('source', 'Changed lines') : '') + (data.asset ? '' : entry('changes', 'Changes since last commit')) : '') + (known && !data.away && !data.locked ? line + entry('delete', 'Delete…') : '');
   openUnder(target, node);
 }
 /** What the menu opens is in its own file. */

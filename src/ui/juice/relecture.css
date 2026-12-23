@@ -177,3 +177,18 @@ body:has(.is-review-screen) > .modal-backdrop > .modal-window { margin: 0; }
   .review-facts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
 @media (prefers-reduced-motion: reduce) { .review-progress span, .progress-track > div, .check-toggle .chev { transition: none; } }
+
+/* Files that are not text: their two versions, with the elements of the design */
+.md-doc.is-wide { max-width: 1160px; }
+.proposal-versions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin: 20px 0; }
+.proposal-versions > :only-child { grid-column: 1 / -1; }
+.proposal-versions .diff-box { overflow: auto; }
+.proposal-body { min-width: 0; }
+.proposal-body :is(img, canvas, svg) { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.proposal-pdf { display: flex; flex-direction: column; height: 70vh; }
+.proposal-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin: 8px 0; }
+.proposal-tools:empty { display: none; }
+.proposal-tools > span { font-size: 12px; color: var(--ink-secondary); }
+.proposal-diagram { min-width: 0; overflow: auto; }
+.proposal-diagram svg { max-width: 100%; height: auto; }
+@media (max-width: 820px) { .proposal-versions { grid-template-columns: minmax(0, 1fr); } }

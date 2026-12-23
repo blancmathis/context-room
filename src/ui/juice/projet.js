@@ -1,6 +1,6 @@
 /** Juice — project page: what waits for review, pinned documents, and every document by folder. */
 import { contextHubProjectSharedRecovery } from '/assets/ui/create.mjs';
-import { $, act as run, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, folderOf, foldersIn, go, href, hub, isLocal, keyOf, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, reviewUrl, settle, toast, tools, when } from './socle.js';
+import { $, act as run, api, assetsOf, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, folderOf, foldersIn, go, href, hub, isLocal, keyOf, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, reviewUrl, settle, toast, tools, when } from './socle.js';
 
 const CHEVRON = size => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3,4.5 6,7.5 9,4.5"/></svg>';
 const LOUPE = (size, style = '') => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + style + '><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>';
@@ -43,7 +43,7 @@ export function update() {
   if (list) { readPins(project); readOrder(id); readMade(id); }
   paint(part('top'), header(docs) + (wrong ? problem(wrong) : '') + (docs ? notices(docs) + strips() + pinned() : !wrong ? strips() : ''));
   paint(part('find'), list?.length ? '<div class="find-bar" id="findBar">' + LOUPE(14, ' style="color:var(--ink-muted)"') + '<input class="find-input" id="findInput" type="text" placeholder="Find in ' + esc(project.title) + '…" aria-label="Find in ' + esc(project.title) + '" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="find-count" id="findCount" role="status"></span><button type="button" class="kbd" id="findEscBtn" aria-label="Close find">Esc</button></div>' : '');
-  if (!wrong && !local) paint(part('list'), card('This project has no local copy on this device.'));
+  if (!wrong && !local) paint(part('list'), card('This project is shared-only. Browse its files inside a proposal.'));
   else if (wrong) paint(part('list'), '');
   else drawList();
   // The pins and the count of changes can come later and push the list down: the place is final only after them.
@@ -72,7 +72,7 @@ function header(docs) {
     '<span>' + [list ? plural(list.length, 'document') : '', project.shared || project.mode === 'shared' ? 'Shared' : 'Local'].filter(Boolean).join(' · ') + '</span>',
     trees.length > 1 ? '<span class="worktree-wrap"><button type="button" class="worktree-btn" id="worktreeBtn" data-act="worktrees" data-key="worktrees" aria-haspopup="menu" aria-expanded="false"><span>' + name(tree) + '</span>' + CHEVRON(10) + '</button><div class="menu-popover align-left" id="worktreeMenu" role="menu" aria-label="Worktrees">'
       + trees.map(t => '<a class="menu-item" role="menuitemradio" aria-checked="' + (t.id === id) + '" href="' + esc(href({ project: t.id })) + '"><span style="font-family:var(--font-mono);font-size:12px">' + name(t) + '</span><span class="menu-check">' + (t.id === id ? '✓' : '') + '</span></a>').join('') + '</div></span>' : '',
-    list?.length && waiting === 0 && !proposalsOf(project).length && !tree.trustOffered ? '<span>Nothing to review</span>' : '',
+    list?.length && waiting === 0 && !assetsOf(id).length && !proposalsOf(project).length && !tree.trustOffered ? '<span>Nothing to review</span>' : '',
   ].filter(Boolean).join('<span>·</span>');
   const page = classic({ project: id }), item = (text, url) => link('menu-item" role="menuitem', url, text);
   return '<a class="mobile-back-link" id="mobileBackBtn" href="' + esc(href()) + '">← All projects</a><div class="project-header"><div class="project-title-block"><h1 class="project-title">' + esc(project.title) + '</h1><div class="project-subtitle">' + facts + '</div></div><div class="header-actions">'
@@ -89,12 +89,12 @@ const isHidden = project => (hub.value.attention?.hiddenProjects || []).includes
 const button = (kind, act, text, more = '') => '<button type="button" class="' + kind + '" data-act="' + act + '" data-key="' + act + '"' + more + '>' + text + '</button>';
 const notice = ({ title, desc = '', path = '', actions = '', error = false }) => '<div class="notice-card' + (error ? ' is-error" role="alert' : '') + '"><div class="notice-body"><div class="notice-title">' + title + '</div>' + (path ? '<div class="notice-path">' + esc(path) + '</div>' : '') + (desc ? '<div class="notice-desc">' + desc + '</div>' : '') + '</div>' + (actions ? '<div class="notice-actions">' + actions + '</div>' : '') + '</div>';
 function problem(wrong) {
-  const { project, tree } = spot, page = classic({ project: tree.id }), hide = isHidden(project) ? '' : button('secondary-btn', 'hide', 'Hide project');
+  const { project, tree } = spot, AGAIN = button('secondary-btn', 'again', 'Check again'), hide = isHidden(project) ? '' : button('secondary-btn', 'hide', 'Hide project');
   return wrong === 'Folder not found'
-    ? notice({ error: true, title: 'Folder not found', path: tree.root, desc: 'Put the folder back at this place, then check again. Or hide the project: nothing is deleted.', actions: '<button type="button" class="secondary-btn" data-act="again" data-key="again">Check again</button>' + hide })
+    ? notice({ error: true, title: 'Folder not found', path: tree.root, desc: 'Put the folder back at this place, then check again. Or hide the project: nothing is deleted.', actions: AGAIN + hide })
     : tree.unavailableReason === 'identity to confirm' && typeof tree.confirmRootIdentity === 'string'
       ? notice({ error: true, title: esc(wrong), path: tree.root, desc: 'Is this the same project folder? Context Room does not read it until you decide.', actions: button('primary-yellow-btn', 'confirm', 'Confirm location…') + hide })
-      : notice({ error: true, title: esc(wrong), path: tree.root, desc: 'Context Room does not read this folder until you decide.', actions: link('secondary-btn', page, 'Open in the classic view') });
+      : notice({ error: true, title: esc(wrong), path: tree.root, desc: wrong.startsWith('Git folder moved') ? 'Context Room needs the original Git folder. You can’t confirm a different location here.' : 'Restore access to the project folder, then check again.', actions: AGAIN + hide });
 }
 function notices(docs) {
   const { tree } = spot, done = tools?.trusted.get(tree.id), left = (tree.watchRemovals || []).filter(r => r.waiting !== false);
@@ -115,11 +115,11 @@ function notices(docs) {
 function strips() {
   const { project, tree } = spot;
   if (tree.trustOffered) return '';
-  const n = tree.localReviewCount || 0, first = (project.localReviews || []).find(r => !r.worktreeId || r.worktreeId === tree.id);
+  const files = assetsOf(tree.id), n = (tree.localReviewCount || 0) + files.length, first = (project.localReviews || []).find(r => !r.worktreeId || r.worktreeId === tree.id)?.path || files[0]?.assetPath;
   const enter = (url, label) => '<a class="enter-review-btn" href="' + esc(url) + '" aria-label="' + esc(label) + '"><span>Enter review</span><span class="arrow" aria-hidden="true">→</span></a>', pill = count => '<span class="pending-count-pill">' + count + '</span>';
   const rows = [];
-  if (n) rows.push(pill(n) + '<span class="review-strip-text"><span class="text-full">' + plural(n, 'change') + ' awaiting review</span><span class="text-short">' + (n === 1 ? 'change' : 'changes') + ' to review</span></span></div>' + enter(first ? reviewUrl(tree.id, first.path) : classic({ project: tree.id }), 'Enter review, ' + plural(n, 'change')));
-  for (const p of proposalsOf(project)) rows.push(pill(p.files) + '<span class="strip-name"><span class="review-strip-text">' + esc(p.title) + '</span><span class="strip-sub">' + (p.shared ? 'Shared proposal' : 'Proposal from an agent') + '</span></span></div>' + enter(p.url, 'Enter review, ' + p.title));
+  if (n) rows.push(pill(n) + '<span class="review-strip-text"><span class="text-full">' + plural(n, 'change') + ' awaiting review</span><span class="text-short">' + (n === 1 ? 'change' : 'changes') + ' to review</span></span></div>' + enter(first ? reviewUrl(tree.id, first) : classic({ project: tree.id }), 'Enter review, ' + plural(n, 'change')));
+  for (const p of proposalsOf(project)) rows.push(pill(p.files) + '<span class="strip-name"><span class="review-strip-text">' + esc(p.title) + '</span><span class="strip-sub">' + (p.shared ? 'Shared proposal' : p.notebook ? 'Notebook' : 'Proposal from an agent') + '</span></span></div>' + enter(p.url, 'Enter review, ' + p.title));
   return rows.map((row, i) => '<div class="review-strip' + (i < rows.length - 1 ? ' has-next' : '') + '"><div class="review-strip-left">' + row + '</div>').join('');
 }
 

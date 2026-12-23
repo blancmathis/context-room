@@ -1,5 +1,5 @@
 /** Juice — what waits for review: one model, drawn by the start page and by the full list. */
-import { api, classic, emit, esc, folderOf, hub, keyOf, nameOf, plural, projects, proposalUrl, proposalsOf, remember, reviewUrl } from './socle.js';
+import { api, classic, emit, esc, folderOf, hub, isAsset, keyOf, nameOf, plural, projects, proposalUrl, proposalsOf, remember, reviewUrl } from './socle.js';
 
 /** Decided a moment ago (id → version): hidden until the Hub says the same. */
 export const gone = new Map();
@@ -74,12 +74,17 @@ export function queue() {
       }
       continue;
     }
-    const shared = item.type !== 'local-proposal', seen = project && proposalsOf(project).find(p => p.id === item.id);
+    if (isAsset(item)) {
+      const path = item.assetPath;
+      add({ id: item.id, token: item.revisionToken, kind: 'file', project: key, projectName, tree: item.projectId, path, title: nameOf(path), place: folderOf(path), flag: { added: 'New file', deleted: 'Deleted' }[item.changeKind] || '', removed: false, stuck: false, url: reviewUrl(item.projectId, path) }, project, item.updatedAt);
+      continue;
+    }
+    const shared = !item.type.startsWith('local-'), seen = project && proposalsOf(project).find(p => p.id === item.id);
     const files = item.fileCount ?? item.files?.length ?? 0, settled = Array.isArray(item.settledFiles) ? item.settledFiles.length : 0;
     add({
-      id: item.id, token: item.revisionToken || item.head || '', kind: 'proposal', shared, project: key, projectName, tree: project?.id || item.projectId || '', title: item.title || 'Proposal', files, from: shared ? 'Shared' : 'From an agent',
+      id: item.id, token: item.revisionToken || item.head || '', kind: 'proposal', shared, project: key, projectName, tree: project?.id || item.projectId || '', title: item.title || 'Proposal', files, from: shared ? 'Shared' : item.type === 'local-asset' ? 'Notebook' : 'From an agent',
       stuck: item.reviewStatus === 'needs_changes', flag: item.reviewStatus === 'needs_changes' ? 'Changes requested' : '', left: settled ? Math.max(0, files - settled) : 0, begun: settled > 0 || item.reviewStatus === 'in_review',
-      url: !shared ? proposalUrl(item) : seen?.url || classic({ view: 'proposal', project: item.projectId, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
+      url: item.type === 'local-proposal' ? proposalUrl(item) : seen?.url || classic({ view: 'proposal', project: item.projectId, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
     }, project, item.updatedAt);
   }
   for (const id of gone.keys()) if (!here.has(id)) gone.delete(id);
