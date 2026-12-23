@@ -1,5 +1,6 @@
 /** Juice — project page: what waits for review, pinned documents, and every document by folder. */
-import { $, act as run, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, go, href, hub, isLocal, keyOf, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, reviewUrl, settle, toast, tools, when } from './socle.js';
+import { contextHubProjectSharedRecovery } from '/assets/ui/create.mjs';
+import { $, act as run, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, folderOf, foldersIn, go, href, hub, isLocal, keyOf, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, reviewUrl, settle, toast, tools, when } from './socle.js';
 
 const CHEVRON = size => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3,4.5 6,7.5 9,4.5"/></svg>';
 const LOUPE = (size, style = '') => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + style + '><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>';
@@ -39,7 +40,7 @@ export function update() {
   else if (away === id) { away = ''; if (local) void docsOf(id).load(); }
   const docs = local && !wrong ? docsOf(id) : null;
   list = docs ? docList(spot) : null;
-  if (list) { readPins(project); readOrder(id); }
+  if (list) { readPins(project); readOrder(id); readMade(id); }
   paint(part('top'), header(docs) + (wrong ? problem(wrong) : '') + (docs ? notices(docs) + strips() + pinned() : !wrong ? strips() : ''));
   paint(part('find'), list?.length ? '<div class="find-bar" id="findBar">' + LOUPE(14, ' style="color:var(--ink-muted)"') + '<input class="find-input" id="findInput" type="text" placeholder="Find in ' + esc(project.title) + '…" aria-label="Find in ' + esc(project.title) + '" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="find-count" id="findCount" role="status"></span><button type="button" class="kbd" id="findEscBtn" aria-label="Close find">Esc</button></div>' : '');
   if (!wrong && !local) paint(part('list'), card('This project has no local copy on this device.'));
@@ -76,12 +77,14 @@ function header(docs) {
   const page = classic({ project: id }), item = (text, url) => link('menu-item" role="menuitem', url, text);
   return '<a class="mobile-back-link" id="mobileBackBtn" href="' + esc(href()) + '">← All projects</a><div class="project-header"><div class="project-title-block"><h1 class="project-title">' + esc(project.title) + '</h1><div class="project-subtitle">' + facts + '</div></div><div class="header-actions">'
     + (list?.length ? '<button type="button" class="header-btn' + (finding ? ' is-active' : '') + '" id="findBtn" data-act="find" data-key="find" aria-expanded="' + finding + '">' + LOUPE(13) + '<span class="label-full">Find in ' + esc(project.title) + '</span><span class="label-short">Find</span></button>' : '')
-    + (docs ? '<a class="header-btn" id="addDocBtn" href="' + esc(classic({ project: id, view: 'new-doc' })) + '"><span class="label-full">+ Add document</span><span class="label-short">+ Add</span></a>' : '')
+    + (docs || proposes(project) ? '<button type="button" class="header-btn" id="addDocBtn" data-act="new-doc" data-key="new-doc"><span class="label-full">+ Add document</span><span class="label-short">+ Add</span></button>' : '')
     + '<button type="button" class="header-btn" id="manageBtn" data-act="manage" data-key="manage" aria-haspopup="menu" aria-expanded="false">Manage</button><div class="menu-popover align-right" id="manageMenu" role="menu" aria-label="Manage">'
-    + item('Notebooks', page) + (docs ? item('Document graph', classic({ project: id, view: 'graph' })) + item('New folder…', page) : '') + '<div class="menu-divider"></div>'
+    + item('Notebooks', page) + (docs ? item('Document graph', classic({ project: id, view: 'graph' })) + '<button type="button" class="menu-item" role="menuitem" data-act="new-folder">New folder…</button>' : '') + '<div class="menu-divider"></div>'
     + item('Review settings', href({ project: id, view: 'settings', settings: 'review' })) + (tree.root ? '<button type="button" class="menu-item" role="menuitem" data-act="copy-root">Copy path</button>' : '')
     + '<a class="menu-item" role="menuitem" target="_blank" rel="noopener" href="' + esc(href({ project: id, workspace: crypto.randomUUID() })) + '" data-act="window">Open in new workspace</a><div class="menu-divider"></div>' + '<button type="button" class="menu-item" role="menuitem" data-act="hide">' + (isHidden(project) ? 'Put back in the Projects list' : 'Hide from the Projects list') + '</button>' + '</div></div></div>';
 }
+/** A Shared project without a local copy takes a new document as a proposal. */
+const proposes = project => project.mode === 'shared' && Boolean(project.shared?.repository && project.shared.projectId) && !project.pendingSharedCreation;
 const isHidden = project => (hub.value.attention?.hiddenProjects || []).includes(keyOf(project));
 const button = (kind, act, text, more = '') => '<button type="button" class="' + kind + '" data-act="' + act + '" data-key="' + act + '"' + more + '>' + text + '</button>';
 const notice = ({ title, desc = '', path = '', actions = '', error = false }) => '<div class="notice-card' + (error ? ' is-error" role="alert' : '') + '"><div class="notice-body"><div class="notice-title">' + title + '</div>' + (path ? '<div class="notice-path">' + esc(path) + '</div>' : '') + (desc ? '<div class="notice-desc">' + desc + '</div>' : '') + '</div>' + (actions ? '<div class="notice-actions">' + actions + '</div>' : '') + '</div>';
@@ -104,6 +107,7 @@ function notices(docs) {
       actions: ['restore', 'dismiss'].map(name => button('secondary-btn', name, name === 'restore' ? 'Restore' : 'Keep it out', ' data-id="' + esc(r.id) + '"').replace('data-key="' + name, () => 'data-key="' + name + ' ' + esc(r.id))).join('') });
   }
   if (left.length > 2 && !everyNotice) html += notice({ title: plural(left.length - 2, 'more file') + ' left review.', actions: button('secondary-btn', 'notices', 'See them') });
+  if (contextHubProjectSharedRecovery(spot.project)) html += notice({ title: 'Recovery required', desc: 'An update of this shared project stopped halfway.', actions: button('secondary-btn', 'recovery', 'See the update…') });
   if (tree.trustOffered) html += notice({ title: 'First review. No files are approved for agents yet.', desc: 'Review them one by one, or preview the list.', actions: button('primary-yellow-btn', 'trust', 'Preview files to trust…') + link('secondary-btn', classic({ project: tree.id, view: 'settings', settings: 'review-trust' }), 'Review settings') });
   if (done) html += notice({ title: 'Trusted ' + plural(done.count, 'file') + '.', desc: 'Agents can read them now. The next change to one of them waits for you.', actions: button('secondary-btn', 'undo', 'Undo') });
   return html;
@@ -182,7 +186,7 @@ function readOrder(id) {
     .catch(() => { if (!orders.get(id)) orders.delete(id); });
 }
 /** Something changed on this device: the answers already here are asked again. */
-export function refresh() { for (const key of [...pages.keys(), ...orders.keys()]) stale.add(key); }
+export function refresh() { for (const key of [...pages.keys(), ...orders.keys()]) stale.add(key); madeAsked = shown + '\n'; }
 
 // ---------- Documents ----------
 const openUrl = path => docUrl(spot.tree.id, path);
@@ -196,9 +200,24 @@ const docRow = (doc, tag) => '<div class="doc-row' + (doc.watched ? '' : ' is-un
 const cut = (docs, id) => all.has(id) || docs.length <= FEW ? [docs, 0] : [docs.slice(0, FEW), docs.length - FEW];
 const more = (id, n) => n ? '<button type="button" class="folder-more-btn" data-all="' + esc(id) + '" data-key="all ' + esc(id) + '">+ ' + n + ' more</button>' : '';
 
+/** A folder that was made here and holds no document yet: shown as long as it is on the disk. */
+let made = [], madeAsked = '';
+function readMade(id) {
+  const paths = remember('made ' + id) || [], key = id + '\n' + paths.length + paths.join('\n');
+  if (key === madeAsked) return;
+  if (!madeAsked.startsWith(id + '\n')) made = [];
+  madeAsked = key;
+  if (paths.length) void foldersIn(id).then(top => top.includes('docs') ? foldersIn(id, 'docs') : []).then(there => { if (key === madeAsked) { made = paths.filter(path => there.includes(path)); if (list && shown === id) drawList(); } }, () => {});
+}
+const madeFolders = () => made.filter(path => !list.some(d => d.folder === path || d.folder.startsWith(path + '/'))).map(path => ({ folder: path, name: folderOf(path + '/x'), docs: [] }));
+function folderGroup(group, shut) {
+  const [docs, rest] = cut(group.docs, group.folder);
+  return '<section class="folder-group' + (shut ? ' is-closed' : '') + '"><button type="button" class="folder-head" aria-expanded="' + !shut + '" data-folder="' + esc(group.folder) + '" data-key="folder ' + esc(group.folder) + '"><span class="folder-head-left"><span class="folder-chevron">' + CHEVRON(11) + '</span><span>' + esc(group.name) + '</span></span><span class="folder-count">' + group.docs.length + '</span></button><div class="doc-list">' + (shut ? '' : docs.map(d => docRow(d)).join('') + more(group.folder, rest)) + '</div></section>';
+}
+
 function drawList() {
   if (!list) { paint(part('list'), docsOf(shown).error ? '' : LOADING); return; }
-  if (!list.length) { paint(part('list'), card('No documents yet. Add a Markdown or HTML file to this project.', link('secondary-btn', classic({ project: shown, view: 'new-doc' }), '+ Add document'))); return; }
+  if (!list.length) { paint(part('list'), card('No documents yet. Add a Markdown or HTML file to this project.', button('secondary-btn', 'new-doc', '+ Add document').replace('data-key="new-doc', 'data-key="new-doc-empty')) + madeFolders().map(group => folderGroup(group, folds[group.folder] ?? false)).join('')); return; }
   const words = query.trim().toLowerCase(), order = orders.get(shown), by = sort === 'reading' && !order ? 'folder' : sort;
   $('#findBar', box).classList.toggle('is-open', finding);
   $('#findBtn', box)?.classList.toggle('is-active', finding);
@@ -210,11 +229,9 @@ function drawList() {
     + choices.map(([id, name]) => '<button type="button" class="menu-item" role="menuitemradio" aria-checked="' + (id === by) + '" data-sort="' + id + '"><span>' + name + '</span><span class="menu-check">' + (id === by ? '✓' : '') + '</span></button>').join('') + '</div></div></div>';
   if (!hits.length) html += card('No matches for “' + esc(query.trim()) + '”.');
   else if (by === 'folder' && !(finding && words)) {
-    html += byFolder(hits).map((group, i) => {
+    html += [...byFolder(hits), ...madeFolders()].sort((a, b) => !a.folder - !b.folder || a.name.localeCompare(b.name, 'en')).map((group, i) =>
       // A large project opens on its first folder and on those that wait for you.
-      const shut = folds[group.folder] ?? (list.length > MANY && i > 0 && !group.docs.some(d => d.pending)), [docs, rest] = cut(group.docs, group.folder);
-      return '<section class="folder-group' + (shut ? ' is-closed' : '') + '"><button type="button" class="folder-head" aria-expanded="' + !shut + '" data-folder="' + esc(group.folder) + '" data-key="folder ' + esc(group.folder) + '"><span class="folder-head-left"><span class="folder-chevron">' + CHEVRON(11) + '</span><span>' + esc(group.name) + '</span></span><span class="folder-count">' + group.docs.length + '</span></button><div class="doc-list">' + (shut ? '' : docs.map(d => docRow(d)).join('') + more(group.folder, rest)) + '</div></section>';
-    }).join('');
+      folderGroup(group, folds[group.folder] ?? (list.length > MANY && i > 0 && !group.docs.some(d => d.pending)))).join('');
   } else {
     const rank = d => order?.get(d.path) ?? Infinity;
     const sorted = [...hits].sort((a, b) => by === 'reading' ? (rank(a) === rank(b) ? a.path.localeCompare(b.path) : rank(a) - rank(b)) : by === 'date' ? String(b.at).localeCompare(String(a.at)) : 0);
@@ -275,6 +292,9 @@ function onClick(event) {
   else if (button.id === 'findEscBtn') escape();
   // The Hub reads the folders again now: its last answer can be thirty seconds old.
   else if (act === 'again') wait(button, api('/api/context-hub/refresh', { method: 'POST', body: {} }).then(refreshHub).then(() => { if (spot && problemOf(spot.project, spot.tree)) toast('Still not there.'); }, error => { toast(error.message); return refreshHub(); }));
+  else if (act === 'new-doc') void run('create', 'document_', { id: shown });
+  else if (act === 'new-folder') void run('create', 'folder', { id: shown });
+  else if (act === 'recovery') void run('create', 'recovery', { id: shown });
   else if (act === 'hide') void run('hideProject', spot.project, !isHidden(spot.project));
   else if (act === 'confirm') void run('confirmLocation', spot);
   else if (act === 'restore' || act === 'dismiss') wait(button, run('watchRemoval', spot.tree.id, button.dataset.id, act));

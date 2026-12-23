@@ -1,5 +1,5 @@
 /** Juice — the decisions a human takes on what waits for review, each one in a small window. The server stays the only judge. */
-import { $, api, closeMenu, emit, esc, folderOf, follow, hub, keyOf, nameOf, plural, projects, refreshHub, toast, when } from './socle.js';
+import { $, api, closeMenu, emit, esc, folderOf, follow, hub, keyOf, nameOf, plural, place, pressed, projects, refreshHub, sheet, sidebar, toast, when } from './socle.js';
 import { hide, queue, tick } from './revue.js';
 
 const MOST = 200; // items of one batch, as on the server
@@ -12,7 +12,14 @@ const listed = (names, most = 3) => names.slice(0, most).join(', ') + (names.len
 let win = null;
 /** Opens a window on top of the page, or replaces the one that is open. */
 function open({ label, html, wide = false, back = null, focus = '' }) {
-  const from = win ? win.from : document.activeElement;
+  let from = win ? win.from : document.activeElement;
+  while (from?.shadowRoot?.activeElement) from = from.shadowRoot.activeElement;
+  if (!win && pressed && (from === document.body || from === $('#main'))) {
+    const again = pressed.isConnected ? pressed : pressed.dataset.key && $('[data-key="' + CSS.escape(pressed.dataset.key) + '"]');
+    if (again?.offsetParent) from = again;
+  }
+  // From the sidebar of a phone: it closes, and its button is where one comes back.
+  if (!win && $('#sidebar').classList.contains('is-open')) { sidebar(false); from = $('#mobileMenuBtn'); }
   win?.box.remove();
   if (!win) { closeMenu(); addEventListener('keydown', onKey, true); }
   $('.app').inert = true;
@@ -24,9 +31,9 @@ function open({ label, html, wide = false, back = null, focus = '' }) {
   box.innerHTML = '<div class="modal-window' + (wide ? '' : ' is-small') + '" tabindex="-1">' + html + '</div>';
   document.body.append(box);
   const mine = win = { box, from, back, busy: false };
-  let pressed = null;
-  box.addEventListener('pointerdown', event => { pressed = event.target; });
-  box.addEventListener('click', event => { if (event.target.closest('[data-close]') || (event.target === box && pressed === box)) leave(); });
+  let down = null;
+  box.addEventListener('pointerdown', event => { down = event.target; });
+  box.addEventListener('click', event => { if (event.target.closest('[data-close]') || (event.target === box && down === box)) leave(); });
   (focus && $(focus, box) || $('.modal-window', box)).focus({ preventScroll: true });
   return mine;
 }
@@ -373,11 +380,13 @@ export function confirmRemovals({ tree, key, paths, guarded }, done) {
 /** Trusted from this page: worktree → receipt, so that the page can offer Undo. */
 export const trusted = new Map();
 const LEFT = { staged_content_differs: 'its staged content differs from the file on disk', unreadable: 'it cannot be read', accepted_at_git_top_level: 'it is already accepted from the top folder of its Git repository' };
-export async function trust({ project, tree }) {
+/** `added`: right after a project was added, the question comes only when there is something to trust and nothing else is open. */
+export async function trust({ project, tree }, { added = false } = {}) {
   let value;
   const where = '/api/context-hub/trust-current';
   try { value = await api(where + '?projectId=' + encodeURIComponent(tree.id)); }
-  catch (error) { toast('Not available now: ' + reason(error)); return; }
+  catch (error) { if (!added) toast('Not available now: ' + reason(error)); return; }
+  if (added && (!value.offered || !value.items?.length || win || ![tree.id, project.id].includes(place().project))) return;
   const files = value.items || [], out = value.excluded || [], n = files.length, requestId = crypto.randomUUID();
   const outside = out.length ? plural(out.length, 'file') + (out.length === 1 ? ' stays' : ' stay') + ' in review: ' + listed(out.map(f => f.path + ' (' + (LEFT[f.reason] || 'not possible') + ')')) + '.' : '';
   if (!value.offered || !n) {
@@ -432,4 +441,10 @@ export async function hideProject(project, hidden) {
     attention(answer.attention || answer);
     toast(project.title + (hidden ? ' is hidden from the Projects list · search or ⌘K still finds it' : ' is back in the Projects list'));
   } catch (error) { toast('Not saved: ' + reason(error)); }
+}
+/** The « create » windows, loaded on the first use. */
+export async function create(name, about = {}) {
+  let windows;
+  try { [windows] = await Promise.all([import('./creer.js'), sheet('creer')]); } catch { toast('Not loaded. Check the connection and try again.'); return; }
+  return windows[name](about);
 }
