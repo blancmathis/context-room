@@ -15,23 +15,24 @@ export const forget = start => { for (const key of held.keys()) if (key.startsWi
 /** The two versions side by side. `file`: the answer of the server; `key`: its version; `names`: the labels; `editable`: it waits for a decision;
  * `say`: a sentence for the person; `busy`: a tool works, nothing can be decided; `changed`: the correction began or ended. */
 export function open(host, { project, proposal, file, key, names, editable, say, busy, changed }) {
+  const family = key.slice(0, key.lastIndexOf('\n') + 1);
   const extension = extensionOf(file.path), ask = (url, { method, body } = {}) => api(url, { method, body, project }), scopeKey = JSON.stringify([location.origin, project, '', '']);
-  let gone = false, working = false, drawing = null, correction = held.get(key) || '', urls = [], readers = [];
+  let gone = false, working = false, drawing = null, correction = editable && held.get(key) || '', shown = '', urls = [], readers = [];
   const works = value => { working = value; for (const node of host.querySelectorAll('button, input')) node.disabled = value; busy(value); };
   /** The correction is kept as it is on screen. */
   const note = content => { correction = content; if (content) held.set(key, content); else held.delete(key); changed(); };
   const clear = () => { urls.forEach(url => URL.revokeObjectURL(url)); readers.forEach(reader => reader?.destroy?.()); urls = []; readers = []; drawing = null; };
   const size = bytes => bytes.length.toLocaleString('en') + ' bytes. ';
-  const grid = make('div', '', 'diff-grid proposal-versions'), tools = make('div', '', 'proposal-tools');
-  host.replaceChildren(grid, tools);
+  const grid = make('div', '', 'diff-grid proposal-versions'), tools = make('div', '', 'proposal-tools'), older = make('div', '', 'proposal-tools');
+  host.replaceChildren(grid, tools, older);
 
-  function version(name, base64, mine) {
+  function version(name, base64, mine, free = mine && editable) {
     const box = make('section', '', 'diff-box ' + (mine ? 'is-proposed' : 'is-accepted')), body = make('div', '', 'proposal-body'), bytes = bytesOf(base64);
     box.setAttribute('aria-label', name);
     box.append(make('div', name, 'diff-box-label'), body);
     if (bytes === null) { body.append(make('p', mine ? 'Document removed' : names[0] === 'Accepted' ? 'New document' : 'No file in the project', 'diff-note')); return box; }
     if (extension === 'crnb') {
-      import('/assets/ui/notebook-review.mjs').then(({ renderNotebookReview }) => !gone && renderNotebookReview(body, { bytes, file, editable: mine && editable, api: ask, scopeKey, onBusy: works, onCorrection: note }))
+      import('/assets/ui/notebook-review.mjs').then(({ renderNotebookReview }) => !gone && renderNotebookReview(body, { bytes, file, editable: free, api: ask, scopeKey, onBusy: works, onCorrection: note }))
         .catch(error => { body.append(make('p', 'Notebook rendering failed: ' + error.message, 'diff-note')); });
     } else if (pictureType(extension)) {
       const image = make('img'), type = pictureType(extension);
@@ -39,7 +40,7 @@ export function open(host, { project, proposal, file, key, names, editable, say,
       image.src = URL.createObjectURL(new Blob([bytes], { type }));
       urls.push(image.src);
       body.append(image);
-      if (mine && editable && canDraw(extension)) body.append(press('Draw on image', async event => {
+      if (free && canDraw(extension)) body.append(press('Draw on image', async event => {
         const button = event.currentTarget;
         try {
           const made = await drawOnPicture(image, { path: file.path, type, busy: () => working, changed: () => { if (drawing) note(drawing.dirty ? drawing.content() : ''); } });
@@ -57,7 +58,15 @@ export function open(host, { project, proposal, file, key, names, editable, say,
     } else body.append(make('p', size(bytes) + 'Integrated preview is not available for this format yet.', 'diff-note'));
     return box;
   }
-  const draw = () => { clear(); grid.replaceChildren(version(names[0], file.beforeBase64, false), version(correction ? 'Your correction' : names[1], correction || file.afterBase64, true)); };
+  /** A correction of another version of this file, or one that a decision left out: it stays until the person throws it away. */
+  const strip = () => older.replaceChildren(...[...held.keys()].filter(k => k.startsWith(family) && !(editable && k === key)).flatMap(k => [
+    make('span', editable ? 'Your correction was made on the version before.' : 'Your correction was not saved.'),
+    press(shown === k ? 'Hide it' : 'Show it', () => { shown = shown === k ? '' : k; draw(); }), press('Discard it', () => { held.delete(k); if (shown === k) shown = ''; draw(); }),
+  ]));
+  const draw = () => {
+    clear(); strip();
+    grid.replaceChildren(version(names[0], file.beforeBase64, false), version(correction ? 'Your correction' : names[1], correction || file.afterBase64, true), ...(shown ? [version('Your correction, not saved', held.get(shown), true, false)] : []));
+  };
   draw();
 
   // A picture drawn again in a working notebook, here or on the tablet.

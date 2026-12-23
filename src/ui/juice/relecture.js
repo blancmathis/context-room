@@ -4,7 +4,7 @@
 import { acceptKeepsDisk, buildExternalReviewBlocks, createReviewSaves, reviewDecision, reviewRiskSignals, settleReviewFlow, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
 import { $, act, api, classic, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, nameOf, paint, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, toast, tools, when } from './socle.js';
 import { gone, hide, isDone, queue, series } from './revue.js';
-import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, openUnder, replace, risks, stepIn, verdictOf, words } from './passages.js';
+import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
 
 const HERE = 'The file stays in the review queue.';
@@ -342,7 +342,7 @@ function drawBar() {
   clearTimeout(shownTimer);
   if (data && !busy && performance.now() - shownAt <= 300) shownTimer = setTimeout(drawBar, 310 - (performance.now() - shownAt));
   const many = flow.items.length > 1, n = flow.items.indexOf(item), done = decided(item.id), able = ready(), kind = data && !data.error && !data.other ? rejectKind() : '', left = done ? [] : pending(), say = status(), off = able ? '' : ' disabled';
-  const known = data && !data.error && !data.other, words = !known ? '' : done ? '' : !data.changes ? data.away ? 'This file is removed' : 'No change in the text' : data.kind === 'added' ? 'New file' : data.away ? 'This file is removed' : isPage(item.path) ? sides?.words || '' : left.length ? plural(left.length, 'change') + ' left' : 'All changes decided';
+  const known = data && !data.error && !data.other, words = !known ? '' : done ? '' : !data.changes ? data.away ? 'This file is removed' : noChange(data.before, data.after) : data.kind === 'added' ? 'New file' : data.away ? 'This file is removed' : isPage(item.path) ? sides?.words || '' : left.length ? plural(left.length, 'change') + ' left' : 'All changes decided';
   const nav = many ? button('quiet-icon-btn', 'stop', '×', ' data-key="stop" aria-label="Stop this review" title="Stop this review. Your decisions are kept."') + button('quiet-icon-btn', 'prev', '‹', ' data-key="prev" aria-label="Previous file" title="Previous file (←)"' + (n ? '' : ' disabled')) : '';
   const where = many ? '<span class="review-pos">File ' + (n + 1) + ' of ' + flow.items.length + '</span>' + button('quiet-icon-btn', 'next', '›', ' data-key="next" aria-label="Next file" title="Next file (→)"') : '';
   const html = known && isPage(item.path), some = html ? !done && sides?.total || 0 : left.length, nth = html ? sides?.at ?? -1 : step, steps = some && data.kind !== 'added' && !data.away;

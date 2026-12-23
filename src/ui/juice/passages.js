@@ -137,6 +137,8 @@ export function banner(key, title, summary, rows, foot = '', open = true) {
 const cut = text => text.length > 120 ? text.slice(0, 119) + '…' : text, more = n => n > 8 ? '<div class="check-item-row"><span class="check-line-num">' + (n - 8) + ' more</span></div>' : '';
 /** What reads like a command, an address or a hidden sign in the new text. `folded`: what the person closed. */
 export const risks = (signals, folded) => !signals.length ? '' : banner('risk', 'Check before accepting', Object.keys(NOUNS).map(kind => { const n = signals.filter(s => s.kind === kind).length; return n ? plural(n, NOUNS[kind][0]) : ''; }).filter(Boolean).join(' · '), signals.slice(0, 8).map(s => '<div class="check-item-row"><span>' + NOUNS[s.kind][1] + '</span><span class="check-code">' + esc(cut(s.label)) + '</span><span class="check-line-num">line ' + s.lines.slice(0, 3).join(', ') + (s.lines.length > 3 ? '…' : '') + '</span></div>').join('') + more(signals.length), '', !folded.risk);
+/** No change to decide on, line by line. */
+export const noChange = (before, after) => before === after ? 'No change in the text' : 'Only line breaks change';
 /** The documentation checks of the server: a warning, never a refusal. */
 export function docChecks(checks, folded) {
   const list = (checks || []).filter(c => /^(?:dead_link|duplicate_doc|duplicate_partial|checks_unavailable)$/.test(c?.type)), dead = list.filter(c => c.type === 'dead_link').length, has = type => list.some(c => c.type === type);

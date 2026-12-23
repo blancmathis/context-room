@@ -520,7 +520,7 @@ async function start() {
   addEventListener('keydown', onKey);
   addEventListener('click', onClick);
   addEventListener('click', onBeat, true);
-  addEventListener('popstate', () => { clearTimeout(scrollTimer); wanted = history.state?.scroll || 0; void show(); });
+  addEventListener('popstate', () => { tools?.away(); clearTimeout(scrollTimer); wanted = history.state?.scroll || 0; void show(); });
   addEventListener('pagehide', keepScroll);
   addEventListener('focus', present);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { present(); void readSettings(); } });

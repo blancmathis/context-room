@@ -42,6 +42,8 @@ export function close() {
 }
 /** For the windows of another module: the same single window. */
 export { open };
+/** Back or Forward: the window belongs to the screen that goes away. One that saves stays: its answer is still to come. */
+export const away = () => { if (win && !win.busy) close(); };
 /** Escape, Cancel or a tap outside: back to the list it came from, when there is one. */
 function leave() {
   if (!win || win.busy) return;

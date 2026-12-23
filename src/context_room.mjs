@@ -27331,11 +27331,12 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   }
   if (req.method === "GET" && url.pathname === "/api/docqa/local-proposal-file") {
     const file = readLocalProposalFile(root, url.searchParams.get("proposal"), url.searchParams.get("path"));
-    const { beforeBytes, afterBytes, ...metadata } = file;
+    const { beforeBytes, afterBytes, acceptedBytes, ...metadata } = file;
     const checks = /\.md$/i.test(file.path || "") && afterBytes
       ? await documentChecksWithinGrace(documentChecksRun(root, { path: file.path, proposal: String(url.searchParams.get("proposal") || "") }))
       : { documentChecks: [] };
-    sendJson(res, 200, { ...metadata, beforeBase64: beforeBytes?.toString("base64") ?? null, afterBase64: afterBytes?.toString("base64") ?? null, ...checks });
+    sendJson(res, 200, { ...metadata, beforeBase64: beforeBytes?.toString("base64") ?? null, afterBase64: afterBytes?.toString("base64") ?? null,
+      ...(acceptedBytes ? { acceptedBase64: acceptedBytes.toString("base64") } : {}), ...checks });
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/docqa/local-proposal-blocks") {

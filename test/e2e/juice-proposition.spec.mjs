@@ -15,7 +15,9 @@ const docs = (...titles) => ({ before: Object.fromEntries(titles.map((title) => 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC", "base64");
 const STATUS = "# Status\n\n## Alpha\n\nThe alpha team keeps its notes in this part of the page.\n\n## Beta\n\nThe beta team writes one line for each release it makes.\n";
 const PAGE = (word) => "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>Guide</title></head><body><h1>Guide</h1><p>The guide is " + word + ".</p><script>try { top.hacked = 1; } catch {} document.body.dataset.ran = 1;</script></body></html>\n";
+const RULES = (delay, send) => "# Rules\n\n" + delay + "\n\n" + send + "\n";
 const reviews = {
+  Acacia: { before: { "docs/rules.md": RULES("Delay is 30 days.", "Send by mail.") } }, Willow: { before: { "docs/status.md": STATUS } }, Laurel: { before: { "docs/status.md": STATUS } }, Myrtle: docs("Alpha", "Bravo"), Olive: docs("Alpha", "Bravo"), Privet: docs("Alpha"), Quince: docs("Alpha", "Bravo"),
   Maple: docs("Alpha", "Bravo", "Charlie", "Delta"), Cedar: { before: { "docs/plan.md": plan() } }, Birch: { before: { "docs/plan.md": plan() } }, Hazel: { before: { "docs/plan.md": plan() } },
   Aspen: docs("Alpha", "Bravo"), Rowan: docs("Alpha", "Bravo", "Charlie"), Linden: docs("Alpha", "Bravo"), Juniper: docs("Alpha", "Bravo"), Alder: docs("Alpha"),
   Poplar: { before: { "docs/old.md": short("Old"), "docs/name.md": short("Name") } }, Spruce: { before: { "docs/status.md": STATUS } }, Larch: docs("Alpha", "Bravo", "Charlie"),
@@ -340,6 +342,161 @@ test("the agent sends its proposal again: the correction is shown, never sent in
   await act(page, "accept").click();
   await expect(pos(page)).toContainText("File 2 of 2");
   expect(entry.disk(file)).toBe(short("Alpha", "\nA second version of the agent.\n"));
+});
+
+/** A person writes in the first text that can be corrected. */
+const correct = async (page, text) => { await page.locator("[data-edit]").first().click(); await page.locator(".correct-field").fill(text); };
+const checksOf = (page) => page.locator('[data-part="checks"]');
+
+test("a change rejected before a correction never comes back in silence", async ({ page }) => {
+  const entry = R.Acacia, file = "docs/rules.md", made = propose(entry, { [file]: RULES("Delay is 90 days.", "Send by phone.") }), sent = decisions(page);
+  await review(page, made, file);
+  await expect(passages(page)).toHaveCount(2);
+  await verdict(page, 1, "Reject").click();
+  await expect(passages(page)).toHaveCount(1);
+  // The correction has one line more than the text it replaces, and the button is pressed while it is still a field.
+  await correct(page, "Delay is 60 days.\n\nNo exception.");
+  await act(page, "accept").click();
+  await expect(page.locator(".correct-field")).toHaveCount(0);
+  await expect(status(page)).toHaveText("A change you rejected waits for your decision again.");
+  expect(sent).toEqual([]);
+  expect(entry.disk(file)).toBe(RULES("Delay is 30 days.", "Send by mail."));
+  const phoned = passages(page).filter({ hasText: "Send by phone." });
+  await phoned.getByRole("button", { name: "Reject this change" }).click();
+  await expect(status(page)).not.toHaveText("A change you rejected waits for your decision again.");
+  if (!await page.locator(".finished-h1").isVisible()) await act(page, "accept").click();
+  await expect(page.locator(".finished-h1")).toHaveText("Review finished");
+  expect(entry.disk(file)).toContain("Delay is 60 days.\n\nNo exception.");
+  expect(entry.disk(file)).not.toContain("phone");
+});
+
+test("a block that moved: what is said follows the decisions of the two files", async ({ page }) => {
+  const [first, beta] = STATUS.split("## Beta"), files = { "docs/status.md": first, "docs/beta.md": "# Beta page\n\nSome new words.\n\n## Beta" + beta };
+  let made = propose(R.Willow, files);
+  await review(page, made, "docs/status.md");
+  await expect(checksOf(page)).toContainText("2 blocks are kept, unchanged, in Beta, if you accept that file");
+  await act(page, "prev").click();
+  await expect(h1(page)).toHaveText("Beta page");
+  await expect(act(page, "reject")).toBeEnabled();
+  await act(page, "reject").click();
+  await expect(h1(page)).toHaveText("Status");
+  await expect(checksOf(page)).not.toContainText("are kept");
+  made = propose(R.Laurel, files);
+  await review(page, made, "docs/status.md");
+  await act(page, "accept").click();
+  await expect(h1(page)).toHaveText("Beta page");
+  await expect(checksOf(page)).toContainText("The blocks moved here are already gone from Status. If you reject this file, your project loses them.");
+  await pos(page).click();
+  await page.getByRole("menuitem", { name: "Reject the whole proposal…" }).click();
+  await expect(dialog(page)).toContainText("Text that moved out of Status is only in the files you reject: your project loses it.");
+  await dialog(page).getByRole("button", { name: "Cancel" }).click();
+  expect(R.Laurel.disk("docs/status.md")).toBe(first);
+});
+
+test("the question about the rest is for the files it names, in the version it names", async ({ page }) => {
+  const entry = R.Myrtle, made = propose(entry, rewrite("Alpha", "Bravo")), sent = decisions(page);
+  await review(page, made, "docs/alpha.md");
+  await act(page, "next").click();
+  await expect(h1(page)).toHaveText("Bravo");
+  await expect(act(page, "accept")).toBeEnabled();
+  const ask = async () => { await pos(page).click(); await page.getByRole("menuitem", { name: "Reject the whole proposal…" }).click(); };
+  await ask();
+  await expect(dialog(page)).toContainText("The 2 files you did not accept stay as they are in your project.");
+  made.again({ "docs/bravo.md": short("Bravo", "\nA second version of the agent.\n") });
+  await expect(passages(page).first()).toContainText("A second version of the agent.", { timeout: 60_000 });
+  await dialog(page).getByRole("button", { name: "Reject proposal" }).click();
+  await expect(dialog(page)).toContainText("The agent changed this proposal meanwhile.");
+  expect(sent).toEqual([]);
+  // Back leaves the file, and the window with it.
+  await page.goBack();
+  await expect(h1(page)).toHaveText("Alpha");
+  await expect(page.locator(".modal-window")).toHaveCount(0);
+  await ask();
+  await dialog(page).getByRole("button", { name: "Reject proposal" }).click();
+  await expect(results(page)).toHaveText(["Rejected", "Rejected"]);
+  expect(sent.map((one) => one.path)).toEqual(["docs/alpha.md", "docs/bravo.md"]);
+});
+
+test("two tabs correct the same file: one text is saved, the other is shown and never lost in silence", async ({ page, context }) => {
+  const entry = R.Olive, file = "docs/alpha.md", made = propose(entry, rewrite("Alpha", "Bravo"));
+  allowed.push(/409/);
+  await review(page, made, file);
+  const other = await context.newPage();
+  watch(other);
+  await review(other, made, file);
+  await correct(page, "\nWritten in the first tab.");
+  await page.keyboard.press("Escape");
+  await correct(other, "\nWritten in the second tab.");
+  await act(other, "accept").click();
+  await expect(pos(other)).toContainText("File 2 of 2");
+  await expect(status(page)).toHaveText("This file is already accepted.", { timeout: 60_000 });
+  expect(entry.disk(file)).toBe(short("Alpha", "\nWritten in the second tab.\n"));
+  // The text of this tab, and the one that was accepted, each at its place.
+  await expect(page.locator("#reviewProse")).toContainText("Written in the second tab.");
+  await expect(checksOf(page)).toContainText("Your corrected text was not saved");
+  await page.reload();
+  await expect(page.locator("#reviewProse")).toContainText("Written in the second tab.");
+  await checksOf(page).getByRole("button", { name: /Your corrected text was not saved/ }).click();
+  await expect(checksOf(page).locator(".plain-text")).toContainText("Written in the first tab.");
+  await checksOf(page).getByRole("button", { name: "Discard" }).click();
+  await expect(checksOf(page)).not.toContainText("Your corrected text was not saved");
+  await page.reload();
+  await expect(page.locator("#reviewProse")).toContainText("Written in the second tab.");
+  await expect(checksOf(page)).not.toContainText("Your corrected text was not saved");
+});
+
+test("a drawing made on the version before is kept beside, until it is thrown away", async ({ page }) => {
+  const entry = R.Privet, file = "docs/picture.png", bytes = (n) => Buffer.concat([PNG, Buffer.alloc(n)]);
+  entry.put(file, PNG);
+  const made = propose(entry, { [file]: bytes(1) });
+  await review(page, made, file);
+  await page.getByRole("button", { name: "Draw on image" }).click();
+  await page.locator(".proposal-body canvas").click();
+  await expect(act(page, "accept")).toContainText("Save and accept");
+  made.again({ [file]: bytes(2) });
+  const tools = page.locator(".proposal-tools").filter({ hasText: "Your correction was made on the version before." });
+  await expect(tools).toBeVisible({ timeout: 60_000 });
+  await expect(act(page, "accept")).not.toContainText("Save");
+  await expect(page.locator(".proposal-versions img")).toHaveCount(2);
+  await tools.getByRole("button", { name: "Show it" }).click();
+  await expect(page.locator(".proposal-versions img")).toHaveCount(3);
+  await tools.getByRole("button", { name: "Discard it" }).click();
+  await expect(page.locator(".proposal-versions img")).toHaveCount(2);
+  await expect(tools).toHaveCount(0);
+  await act(page, "accept").click();
+  await expect(page.locator(".finished-h1")).toHaveText("Review finished");
+  expect(fs.readFileSync(entry.full(file)).equals(bytes(2))).toBe(true);
+});
+
+test("a send that fails after the person left is said there, and again on the way back", async ({ page }) => {
+  const entry = R.Quince, file = "docs/alpha.md", made = propose(entry, rewrite("Alpha", "Bravo")), url = /local-proposal-(decision|decide)/;
+  allowed.push(/ERR_FAILED|Failed to load|Load failed|cancelled|internal error/i);
+  await page.goto(hub.page(entry.id));
+  await page.locator('a.enter-review-btn[aria-label*="Rewrite the guide"]').click({ timeout: 60_000 });
+  await expect(act(page, "accept")).toBeEnabled({ timeout: 30_000 });
+  let free;
+  const held = new Promise((resolve) => { free = resolve; });
+  await page.route(url, async (route) => { await held; await route.abort(); });
+  await act(page, "accept").click();
+  await page.goBack();
+  await expect(page.locator('a.enter-review-btn[aria-label*="Rewrite the guide"]')).toBeVisible({ timeout: 30_000 });
+  free();
+  await expect(page.locator("#toast, .toast").filter({ hasText: "Not saved · Alpha" })).toBeVisible();
+  expect(entry.disk(file)).toBe(short("Alpha"));
+  await page.unroute(url);
+  await page.goForward();
+  await expect(status(page)).toContainText("Not saved · Alpha");
+  await act(page, "retry").click();
+  await expect(pos(page)).toContainText("File 2 of 2");
+  expect(entry.disk(file)).toBe(short("Alpha", NEW));
+  // The write arrived, its answer did not: the same decision is asked once more, and it is saved.
+  let lost = 0;
+  await page.route(url, async (route) => { if (lost++) { await route.continue(); return; } await route.fetch(); await route.abort(); });
+  await expect(act(page, "accept")).toBeEnabled();
+  await act(page, "accept").click();
+  await expect(page.locator(".finished-h1")).toHaveText("Review finished");
+  expect(entry.disk("docs/bravo.md")).toBe(short("Bravo", NEW));
+  await page.unroute(url);
 });
 
 test("an HTML page stays closed in its frame, and is accepted", async ({ page }) => {
