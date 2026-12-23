@@ -138,7 +138,7 @@ a.item-row:hover, .item-row.has-switch:hover { background: var(--bg-hover); bord
 .is-touch :is(.agent-seg-btn, .fold-line, .more-row-btn, .btn-secondary, .btn-yellow, .mobile-back-link, .agents-doc .breadcrumb-link) { min-height: 44px; }
 .is-touch :is(.mobile-back-link.is-shown, .agents-doc .breadcrumb-link) { display: inline-flex; align-items: center; }
 .is-touch .agents-doc .quiet-icon-btn { min-width: 44px; min-height: 44px; }
-.is-touch .item-row { min-height: 48px; }
+.is-touch .item-row { min-height: 54px; }
 .is-touch :is(.switch-cell, .on-item) .toggle-switch::before { content: ""; position: absolute; inset: -12px -10px; }
 .is-touch .on-item { min-height: 44px; }
 @media (max-width: 820px) {
