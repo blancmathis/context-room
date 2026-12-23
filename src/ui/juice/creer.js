@@ -82,7 +82,7 @@ export function document_({ id, folder }) {
   const places = new Map(files.filter(d => d.folder && !OUT.test(d.folder)).map(d => [d.folder, d.place]));
   if (away) places.set('docs', folderOf('docs/x'));
   if (folder && !places.has(folder)) places.set(folder, folderOf(folder + '/x'));
-  const start = folder || (places.has('docs') ? 'docs' : [...places.keys()].sort()[0] || '');
+  const known = [...places.keys()].sort(), start = folder || known.find(path => places.get(path) === 'Overview') || known.find(path => /^docs(\/|$)/.test(path)) || known[0] || '';
   const list = () => [...[...places].sort((a, b) => a[1].localeCompare(b[1], 'en')), ...(away ? [] : [['', 'Project root']]), ['+', 'New folder…']];
   let templates = [], on = '';
   const where = () => {
@@ -332,7 +332,7 @@ export async function codex() {
     found.projects ||= [];
     on = new Set(found.projects.filter(p => keep ? keep.has(p.root) && can(p) : p.status === 'ready').map(p => p.root));
     list.innerHTML = found.projects.map(p => '<label class="trust-item' + (can(p) ? '' : ' is-none') + '"><span class="win-check"><input type="checkbox" value="' + esc(p.root) + '"' + (can(p) ? on.has(p.root) ? ' checked' : '' : ' disabled') + '><span>' + esc(p.name) + '<small class="mono" title="' + esc(p.root) + '">' + esc(p.root) + '</small></span></span><span class="trust-item-folder"' + (p.reason ? ' title="' + esc(p.reason) + '"' : '') + '>'
-      + esc(p.status === 'ready' ? 'Ready' : p.status === 'needs-init' ? 'Will create .context-room' : { registered: p.needsConfirmation ? 'Location to confirm' : 'Already in your projects', missing: 'Folder not found' }[p.status] || 'Not possible') + '</span></label>').join('') || '<div class="trust-item is-none">Codex Desktop has no project list on this Mac.</div>';
+      + esc(p.status === 'ready' ? 'Ready' : p.status === 'needs-init' ? 'Will create .context-room' : { registered: p.needsConfirmation ? 'Location to confirm' : 'Already in Context Room', missing: 'Folder missing' }[p.status] || 'Not possible') + '</span></label>').join('') || '<div class="trust-item is-none">Codex Desktop has no project list on this Mac.</div>';
     count();
   }
   list.innerHTML = '<div class="trust-item is-none" role="status">Reading the projects…</div>';

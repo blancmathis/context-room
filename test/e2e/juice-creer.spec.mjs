@@ -400,7 +400,8 @@ test("import from Codex: what is ready is ticked, a stale list is read again, no
   await expect(win(page)).toHaveAccessibleName("Import from Codex");
   const row = (root) => page.locator(".win-codex label").filter({ has: page.locator('input[value="' + root + '"]') });
   await expect(row(ready)).toContainText("Will create .context-room");
-  await expect(row(hub.others.Orbit.folder)).toContainText("Already in your projects");
+  await expect(row(hub.others.Orbit.folder)).toContainText("Already in Context Room");
+  await expect(row(folderAt("gone"))).toContainText("Folder missing");
   await expect(row(hub.ferry.folder)).toContainText("Location to confirm");
   for (const root of [hub.others.Orbit.folder, hub.ferry.folder, folderAt("gone")]) await expect(row(root).getByRole("checkbox")).toBeDisabled();
   await expect(send(page)).toBeDisabled();

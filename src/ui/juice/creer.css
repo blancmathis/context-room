@@ -32,7 +32,7 @@
 .is-create .win-codex { max-height: 300px; }
 .is-create .trust-item { width: 100%; gap: 12px; text-align: left; }
 .is-create .trust-item > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.is-create .trust-item-folder { flex-shrink: 0; }
+.is-create .trust-item-folder { flex-shrink: 0; max-width: none; white-space: nowrap; }
 .is-create :is(button, label).trust-item:hover { background: var(--bg-hover); }
 .is-create .trust-item.is-none { background: none; color: var(--ink-muted); }
 .is-create .trust-item.is-known > :first-child { color: var(--ink-muted); }
