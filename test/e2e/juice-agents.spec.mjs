@@ -319,3 +319,118 @@ test("read only where the Hub has no door: a global file, a plugin or built-in s
     await page.keyboard.press("Escape");
   }
 });
+
+// ---------- Skill switches ----------
+const flip = (page, name) => page.locator("#main").getByRole("switch", { name });
+const setting = (file) => JSON.parse(fs.readFileSync(file, "utf8")).skillOverrides || {};
+const homes = () => [".claude", ".claude-team2", ".claude-team3"].map((name) => path.join(hub.home, name, "settings.json"));
+/** The settings files as they were, whatever a test did to them. */
+const kept = async (run) => {
+  const files = [...homes(), path.join(hub.home, ".claude-other/settings.json"), path.join(hub.home, ".codex/config.toml"), onDisk(".claude/settings.local.json")];
+  const before = files.map((file) => fs.existsSync(file) ? fs.readFileSync(file) : null);
+  try { await run(); } finally { files.forEach((file, i) => { if (before[i]) { if (fs.existsSync(file)) fs.chmodSync(file, 0o644); fs.writeFileSync(file, before[i]); } else fs.rmSync(file, { force: true }); }); }
+};
+
+test("a switch, for every project: the three folders that share the skills change, by click and by keyboard", async ({ page }, info) => kept(async () => {
+  await open(page, "", "&agent=claude-code");
+  await expect(sec(page, "skills")).toContainText("3 Claude Code folders share these skills: ~/.claude, ~/.claude-team2, ~/.claude-team3.");
+  const one = flip(page, "diagram for Claude Code, in every project");
+  await expect(one).toHaveAttribute("aria-checked", "true");
+  if (isPhone(info)) await one.click(); else { await one.focus(); await page.keyboard.press("Space"); }
+  await expect(page.locator("#toast")).toHaveText("diagram is off for Claude Code, in every project. From the next session.");
+  await expect(one).toHaveAttribute("aria-checked", "false");
+  if (!isPhone(info)) await expect(one).toBeFocused();
+  for (const file of homes()) expect(setting(file)).toEqual({ "sql-helper": "off", diagram: "off" });
+  expect(fs.readFileSync(path.join(hub.home, ".claude-other/settings.json"), "utf8")).toBe("{}\n");
+  expect(JSON.parse(fs.readFileSync(homes()[0], "utf8")).hooks.PreToolUse).toHaveLength(1);
+  await expect(sec(page, "skills").locator(".item-row", { hasText: "diagram" })).toContainText("Off");
+  await nothingSecret(page);
+  await one.click();
+  await expect(one).toHaveAttribute("aria-checked", "true");
+  for (const file of homes()) expect(setting(file)).toEqual({ "sql-helper": "off" });
+}));
+
+test("a switch, for one project: off here only, on here only; Codex says why it has none", async ({ page }) => kept(async () => {
+  const local = onDisk(".claude/settings.local.json");
+  await open(page, hub.atlas.id, "&agent=claude-code");
+  await act(page, "fold skills").click();
+  const off = flip(page, "diagram for Claude Code, in Atlas only");
+  await off.click();
+  await expect(page.locator("#toast")).toHaveText("diagram is off for Claude Code, in Atlas only. From the next session.");
+  await expect(sec(page, "skills").locator(".item-row", { hasText: "diagram" })).toContainText("Off here only");
+  await act(page, "every global skills").click();
+  await flip(page, "sql-helper for Claude Code, in Atlas only").click();
+  await expect(sec(page, "skills").locator(".item-row", { hasText: "sql-helper" })).toContainText("On here only");
+  await expect(act(page, "fold skills")).toContainText("2 changed here");
+  expect(setting(local)).toEqual({ diagram: "off", "sql-helper": "on" });
+  expect(setting(homes()[0])).toEqual({ "sql-helper": "off" });
+  // Global does not take the state of the project.
+  await open(page, "", "&agent=claude-code");
+  await expect(flip(page, "diagram for Claude Code, in every project")).toHaveAttribute("aria-checked", "true");
+  await page.goto(hub.agents(hub.atlas.id, "&agent=claude-code&skill=global:diagram"));
+  await expect(page.locator("#main")).toContainText("Claude Code: off here only. The other projects do not change.");
+  await flip(page, "diagram for Claude Code, in Atlas only").click();
+  await expect(flip(page, "diagram for Claude Code, in Atlas only")).toHaveAttribute("aria-checked", "true");
+  expect(setting(local)).toEqual({ "sql-helper": "on" });
+  await open(page, hub.atlas.id, "&agent=codex");
+  await expect(sec(page, "skills")).toContainText("Codex has one switch for each skill, for every project.");
+  await expect(flip(page, "sync-test for Codex, in Atlas only")).toBeDisabled();
+}));
+
+test("Codex, for every project: the rest of config.toml stays; OpenCode is closed", async ({ page }) => kept(async () => {
+  const config = path.join(hub.home, ".codex/config.toml"), before = fs.readFileSync(config, "utf8");
+  await open(page, "", "&agent=codex");
+  await flip(page, "code-review for Codex, in every project").click();
+  await expect(flip(page, "code-review for Codex, in every project")).toHaveAttribute("aria-checked", "false");
+  const after = fs.readFileSync(config, "utf8");
+  expect(after.startsWith(before)).toBe(true);
+  expect(after.slice(before.length)).toMatch(/^\n\[\[skills\.config\]\]\npath = ".*\/code-review\/SKILL\.md"\nenabled = false\n$/);
+  await expect(flip(page, "skill-creator for Codex, in every project")).toBeDisabled();
+  await act(page, "agent opencode").click();
+  await expect(sec(page, "skills")).toContainText("OpenCode has no switch that Context Room could prove.");
+  // OpenCode reads the folder of Claude Code too: two skills have this name.
+  for (const one of await flip(page, "diagram for OpenCode, in every project").all()) await expect(one).toBeDisabled();
+}));
+
+test("settings changed on the disk, not valid, or read only: nothing is replaced, and the screen says why", async ({ page }) => kept(async () => {
+  const [main, two] = homes(), one = () => flip(page, "diagram for Claude Code, in every project");
+  await open(page, "", "&agent=claude-code");
+  fs.writeFileSync(main, '{"model":"other"}');
+  await one().click();
+  await expect(sec(page, "skills").locator(".notice-strip")).toHaveText("diagram was not changed. The settings changed on the disk. Nothing was written.");
+  problems = problems.filter((text) => !/409/.test(text));
+  expect(fs.readFileSync(main, "utf8")).toBe('{"model":"other"}');
+  expect(setting(two)).toEqual({ "sql-helper": "off" });
+  // Read again: the folders do not agree on sql-helper, and the next gesture works, except where the file is read only.
+  await act(page, "every skills").click();
+  await sec(page, "skills").getByRole("link", { name: "Choose for sql-helper: the folders differ" }).click();
+  await expect(page.locator("#main .notice-strip").filter({ hasText: "folders differ" })).toContainText("On in ~/.claude. Off in ~/.claude-team2, ~/.claude-team3.");
+  fs.chmodSync(two, 0o444);
+  await page.getByRole("button", { name: "Turn on in all 3" }).click();
+  await expect(page.locator("#main")).toContainText("sql-helper is on, but not in ~/.claude-team2 (it is read only).");
+  await expect(page.locator("#main")).toContainText("On in ~/.claude, ~/.claude-team3. Off in ~/.claude-team2.");
+  fs.chmodSync(two, 0o644);
+  await page.getByRole("button", { name: "Turn on in all 3" }).click();
+  await expect(flip(page, "sql-helper for Claude Code, in every project")).toHaveAttribute("aria-checked", "true");
+  expect(setting(two)).toEqual({});
+  fs.writeFileSync(main, '{ "key": "' + SECRET + '", nope');
+  await open(page, "", "&agent=claude-code");
+  await expect(sec(page, "skills")).toContainText("~/.claude/settings.json is not valid JSON.");
+  await expect(one()).toBeDisabled();
+  await nothingSecret(page);
+}));
+
+test("only a person's gesture turns a switch: a call without the page's key is refused", async ({ page }) => kept(async () => {
+  await open(page, "", "&agent=claude-code");
+  const before = homes().map((file) => fs.readFileSync(file, "utf8"));
+  const answers = await page.evaluate(async (id) => {
+    const project = (await fetch("/api/context-hub")).headers.get("x-context-room-project") || "", headers = { "content-type": "application/json", "x-context-room-project": project, "x-context-room-target-project": id };
+    const level = (await (await fetch("/api/startup-skills/switch", { headers })).json()).agents["claude-code"].global;
+    const body = JSON.stringify({ agent: "claude-code", scope: "global", folder: "~/.claude/skills", skill: "diagram", state: "off", expected: level.files });
+    const ask = async (more) => (await fetch("/api/startup-skills/switch", { method: "POST", body, headers: { ...headers, ...more } })).status;
+    return [Object.keys(level.files).length, await ask({}), await ask({ "x-context-room-owner-nonce": "wrong" })];
+  }, hub.atlas.id);
+  expect(answers).toEqual([3, 403, 403]);
+  problems = problems.filter((text) => !/403/.test(text));
+  expect(homes().map((file) => fs.readFileSync(file, "utf8"))).toEqual(before);
+}));

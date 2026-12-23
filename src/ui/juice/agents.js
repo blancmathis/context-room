@@ -41,6 +41,7 @@ async function load(key, read) {
 const q = here => '?projectId=' + enc(here.id);
 const READ = {
   tools: here => [here.id + ' tools', () => api('/api/context-hub/project-tools' + q(here))],
+  switches: here => [here.id + ' switches', () => api('/api/startup-skills/switch', { project: here.id })],
   levels: here => [here.id + ' ' + here.agent, () => api('/api/context-hub/project-agents' + q(here) + '&provider=' + here.agent)],
   // Slow on a large project, and never needed to read the page: asked after the rest.
   health: here => [here.id + ' health', () => api('/api/context-hub/project-inspection' + q(here)).then(value => (value.effectiveContext?.healthIssues || []).filter(issue => isAgentFile(issue.path || '')))],
@@ -81,7 +82,11 @@ const note = (text, right = '') => '<div class="notice-strip"><div class="notice
 // ---------- What one agent reads ----------
 const itemsOf = (levels, here, own) => (levels || []).filter(l => own ? l.level !== 'global' : l.level === 'global').flatMap(l => l.items.map(item => ({ ...item, level: l.level }))).filter(item => item.providers.includes(here.agent)).map((item, i, all) => all.findIndex(o => o.level === item.level && o.name === item.name) === i ? item : { ...item, twin: folderOf(item) || item.source });
 const isPlugin = item => item.name.includes(':'), isBuiltIn = item => /\/\.system\//.test(item.source), locked = item => isPlugin(item) || isBuiltIn(item);
-const isOn = (item, agent) => !item.disabledFor.includes(agent);
+/** The switches of an agent, for every project or for this one; and the switch of one skill. */
+const switches = (agent, here) => get('switches', here).value?.agents?.[agent]?.[here.project ? 'project' : 'global'];
+const switchOf = (item, agent, here) => switches(agent, here)?.skills.find(own => own.source === item.source);
+const stateOf = (item, agent, here) => switchOf(item, agent, here)?.state || (item.disabledFor.includes(agent) ? 'off' : 'on');
+const isOn = (item, agent, here) => stateOf(item, agent, here) !== 'off';
 const folderOf = item => /\/SKILL\.md$/.test(item.source) ? dirOf(item.source) : '';
 const inside = (files, item) => item.path && folderOf(item) ? (files || []).filter(path => path.startsWith(dirOf(item.path) + '/')).map(path => path.slice(dirOf(item.path).length + 1)) : [];
 /** Two folders of one level can hold the same name: the second one also says its folder. */
@@ -89,17 +94,62 @@ const skillKey = item => item.level + ':' + item.name + (item.twin ? '|' + item.
 function tagOf(item, here) {
   if (isPlugin(item)) return 'From a plugin';
   if (isBuiltIn(item)) return 'Built in';
-  return isOn(item, here.agent) && item.duplicates.some(d => d.providers.includes(here.agent) && (here.project || d.level === 'global')) ? 'Duplicate name' : '';
+  const own = item.level === 'global' && switchOf(item, here.agent, here);
+  if (own?.own && here.project) return own.state === 'off' ? 'Off here only' : 'On here only';
+  return isOn(item, here.agent, here) && item.duplicates.some(d => d.providers.includes(here.agent) && (here.project || d.level === 'global')) ? 'Duplicate name' : '';
 }
 const WHY = item => isPlugin(item) ? 'This skill comes from a plugin. Turn off the plugin to turn it off.' : isBuiltIn(item) ? 'This skill comes with ' + AGENTS.codex + '.' : '';
+/** Why a switch is closed; '' when it is open. */
+function closed(item, agent, here) {
+  const level = switches(agent, here), own = switchOf(item, agent, here);
+  return WHY(item) || (!level ? 'The switches could not be read.' : level.closed || own?.closed || (level.problem ? level.problem + ' Its switches wait until it is repaired.' : !own ? 'Context Room does not switch a skill of a subfolder.' : ''));
+}
+const scopeOf = here => here.project ? 'in ' + here.title + ' only' : 'in every project';
 function toggle(item, agent, here) {
-  const on = isOn(item, agent);
-  return '<button class="toggle-switch" type="button" role="switch" aria-checked="' + on + '" aria-label="' + esc(item.name + ' for ' + AGENTS[agent]) + '" title="' + esc(WHY(item) || 'Read only') + '" disabled></button>';
+  const why = closed(item, agent, here);
+  return button('toggle-switch', 'switch ' + agent + ' ' + skillKey(item), '', ' role="switch" aria-checked="' + isOn(item, agent, here) + '" aria-label="' + esc(item.name + ' for ' + AGENTS[agent] + ', ' + scopeOf(here)) + '"' + (why ? ' title="' + esc(why) + '" disabled' : ''));
+}
+/** What the last gesture on a switch could not do; it stays until the next one. */
+let refused = '', refusedAt = '', switching = false;
+async function turn(item, agent, state, target) {
+  const here = spot(), level = switches(agent, here), own = switchOf(item, agent, here);
+  if (switching || !own || closed(item, agent, here)) return;
+  switching = true;
+  refused = '';
+  target.setAttribute('aria-busy', 'true');
+  let said = item.name + ' is ' + state + ' for ' + AGENTS[agent] + ', ' + scopeOf(here) + '. From the next session.';
+  try {
+    const { failed } = await api('/api/startup-skills/switch', { method: 'POST', project: here.id, body: { agent, scope: here.project ? 'project' : 'global', folder: own.folder, skill: own.name, state, expected: level.files } });
+    if (failed.length) said = refused = item.name + ' is ' + state + ', but not in ' + failed.map(one => one.folder + ' (' + one.error + ')').join(', ') + '.';
+  } catch (error) { said = refused = error.name === 'TypeError' ? 'Context Room does not answer. Look at the switch again before you go on.' : item.name + ' was not changed. ' + error.message; }
+  switching = false;
+  target.removeAttribute('aria-busy');
+  refusedAt = location.href;
+  toast(said);
+  if (!box) return;
+  // Its state is read from the disk, then what depends on it.
+  await load(...READ.switches(here));
+  for (const [key, one] of store) if (key.startsWith(here.id + ' ') && !/ (?:switches|health|files)$/.test(key)) one.asked = false;
+  agentsAgain(here.id);
+  if (box) emit();
+}
+function pressSwitch(rest, target) {
+  const cut = rest.indexOf(' '), agent = rest.slice(0, cut), key = rest.slice(cut + 1), here = spot(), all = get('tools', here).value?.skills;
+  const item = here.skill ? subject(here).item : [...itemsOf(all, here, false), ...itemsOf(all, here, true)].find(one => skillKey(one) === key);
+  if (item) void turn(item, agent, target.dataset.state || (target.getAttribute('aria-checked') === 'true' ? 'off' : 'on'), target);
+}
+/** The Claude Code folders do not agree: both sides are named, and a person chooses. */
+const differs = (item, agent, here) => !closed(item, agent, here) && switchOf(item, agent, here)?.states;
+function choose(item, agent, here) {
+  const states = differs(item, agent, here), all = switches(agent, here)?.folders;
+  if (!states) return '';
+  const where = state => all.filter((folder, i) => states[i] === state).join(', '), one = state => button('btn-secondary', 'switch ' + agent + ' ' + skillKey(item) + ' ' + state, 'Turn ' + state + (here.project ? ' in ' + esc(here.title) : ' in all ' + all.length), ' data-state="' + state + '"');
+  return note('The ' + AGENTS[agent] + ' folders differ. On in ' + where('on') + '. Off in ' + where('off') + '.', '<span class="notice-actions">' + one('on') + one('off') + '</span>');
 }
 function skillRow(item, here, files) {
-  const on = isOn(item, here.agent), tag = tagOf(item, here), n = inside(files, item).length;
+  const state = stateOf(item, here.agent, here), on = state !== 'off', tag = tagOf(item, here), n = inside(files, item).length;
   return '<div class="item-row has-switch' + (on ? '' : ' is-off') + '">' + link('row-open', to({ skill: skillKey(item) }, here), '<span class="row-main">' + name(item.name) + sub(item.description) + '</span><span class="row-right">' + (tag ? '<span class="quiet-tag">' + tag + '</span>' : '') + (n > 1 ? '<span class="row-files">' + n + ' files</span>' : '')
-    + (on ? tokens(item.startupTokens) : '<span class="row-tokens">Off</span>') + '</span>', ' data-key="' + esc('skill ' + skillKey(item)) + '"') + '<span class="switch-cell">' + toggle(item, here.agent, here) + '</span></div>';
+    + (state === 'on' ? tokens(item.startupTokens) : '<span class="row-tokens">' + (on ? esc(state) : 'Off') + '</span>') + '</span>', ' data-key="' + esc('skill ' + skillKey(item)) + '"') + '<span class="switch-cell">' + (differs(item, here.agent, here) ? link('switch-choose', to({ skill: skillKey(item) }, here), 'Choose', ' title="The Claude Code folders differ" aria-label="' + esc('Choose for ' + item.name + ': the folders differ') + '"') : toggle(item, here.agent, here)) + '</span></div>';
 }
 const some = (list, id, draw) => (every.has(id) ? list : list.slice(0, FEW)).map(draw).join('') + (list.length > FEW && !every.has(id) ? button('more-row-btn', 'every ' + id, '+ ' + (list.length - FEW) + ' more') : '');
 
@@ -113,12 +163,15 @@ function instructions(levels, here) {
     + levels.levels.filter(l => l.level !== 'global' && l.level !== 'root' && files(l).length).map(l => step(l.level + '/', 'only when the agent works in this folder') + files(l).map(f => row(f)).join('')).join('') + '</div>');
 }
 function skills(tools, here) {
-  const add = button('btn-secondary', 'new skill', '+ New skill');
+  const add = button('btn-secondary', 'new skill', '+ New skill'), level = switches(here.agent, here), shared = !here.project && level?.folders.length > 1;
+  // What a person must know before a switch: one line, only when there is something to say.
+  const told = (refused || level?.problem || !level ? note(refused || level?.problem || 'The switches could not be read. ' + (get('switches', here).error?.message || '')) : '')
+    + (level?.closed || shared ? '<p class="fold-note skills-note">' + esc(level.closed || level.folders.length + ' ' + AGENTS[here.agent] + ' folders share these skills: ' + level.folders.join(', ') + '. A switch changes them all.') + '</p>' : '');
   const files = here.project ? get('files', here).value : null, global = itemsOf(tools.skills, here, false), row = item => skillRow(item, here, files);
-  if (!here.project) return section('skills', 'Skills', global.length, add, '<div class="rows-list">' + (some(global, 'skills', row) || empty('No skill here.')) + '</div>');
-  const own = itemsOf(tools.skills, here, true), levels = [...new Set(own.map(i => i.level))];
-  return section('skills', 'Skills', own.length, add, '<div class="rows-list">' + (own.length ? levels.map(l => (l === 'root' ? '' : step(l + '/', 'only when the agent works in this folder')) + some(own.filter(i => i.level === l), 'skills ' + l, row)).join('') : empty('No skill here.')) + '</div>'
-    + (global.length ? fold('skills', 'Global · ' + global.length, () => some(global, 'global skills', row)) : ''));
+  if (!here.project) return section('skills', 'Skills', global.length, add, told + '<div class="rows-list">' + (some(global, 'skills', row) || empty('No skill here.')) + '</div>');
+  const changed = global.filter(item => switchOf(item, here.agent, here)?.own).length, own = itemsOf(tools.skills, here, true), levels = [...new Set(own.map(i => i.level))];
+  return section('skills', 'Skills', own.length, add, told + '<div class="rows-list">' + (own.length ? levels.map(l => (l === 'root' ? '' : step(l + '/', 'only when the agent works in this folder')) + some(own.filter(i => i.level === l), 'skills ' + l, row)).join('') : empty('No skill here.')) + '</div>'
+    + (global.length ? fold('skills', 'Global · ' + global.length + (changed ? ' · ' + changed + ' changed here' : ''), () => some(global, 'global skills', row)) : ''));
 }
 function servers(tools, here) {
   const row = m => still(name(m.name), '<span class="row-state">' + (m.disabledFor.includes(here.agent) ? STATES.disabled : STATES[m.status] || STATES.configured) + '</span>'), global = itemsOf(tools.mcp, here, false), own = itemsOf(tools.mcp, here, true);
@@ -145,12 +198,12 @@ function health(tools, here) {
 /** The instruction files of this project that wait for a human. */
 const waitingFor = here => here.project ? queue().rows.filter(r => r.kind === 'file' && r.path && isAgentFile(r.path) && projectAt(r.tree || r.projectId)?.tree.id === here.id) : [];
 function overview(here) {
-  const tools = get('tools', here), levels = get('levels', here), at = here.project ? here.title + ' · on top of Global' : 'Global · every project on this Mac', off = here.project && levels.value?.instructionsOff;
+  const tools = get('tools', here), levels = get('levels', here), states = get('switches', here), at = here.project ? here.title + ' · on top of Global' : 'Global · every project on this Mac', off = here.project && levels.value?.instructionsOff;
   const head = link('mobile-back-link', href({ project: here.project }), '← ' + esc(here.project ? here.title : 'Home')) + '<div class="agents-header"><div><h1 class="agents-title">Agents</h1><div class="agents-subtitle">' + esc(at) + '</div></div><div class="agent-segment" role="radiogroup" aria-label="Agent">'
     + Object.entries(AGENTS).map(([id, text]) => button('agent-seg-btn' + (id === here.agent ? ' is-active' : ''), 'agent ' + id, text, ' role="radio" aria-checked="' + (id === here.agent) + '" tabindex="' + (id === here.agent ? 0 : -1) + '"')).join('') + '</div></div>';
   const error = here.wrong || !tools.value && tools.error || !levels.value && levels.error;
   if (error) return head + '<div class="tokens-line"></div>' + note(here.wrong || 'The agent files could not be read. ' + error.message, here.wrong ? '' : button('btn-secondary', 'again', 'Try again'));
-  if (!tools.value || !levels.value) return head + '<div class="tokens-line">&nbsp;</div><div class="loading-note" role="status">Reading agent files…</div>' + [1, 3, 2].map(n => '<div class="skeleton-group">' + '<div class="skeleton-row"></div>'.repeat(n) + '</div>').join('');
+  if (!tools.value || !levels.value || !states.value && !states.error) return head + '<div class="tokens-line">&nbsp;</div><div class="loading-note" role="status">Reading agent files…</div>' + [1, 3, 2].map(n => '<div class="skeleton-group">' + '<div class="skeleton-row"></div>'.repeat(n) + '</div>').join('');
   const total = levels.value.levels.filter(l => l.level === 'global' || here.project && !off && l.level === 'root').reduce((n, l) => n + l.startupTokens, 0), waits = waitingFor(here);
   return head + '<div class="tokens-line">≈ ' + total.toLocaleString('en-US') + ' tokens at the start of each session' + (off ? ' (Global only)' : '') + '</div>'
     + (off ? note('Agent instructions are off for this project. Its own files are not counted. The global files still are.', button('btn-secondary', 'instructions on', 'Turn on')) : '')
@@ -215,8 +268,13 @@ export function press(target) { if (target.dataset.act) act(target.dataset.act, 
 
 const readers = (doc, here) => '<div class="on-block"><span class="on-label">' + (here.project ? 'On in ' + esc(here.title) : 'On in every project') + '</span><span class="on-list">' + Object.keys(AGENTS).map(agent => {
   const reads = doc.item.providers.includes(agent);
-  return '<span class="on-item' + (reads && isOn(doc.item, agent) ? '' : ' is-off') + '"' + (reads ? '' : ' title="' + AGENTS[agent] + ' does not read this folder."') + '>' + AGENTS[agent] + (reads ? toggle(doc.item, agent, here) : '<span class="on-none">Not read</span>') + '</span>';
-}).join('') + '</span></div>';
+  return '<span class="on-item' + (reads && isOn(doc.item, agent, here) ? '' : ' is-off') + '"' + (reads ? '' : ' title="' + AGENTS[agent] + ' does not read this folder."') + '>' + AGENTS[agent] + (reads ? differs(doc.item, agent, here) ? '<span class="on-none">Differs</span>' : toggle(doc.item, agent, here) : '<span class="on-none">Not read</span>') + '</span>';
+}).join('') + '</span></div>' + (refused ? note(refused) : '') + Object.keys(AGENTS).filter(agent => doc.item.providers.includes(agent)).map(agent => choose(doc.item, agent, here)).join('') + whys(doc.item, here).map(text => '<p class="fold-note on-why">' + esc(text) + '</p>').join('');
+/** Under the switches: what a closed one waits for, and what this project changes. */
+const whys = (item, here) => locked(item) ? [] : [...new Set(Object.keys(AGENTS).filter(agent => item.providers.includes(agent)).map(agent => {
+  const own = switchOf(item, agent, here);
+  return closed(item, agent, here) || (own?.own && item.level === 'global' && here.project ? AGENTS[agent] + ': ' + own.state + ' here only. The other projects do not change.' : '');
+}).filter(Boolean))];
 function docHead(doc, here) {
   const crumb = (text, url) => link('breadcrumb-link', url, esc(text)), files = doc.list.length;
   return '<div class="doc-top-bar"><nav class="breadcrumb" aria-label="Breadcrumb">' + [crumb('Agents', to({}, here)), crumb(doc.item || doc.level !== 'global' ? here.title : 'Global', to(doc.item ? { section: 'skills' } : {}, here)), doc.item && !doc.main ? crumb(doc.item.name, to({ skill: skillKey(doc.item) }, here)) : ''].filter(Boolean).join('<span class="breadcrumb-sep" aria-hidden="true">›</span>') + '</nav>'
@@ -469,6 +527,7 @@ function again() { if (!document.hidden) refresh(); }
 export function update() {
   if (!box || place().view !== 'agents') return;
   const here = spot(), next = here.file || here.skill ? 'doc' : 'list';
+  if (refusedAt !== location.href) refused = '';
   if (kind !== next) {
     stopWriting();
     kind = next; shown = '';
@@ -496,11 +555,13 @@ export function escape() {
 }
 function act(name, target) {
   const here = spot(), rest = name.slice(name.indexOf(' ') + 1), first = name.split(' ')[0], flip = (set, id) => { if (!set.delete(id)) set.add(id); emit(); };
+  if (first !== 'switch') refused = '';
   if (first.startsWith('edit-')) pen?.run(first);
   else if (first === 'agent') { remember('agent', rest); go(agentsUrl({ project: here.project, agent: rest, section: here.section }), { replace: true }); }
   else if (first === 'fold') flip(open, rest);
   else if (first === 'folder') flip(folders, rest);
   else if (first === 'every') flip(every, rest);
+  else if (first === 'switch') pressSwitch(rest, target);
   else if (name === 'more') openMenu(target, $('#agentsMenu', box));
   else if (name === 'copy path') { closeMenu({ focus: true }); const { where } = subject(here); void copy(where, 'Copied ' + where); }
   else if (name === 'edit') void edit();

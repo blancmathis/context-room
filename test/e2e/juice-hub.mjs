@@ -142,6 +142,7 @@ export async function juiceHub({ port = 0, decisions = false, pages = "", settin
   await start(port);
   const origin = "http://127.0.0.1:" + runtime.server.address().port;
   return {
+    home: process.env.HOME,
     base, origin, atlas, notes, fresh, empty, others, ...more, change, shared, deviceService,
     get runtime() { return runtime; },
     path: (title, doc) => paths.get(title + "/" + doc),

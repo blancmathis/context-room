@@ -530,6 +530,7 @@ const BACKGROUND_REPORT_INVALIDATING_PATHS = new Set([
   "/api/context-hub/trust-current",
   "/api/startup-skills/create",
   "/api/startup-skills/delete",
+  "/api/startup-skills/switch",
   "/api/startup-skills/file",
   "/api/startup-context/file",
   "/api/startup-context/delete",
@@ -19465,6 +19466,14 @@ function contextHubProjectSelection(state, requestedId = "") {
   return resolveContextHubProjectSelection(state.projects || [], requestedId);
 }
 
+// A skill created or deleted while a whole project is read moves the numbers of the skill folders: read once more.
+async function rereadIfStartupFilesMoved(read) {
+  try { return await read(); } catch (error) {
+    if (error?.code !== "startup_file_not_found") throw error;
+    return read();
+  }
+}
+
 // « What agents load », per level: one effective context at the root, then one walk for the subfolders
 // and for PLAN.md / CONTEXT.md (no inventory per folder).
 async function contextHubProjectAgents(root, contextUrl) {
@@ -20216,6 +20225,7 @@ function isOwnerReviewAuthorityMutation(pathname = "", method = "GET") {
     "POST /api/file/save-reviewed",
     "POST /api/startup-context/file",
     "POST /api/startup-skills/file",
+    "POST /api/startup-skills/switch",
     "POST /api/files/delete",
     "POST /api/context-hub/accept",
     "POST /api/context-hub/reject-challenge",
@@ -25381,10 +25391,10 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const agentContext = projectAgentContextOffLoop(root, contextUrl).then((value) => ({ value }), (error) => ({ error }));
     let reports;
     try {
-      reports = await readBackgroundReports(project.root, {
+      reports = await rereadIfStartupFilesMoved(() => readBackgroundReports(project.root, {
         force: url.searchParams.get("fresh") === "1",
         expectedRootIdentity: project.rootIdentity,
-      });
+      }));
     } catch (error) {
       if (error?.code !== "filesystem_lock_worker_unsupervised") throw error;
       // Same as /api/reports: a project update holds the lock; the client retries shortly.
@@ -25466,7 +25476,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     contextUrl.searchParams.set("folder", ".");
     contextUrl.searchParams.set("refresh", "0");
     contextUrl.searchParams.set("allowStale", "1");
-    sendJson(res, 200, await contextHubProjectAgents(root, contextUrl));
+    sendJson(res, 200, await rereadIfStartupFilesMoved(() => contextHubProjectAgents(root, contextUrl)));
     return;
   }
   if (["GET", "POST"].includes(req.method) && url.pathname === "/api/context-hub/project-settings") {
@@ -26770,6 +26780,13 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   if (req.method === "POST" && url.pathname === "/api/startup-skills/delete") {
     const body = await readJsonBody(req);
     sendJson(res, 200, deleteStartupSkill(root, body.folder, body.skill, null, { expectedRootIdentity }));
+    return;
+  }
+  if (url.pathname === "/api/startup-skills/switch" && (req.method === "GET" || req.method === "POST")) {
+    const { skillSwitches, switchSkill } = await import("./skill_switch.mjs");
+    sendJson(res, 200, req.method === "GET" ? skillSwitches(root) : switchSkill(root, await readJsonBody(req), {
+      backup: (name, bytes) => backupDeletionSnapshot(root, { path: name, bytes, mode: 0o600 }, { expectedRootIdentity }),
+    }));
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/startup-skills/file") {
