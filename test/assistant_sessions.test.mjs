@@ -347,3 +347,43 @@ test('a conversation of a moved notebook shows in the new project list without a
   assert.deepEqual(quiet, []);
   assert.equal(w.service.diagnostics.skipped, 1); assert.equal(w.service.diagnostics.skippedIds[0], plain.id);
 });
+
+function documentFixture(t) {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'context-room-document-')));
+  const store = path.join(base, 'private'), project = path.join(base, 'project');
+  fs.mkdirSync(store, { mode: 0o700 }); fs.mkdirSync(project); fs.writeFileSync(path.join(project, 'Guide.md'), '# Guide\n\nFirst line\nSecond line\n');
+  const resolveSource = createAssistantSourceResolver({ canRead: () => true, canWrite: () => true,
+    proposeDocument: (_root, input) => ({ proposalId: 'local-fixture', status: 'submitted', path: input.path, accepted: false }) });
+  const p = providerFixture(), service = new AssistantSessions({ root: store, resolveSource, providerFactory: async () => p.provider });
+  t.after(async () => { await service.close(); fs.rmSync(base, { recursive: true, force: true }); });
+  return { p, service, project };
+}
+
+test('the proposal of an answer stays linked to its message, also after an uncertain turn is inspected', async t => {
+  const { p, service, project } = documentFixture(t), created = service.create(project, { source: { kind: 'document', path: 'Guide.md' } });
+  assert.deepEqual(created.proposals, []);
+  const requestId = randomUUID(); service.send(project, created.id, { requestId, text: 'Make the first line shorter' });
+  await until(() => p.turns.length === 1);
+  const read = await p.turns[0].tool('context_room_document', { action: 'read' }, { callId: 'read', turnId: 'turn-1' });
+  const propose = () => p.turns[0].tool('context_room_document', { action: 'propose', expectedHash: read.hash, content: '# Guide\n', title: 'Shorter guide' }, { callId: 'call', turnId: 'turn-1' });
+  await propose(); await propose();
+  const linked = [{ requestId, id: 'local-fixture', path: 'Guide.md', title: 'Shorter guide' }];
+  assert.deepEqual(service.get(project, created.id).proposals, linked);
+  p.turns[0].onEvent({ type: 'uncertain', message: 'Synthetic loss' }); await until(() => service.get(project, created.id).operation.status === 'uncertain');
+  p.provider.inspectOwnedTurn = async () => ({ status: 'completed', answer: 'Recovered answer', turnId: 'turn-1', failed: false });
+  service.recover(project, created.id); await until(() => service.get(project, created.id).operation.status === 'completed');
+  assert.deepEqual(service.get(project, created.id).proposals, linked);
+  const [summary] = service.list(project); assert.equal(summary.question, 'Make the first line shorter'); assert.equal(summary.proposed, true); assert.equal('proposals' in summary, false);
+});
+
+test('a message carries the passage it points at, checked against the file, and a replay sends nothing', async t => {
+  const { p, service, project } = documentFixture(t), created = service.create(project, { source: { kind: 'document', path: 'Guide.md' } });
+  const content = fs.readFileSync(path.join(project, 'Guide.md'), 'utf8'), text = 'First line\nSecond line', start = content.indexOf(text), passage = { start, end: start + text.length, text };
+  assert.throws(() => service.send(project, created.id, { requestId: randomUUID(), text: 'Why?', passage: { ...passage, text: 'Another line\nSecond line' } }), { code: 'assistant_selection' });
+  assert.equal(service.get(project, created.id).messages.length, 0);
+  const requestId = randomUUID(); service.send(project, created.id, { requestId, text: 'Why?', passage });
+  assert.deepEqual(service.get(project, created.id).messages[0].passage, { text, startLine: 3, endLine: 4 });
+  await until(() => p.turns.length === 1); assert.match(p.turns[0].text, /points at lines 3–4/); assert.ok(p.turns[0].text.includes(JSON.stringify(text)));
+  fs.writeFileSync(path.join(project, 'Guide.md'), 'Changed'); service.send(project, created.id, { requestId, text: 'Why?', passage });
+  assert.equal(p.turns.length, 1); assert.throws(() => service.send(project, created.id, { requestId, text: 'Why?' }), { code: 'assistant_request_conflict' });
+});
