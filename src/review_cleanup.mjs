@@ -96,7 +96,9 @@ export function applyReviewCleanup(root, items, { expectedRevision, automatic = 
     const policy = automatic ? readReviewCleanupPolicy(root) : options;
     if (automatic && !policy.enabled) return { applied: [], errors: [], disabled: true };
     const plan = planUnderLock(root, directory, items, { ...options, ...policy });
-    if (!automatic && expectedRevision !== plan.revision) throw new Error("The cleanup selection changed. Preview it again before rejecting anything.");
+    if (!automatic && expectedRevision !== plan.revision) {
+      throw Object.assign(new Error("The cleanup selection changed. Preview it again before rejecting anything."), { statusCode: 409, code: "review_cleanup_selection_changed" });
+    }
     const result = { id: randomUUID(), at: new Date(options.now ?? Date.now()).toISOString(), automatic, revision: plan.revision, applied: [], errors: [] };
     for (const item of plan.items) {
       write(directory, `receipt-${result.id}.json`, { ...result, processing: item.id });
