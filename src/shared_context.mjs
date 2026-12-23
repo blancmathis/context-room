@@ -8481,6 +8481,15 @@ export function validateSharedProjectProposalInput({
   };
 }
 
+/** The same press twice, or two tabs: one open proposal already creates this document or this project. */
+function assertNoOpenProposalCreates(synced, repositoryPath, kind) {
+  const open = listRemoteSharedProposals(synced).some((proposal) => (
+    ACTIVE_SHARED_PROPOSAL_REVIEW_STATUSES.has(proposal.reviewStatus)
+    && proposal.files?.some((file) => file === repositoryPath || file.startsWith(`${repositoryPath}/`))
+  ));
+  if (open) throw Object.assign(new Error(`An open proposal already creates this ${kind}. Review it, or choose another name.`), { code: "shared_proposal_open" });
+}
+
 export function proposeSharedProject(repository, options = {}) {
   const validated = validateSharedProjectProposalInput(options);
   const {
@@ -8508,6 +8517,7 @@ export function proposeSharedProject(repository, options = {}) {
     if (inspectSharedPathNoFollow(syncedRepository.snapshot, projectPath).exists) {
       throw new Error(`Unregistered shared project path already exists: ${projectPath}`);
     }
+    assertNoOpenProposalCreates(syncedRepository, projectPath, "project");
     const synced = {
       ...syncedRepository,
       connection: {
@@ -8612,6 +8622,7 @@ export function proposeSharedDocumentationFile(repository, options = {}) {
     );
     const acceptedTarget = inspectSharedPathNoFollow(synced.snapshot, repositoryPath);
     if (acceptedTarget.exists) throw new Error(`Shared document already exists: ${repositoryPath}`);
+    assertNoOpenProposalCreates(synced, repositoryPath, "document");
     const proposal = createSharedProposalFromStateLocked(synced, {
       title: `Create ${validated.title}`,
       description: validated.description,

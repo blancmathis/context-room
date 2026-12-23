@@ -1,7 +1,8 @@
 // Only loaded when a person asks to create a document. Keep writes tied to that location.
-/* global state, el, api, escapeHtml, normalizeUiPath, slugifyUiId, documentIdForUiPath, renderTemplateOptions,
-   goHub, setStatus, linesFromTextarea, parentDirectoryFromUiPath, loadFiles, selectFile, IS_GLOBAL_CONTEXT_ROOM,
+/* global state, el, api, escapeHtml, normalizeUiPath, documentIdForUiPath, renderTemplateOptions,
+   goHub, setStatus, parentDirectoryFromUiPath, loadFiles, selectFile, IS_GLOBAL_CONTEXT_ROOM,
    openContextHubProject */
+import { documentIdProblem, markdownCreateBody, markdownFileNameFromName } from '/assets/ui/create.mjs';
 
 export function renderNewDocPanel() {
   const holder = el("newDocPanel");
@@ -71,12 +72,6 @@ function splitMarkdownPath(relPath = "") {
   return { folder: parts.join("/"), fileName };
 }
 
-function markdownFileNameFromName(name) {
-  const raw = String(name || "").trim().replace(/\.md$/i, "");
-  const slug = slugifyUiId(raw) || "new-document";
-  return slug + ".md";
-}
-
 function markdownPathFromParts(folder, fileName) {
   const cleanFolder = normalizeUiPath(folder).replace(/^\/+/, "").replace(/\/{2,}/g, "/").replace(/\/$/, "");
   const cleanFileName = markdownFileNameFromName(fileName);
@@ -122,23 +117,15 @@ async function createStructuredMarkdownFromWizard(pending) {
   const title = el("markdownCreateTitle")?.value.trim() || "New document";
   const relPath = normalizeUiPath(updateStructuredMarkdownPath() || el("markdownCreatePath")?.value || "");
   if (!relPath) throw new Error("New markdown path is required");
-  const metadata = {
-    id: el("markdownCreateId")?.value.trim() || documentIdForUiPath(relPath),
-    depends_on: linesFromTextarea("markdownCreateDependencies"),
-  };
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/.test(metadata.id)) throw new Error("Document ID must use lowercase dot-separated segments with optional internal hyphens.");
+  const id = el("markdownCreateId")?.value.trim() || documentIdForUiPath(relPath);
+  const problem = documentIdProblem(id);
+  if (problem) throw new Error(problem);
   setStatus("creating structured doc...");
   const result = await api("/api/markdown/create", {
     targetProjectId: projectId,
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      path: relPath,
-      title,
-      templateId: el("markdownCreateTemplate")?.value || "context-golden",
-      applyTemplate: true,
-      metadata,
-    }),
+    body: JSON.stringify(markdownCreateBody({ path: relPath, title, id, templateId: el("markdownCreateTemplate")?.value, dependsOn: el("markdownCreateDependencies")?.value })),
   });
   if (pending !== state.pendingMarkdown || projectId !== state.activeProjectLocationId || state.page !== "new-doc") return;
   const parent = parentDirectoryFromUiPath(result.path);

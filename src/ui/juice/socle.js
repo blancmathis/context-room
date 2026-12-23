@@ -1,6 +1,7 @@
 /** Juice — base of the new page: addresses, API, data, live events, keyboard, menus, theme and touch.
  * Every screen is a module with mount(box), update(), unmount(), and optional find() and escape(). */
 import { documentLabel, folderLabel } from '/assets/document-library.mjs';
+import { contextHubProjectSharedRecovery } from '/assets/ui/create.mjs';
 
 const root = document.documentElement;
 export const $ = (selector, box = document) => box.querySelector(selector);
@@ -146,6 +147,8 @@ export function problemOf(project, tree = project) {
   const why = tree.unavailableReason || 'Not available';
   return why === 'folder missing' || why.includes('(not reachable)') ? 'Folder not found' : why[0].toUpperCase() + why.slice(1);
 }
+/** What a row of the lists says: the folder is out of reach, or an update of the Shared project stopped halfway. */
+export const troubleOf = project => problemOf(project) || (contextHubProjectSharedRecovery(project) ? 'Recovery required' : '');
 export const isLocal = (project, tree) => Boolean(tree.root) && project.mode !== 'shared';
 /** A proposal of an agent of this device; the one of a team opens in the classic page. */
 export const proposalUrl = item => href({ view: 'proposal', project: item.projectId, proposal: item.proposalId });
@@ -178,6 +181,10 @@ export function docList({ project, tree }) {
   for (const doc of list) if (seen.get(doc.folder + '\n' + doc.title) > 1) doc.title += ' · ' + leaf(doc.path);
   return list;
 }
+/** Folders on the disk, one level at a time. */
+export const foldersIn = async (id, path = '') => ((await api('/api/context-hub/project-explorer?' + new URLSearchParams({ projectId: id, path }))).entries || []).filter(entry => entry.type === 'directory').map(entry => entry.path);
+/** The document that was just created here: the reader opens it ready to write, once. */
+export const fresh = { id: '', file: '', hash: '' };
 /** Folders by name, the files at the top of the project last. */
 export function byFolder(list) {
   const groups = new Map();
@@ -407,8 +414,10 @@ export async function readSettings() {
 export function showColour(mode) { asked = mode; colour(); }
 /** The short sound under a button, as in the classic page. */
 let beat = 0;
+/** The last button pressed: Safari does not focus it, and a window still gives the focus back to it. */
+export let pressed = null;
 function onBeat(event) {
-  const button = event.composedPath().find(node => node.tagName === 'BUTTON'), { enabled, volume } = prefs.value?.sounds || {};
+  const button = pressed = event.composedPath().find(node => node.tagName === 'BUTTON'), { enabled, volume } = prefs.value?.sounds || {};
   if (!enabled || !(volume > 0) || !button || button.disabled || button.dataset.sound || Date.now() - beat < 35) return;
   beat = Date.now();
   import('/assets/ui/sounds.mjs').then(sounds => sounds.playCue('interaction', volume)).catch(() => {});
@@ -526,7 +535,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { present(); void readSettings(); } });
   scroller().addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(keepScroll, 120); }, { passive: true });
   for (const type of ['wheel', 'touchmove']) scroller().addEventListener(type, () => { wanted = null; }, { passive: true });
-  for (const type of ['keydown', 'pointerdown']) addEventListener(type, () => { wanted = null; });
+  for (const type of ['keydown', 'pointerdown']) addEventListener(type, () => { wanted = pressed = null; });
   $('#mobileBrand').href = href();
   $('#mobileMenuBtn').onclick = () => sidebar(true);
   $('#mobileSearchBtn').onclick = openGoto;

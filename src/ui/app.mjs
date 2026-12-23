@@ -1,9 +1,9 @@
 import fs from "node:fs";
 
 // The classic page has one inline script: it gets the shared Markdown renderer, the shared save and review rules, the shared HTML
-// preview, the sounds, the shortcuts and the rules of the review scope as text. Read from the file, never with toString():
+// preview, the sounds, the shortcuts, the rules of the review scope and those of a new document as text. Read from the file, never with toString():
 // a loader may rewrite the function.
-const [markdownRendererSource, docSaveSource, htmlPreviewSource, soundsSource, shortcutsSource, reviewScopeSource, reviewCoreSource] = ["markdown", "doc-save", "html-preview", "sounds", "shortcuts", "review-scope", "review-core"].map((name) => fs.readFileSync(new URL("./" + name + ".mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1]);
+const [markdownRendererSource, docSaveSource, htmlPreviewSource, soundsSource, shortcutsSource, reviewScopeSource, reviewCoreSource, createSource] = ["markdown", "doc-save", "html-preview", "sounds", "shortcuts", "review-scope", "review-core", "create"].map((name) => fs.readFileSync(new URL("./" + name + ".mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1]);
 
 export function isReviewProposal(item) {
   return item.type === "shared" || item.type === "local-proposal";
@@ -5953,19 +5953,7 @@ function contextHubProjectMatchesSource(project) {
   return project?.mode === "shared" || Boolean(project?.shared);
 }
 
-function contextHubProjectSharedRecovery(project) {
-  const candidates = [
-    ...(Array.isArray(project?.sharedRecoveries) ? project.sharedRecoveries : []),
-    project?.sharedRecovery,
-    ...(Array.isArray(project?.worktrees) ? project.worktrees.map((worktree) => worktree?.sharedRecovery) : []),
-  ];
-  return candidates.find((recovery) => (
-    recovery?.status === "recovery-required"
-    && String(recovery.transactionId || "").trim()
-    && String(recovery.projectId || "").trim()
-    && String(recovery.logicalProjectId || "").trim()
-  )) || null;
-}
+${createSource}
 
 function contextHubGlobalSharedRecoveries(projects = state.contextHub?.projects || []) {
   const candidates = [...(state.contextHub?.sharedRecoveryIssues || [])];
@@ -5991,13 +5979,6 @@ function contextHubGlobalSharedRecoveries(projects = state.contextHub?.projects 
 
 function contextHubGlobalSharedRecovery(projects = state.contextHub?.projects || []) {
   return contextHubGlobalSharedRecoveries(projects)[0] || null;
-}
-
-function contextHubSharedRecoveryOperationLabel(recovery) {
-  const operation = String(recovery?.operation || "").trim().toLowerCase();
-  if (operation === "connect") return "Connect project";
-  if (operation === "disconnect") return "Disconnect project";
-  return operation ? operation.replace(/[-_]+/g, " ") : "Shared context update";
 }
 
 function contextHubSharedRecoveryTime(value) {
@@ -17268,14 +17249,6 @@ function showNewDocPage({ title = "New document", path = "docs/new-document.md",
   scheduleSessionStatePush();
 }
 
-function documentIdForUiPath(relPath = "") {
-  const segments = normalizeUiPath(relPath).replace(/\.(?:md|mdx|html?)$/i, "").replace(/(?:^|\/)index$/i, "").replace(/_target$/i, "").toLowerCase().split("/")
-    .map((segment) => segment.replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "")).filter(Boolean);
-  if (segments[0] === "docs") segments.shift();
-  if (segments.length < 2) segments.unshift("document");
-  return segments.join(".") || "document.untitled";
-}
-
 function visibleMarkdownTemplates(templates = []) {
   return templates.filter((template) => template.enabled !== false);
 }
@@ -19779,10 +19752,6 @@ function collectHubCardEditors(container) {
 
 function flattenUiCards(cards = []) {
   return cards.flatMap((card) => [card, ...flattenUiCards(card.cards || [])]);
-}
-
-function slugifyUiId(value) {
-  return String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
 async function updateWatchSelection(path, action) {

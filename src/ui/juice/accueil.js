@@ -1,5 +1,5 @@
 /** Juice — start page: where you were, what waits for you, and on a phone the agents and the projects. */
-import { $, act, api, classic, closeMenu, docsOf, docUrl, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, toast, waitingIn, when } from './socle.js';
+import { $, act, api, closeMenu, docsOf, docUrl, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, toast, troubleOf, waitingIn, when } from './socle.js';
 import { agentUrl, agentsOf } from './barre.js';
 import { ALL_CLEAR, LOUPE, doubts, entry, incomplete, optionsMenu, pill, proposalBlock, queue, sinceVisit, unreachable, waitingCard } from './revue.js';
 
@@ -54,7 +54,7 @@ function agents() {
 function projectList() {
   const list = projects(), sorted = [...list.filter(waitingIn), ...list.filter(p => !waitingIn(p))], shown = allProjects ? sorted : sorted.slice(0, FEW);
   return '<div class="mobile-projects-block">' + head('Projects', '<span class="section-meta">' + list.length + '</span>') + '<div class="mobile-project-list">' + shown.map(p => {
-    const wrong = problemOf(p), n = waitingIn(p);
+    const wrong = troubleOf(p), n = waitingIn(p);
     return '<a class="mobile-project-row' + (n ? ' has-pending' : '') + (wrong ? ' is-dimmed' : '') + '" href="' + esc(href({ project: p.id })) + '"><span class="project-square"></span><span class="project-main"><span class="project-name-line"><span class="project-name">' + esc(p.title) + '</span>' + (p.shared || p.mode === 'shared' ? '<span class="project-shared">Shared</span>' : '') + '</span>' + (wrong ? '<span class="project-problem">' + esc(wrong) + '</span>' : '') + '</span>'
       + (n ? '<span class="project-pending-pill" role="img" aria-label="' + n + ' to review">' + n + '</span>' : p.available && p.localReviewCount === null && !p.localReviewError ? '<span class="project-checking">Checking…</span>' : '') + '</a>';
   }).join('') + (list.length > FEW ? '<button type="button" class="show-all-row" data-act="projects" data-key="projects" aria-expanded="' + allProjects + '">' + (allProjects ? 'Show fewer projects' : 'Show all ' + list.length + ' projects') + '</button>' : '') + '</div></div>';
@@ -65,7 +65,7 @@ export function update() {
   document.title = 'Context Room';
   if (!hub.value) { paint(box, SEARCH + (hub.error ? unreachable() : waitingCard('Loading projects…'))); settle(Boolean(hub.error)); return; }
   if (!projects({ hidden: true }).length) {
-    paint(box, '<div class="first-launch-wrap"><div class="first-launch-card"><h1 class="first-launch-title">Add your first project</h1><p class="first-launch-desc">Pick a folder that holds your docs. Context Room adds a small <code>.context-room</code> settings folder to it.</p><a class="primary-yellow-btn" href="' + esc(classic()) + '">Add a project…</a></div></div>');
+    paint(box, '<div class="first-launch-wrap"><div class="first-launch-card"><h1 class="first-launch-title">Add your first project</h1><p class="first-launch-desc">Pick a folder that holds your docs. Context Room adds a small <code>.context-room</code> settings folder to it.</p><button type="button" class="primary-yellow-btn" data-act="create" data-key="create">Add a project…</button></div></div>');
     settle(true);
     return;
   }
@@ -88,6 +88,7 @@ function onClick(event) {
   if (name === 'options') { openMenu(button, $('#reviewMenu', box)); return; }
   if (button.matches('.menu-item')) closeMenu({ focus: true });
   if (name === 'search') openGoto();
+  else if (name === 'create') void act('create', 'project');
   else if (name === 'decisions') void act('decisions');
   else if (name === 'snoozed') void act('snoozedWindow');
   else if (name === 'cleanup') void act('cleanup');
