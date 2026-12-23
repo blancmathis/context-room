@@ -12,7 +12,17 @@ export function open({ main, reach, subject, close }) {
   wrap.append(box); main.append(wrap);
   let talk = null, engine = null, state = '', since = 0, timer = 0, closed = false, busy = false;
 
-  function shut() { if (closed) return; closed = true; clearInterval(timer); const had = wrap.contains(document.activeElement); wrap.remove(); if (had) main.focus({ preventScroll: true }); }
+  /** Gives the end of what was running: a microphone never stays open without its bar. */
+  function shut() {
+    if (closed) return;
+    closed = true; clearInterval(timer);
+    const had = wrap.contains(document.activeElement);
+    wrap.remove();
+    if (had) main.focus({ preventScroll: true });
+    if (!engine?.forDocument) return;
+    if (engine.recording) return talk.run(engine.toggleDictation()).then(() => { if (engine.dictated || engine.retainedRecording) toast('Your dictation is kept. Choose Dictate text in that document to read it again.'); });
+    if (engine.audioBusy && !engine.retainedRecording) return talk.run(engine.releaseAudio());
+  }
   function leave() { shut(); close(); }
   function tick() {
     const seconds = since ? Math.floor((Date.now() - since) / 1000) : 0, said = $('.dictate-time', box);
@@ -21,15 +31,16 @@ export function open({ main, reach, subject, close }) {
   }
   function draw() {
     if (closed || !engine) return;
-    const next = engine.recording ? 'listening' : engine.dictated && !engine.audioBusy ? 'text' : engine.retainedRecording && !engine.audioBusy ? 'kept' : engine.audioBusy ? engine.retainedRecording ? 'writing' : 'starting' : busy ? state : 'over';
+    const next = engine.recording ? 'listening' : engine.dictated && !engine.audioBusy ? 'text' : engine.retainedRecording && !engine.audioBusy ? 'kept' : engine.audioBusy ? engine.retainedRecording ? 'writing' : 'starting' : talk.blocked ? 'taken' : busy ? state : 'over';
     if (next === 'over') { if (state && state !== 'text') leave(); return; }
     if (next === state) return;
     const first = !state; state = next;
     if (next === 'listening') { since = Date.now(); timer = setInterval(tick, 1000); } else { clearInterval(timer); since = 0; }
     paint(box, next === 'listening' || next === 'starting' ? '<div class="dictate-row"><span><span class="level-meter" aria-hidden="true">' + '<span class="level-bar"></span>'.repeat(5) + '</span><span role="status">Listening…</span><span class="dictate-time">0:00</span></span>' + button('btn-secondary', 'finish', 'Finish') + '</div>'
       : next === 'writing' ? '<div class="dictate-row"><span role="status">Writing it down…</span></div>'
+      : next === 'taken' ? '<div class="dictate-row"><span role="status">Another window uses the microphone.</span><span>' + button('quiet-btn', 'close', 'Close') + button('btn-secondary', 'takeover', 'Take over audio') + '</span></div>'
       : next === 'kept' ? '<div class="dictate-row"><span role="status">Your recording is kept.</span><span>' + button('quiet-btn', 'discard', 'Discard dictation') + button('btn-secondary', 'retry', 'Retry dictation') + '</span></div>'
-      : '<textarea class="dictate-textarea" aria-label="Dictated text" rows="3"></textarea><div class="dictate-row is-end">' + button('quiet-btn', 'drop', 'Discard') + button('btn-yellow', 'add', 'Add to the document') + '</div>');
+      : '<textarea class="dictate-textarea" aria-label="Dictated text" rows="3"></textarea><div class="dictate-row is-end">' + button('quiet-btn', 'drop', 'Discard') + button('btn-secondary', 'add', 'Add to the document') + '</div>');
     tick();
     const area = $('textarea', box);
     if (area) { area.value = engine.dictated; area.focus({ preventScroll: true }); area.setSelectionRange(area.value.length, area.value.length); }
@@ -48,17 +59,27 @@ export function open({ main, reach, subject, close }) {
       if (saved) toast('Added to the document');
     } finally { busy = false; }
   }
-  const DOES = { finish: () => engine.toggleDictation(), retry: () => engine.toggleDictation(), discard: () => engine.discardDictation(), drop: () => { engine.dictated = ''; leave(); }, add };
+  async function takeover() {
+    busy = true;
+    try { await engine.takeOver(null, ''); } finally { busy = false; }
+    await begin();
+  }
+  async function begin() {
+    await engine.toggleDictation({ document: true });
+    // The bar was closed while the microphone was being opened.
+    if (closed && engine.recording && engine.forDocument) await engine.releaseAudio();
+  }
+  const DOES = { close: leave, takeover, finish: () => engine.toggleDictation(), retry: () => engine.toggleDictation(), discard: () => engine.discardDictation(), drop: () => { engine.dictated = ''; leave(); }, add };
   box.addEventListener('click', event => { const act = event.target.closest('[data-dictate]')?.dataset.dictate; if (act && engine) void talk.run(Promise.resolve(DOES[act]()).then(draw)); });
   box.addEventListener('input', event => { if (event.target.matches('textarea')) engine.dictated = event.target.value; });
 
   const started = reach().then(async made => {
     if (!made || closed) { leave(); return; }
     talk = made; engine = made.engine;
-    if (engine.dictated) { draw(); return; }
-    if (engine.voice || engine.recording || engine.retainedRecording && !engine.forDocument) { toast('Finish the dictation of the conversation first.'); leave(); return; }
-    if (engine.retainedRecording) { draw(); return; }
-    await talk.run(engine.toggleDictation({ document: true }));
+    // Words of this document are still being taken or written down: the bar comes back to them.
+    if (engine.forDocument && (engine.recording || engine.audioBusy || engine.retainedRecording) || engine.dictated) { draw(); return; }
+    if (engine.voice || engine.recording || engine.audioBusy || engine.retainedRecording) { toast('Finish the dictation of the conversation first.'); leave(); return; }
+    await talk.run(begin());
     draw();
   });
   return { started, draw, close: shut, escape() { if (state !== 'listening') return false; void talk.run(engine.toggleDictation()); return true; } };

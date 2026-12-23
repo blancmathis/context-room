@@ -36,6 +36,24 @@ test("binary document review retains the accepted bytes through edits, deletion 
   assert.equal(readProjectDocumentAssets(root)[0].pending, false);
 });
 
+test("a rejection gives back the accepted permissions, and an acceptance stands without its undo note", (t) => {
+  const { root, file } = fixture(t), asset = () => readProjectDocumentAssets(root)[0];
+  const decide = (decision) => { const now = asset(); return reviewProjectDocumentAsset(root, now.path, { decision, expectedRevision: now.revision }); };
+  fs.writeFileSync(file, Buffer.from([1,0,255])); fs.chmodSync(file, 0o644); decide("accepted");
+  fs.chmodSync(file, 0o755);
+  assert.equal(asset().pending, true);
+  assert.equal(decide("rejected").rejected, true);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o644);
+  assert.equal(asset().pending, false);
+  // The note cannot be written: the decision is still made.
+  const note = path.join(root, ".context-room/document-assets/undo.json");
+  fs.rmSync(note, { force: true }); fs.mkdirSync(note);
+  fs.writeFileSync(file, Buffer.from([2,0,255]));
+  const accepted = decide("accepted");
+  assert.equal(accepted.accepted, true); assert.equal(accepted.undoId, undefined);
+  assert.equal(asset().pending, false);
+});
+
 test("an acceptance of an asset can be taken back once, against the version accepted before it", (t) => {
   const { root, file } = fixture(t), one = Buffer.from([1,0,255]), two = Buffer.from([2,0,255]);
   const asset = () => readProjectDocumentAssets(root)[0], accept = () => { const now = asset(); return reviewProjectDocumentAsset(root, now.path, { decision: "accepted", expectedRevision: now.revision }); };

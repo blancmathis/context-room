@@ -38,7 +38,7 @@ const SHELL = '<header class="conv-header"><h2 class="conv-title"><button type="
 export async function openTalk({ box, project, file, title, scopeKey, subject, changed, hide }) {
   await Promise.all([sheet('conversation'), sheet('texte')]);
   const ask = (path, options) => api(path, { ...options, project }), source = { kind: 'document', path: file };
-  const { conversation, historyQuery } = await linkConversation({ api: ask, source, everyPassage: true });
+  const { conversation, historyQuery } = await linkConversation({ api: ask, source, scopeKey, everyPassage: true });
 
   const panel = document.createElement('aside');
   panel.className = 'conv-panel talk'; panel.id = 'convPanel'; panel.tabIndex = -1; panel.hidden = true;
@@ -56,14 +56,15 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
 
   const mac = createMacTasks({ api: ask }), drawing = createSketchSheet({ onChange: () => { if (!drawing.open && view === 'sheet') show('chat'); drawSheet(); } });
   views('tasks').append(mac.section); views('sheet').append(drawing.section);
-  engine = createConversation({ api: ask, scopeKey, conversation, historyQuery, field,
+  engine = createConversation({ api: ask, scopeKey, conversation, historyQuery, field, passages: true,
     // Only a page that still shows this document has something to share: elsewhere the sharing pauses.
     captureSource: () => { const at = subject(); return at?.file === file && at.project === project && at.text !== null ? documentDraftPreview(at.live?.() ?? at.text, at.hash, engine.passage && { start: engine.passage.start, end: engine.passage.end }) : null; },
     view: { render, focus: () => input.focus(), sketch: () => drawing.sketch(), visible: () => panel.isConnected && !panel.hidden, models: drawModel, history: drawEarlier,
       tell(kind, text, error) {
         if (kind === 'info') { problem = null; askedAudio = false; if (text) toast(text); render(); return; }
         const mute = error instanceof TypeError || error?.code === 'assistant_request_timeout';
-        if (panel.hidden) { toast(mute ? 'The Mac did not answer.' : text); if (mute) return; }
+        // The dictation bar says by itself that the microphone is taken.
+        if (panel.hidden && !askedAudio) { toast(mute ? 'The Mac did not answer.' : text); if (mute) return; }
         problem = { text: mute ? 'The Mac did not answer.' : text, mute, audio: askedAudio }; askedAudio = false; bottom = true; render();
       },
       audio(text) { audioText = text; }, dictation() {}, recoverable() {}, takeover() { askedAudio = true; },
@@ -115,7 +116,7 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
       const answer = await openProposal(project, id).file(path), decision = answer.decision?.status || answer.decision || '';
       const sum = summarizeExternalReviewBlocks(buildExternalReviewBlocks(bytes(answer.beforeBase64), bytes(answer.afterBase64)));
       found = { decision, count: '+' + sum.additions + ' −' + sum.deletions };
-    } catch (error) { if (error.status) found = { ...found, gone: true }; }
+    } catch (error) { if (error.status === 404 || error.status === 410) found = { ...found, gone: true }; }
     proposals.set(id, { found, busy: false });
     if (!engine.closed) render();
   }
@@ -124,7 +125,7 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
     const state = found?.decision === 'accepted' ? 'Accepted' : found?.decision === 'rejected' ? 'Rejected' : found?.gone ? 'No longer waiting for a review' : here ? 'In review now' : '';
     const html = '<div class="proposal-card" role="group" aria-label="Proposed change"><div class="proposal-label">Proposed change</div><div class="proposal-title">' + esc(one.title || title) + '</div>'
       + (found?.count ? '<div class="proposal-meta">' + found.count + (state ? '' : ' · waits for your review') + '</div>' : '')
-      + (state ? '<div class="proposal-decided">' + state + '</div>' : '<a class="btn-secondary" data-conv="review" href="' + esc(proposalUrl({ projectId: project, proposalId: one.id })) + '">Enter review →</a>') + '</div>';
+      + (state ? '<div class="proposal-decided">' + state + '</div>' : '<a class="btn-yellow" data-conv="review" href="' + esc(proposalUrl({ projectId: project, proposalId: one.id })) + '">Enter review →</a>') + '</div>';
     return { key: 'proposal ' + one.id, value: html, draw(node) { said(node, 'Codex', 'msg-agent'); node.innerHTML = html; } };
   };
   const line = text => ({ key: 'line', value: text, draw(node) { node.className = 'working-line'; node.textContent = text; } });
@@ -194,7 +195,8 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
     mic.setAttribute('aria-label', on ? 'Finish dictation' : 'Dictate into field'); mic.title = on ? 'Finish dictation' : 'Speak into field';
     $('#voiceBtn', panel).disabled = initializing || changingConversation || Boolean(recording) || audioBusy || engine.audioReading || busy || uncertain;
   }
-  const lines = (text, { start, end }) => typeof text === 'string' && text.length >= end ? { startLine: text.slice(0, start).split('\n').length, endLine: text.slice(0, Math.max(start, end - 1)).split('\n').length } : {};
+  /** The lines of a marked passage, only if the text on screen still holds it there. */
+  const lines = (text, { start, end, text: words }) => typeof text === 'string' && text.slice(start, end) === words ? { startLine: text.slice(0, start).split('\n').length, endLine: text.slice(0, Math.max(start, end - 1)).split('\n').length } : {};
   function short(text) { const flat = text.replace(/\s+/g, ' ').trim(); return flat.length > 90 ? flat.slice(0, 90).trimEnd() + '…' : flat; }
 
   function render() {
@@ -218,9 +220,9 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
     if (next === 'chat') { bottom = true; drawChat(); if (from !== 'chat' && !touch()) input.focus(); }
   }
   function drawEarlier() {
-    const list = engine.historyItems.filter(one => one.id !== engine.current.id && one.messageCount > 0);
+    const list = engine.historyItems.filter(one => one.id !== engine.current.id && (one.messageCount > 0 || one.drafted));
     const off = engine.busy || engine.uncertain ? ' disabled' : '';
-    paint(views('earlier'), button('quiet-btn earlier-back', 'chat', '← Back', ' data-key="back"') + (list.length ? '<div class="earlier-list">' + list.map(one => button('earlier-item', 'pick', '<span class="earlier-title">' + esc(one.question || title) + '</span><span class="earlier-meta">' + esc(when(one.updatedAt)) + (one.proposed ? ' · Proposed change' : '') + '</span>', ' data-id="' + esc(one.id) + '" data-key="' + esc(one.id) + '"' + off)).join('') + '</div>'
+    paint(views('earlier'), button('quiet-btn earlier-back', 'chat', '← Back', ' data-key="back"') + (list.length ? '<div class="earlier-list">' + list.map(one => button('earlier-item', 'pick', '<span class="earlier-title">' + esc(one.question || title) + '</span><span class="earlier-meta">' + esc(when(one.updatedAt)) + (one.messageCount > 0 ? '' : ' · Not sent') + (one.proposed ? ' · Proposed change' : '') + '</span>', ' data-id="' + esc(one.id) + '" data-key="' + esc(one.id) + '"' + off)).join('') + '</div>'
       : '<div class="empty-state"><div class="empty-sub">' + (engine.historyLoading ? 'Loading…' : 'No earlier conversation about this document.') + '</div></div>') + (engine.historyMore ? button('quiet-btn earlier-back', 'older', 'Load older', ' data-key="older"') : ''));
   }
   function drawSheet() {
@@ -346,6 +348,8 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
   const self = {
     panel, project, file, engine, run,
     get shown() { return !panel.hidden; },
+    /** Another window holds the audio, and this one asked for it. */
+    get blocked() { return askedAudio || Boolean(problem?.audio); },
     get opened() { return engine.current.messages.length > 0 || Boolean(draft.trim()) || engine.busy; },
     /** Something still runs, or listens: it is not put away. */
     get live() { return engine.busy || engine.sending || engine.initializing || Boolean(engine.recording) || engine.audioBusy || Boolean(engine.voice) || engine.voiceClosing; },

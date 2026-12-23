@@ -1,6 +1,6 @@
 /** The conversation of one original source: its messages, its draft, its sends, its audio and its live preview.
  * Nothing is drawn here. A panel gives its text field and a `view` (see createConversation) and reads the state back. */
-import { readDraft, writeDraft, browserRecordings, pendingAudioReleases, saveAudioRelease, conversationScopeAliases } from './assistant-drafts.mjs';
+import { readDraft, writeDraft, holdsDraft, browserRecordings, pendingAudioReleases, saveAudioRelease, conversationScopeAliases } from './assistant-drafts.mjs';
 import { captureMicrophone, recoverBrowserRecording, acknowledgeRecording } from './assistant-audio.mjs';
 import { LiveSourcePreview } from './assistant-observation.mjs';
 
@@ -42,15 +42,17 @@ function poster(api) {
 }
 
 /** The conversation to show for a source: the most recent one that holds messages, else an empty one, else a new one.
- * `everyPassage`: a passage chosen earlier does not make another conversation. */
-export async function linkConversation({ api, source, fresh = false, everyPassage = false, create = true }) {
+ * `everyPassage`: a passage chosen earlier does not make another conversation. `scopeKey`: a draft that was never sent counts as a message. */
+export async function linkConversation({ api, source, scopeKey = '', fresh = false, everyPassage = false, create = true }) {
   const historyQuery = new URLSearchParams({ kind: source.kind, path: source.path, ...(source.resourceId ? { resourceId: source.resourceId } : {}), ...(source.locationRevision ? { locationRevision: source.locationRevision } : {}) });
   let saved = null;
   if (!fresh) {
     const digest = everyPassage ? null : await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(source.selection || [])));
     const selectionHash = digest ? '&selectionHash=' + [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('') : '';
     // The most recent conversation that holds messages; a newer empty one is only the fallback.
-    saved = (found => found.find(item => item.messageCount > 0 || item.legacy?.messageCount > 0) || found[0])((await api('/api/assistant/conversations?' + historyQuery + '&limit=50' + selectionHash)).conversations);
+    const found = (await api('/api/assistant/conversations?' + historyQuery + '&limit=50' + selectionHash)).conversations;
+    for (const item of found) if (item.messageCount > 0 || item.legacy?.messageCount > 0 || scopeKey && await holdsDraft(scopeKey, item.id).catch(() => false)) { saved = item; break; }
+    saved ||= found[0];
   }
   const conversation = saved ? await api('/api/assistant/conversations/' + saved.id) : create ? await poster(api)('/conversations', { requestId: crypto.randomUUID(), source }) : null;
   return { conversation, historyQuery };
@@ -58,12 +60,13 @@ export async function linkConversation({ api, source, fresh = false, everyPassag
 
 /** `field`: the text of the composer, as `value`.
  * `view`: render() after each change of state; tell(kind, text) with 'error' or 'info'; audio(text); dictation(label); recoverable(yes);
- * takeover() when another surface holds the audio; focus(); models(); history(); preview(value); visible(); sketch(). */
-export function createConversation({ api, scopeKey, conversation, historyQuery, field, view, captureSource = null }) {
+ * takeover() when another surface holds the audio; focus(); models(); history(); preview(value); visible(); sketch().
+ * `passages`: the panel shows the chosen passage and the words for the document. Without it they stay in the draft: nothing leaves that the person does not see. */
+export function createConversation({ api, scopeKey, conversation, historyQuery, field, view, captureSource = null, passages = false }) {
   const post = poster(api), clientId = crypto.randomUUID();
   let closed = false, current = conversation, pollBusy = false, lease = null, renewTimer = null, recording = null, speaker = null,
     audioContext = null, audioGeneration = 0, modelPending = false, catalogLoaded = false, fastDropped = false, sendRequest = null, sending = false, retainedRecording = null, recordingRequest = null, audioBusy = false, audioReading = false, changingConversation = false, draftWrites = Promise.resolve(), nativeRecordings = [], voice = null, voiceClosing = false, initializing = true, historyCursor = null, historyLoading = false,
-    recoverable = false, passage = null, dictated = '', forDocument = false, catalog = [], historyItems = [], timer = null;
+    recoverable = false, passage = null, unseen = null, dictated = '', forDocument = false, catalog = [], historyItems = [], timer = null;
   const choice = { model: conversation.model, effort: conversation.effort, fast: false, offered: false, efforts: EFFORTS, note: '' };
   const fail = error => { if (!closed && error.name !== 'AbortError') view.tell('error', error.message || String(error), error); };
   const inform = text => view.tell('info', text);
@@ -71,13 +74,21 @@ export function createConversation({ api, scopeKey, conversation, historyQuery, 
   const render = () => view.render();
   const owned = () => ({ conversationId: current.id, clientId, epoch: lease?.epoch });
   function saveDraft() {
-    const id = current.id, draft = { text: field.value, sendRequest, recording: retainedRecording, ...(passage ? { passage } : {}), ...(dictated ? { dictated } : {}) };
+    const id = current.id, draft = { text: field.value, sendRequest, recording: retainedRecording, ...(passage || unseen ? { passage: passage || unseen } : {}), ...(dictated ? { dictated } : {}) };
     const write = () => writeDraft(scopeKey, id, draft);
     draftWrites = draftWrites.then(write, write); return draftWrites;
   }
+  /** The message is in the conversation: nothing is left to send, whatever happened to the answer of the Mac. */
+  function landed() {
+    if (sending || !sendRequest || !current.messages.some(message => message.id === sendRequest.requestId)) return;
+    // What was written since stays.
+    if (field.value === sendRequest.text) field.value = '';
+    sendRequest = passage = null; return saveDraft();
+  }
   async function restoreDraft() {
-    const draft = await readDraft(scopeKey, current.id); field.value = draft.text || ''; sendRequest = draft.sendRequest || null; retainedRecording = draft.recording || null; passage = sendRequest ? sendRequest.passage || null : draft.passage || null; dictated = draft.dictated || ''; forDocument = Boolean(retainedRecording?.forDocument);
-    if (sendRequest && current.messages.some(message => message.id === sendRequest.requestId)) { field.value = ''; sendRequest = passage = null; await saveDraft(); }
+    const draft = await readDraft(scopeKey, current.id); field.value = draft.text || ''; sendRequest = draft.sendRequest || null; retainedRecording = draft.recording || null; passage = sendRequest?.passage || null; unseen = null; dictated = draft.dictated || ''; forDocument = passages && Boolean(retainedRecording?.forDocument);
+    if (!sendRequest && passages) passage = draft.passage || null; else if (!sendRequest) unseen = draft.passage || null;
+    await landed();
     view.dictation(retainedRecording ? 'Retry dictation' : 'Dictate'); await flushAudioReleases(); await refreshNativeRecordings();
   }
   async function refreshNativeRecordings() {
@@ -112,7 +123,7 @@ export function createConversation({ api, scopeKey, conversation, historyQuery, 
     if (closed || pollBusy) return; pollBusy = true;
     try {
       const id = current.id, result = await api('/api/assistant/conversations/' + id);
-      if (closed || id !== current.id) return; current = result; render();
+      if (closed || id !== current.id) return; current = result; const kept = landed(); render(); await kept;
       if (modelPending) { const capabilities = await api('/api/assistant/capabilities'); if (capabilities.connection.status !== 'connecting') { modelPending = false; showModels(capabilities.connection.models); if (capabilities.connection.error) throw new Error(capabilities.connection.error); } }
     } catch (error) { fail(error); } finally { pollBusy = false; }
   }
@@ -150,6 +161,7 @@ export function createConversation({ api, scopeKey, conversation, historyQuery, 
       if (closed) return;
       const items = append ? historyItems : [], known = new Set(items.map(item => item.id));
       for (const item of [...result.conversations, { ...current, messageCount: current.messages.length }]) if (!known.has(item.id)) { items.push(item); known.add(item.id); }
+      if (passages) for (const item of items) if (!item.messageCount) item.drafted = await holdsDraft(scopeKey, item.id).catch(() => false);
       historyItems = items; historyCursor = result.pagination?.nextCursor || null; view.history();
     } catch (error) {
       if (error.code === 'assistant_history_changed') { historyCursor = null; view.history(); }
@@ -164,7 +176,7 @@ export function createConversation({ api, scopeKey, conversation, historyQuery, 
     finally { changingConversation = false; render(); }
   }
   async function recover() { current = await post('/conversations/' + current.id + '/recover', {}); render(); }
-  const takeOver = done => acquireAudio(true).then(() => { done?.(); inform('Audio control moved here. Choose Dictate or Read answer.'); });
+  const takeOver = (done, said = 'Audio control moved here. Choose Dictate or Read answer.') => acquireAudio(true).then(() => { done?.(); inform(said); });
   async function submitMessage(voiceSession = null) {
     // A conversation change in progress would load the next draft, then put the old conversation back on screen.
     if (sending || initializing || changingConversation || !field.value.trim() || activeStatuses.has(current.operation?.status)) return;
@@ -278,7 +290,7 @@ export function createConversation({ api, scopeKey, conversation, historyQuery, 
     } else if (!retainedRecording) {
       if (audioReading) await releaseAudio();
       if (globalThis.ContextRoomNativeOwner?.ensureMicrophone) await ContextRoomNativeOwner.ensureMicrophone();
-      if (closed) return;
+      if (closed || globalThis.ContextRoomNativeOwner?.active === false) return;
       generation = audioGeneration; await acquireAudio(false, generation); inform('');
       const capture = await captureMicrophone(() => run(toggleDictation()), { ...owned(), scopeKey }, { onError: error => run(releaseAudio().then(() => { throw error; })) });
       if (closed || generation !== audioGeneration) { await capture.cancel(); return; }

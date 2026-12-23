@@ -149,7 +149,9 @@ export function mountDocumentViewer(host, { asset, path, projectId = '', storage
   level.setAttribute('aria-live', 'polite');
   const annotateButton = annotateUrl ? el('a', 'dv-button dv-primary', 'Annotate') : button('Annotate', () => openAnnotate(), { className: 'dv-primary' }), canAnnotate = typeof annotate === 'function'; annotateButton.disabled = true;
   if (annotateUrl) annotateButton.href = annotateUrl; else if (!canAnnotate) annotateButton.title = 'Annotating is not available here.';
-  toolbar.append(info, wholeButton, out, level, zin, annotateButton);
+  toolbar.append(info, wholeButton, out, level, zin);
+  // Beside another version, there is nothing to write on.
+  if (annotateUrl || canAnnotate || !beside) toolbar.append(annotateButton);
   root.append(toolbar, form, stage);
   let pageBar = null, pageInput = null, pageTotal = null, pagePrev = null, pageNext = null, pageMessage = null;
   if (isPdf) {

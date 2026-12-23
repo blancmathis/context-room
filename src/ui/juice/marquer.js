@@ -22,7 +22,7 @@ export function open({ about, main, reach, subject, close, show }) {
     if (svg.parentNode !== prose) prose.append(svg);
     const at = lines(), touch = matchMedia('(pointer: coarse)').matches, name = at && (at.startLine === at.endLine ? 'line ' + at.startLine : 'lines ' + at.startLine + '–' + at.endLine);
     paint(bar, '<span class="mark-bar-text" role="status">' + (innerWidth < 520 ? 'Touch a paragraph.' : touch ? 'Draw with the pen, or touch a paragraph. A finger scrolls.' : 'Draw over a passage with the pen or the mouse. A finger scrolls.') + '</span><span class="mark-bar-actions">'
-      + button('quiet-btn', 'clear', 'Clear', at ? '' : ' disabled') + button('btn-yellow', 'discuss', 'Discuss ' + esc(name || 'lines'), at && !busy ? '' : ' disabled') + button('quiet-icon-btn', 'close', '×', ' aria-label="Close marking" title="Close marking"') + '</span>');
+      + button('quiet-btn', 'clear', 'Clear', at ? '' : ' disabled') + button('btn-secondary', 'discuss', 'Discuss ' + esc(name || 'lines'), at && !busy ? '' : ' disabled') + button('quiet-icon-btn', 'close', '×', ' aria-label="Close marking" title="Close marking"') + '</span>');
     const on = new Set(marks.filter(mark => !mark.points).flatMap(mark => mark.lines));
     for (const node of nodes()) node.classList.toggle('is-highlighted', on.has(Number(node.dataset.lineNumber)));
     svg.innerHTML = [...marks.map(mark => mark.points), drawing?.points].filter(Boolean).map(points => '<path d="M' + points.map(point => point.map(Math.round).join(' ')).join('L') + (points.length > 1 ? '' : 'l.01 0') + '"/>').join('');

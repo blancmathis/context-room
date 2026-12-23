@@ -37,9 +37,11 @@ export function sync() {
   const wanted = now ? now.project + '\n' + now.file : '';
   if (wanted !== key) {
     key = wanted; facts = null; looked = '';
-    hideBar(); tool?.close(); tool = null;
+    hideBar();
+    const ending = tool?.close(); tool = null;
     const old = talk; talk = null;
-    if (old) { if (open && now) { away(); leaving = old; old.panel.inert = true; } else void old.dispose().catch(() => {}); }
+    // Words that were being dictated are written down first.
+    if (old) { if (open && now) { away(); leaving = old; old.panel.inert = true; } else void Promise.resolve(ending).finally(() => old.dispose()).catch(() => {}); }
   }
   if (!now) away();
   if (talk) { talk.panel.inert = false; talk.render(); }
@@ -113,10 +115,11 @@ async function look() {
   let found = null;
   try {
     const list = (await ask('/api/assistant/conversations?' + new URLSearchParams({ kind: 'document', path: file, limit: 50 }))).conversations || [];
-    const one = list.find(item => item.messageCount > 0) || list[0];
+    let one = null;
+    // The same one as the panel opens: the last with a message, or with a draft that was never sent.
+    for (const item of list) if (item.messageCount > 0 || await (await import('/assets/ui/assistant-drafts.mjs')).holdsDraft(scopeOf(project), item.id)) { one = item; break; }
     if (one) {
-      found = { shown: one.messageCount > 0, working: WORKING.includes(one.operation?.status), pending: false };
-      if (!found.shown) found.shown = Boolean((await (await import('/assets/ui/assistant-drafts.mjs')).readDraft(scopeOf(project), one.id))?.text?.trim());
+      found = { shown: true, working: WORKING.includes(one.operation?.status), pending: false };
       if (one.proposed) found.pending = await waits(project, (await ask('/api/assistant/conversations/' + one.id)).proposals);
     }
   } catch { /* the pill says nothing it does not know */ }
@@ -147,7 +150,7 @@ export function discuss(target) {
   if (!now) return;
   // The sound of a voice conversation must start in the click itself: the module is there before it.
   void load().catch(() => {});
-  menu.innerHTML = entry('type', 'Type to the agent') + (now.append ? entry('dictate', 'Dictate text') : '') + entry('voice', 'Talk with the agent') + (now.exact ? entry('mark', 'Mark a passage') : '');
+  menu.innerHTML = entry('type', 'Type to the agent') + (now.append ? entry('dictate', 'Dictate text') : '') + entry('voice', 'Talk with the agent') + (now.exact && !$('.plain-part', $(now.prose)) ? entry('mark', 'Mark a passage') : '');
   openMenu(target, menu);
   const at = target.getBoundingClientRect();
   menu.style.left = Math.max(8, Math.min(at.right, innerWidth - 8) - menu.offsetWidth) + 'px';
@@ -169,9 +172,10 @@ menu.addEventListener('click', event => {
 /** The dictation bar and the marks take the place of the pill until they are closed. */
 async function use(read) {
   tool?.close(); hideBar();
-  const mine = key, one = tool = { close() {} };
+  const mine = key, one = tool = { close() {}, escape() { tool = null; rest(); return true; } };
   draw();
-  const close = () => { if (tool === one || tool?.of === one) tool = null; rest(); };
+  /** `stays`: the conversation is shown at once, so it is not put away. */
+  const close = stays => { if (tool === one || tool?.of === one) tool = null; if (stays !== true) rest(); };
   try {
     const module = await read();
     if (tool !== one || mine !== key || !now) return;
@@ -202,6 +206,11 @@ function passage(text, start, end) {
   const words = text.slice(start, end), flat = words.replace(/\s+/g, ' ').trim();
   return { start, end, text: words, startLine: lineAt(text, start), endLine: lineAt(text, Math.max(start, end - 1)), snippet: flat.length > 90 ? flat.slice(0, 90).trimEnd() + '…' : flat };
 }
+/** A place counted with one sign for each line end, in a text where a line end can be two. */
+function placeOf(text, at) {
+  for (let i = text.indexOf('\r\n'); i >= 0 && i < at; i = text.indexOf('\r\n', i + 2)) at++;
+  return at;
+}
 /** Whole lines of the source, from their numbers. */
 export function slice(text, first, last) {
   const rows = text.split('\n'), start = rows.slice(0, first - 1).reduce((sum, row) => sum + row.length + 1, 0);
@@ -222,7 +231,13 @@ function chosen() {
   const range = selection.getRangeAt(0), words = String(selection).trim();
   if (words.length < 4 || !prose.contains(range.commonAncestorContainer) || typeof now.text !== 'string') return null;
   let found = null;
-  if (now.exact) {
+  const parts = now.exact ? [...prose.querySelectorAll('.plain-part')].filter(part => range.intersectsNode(part)) : [];
+  if (parts.length) {
+    // A part of a plain text holds many lines: the place is counted from its start.
+    const inside = (part, node, offset, none) => { if (!part.contains(node)) return none; const before = document.createRange(); before.setStart(part, 0); before.setEnd(node, offset); return String(before).length; };
+    const first = parts[0], last = parts.at(-1), start = placeOf(now.text, Number(first.dataset.from) + inside(first, range.startContainer, range.startOffset, 0)), end = placeOf(now.text, Number(last.dataset.from) + inside(last, range.endContainer, range.endOffset, last.textContent.length)), whole = now.text.slice(start, end);
+    found = { start: start + whole.length - whole.trimStart().length, end: end - (whole.length - whole.trimEnd().length) };
+  } else if (now.exact) {
     const lines = [...prose.querySelectorAll('[data-line-number]')].filter(node => {
       if (!range.intersectsNode(node)) return false;
       const part = document.createRange(); part.selectNodeContents(node);

@@ -134,6 +134,7 @@ async function load() {
     if (mine !== reads) return;
     if (text.error || review.error || sameBytes(text, review)) break;
   }
+  if (text.linked) text.readOnly = true;
   if (await foreign(text)) text.foreign = true;
   if (mine !== reads) return;
   // The Hub does not answer for a moment: the text already on screen stays.
@@ -156,6 +157,7 @@ async function load() {
   void later(ask('/api/context-hub/document-inspect?' + new URLSearchParams({ path: file, projectId: id, locationId: id })), value => { facts = value; });
 }
 
+const locked = text => text.linked ? 'Read only: this file is a link to another one' : 'Read only';
 const sameBytes = (text, review) => !text.contentHash || !review.currentHash || text.contentHash === review.currentHash;
 /** This file in the review queue: a picture or a file without a preview is not in the list of documents. */
 const waits = () => queue().rows.find(row => row.tree === id && row.path === file);
@@ -166,7 +168,7 @@ function verdict() {
   const content = gone ? '' : text.content || '', updated = !gone && when(text.updatedAt) ? 'Updated ' + when(text.updatedAt) : '';
   const answer = (state, parts, card = null, shownText = content) => ({ state, content: shownText, meta: [...parts, !gone && text.foreign ? 'Read only: some letters are in an old encoding' : '', kindOf(file)].filter(Boolean).join(' · '), card, gone: gone && shownText === '' });
   if (ASSET.test(file) && !gone && waits()) return answer('new', [updated], { title: '1 proposed change awaiting your review', sub: 'You are looking at the file as it is now.' });
-  if (list && !doc?.watched && !doc?.pending && !gone) return answer(text.readOnly ? 'readonly' : 'unwatched', [text.readOnly ? 'Read only' : 'Not watched', updated]);
+  if (list && !doc?.watched && !doc?.pending && !gone) return answer(text.readOnly ? 'readonly' : 'unwatched', [text.readOnly ? locked(text) : 'Not watched', updated]);
   if (ASSET.test(file) && !gone) return answer('readonly', ['Read only']);
   const counted = Number.isInteger(spot.tree.localReviewCount), queued = facts?.trust?.contentVerification === 'needs-review';
   // Right after a save, the list of the Hub can still hold the state of the moment before: the file and its record, read now, say it is accepted.
@@ -182,7 +184,7 @@ function verdict() {
     if (base && !base.baseline && differs && kind !== 'added' && base.baseContent) return answer('waiting', ['Last committed version'], { title, sub: 'You are reading the last committed version. Nobody has accepted it here.' }, base.baseContent);
     return answer('new', ['Not accepted yet', updated], base ? { title: 'New document awaiting your review', sub: 'Nobody has accepted this text yet.' + edit } : { title, sub: 'The accepted version could not be read. This text is not accepted yet.' });
   }
-  if (text.readOnly) return answer('readonly', ['Read only']);
+  if (text.readOnly) return answer('readonly', [locked(text)]);
   if (spot.tree.trustOffered) return answer('new', ['Not accepted yet', updated]);
   // No count yet, or no accepted version on record: the page does not claim one.
   return reviewed && !differs && counted && sameBytes(text, review) ? answer('accepted', ['Accepted version', updated]) : answer('unknown', [updated]);
@@ -352,17 +354,16 @@ function nothingYet() {
   return '<p class="doc-empty">This ' + (isMarkdown() ? 'document' : 'file') + ' is empty.</p>'
     + (bare && templates.list.length ? '<div class="template-row" role="group" aria-label="Template"><span class="template-label" aria-hidden="true">Template</span>' + templates.list.map(t => button('btn-secondary', 'template', esc(t.title || t.id), ' data-template="' + esc(t.id) + '"')).join('') + '</div>' : '');
 }
-/** The Hub writes the template in the file, only if it is still empty; then it is accepted, as any text saved here. */
+/** The Hub gives the text of the template, only if the file is still empty. It opens in the editor, and is saved as any text written here. */
 async function fill(templateId) {
   if (templates.busy || !editable()) return;
-  const key = shown, project = id, path = file, send = (route, body) => api(route, { method: 'POST', project, body });
+  const key = shown, project = id, path = file;
   templates.busy = true;
   try {
-    const wrote = await send('/api/markdown/apply-template', { path, title: labelOf(path), templateId });
-    // The Hub answers with the hash only: the text is read back, and accepted if it is still that one.
-    const now = await api('/api/file?path=' + encodeURIComponent(path), { project });
-    if (now.contentHash === wrote.contentHash) await send('/api/file/save-reviewed', { path, content: now.content, expectedContentHash: wrote.contentHash });
-    toast('Template added');
+    const made = await api('/api/markdown/apply-template', { method: 'POST', project, body: { path, title: labelOf(path), templateId, preview: true } });
+    templates.busy = false;
+    if (key === shown) await edit({ draft: { text: made.content, saved: page.text.content || '', hash: made.contentHash } });
+    return;
   } catch (error) { toast(error.message); }
   templates.busy = false;
   if (key !== shown) return;
@@ -526,6 +527,12 @@ async function append(words) {
   await pen.finish();
   if (writing()) return false;
   if (key === shown) {
+    const root = $('#docProse'), place = $('.plain-part', root) && plainLine(root, first);
+    if (place) {
+      const land = () => { if (place.startContainer.isConnected) scroller.scrollTop += place.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight / 2; };
+      land(); requestAnimationFrame(land);
+      return true;
+    }
     const lines = [...document.querySelectorAll('#docProse [data-line-number]')].filter(line => Number(line.dataset.lineNumber) >= first);
     lines[0]?.scrollIntoView({ block: 'center' });
     for (const line of lines) line.classList.add('is-highlighted');

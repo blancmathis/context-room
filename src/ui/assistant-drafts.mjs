@@ -33,6 +33,11 @@ export async function readDraft(scope, id) {
   }
   return { text: '', sendRequest: null, recording: null };
 }
+/** Something of the person waits in this conversation: a text, a message, a recording, or words for the document. */
+export async function holdsDraft(scope, id) {
+  const { text, sendRequest, recording, dictated } = await readDraft(scope, id);
+  return Boolean(text?.trim() || sendRequest || recording || dictated);
+}
 export async function writeDraft(scope, id, draft) {
   const db = await database();
   return new Promise((resolve, reject) => {

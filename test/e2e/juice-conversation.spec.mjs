@@ -7,9 +7,10 @@ import { juiceHub } from "./juice-hub.mjs";
 
 // The new page (/?ui=juice): the conversation with Codex about the document that is open. Codex is synthetic, and no microphone is opened.
 const text = (title) => "# " + title + "\n\nThe first paragraph is about the **blue** boat.\n\nThe second paragraph is about the red boat.\n\nThe third paragraph is about the green boat.\n" + Array.from({ length: 30 }, (_, i) => "\nStep " + (i + 1) + " says what happens next, in a sentence that is long enough to fill its line on a small screen.\n").join("");
-const NAMES = ["talk", "draft", "lost", "unsure", "accept", "reject", "select", "dictate", "mark", "draw", "options", "next-a", "next-b", "tabs", "place", "share", "voice", "audio", "keys", "size", "failed"];
+const NAMES = ["talk", "draft", "lost", "unsure", "accept", "reject", "select", "dictate", "mark", "draw", "options", "next-a", "next-b", "tabs", "place", "share", "voice", "audio", "keys", "size", "failed", "again", "leave", "taken", "taken-too"];
+const ROWS = Array.from({ length: 500 }, (_, i) => "Row " + (i + 1) + " of the list").join("\r\n") + "\r\n";
 const PAGE = "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>Harbour page</title></head><body><h1>Harbour page</h1><p>Boats come in at night.</p></body></html>\n";
-const before = { ...Object.fromEntries(NAMES.map((name) => ["docs/" + name + ".md", text("The " + name + " page")])), "docs/harbour.html": PAGE };
+const before = { ...Object.fromEntries(NAMES.map((name) => ["docs/" + name + ".md", text("The " + name + " page")])), "docs/harbour.html": PAGE, "docs/rows.txt": ROWS };
 const codex = syntheticCodex(), mentions = [], heard = { transcribe: async () => ({ text: "Dictated words.", silent: false, speechDetected: true }), synthesize: async (value) => ({ text: value, pcm: Buffer.alloc(4800).toString("base64"), sampleRate: 24000, played: false }) };
 let hub, J, W, problems;
 test.beforeAll(async () => {
@@ -52,6 +53,8 @@ const discuss = async (page, name = "Type to the agent") => {
   await page.locator("#talkMenu").getByRole("menuitem", { name }).click();
 };
 const open = async (page, name, project) => { await read(page, name, project); await discuss(page); await expect(pane(page)).toHaveAttribute("data-ready", "true"); await expect(pane(page)).toBeVisible(); };
+/** Another document, as a link of the page opens it: nothing is loaded again. */
+const follow = (page, name) => page.evaluate((url) => { const link = document.createElement("a"); link.href = url; document.querySelector("#main").append(link); link.click(); link.remove(); }, hub.read(J.id, doc(name)));
 const option = async (page, name) => { await press(page, "Conversation options").click(); await page.locator("#convMenu").getByRole("menuitem", { name }).click(); };
 /** Sends the message, and gives the turn that Codex received. */
 const send = async (page, words) => { const asked = codex.turns.length; await field(page).fill(words); await press(page, "Send").click(); await expect.poll(() => codex.turns.length).toBe(asked + 1); return codex.turns.at(-1); };
@@ -99,7 +102,7 @@ test("a question, its answer, and the pill of a closed conversation", async ({ p
   await expect(pill(page)).toHaveText("Conversation");
   await page.reload();
   await pill(page).click();
-  await expect(log(page)).toContainText("It speaks of boats.");
+  await expect(log(page)).toContainText("It speaks of boats.", { useInnerText: true });
   expect(J.disk(doc("talk"))).toBe(before[doc("talk")]);
   expect(await page.evaluate(() => voiceContract.microphones + voiceContract.captures.length)).toBe(0);
 });
@@ -118,7 +121,7 @@ test("the panel takes the place of the contents, and never covers the text", asy
     expect(await field(page).evaluate((node) => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(16);
     return;
   }
-  await expect(page.locator(".doc-nav").filter({ visible: true }).first()).toBeVisible();
+  await expect(page.locator(".right-panel")).toBeVisible();
   await discuss(page);
   await expect(pane(page)).toBeVisible();
   // Its name is whole.
@@ -128,7 +131,10 @@ test("the panel takes the place of the contents, and never covers the text", asy
     const [panel, prose] = [await boxOf("#convPanel"), await boxOf("#docProse")];
     expect(Math.round(panel.width)).toBe(wide); expect(Math.round(panel.x + panel.width)).toBe(width);
     expect(prose.x + prose.width).toBeLessThanOrEqual(panel.x);
-    await expect(page.locator(".doc-nav").filter({ visible: true })).toHaveCount(0);
+    await expect(page.locator(".right-panel")).toBeHidden();
+    // On a tablet held sideways, the list of projects leaves its place to the text.
+    expect(await page.locator("#sidebar").isVisible()).toBe(width > 1190);
+    expect(prose.width).toBeGreaterThan(500);
     await noOverflow();
   }
   await page.setViewportSize({ width: 820, height: 1180 });
@@ -149,6 +155,25 @@ test("a draft stays with its document, also after a reload", async ({ page }) =>
   await expect(field(page)).toHaveValue("Keep these words.");
 });
 
+test("a draft that was never sent is not lost behind an earlier conversation", async ({ page }) => {
+  await open(page, "again");
+  await send(page, "The first question"); codex.finish("The first answer."); await settled(page);
+  await option(page, "New conversation");
+  await expect(log(page)).not.toContainText("The first answer.");
+  await field(page).fill("Not sent yet.");
+  await press(page, "Hide conversation").click();
+  await page.reload();
+  await pill(page).click();
+  await expect(field(page)).toHaveValue("Not sent yet.");
+  await expect(log(page)).not.toContainText("The first answer.");
+  await option(page, "Earlier conversations");
+  await pane(page).locator(".earlier-item", { hasText: "The first question" }).click();
+  await expect(log(page)).toContainText("The first answer.");
+  await option(page, "Earlier conversations");
+  await pane(page).locator(".earlier-item", { hasText: "Not sent" }).click();
+  await expect(field(page)).toHaveValue("Not sent yet.");
+});
+
 test("a message the Mac did not answer is sent again once, never twice", async ({ page }) => {
   await open(page, "lost");
   const asked = codex.turns.length, ids = [];
@@ -158,14 +183,25 @@ test("a message the Mac did not answer is sent again once, never twice", async (
   await field(page).fill("Only once, please.");
   await press(page, "Send").click();
   await expect.poll(() => codex.turns.length).toBe(asked + 1);
-  const again = press(page, "Send again");
-  await expect(again.or(pane(page).locator('.msg-user:not([data-held])').first()).first()).toBeVisible();
-  if (await again.isVisible()) { await expect(log(page)).toContainText("It will not be sent twice."); await again.click(); }
-  await expect(pane(page)).toHaveAttribute("data-operation", "running");
+  // It is in the conversation: nothing is left to send.
+  await expect(pane(page).locator(".msg-user:not([data-held])")).toHaveCount(1);
+  await expect(press(page, "Send again")).toHaveCount(0);
+  await expect(field(page)).toHaveValue("");
+  await field(page).fill("Written since.");
   codex.finish("Once."); await settled(page);
   await expect(pane(page).locator(".msg-user")).toHaveCount(1);
-  expect(codex.turns.length).toBe(asked + 1);
-  expect(new Set(ids).size).toBe(1);
+  await expect(field(page)).toHaveValue("Written since.");
+  expect(ids.length).toBe(1);
+  // The message never reached the Mac: it is sent again, under the same name.
+  await page.route("**/send", (route) => route.abort(), { times: 1 });
+  await field(page).fill("Not lost, please.");
+  await press(page, "Send").click();
+  await expect(log(page)).toContainText("It will not be sent twice.");
+  await press(page, "Send again").click();
+  await expect.poll(() => codex.turns.length).toBe(asked + 2);
+  codex.finish("Twice."); await settled(page);
+  await expect(pane(page).locator(".msg-user")).toHaveCount(2);
+  expect(ids.length).toBe(3); expect(new Set(ids.slice(1)).size).toBe(1);
   expectedCut();
 });
 
@@ -290,6 +326,57 @@ test("dictated words are read again, then added at the end of the document", asy
   await expect(page.locator(".review-waiting-card")).toHaveCount(0);
 });
 
+test("the words of a dictation are kept when another document opens", async ({ page }) => {
+  const box = page.getByRole("region", { name: "Dictation" });
+  await read(page, "leave");
+  await discuss(page, "Dictate text");
+  await expect(box).toContainText("Listening…");
+  await follow(page, "next-b");
+  await expect(page.locator(".doc-title")).toContainText("next-b");
+  await expect(box).toHaveCount(0);
+  await expect(page.locator("#toast, .toast").filter({ visible: true }).first()).toContainText("Your dictation is kept.");
+  await page.goBack();
+  await expect(page.locator(".doc-title")).toContainText("leave");
+  await discuss(page, "Dictate text");
+  await expect(box.getByRole("textbox", { name: "Dictated text" })).toHaveValue("Dictated words.");
+  expect(await captures(page)).toBe(1);
+  await box.getByRole("button", { name: "Discard" }).click();
+  await expect(box).toHaveCount(0);
+  expect(J.disk(doc("leave"))).toBe(before[doc("leave")]);
+});
+
+test("a microphone used by another tab: the dictation says so, and takes it when asked", async ({ page, context }) => {
+  await read(page, "taken");
+  await discuss(page, "Dictate text");
+  await expect(page.getByRole("region", { name: "Dictation" })).toContainText("Listening…");
+  const other = await context.newPage(), box = other.getByRole("region", { name: "Dictation" }); await prepare(other);
+  await read(other, "taken-too");
+  await discuss(other, "Dictate text");
+  await expect(box).toContainText("Another window uses the microphone.");
+  await expect(box.getByRole("button")).toHaveText(["Close", "Take over audio"]);
+  await box.getByRole("button", { name: "Take over audio" }).click();
+  await expect(box).toContainText("Listening…");
+  await box.getByRole("button", { name: "Finish" }).click();
+  await expect(box.getByRole("textbox", { name: "Dictated text" })).toHaveValue("Dictated words.");
+  await other.close();
+  expectedCut();
+});
+
+test("a passage of a plain text is found by its own line", async ({ page }) => {
+  await page.goto(hub.read(J.id, "docs/rows.txt"));
+  await expect(page.locator(".doc-title")).toBeVisible();
+  await page.getByRole("button", { name: "Discuss", exact: true }).filter({ visible: true }).first().click();
+  await expect(page.locator("#talkMenu .menu-item")).toHaveText(["Type to the agent", "Dictate text", "Talk with the agent"]);
+  await page.keyboard.press("Escape");
+  await pick(page, "Row 321 of the list");
+  await bar(page).getByRole("button", { name: "Discuss" }).click();
+  await expect(pane(page).locator(".passage-chip")).toContainText("Line 321 · Row 321 of the list");
+  const turn = await send(page, "Which row?");
+  expect(turn.text).toContain("Row 321 of the list");
+  codex.finish("That one."); await settled(page);
+  await expect(pane(page).locator(".msg-quote")).toContainText("Line 321");
+});
+
 test("a marked passage opens a conversation of its own, and × comes back", async ({ page }) => {
   await open(page, "mark");
   await send(page, "First, a question."); codex.finish("First, an answer."); await settled(page);
@@ -381,7 +468,7 @@ test("another document during an answer: each conversation keeps its own", async
   await pill(page).click();
   await expect(log(page)).toContainText("Codex is reading the document…");
   // The next document, without a reload: the panel follows it, and the answer stays where it was asked.
-  await page.evaluate((url) => { const link = document.createElement("a"); link.href = url; document.querySelector("#main").append(link); link.click(); link.remove(); }, hub.read(J.id, doc("next-b")));
+  await follow(page, "next-b");
   await expect(page.locator(".doc-title")).toContainText("next-b");
   await expect(log(page)).toContainText("Ask about this document.");
   await expect(page.locator(".conv-panel")).toHaveCount(1);

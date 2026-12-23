@@ -6702,6 +6702,11 @@ test("applyMarkdownTemplateToFile fills an existing empty markdown file only", (
   fs.writeFileSync(path.join(root, "context/empty.md"), "");
   fs.writeFileSync(path.join(root, "context/current.md"), "# Current\n");
 
+  const preview = applyMarkdownTemplateToFile(root, { path: "context/empty.md", title: "Empty", templateId: "context-golden", preview: true });
+  assert.match(preview.content, /# Empty/);
+  assert.equal(preview.contentHash, readMemoryFile(root, "context/empty.md").contentHash);
+  assert.equal(fs.readFileSync(path.join(root, "context/empty.md"), "utf8"), "");
+
   const result = applyMarkdownTemplateToFile(root, {
     path: "context/empty.md",
     title: "Empty",

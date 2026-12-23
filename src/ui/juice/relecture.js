@@ -503,12 +503,14 @@ async function drawPage() {
 /** A picture, a PDF or a file without a preview: its accepted version and the one that waits, side by side. It can be decided once both are on screen. */
 async function drawFile() {
   const i = item, d = data, done = decided(i.id), page = $('[data-part="page"]', box), key = 'review\n' + i.id + '\n' + d.hash + (done ? ':done' : '');
+  // The two pictures are the same: what waits is said in words.
+  const f = d.file || {}, rights = mode => (mode & 0o777).toString(8), only = d.changes && !done && f.beforeBase64 && f.beforeBase64 === f.afterBase64 && f.beforeMode !== f.afterMode ? '<p class="diff-note">Only the permissions of this file changed: ' + rights(f.beforeMode) + ' → ' + rights(f.afterMode) + '.</p>' : '';
   if (d.away && (done || !d.changes)) { drawn = ''; frame('<p class="doc-empty">' + (done && flow.choice[i.id] === 'accepted' ? 'This file is removed. Its removal is accepted.' : 'This file is not in the project any more.') + '</p>'); drawBar(); settle(true); return; }
   if (versions?.key === key) { drawBar(); settle(true); return; }
   frame('<!--' + drawn.length + shownAt + '-->');
   drawn = '';
   page.innerHTML = '<article class="md-doc is-wide"><h1 class="md-h1">' + esc(i.title) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(i.path).replaceAll('/', '/<wbr>') + '</span>' + (d.kind === 'added' && d.changes ? '<span class="md-dot">·</span><span class="md-new">This file is new</span>' : '')
-    + button('quiet-icon-btn md-mobile-more', 'more', '⋯', ' aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div><div data-part="asset"></div></article>';
+    + button('quiet-icon-btn md-mobile-more', 'more', '⋯', ' aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div>' + only + '<div data-part="asset"></div></article>';
   drawBar();
   const mine = views, made = await import('./proposition-fichiers.js').catch(() => null);
   if (!box || mine !== views) return;

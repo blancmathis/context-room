@@ -1514,6 +1514,8 @@ export function readMemoryFile(root, relPath, { readOnly = false, expectedRootId
     chars: content.length,
     contentHash: createHash("sha256").update(bytes).digest("hex"),
     readOnly: !allowed || configuredReadOnly,
+    // A save never goes through a link: the reader does not offer to write.
+    ...(fs.lstatSync(path.join(root, normalized), { throwIfNoEntry: false })?.isSymbolicLink() ? { linked: true } : {}),
   };
 }
 
@@ -3980,16 +3982,17 @@ function hasSkippedPathSegment(relPath) {
   return normalizeRelPath(relPath).split("/").some((part) => SKIP_DIRS.has(part));
 }
 
-export function applyMarkdownTemplateToFile(root, { path: relPath, title = "New document", templateId = "context-golden" } = {}, { expectedRootIdentity = null } = {}) {
+/** `preview`: the text is given back and nothing is written. */
+export function applyMarkdownTemplateToFile(root, { path: relPath, title = "New document", templateId = "context-golden", preview = false } = {}, { expectedRootIdentity = null } = {}) {
   assertManagedProjectRootIdentity(root, expectedRootIdentity);
   const normalized = normalizeMarkdownTemplateTarget(relPath);
   if (isCronJobMarkdownPath(normalized)) {
-    return withCronStoreLock(() => applyMarkdownTemplateToFileLocked(root, { relPath: normalized, title, templateId }, { expectedRootIdentity }));
+    return withCronStoreLock(() => applyMarkdownTemplateToFileLocked(root, { relPath: normalized, title, templateId, preview }, { expectedRootIdentity }));
   }
-  return applyMarkdownTemplateToFileLocked(root, { relPath: normalized, title, templateId }, { expectedRootIdentity });
+  return applyMarkdownTemplateToFileLocked(root, { relPath: normalized, title, templateId, preview }, { expectedRootIdentity });
 }
 
-function applyMarkdownTemplateToFileLocked(root, { relPath, title, templateId }, { expectedRootIdentity = null } = {}) {
+function applyMarkdownTemplateToFileLocked(root, { relPath, title, templateId, preview }, { expectedRootIdentity = null } = {}) {
   assertManagedProjectRootIdentity(root, expectedRootIdentity);
   const normalized = normalizeMarkdownTemplateTarget(relPath);
   const settings = effectiveMemoryWebappSettings(root, { expectedRootIdentity, readOnly: true });
@@ -4000,6 +4003,7 @@ function applyMarkdownTemplateToFileLocked(root, { relPath, title, templateId },
   const current = readMemoryFile(root, normalized, { expectedRootIdentity, readOnly: true });
   if (current.content.trim()) throw new Error(`Markdown file is not empty: ${normalized}`);
   const content = renderMarkdownTemplateForPath(root, normalized, { title, templateId });
+  if (preview) return { path: normalized, content, contentHash: current.contentHash, preview: true };
   return writeMemoryFileWithExpectedHash(root, normalized, content, current.contentHash, { expectedRootIdentity });
 }
 
@@ -27351,7 +27355,8 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     if (!canReviewDocumentAsset(root, rel)) throw sharedRequestError("Asset outside the review scope.", 403, "asset_scope");
     const file = readDocumentAssetReview(root, rel);
     sendJson(res, 200, { path: rel, kind: file.kind, pending: file.pending, revision: file.revision, mimeType: file.mimeType,
-      beforeBase64: file.before?.bytes.toString("base64") ?? null, afterBase64: file.after?.bytes.toString("base64") ?? null });
+      beforeBase64: file.before?.bytes.toString("base64") ?? null, afterBase64: file.after?.bytes.toString("base64") ?? null,
+      beforeMode: file.before?.mode ?? null, afterMode: file.after?.mode ?? null });
     return;
   }
   if (url.pathname === "/api/docqa/shared-asset-file" && req.method === "GET") {
@@ -27504,7 +27509,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   }
   if (req.method === "POST" && url.pathname === "/api/markdown/apply-template") {
     const body = await readJsonBody(req);
-    sendJson(res, 200, applyMarkdownTemplateToFile(root, { path: body.path, title: body.title, templateId: body.templateId }, { expectedRootIdentity }));
+    sendJson(res, 200, applyMarkdownTemplateToFile(root, { path: body.path, title: body.title, templateId: body.templateId, preview: body.preview === true }, { expectedRootIdentity }));
     return;
   }
   if (req.method === "POST" && url.pathname === "/api/files/delete-preview") {

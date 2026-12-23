@@ -25,7 +25,7 @@ const reviews = {
     "docs/Makefile": "all:\n\techo done\n", "docs/long.txt": LONG, "docs/big.txt": BIG, "docs/flow.mmd": "flowchart LR\n  Draft --> Review\n  Review --> Done\n", "docs/broken.mmd": "flowchart LR\n  Draft --> --> ((\n", "docs/empty.txt": "", "docs/guide.md": "# Guide\n\nOne line.\n",
   }) },
   Thyme: { ...text({ "docs/notes.txt": NOTES, "docs/Makefile": TABS, "docs/data.json": JSON_TEXT, "docs/tool.js": "const one = 1;\n", "docs/big.txt": BIG, "docs/locked.txt": "Not here.\n", "docs/old.txt": Buffer.from(OLD, "latin1"), "docs/script.sh": "echo one\n" }), readOnly: ["docs/locked.txt"] },
-  Clover: none, Fennel: none, Dill: none, Chive: none, Lovage: none, Anise: none, Borage: none, Sumac: none, Sesame: none, Savory: none, Caraway: none, Nutmeg: none,
+  Clover: none, Fennel: none, Dill: none, Chive: none, Lovage: none, Anise: none, Borage: none, Sumac: none, Sesame: none, Savory: none, Caraway: none, Nutmeg: none, Mint: none,
   Yucca: { before: { "docs/start.md": "", "docs/other.md": "", "docs/full.md": "# Full\n" } },
 };
 let hub, R;
@@ -53,6 +53,8 @@ test.beforeAll(async () => {
   asset(R.Savory, "docs/picture.png", WIDE, more(WIDE)); R.Savory.put("docs/page.md", "# Page\n\nAn agent wrote it.\n");
   asset(R.Caraway, "docs/picture.png", WIDE, more(WIDE));
   asset(R.Nutmeg, "docs/picture.png", WIDE, more(WIDE)); asset(R.Nutmeg, "docs/report.pdf", PDF, more(PDF));
+  asset(R.Mint, "docs/picture.png", WIDE, WIDE); fs.chmodSync(R.Mint.full("docs/picture.png"), 0o755);
+  fs.symlinkSync("notes.txt", R.Thyme.full("docs/link.txt"));
 });
 test.afterAll(async () => { await hub?.close(); });
 
@@ -265,6 +267,10 @@ test("read only, or in an old encoding: no writing, and the page says why", asyn
   await plain(page).click();
   await expect(editor(page)).toHaveCount(0);
   expect(bytesOf(R.Thyme, "docs/old.txt").equals(Buffer.from(OLD, "latin1"))).toBe(true);
+  await read(page, R.Thyme, "docs/link.txt");
+  await expect(plain(page)).toContainText("# not a title");
+  await expect(meta(page)).toContainText("Read only: this file is a link to another one");
+  await expect(act(page, "edit")).toHaveCount(0);
 });
 
 // ---------- Review ----------
@@ -300,6 +306,16 @@ test("a rejected picture goes back to its accepted version", async ({ page }) =>
   expect(bytesOf(entry, file).equals(WIDE)).toBe(true);
   await expect(act(page, "undo")).toHaveCount(0);
   await waits(page, entry, []);
+});
+
+test("only the permissions changed: the page says it, and Reject gives them back", async ({ page }) => {
+  const entry = R.Mint, file = "docs/picture.png", mode = () => fs.statSync(entry.full(file)).mode & 0o777;
+  await review(page, entry, file);
+  await expect(page.locator("#screen .diff-note")).toHaveText("Only the permissions of this file changed: 644 → 755.");
+  await act(page, "reject").click();
+  await expect(status(page)).toHaveText("You rejected this file.", { timeout: 20_000 });
+  await waits(page, entry, []);
+  expect(mode()).toBe(0o644);
 });
 
 test("Later keeps a picture in the queue, and the PDF after it is accepted", async ({ page }, info) => {
@@ -459,7 +475,7 @@ for (const theme of ["dark", "light"]) test("touch, contrast and names, " + them
 });
 
 // ---------- Templates, and projects that cannot be read ----------
-test("an empty Markdown starts from a template, and the result is accepted", async ({ page }, info) => {
+test("a template opens in the editor, and is saved as any text written there", async ({ page }, info) => {
   const entry = R.Yucca, file = "docs/start.md";
   await read(page, entry, file);
   await expect(page.locator(".doc-empty")).toHaveText("This document is empty.");
@@ -468,6 +484,10 @@ test("an empty Markdown starts from a template, and the result is accepted", asy
   await expect(choices.filter({ hasText: "Blank" })).toHaveCount(0);
   await shot(page, info, "template");
   await page.getByRole("button", { name: "Agent instructions" }).click();
+  await expect(page.locator("#docEditor")).toHaveValue(/^# Start\n[\s\S]*Summary/, { timeout: 20_000 });
+  expect(entry.disk(file)).toBe("");
+  await shot(page, info, "template-ouvert");
+  await page.getByRole("button", { name: "Done" }).filter({ visible: true }).click();
   await expect(page.locator("#docProse")).toContainText("Summary", { timeout: 20_000 });
   expect(entry.disk(file)).toContain("# Start");
   await expect(page.locator(".template-row")).toHaveCount(0);

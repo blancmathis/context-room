@@ -160,10 +160,13 @@ export function decideDocumentAsset(root, rel, { decision, expectedRevision, byt
   // What an acceptance replaces, so that the human can take it back.
   const undoable = (previous, result) => {
     if (decision !== "accepted") return result;
-    const state = acceptances(root), undoId = randomUUID(), now = ledger(root)[rel];
-    state[rel] = { id: undoId, before: previous || null, after: now ? { hash: now.hash, mode: now.mode } : null };
-    saveAcceptances(root, state);
-    return { ...result, undoId };
+    // The decision is made: without this note it cannot be taken back, but it stands.
+    try {
+      const state = acceptances(root), undoId = randomUUID(), now = ledger(root)[rel];
+      state[rel] = { id: undoId, before: previous || null, after: now ? { hash: now.hash, mode: now.mode } : null };
+      saveAcceptances(root, state);
+      return { ...result, undoId };
+    } catch { return result; }
   };
   return withFilesystemLock(safe(root, `${STORE}/review.lock`), () => {
     const previous = ledger(root)[rel], journalPath = `${STORE}/operations/${revision(rel)}.json`;
@@ -176,6 +179,8 @@ export function decideDocumentAsset(root, rel, { decision, expectedRevision, byt
       const mode = (decision === "rejected" ? file.before : file.after)?.mode || 0o644;
       if (beforeApply) beforeApply({ path: rel, bytes: desired, mode });
       if (desired === null && file.after === null || desired && file.after && hash(desired) === file.after.hash) {
+        // Only the permissions differ: a rejection gives back the accepted ones.
+        if (decision === "rejected" && desired && file.after.mode !== mode) fs.chmodSync(safe(root, rel), mode);
         return undoable(previous, { ...recordAcceptedDocumentAsset(root, rel, desired, mode), rejected: decision === "rejected" });
       }
       const proposal = beginLocalProposal(root, { title: `Asset review: ${rel}`, files: file.after ? [{ path: rel, content: file.after.bytes, mode: file.after.mode }] : [], allowedPaths: [rel] });
