@@ -364,6 +364,7 @@ test("Git holds another staged version: nothing is decided, the reason is said, 
   for (const verdict of ["accept", "reject"]) {
     await act(page, verdict).click();
     await expect(REASON(page)).toContainText("Git holds another staged version of this file.");
+    expect(await REASON(page).evaluate((node) => { const box = node.getBoundingClientRect(); return node.scrollWidth <= node.clientWidth && box.left >= 0 && box.right <= innerWidth; })).toBe(true); // Never cut, even on a phone.
     await expect(status(page)).toContainText("Not saved");
     await expect(act(page, "retry")).toHaveText("Retry");
     expect(entry.disk(file)).toBe(plan(true, true));

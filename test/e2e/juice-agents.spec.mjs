@@ -482,7 +482,7 @@ test("Codex, for every project: the rest of config.toml stays; OpenCode is close
   expect(after.slice(before.length)).toMatch(/^\n\[\[skills\.config\]\]\npath = ".*\/code-review\/SKILL\.md"\nenabled = false\n$/);
   await expect(flip(page, "skill-creator for Codex, in every project")).toBeDisabled();
   await act(page, "agent opencode").click();
-  await expect(sec(page, "skills")).toContainText("OpenCode has no switch that Context Room could prove.");
+  await expect(sec(page, "skills")).toContainText("OpenCode skills cannot be switched here yet.");
   // OpenCode reads the folder of Claude Code too: two skills have this name.
   for (const one of await flip(page, "diagram for OpenCode, in every project").all()) await expect(one).toBeDisabled();
 }));

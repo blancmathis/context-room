@@ -18,7 +18,7 @@ import { parseToml } from "./toml_strict.mjs";
 const AGENTS = ["claude-code", "codex", "opencode"];
 const CLOSED = {
   codex: "Codex has one switch for each skill, for every project. It does not obey a switch kept in one project.",
-  opencode: "OpenCode has no switch that Context Room could prove. Change it in the settings of OpenCode.",
+  opencode: "OpenCode skills cannot be switched here yet. Change them in the settings of OpenCode.",
 };
 
 const isTable = (value) => Boolean(value && typeof value === "object" && !Array.isArray(value));

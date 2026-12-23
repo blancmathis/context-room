@@ -238,12 +238,13 @@ function menuKeys(event) {
 
 // ---------- Messages ----------
 let toastTimer = 0;
+/** A long sentence, a reason for example, stays long enough to be read. */
 export function toast(text) {
   const box = $('#toast');
   box.textContent = text;
   box.classList.add('is-visible');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => box.classList.remove('is-visible'), 2600);
+  toastTimer = setTimeout(() => box.classList.remove('is-visible'), Math.max(2600, text.length * 70));
 }
 export async function copy(text, said) {
   try { await navigator.clipboard.writeText(text); toast(said); } catch { toast('Copy is not allowed here: ' + text); }
