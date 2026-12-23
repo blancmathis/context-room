@@ -6,8 +6,8 @@ import { NOTEBOOK_WEB_ASSETS } from './notebook_web_assets.mjs';
 const aliases = ['local-proposal-review', 'local-draft-editor', 'review-cleanup', 'review-history', 'connected-devices', 'hub-doc-links', 'hub-home', 'document-library', 'project-page', 'new-document'];
 export const WEB_ASSETS = new Map([...NOTEBOOK_WEB_ASSETS,
   ...['workspace', 'reading'].map(name => ['/assets/ui/' + name + '.css', { file: 'ui/' + name + '.css', type: 'text/css; charset=utf-8' }]),
-  ...['commun', 'barre', 'goto', 'projet', 'lecture', 'texte', 'page-html', 'revue', 'actions', 'edition', 'relecture', 'relecture-html', 'reglages'].map(name => ['/assets/ui/juice/' + name + '.css', { file: 'ui/juice/' + name + '.css', type: 'text/css; charset=utf-8' }]),
-  ...['socle', 'barre', 'goto', 'projet', 'lecture', 'texte', 'page-html', 'revue', 'accueil', 'changements', 'actions', 'edition', 'relecture', 'relecture-html', 'relecture-menu', 'reglages'].map(name => ['/assets/ui/juice/' + name + '.js', { file: 'ui/juice/' + name + '.js', type: 'text/javascript; charset=utf-8' }]),
+  ...['commun', 'barre', 'goto', 'projet', 'lecture', 'texte', 'page-html', 'revue', 'actions', 'edition', 'relecture', 'relecture-html', 'reglages', 'agents'].map(name => ['/assets/ui/juice/' + name + '.css', { file: 'ui/juice/' + name + '.css', type: 'text/css; charset=utf-8' }]),
+  ...['socle', 'barre', 'goto', 'projet', 'lecture', 'texte', 'page-html', 'revue', 'accueil', 'changements', 'actions', 'edition', 'relecture', 'relecture-html', 'relecture-menu', 'reglages', 'agents'].map(name => ['/assets/ui/juice/' + name + '.js', { file: 'ui/juice/' + name + '.js', type: 'text/javascript; charset=utf-8' }]),
   ['/assets/ui/doc-save.mjs', { file: 'ui/doc-save.mjs', type: 'text/javascript; charset=utf-8' }],
   ['/assets/ui/review-core.mjs', { file: 'ui/review-core.mjs', type: 'text/javascript; charset=utf-8' }],
   ['/assets/ui/markdown.mjs', { file: 'ui/markdown.mjs', type: 'text/javascript; charset=utf-8' }],
@@ -35,6 +35,9 @@ function publicSource(file) {
   if (!bytes) throw new TypeError('Unknown public web asset.');
   return bytes;
 }
+/** The comments are for the people who read the source, as in the classic script: a line that is only a comment is not served. */
+export const COMMENT_LINE = /^[ \t]*(?:\/\/.*|\/\*\*(?:(?!\*\/).)*\*\/[ \t]*)\n/gm;
+export const withoutCommentLines = source => source.replace(COMMENT_LINE, '');
 export function versionWebSource(source) {
   // Every lazy module and its transitive imports belong to the same build.
   // Old open clients can load their own cohort from the worker after a Mac update.
@@ -65,7 +68,7 @@ export function webAppResponse(url, bundle) {
   const asset = WEB_ASSETS.get(url.pathname);
   if (asset) {
     let body = publicSource(asset.file);
-    if (/javascript|text\/css/.test(asset.type)) body = versionWebSource(body.toString('utf8'));
+    if (/javascript|text\/css/.test(asset.type)) body = versionWebSource(asset.file.startsWith('ui/juice/') && asset.file.endsWith('.js') ? withoutCommentLines(body.toString('utf8')) : body.toString('utf8'));
     return { status: 200, headers: { ...headers, 'content-type': asset.type }, body };
   }
   if (url.pathname === '/manifest.webmanifest') return { status: 200, headers: { ...headers, 'content-type': 'application/manifest+json' }, body: JSON.stringify({

@@ -483,7 +483,7 @@ function agents(id, settings, found, locked) {
     } });
   };
   const files = part('startupContext', 'fileNames') || [];
-  return intro('What Context Room shows on the Agents screen.', door('Open Agents →', classic({ project: id })))
+  return intro('What Context Room shows on the Agents screen.', door('Open Agents →', href({ project: id, view: 'agents' })))
     + list(row(words('Instruction files', note(files.join(', '), true)), toggle('a context', 'Instruction files', part('startupContext', 'enabled') !== false, off('startupContext', 'Turn off instruction files?', 'Context Room no longer shows or reviews the instructions that agents read outside the list of this project.'), locked))
       + row(name('Skills'), toggle('a skills', 'Skills', part('startupSkills', 'enabled') !== false, off('startupSkills', 'Turn off skills?', 'Context Room no longer shows or reviews the skills of this project.'), locked))
       + row(name('Startup hooks'), toggle('a hooks', 'Startup hooks', part('startupHooks', 'enabled') === true, on => set('startupHooks', 'enabled', on), locked))

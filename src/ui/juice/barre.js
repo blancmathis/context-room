@@ -1,5 +1,5 @@
 /** Juice — left sidebar: every project at home, the documents of one project inside it. */
-import { $, api, byFolder, classic, closeMenu, docList, docsOf, docUrl, emit, esc, href, hub, isLocal, leaveSettings, onData, openGoto, openMenu, paint, place, plural, problemOf, projectAt, projects, proposalsOf, remember, screenSide, shadow, waitingIn } from './socle.js';
+import { $, api, byFolder, classic, closeMenu, docList, docsOf, docUrl, emit, esc, href, hub, isLocal, leaveSettings, onData, openGoto, openMenu, paint, place, plural, pressSide, problemOf, projectAt, projects, proposalsOf, remember, screenSide, shadow, waitingIn } from './socle.js';
 
 const LOGO = '<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="16" height="32" rx="4" fill="#e8ed7c"/><rect x="13" width="3" height="32" fill="#e8ed7c"/><rect x="16" width="16" height="32" rx="4" fill="#f7cf26"/><rect x="16" width="3" height="32" fill="#f7cf26"/><polyline points="11,11 6,16 11,21" fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="21,11 26,16 21,21" fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const CHEVRON = '<span class="tree-chevron" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3,4.5 6,7.5 9,4.5"/></svg></span>';
@@ -18,9 +18,13 @@ function folder(id, name, items, agents = false) {
 // ---------- Agents: instruction files, skills and MCP servers, for the device or for one project ----------
 const agents = new Map();
 export function agentsOf(id) {
-  if (agents.has(id)) return agents.get(id);
-  const entry = { files: null, skills: null, mcp: null }, at = '?projectId=' + encodeURIComponent(id);
-  agents.set(id, entry);
+  if (!agents.has(id)) { agents.set(id, { files: null, skills: null, mcp: null }); agentsAgain(id); }
+  return agents.get(id);
+}
+/** Read again without a flash: the rows stay until the answer comes. */
+export function agentsAgain(id) {
+  const entry = agents.get(id), at = '?projectId=' + encodeURIComponent(id);
+  if (!entry) return;
   Promise.all([
     ...['claude-code', 'codex'].map(provider => api('/api/context-hub/project-agents' + at + '&provider=' + provider).then(a => (a.levels || []).flatMap(l => (l.files || []).filter(f => f.kind === 'instruction').map(f => ({ ...f, level: l.level, provider }))))),
     api('/api/context-hub/project-tools' + at),
@@ -30,19 +34,20 @@ export function agentsOf(id) {
     entry.files = [...both.values()];
     entry.skills = tools.skills || []; entry.mcp = tools.mcp || [];
     emit();
-  }).catch(() => agents.delete(id));
-  return entry;
+  }).catch(() => { if (!entry.files) agents.delete(id); });
 }
+/** Address of the Agents screen for one row of this list. */
+export const agentUrl = (id, next) => href({ project: id, view: 'agents', ...next });
 function agentRows(id, level, docs) {
-  const found = agentsOf(id);
+  const found = agentsOf(id), at = place(), own = level === 'global' ? '' : id, open = at.view === 'agents' && at.project === own ? at : null;
+  const link = (title, next, after = '') => row({ title, after, url: agentUrl(own, next), on: Boolean(open) && (next.file ? open.file === next.file : !open.file && (open.section || 'skills') === next.section) });
   // Until the inspection answers, keep the place of the rows: nothing below may jump.
-  if (!found.files) return ['CLAUDE.md', 'AGENTS.md'].filter(name => docs?.some(d => d.path === name)).map(name => row({ title: name, url: docUrl(id, name) })).join('')
-    + ['Skills', 'MCP servers'].map(title => row({ title, url: classic({ project: id }) })).join('');
-  const here = level === 'global' ? l => l === 'global' : l => l !== 'global', count = list => list.filter(l => here(l.level)).reduce((n, l) => n + l.items.length, 0);
+  if (!found.files) return ['CLAUDE.md', 'AGENTS.md'].filter(name => docs?.some(d => d.path === name)).map(name => link(name, { agent: name === 'CLAUDE.md' ? 'claude-code' : 'codex', file: name })).join('')
+    + link('Skills', { section: 'skills' }) + link('MCP servers', { section: 'mcp' });
+  const here = level === 'global' ? l => l === 'global' : l => l !== 'global', agent = open?.agent || remember('agent') || 'claude-code', count = list => list.filter(l => here(l.level)).reduce((n, l) => n + l.items.filter(i => i.providers.includes(agent)).length, 0);
   const files = found.files.filter(f => here(f.level)), reader = { 'claude-code': 'Claude Code', codex: 'Codex' };
-  const all = classic({ project: id });
-  return files.map(f => row({ title: f.name, after: f.path?.includes('/') && level !== 'global' ? side(f.path.slice(0, f.path.lastIndexOf('/'))) : reader[f.provider] ? side(reader[f.provider]) : '', url: level !== 'global' && f.path ? docUrl(id, f.path) : all })).join('')
-    + row({ title: 'Skills', after: side(count(found.skills)), url: all }) + row({ title: 'MCP servers', after: side(count(found.mcp)), url: all });
+  return files.map(f => link(f.name, { agent: f.provider || 'claude-code', file: f.path || f.locator }, f.path?.includes('/') && level !== 'global' ? side(f.path.slice(0, f.path.lastIndexOf('/'))) : reader[f.provider] ? side(reader[f.provider]) : '')).join('')
+    + link('Skills', { section: 'skills' }, side(count(found.skills))) + link('MCP servers', { section: 'mcp' }, side(count(found.mcp)));
 }
 
 function home() {
@@ -76,14 +81,15 @@ function inside({ project, tree }) {
 }
 
 function draw() {
-  const at = place(), found = projectAt(at.project), own = at.view === 'settings' && (screenSide() || { head: '', html: '' }), next = own ? 'settings' : found ? found.tree.id : '';
+  const at = place(), found = projectAt(at.project), settings = at.view === 'settings', own = settings ? screenSide() || { head: '', html: '' } : at.view === 'agents' && at.skill ? screenSide() : null, next = own ? at.view + at.skill : found ? found.tree.id : '';
   head.hidden = !own;
-  gear.classList.toggle('is-active', Boolean(own));
+  gear.classList.toggle('is-active', settings);
   gear.href = href({ project: at.project, view: 'settings' });
-  if (own) { gear.setAttribute('aria-current', 'page'); paint(head, own.head); } else gear.removeAttribute('aria-current');
-  const moved = next !== key || at.file !== active;
+  if (own) paint(head, own.head);
+  if (settings) gear.setAttribute('aria-current', 'page'); else gear.removeAttribute('aria-current');
+  const now = at.view === 'agents' ? 'agents ' + at.section + at.file : at.file, moved = next !== key || now !== active;
   if (next !== key) { places[key] = scroll.scrollTop; key = next; }
-  active = at.file;
+  active = now;
   paint(scroll, own ? own.html : found ? inside(found) : home());
   if (moved) { scroll.scrollTop = places[key] || 0; seek = true; }
   // The list may come after the page: the open document is brought into view once, when its row exists.
@@ -115,6 +121,7 @@ export function mount(aside) {
     else if (button.matches('[data-leave]')) leaveSettings();
     else if (button.matches('.project-picker-btn')) openMenu(button, button.nextElementSibling);
     else if (button.matches('[data-hidden]')) { showHidden = !showHidden; draw(); }
+    else pressSide(button);
   });
   onData(draw);
   draw();

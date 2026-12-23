@@ -32,6 +32,30 @@ test("a decided file has the exact text of its decisions", () => {
   assert.equal(made("a", "A\n", ["reject"]), "a");
 });
 
+test("a change is always shown: list numbers, and any text after last_verified", () => {
+  const list = "# P\n\n1. first\n2. second\n\nend\n", tens = list.replace("1. first", "10. first");
+  assert.equal(changes(list, tens).length, 1);
+  assert.equal(made(list, tens, ["reject"]), list);
+  assert.equal(made(list, tens, ["accept"]), tens);
+  // A line put first in a list renumbers the others: each number is in the change, and both choices are exact.
+  const longer = "# P\n\n1. new\n2. first\n3. second\n\nend\n";
+  assert.equal(made(list, longer, changes(list, longer).map(() => "reject")), list);
+  assert.equal(made(list, longer, changes(list, longer).map(() => "accept")), longer);
+  const head = (value, pad = "  ") => "---\ncontext_room:\n" + pad + "last_verified: " + value + "\n---\n\n# P\n";
+  assert.equal(changes(head("2026-01-01"), head("2026-02-02")).length, 0);
+  assert.equal(changes(head("2026-01-01"), head('"2026-02-02T10:00:00Z"')).length, 0);
+  assert.equal(changes(head("2026-01-01"), head("never, run the script")).length, 1);
+  assert.equal(changes("last_verified: 2026-01-01\n", "last_verified: 2026-02-02\n").length, 1);
+});
+
+test("the last line break comes from the text that keeps the last line", () => {
+  const before = "# A\n\none\n\ntwo\n", after = "# A\n\nONE\n\nTWO";
+  assert.equal(made(before, after, ["accept", "reject"]), "# A\n\nONE\n\ntwo\n");
+  assert.equal(made(before, after, ["reject", "accept"]), "# A\n\none\n\nTWO");
+  assert.equal(made(after, before, ["accept", "reject"]), "# A\n\none\n\nTWO");
+  assert.equal(made(before, after, ["reject", "reject"]), before);
+});
+
 test("accepting what is left keeps the disk; a rejected passage does not", () => {
   const before = "a\nb\nc\n", after = "A\nb\nC\n";
   const [first] = changes(before, after);

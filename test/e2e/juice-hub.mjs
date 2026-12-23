@@ -6,6 +6,7 @@ import { createContextRoomDeviceService, createLocalDocumentationProposal, creat
 import { contextHubHostRoot, registerContextHubProject, registerContextHubSharedRepository } from "../../src/context_hub.mjs";
 import { connectSharedContext, initializeSharedRepository } from "../../src/shared_context.mjs";
 import { removeNotebookSharedFixture } from "../fixtures/notebook_shared.mjs";
+import { atlasAgents, globalAgents } from "./juice-agents.mjs";
 import { htmlFiles } from "./juice-html-pages.mjs";
 import { HOSTILE_PAGE, READING_PAGE, READING_RULES, READ_ONLY, SYNC, SYNC_CHANGE, SYNC_ORDER } from "./juice-pages.mjs";
 
@@ -37,9 +38,10 @@ function body(title, html) {
 
 /** `decisions`: more projects, one for each kind of decision of the start page and of the list.
  * `settings`: devices can connect, and two shared repositories exist; Harbor is connected to the first one.
+ * `agents`: the agent files of the demo, for Global and for Atlas (juice-agents.mjs), in the temporary HOME.
  * `reviews`: projects of a test, `{ title: { before: {file: text}, after: {file: text, or null when it is removed}, readOnly, git } }`: `before` is accepted, `after` waits.
  * `pages`: the address the hostile page of Orbit tries to reach; HTML pages, an image and a PDF come with it (juice-html-pages.mjs). */
-export async function juiceHub({ port = 0, decisions = false, pages = "", settings = false, reviews = {} } = {}) {
+export async function juiceHub({ port = 0, decisions = false, pages = "", settings = false, agents = false, reviews = {} } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cr-juice-")));
   const previous = {};
   for (const key of ["HOME", "CONTEXT_ROOM_HUB_HOME", "CONTEXT_ROOM_SHARED_HOME", "CONTEXT_ROOM_REVIEW_AUTHORITY_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GIT_CONFIG_GLOBAL"]) {
@@ -47,6 +49,11 @@ export async function juiceHub({ port = 0, decisions = false, pages = "", settin
     process.env[key] = key === "GIT_CONFIG_GLOBAL" ? "/dev/null" : path.join(base, key === "CONTEXT_ROOM_SHARED_HOME" && settings ? "HOME/.context-room-shared" : key);
   }
   fs.mkdirSync(process.env.HOME, { recursive: true });
+  if (agents) {
+    process.env.CLAUDE_CONFIG_DIR = path.join(process.env.HOME, ".claude");
+    process.env.CODEX_HOME = path.join(process.env.HOME, ".codex");
+    globalAgents(process.env.HOME);
+  }
   const paths = new Map();
   const project = (title, folders, { accepted = true, watchAllow = ["docs/"], files = {} } = {}) => {
     const folder = path.join(process.env.HOME, "Projects", slug(title));
@@ -86,6 +93,7 @@ export async function juiceHub({ port = 0, decisions = false, pages = "", settin
     .map(([name, raw]) => "docs/" + slug(name) + "/" + (raw === "How offline sync works" ? "offline-sync" : slug(raw)) + (raw.endsWith("*") ? ".html" : ".md"));
   const atlas = project("Atlas", ATLAS, { watchAllow: watched, files: { "CLAUDE.md": "# Atlas\n\nRead docs/ first.\n", "AGENTS.md": "# Atlas\n\nRead docs/ first.\n", ".claude/skills/atlas-release/SKILL.md": "---\nname: atlas-release\ndescription: Prepare a release of Atlas.\n---\n\nFollow the checklist.\n" } });
   fs.writeFileSync(path.join(atlas.folder, "docs/engineering/sync-order.svg"), SYNC_ORDER);
+  if (agents) atlasAgents(atlas.folder);
   const notes = project("Field Notes", FIELD_NOTES);
   for (const [doc, minutes] of Object.entries(AGO)) change(atlas, doc, minutes);
   change(notes, "Interview guide", 300);
@@ -136,11 +144,13 @@ export async function juiceHub({ port = 0, decisions = false, pages = "", settin
   await start(port);
   const origin = "http://127.0.0.1:" + runtime.server.address().port;
   return {
+    home: process.env.HOME,
     base, origin, atlas, notes, fresh, empty, others, ...more, change, shared, deviceService,
     get runtime() { return runtime; },
     path: (title, doc) => paths.get(title + "/" + doc),
     list: origin + "/?ui=juice&hub=1&view=changes",
     settings: (id, name = "", query = "") => origin + "/?ui=juice&hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=settings&settings=" + name + query,
+    agents: (id = "", query = "") => origin + "/?ui=juice&hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=agents" + query,
     page: (id, query = "") => origin + "/?ui=juice&hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=hub" + query,
     read: (id, file, query = "") => origin + "/?ui=juice&hub=1&project=" + encodeURIComponent(id) + "&view=file&file=" + encodeURIComponent(file) + query,
     // The Hub stops, and comes back at the same address.

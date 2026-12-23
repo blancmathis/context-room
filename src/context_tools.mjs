@@ -22,6 +22,16 @@ const listed = (read) => { try { return read() || []; } catch { return []; } };
 const withoutFrontmatter = (text) => text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
 const projectPaths = (profile) => (profile.mcp || []).map((source) => source.path).filter((item) => !item.startsWith("~"));
 
+/** How the source of a skill or a server is written on screen: inside the project, under the home folder, or in full. */
+export function sourceNames(root, home = os.homedir()) {
+  const base = real(root), homeReal = real(home);
+  return (file) => {
+    const rel = path.relative(base, file).replaceAll("\\", "/");
+    if (rel && rel !== ".." && !rel.startsWith("../") && !path.isAbsolute(rel)) return rel;
+    return file === homeReal ? "~" : file.startsWith(homeReal + path.sep) ? "~/" + path.relative(homeReal, file).replaceAll("\\", "/") : file;
+  };
+}
+
 /** The paths, relative to one folder, that make that folder a level here: a skills folder or an MCP file of any provider. */
 export function toolLevelMarkers() {
   return [...new Set(listContextProviderProfiles().flatMap((profile) => [...(profile.skills.project || []), ...projectPaths(profile)]))];
@@ -38,13 +48,12 @@ export function toolLevelMarkers() {
  */
 export function skillAndMcpLevels(root, { skip, readers = createContextInventoryReaders(), home = os.homedir() } = {}) {
   const base = real(root);
-  const homeReal = real(home);
   const profiles = listContextProviderProfiles();
   const inProject = (file) => {
     const rel = path.relative(base, file).replaceAll("\\", "/");
     return rel && rel !== ".." && !rel.startsWith("../") && !path.isAbsolute(rel) ? rel : "";
   };
-  const shown = (file) => inProject(file) || (file === homeReal ? "~" : file.startsWith(homeReal + path.sep) ? "~/" + path.relative(homeReal, file).replaceAll("\\", "/") : file);
+  const shown = sourceNames(root, home);
   const skills = new Map();
   const servers = new Map();
   let truncated = false;

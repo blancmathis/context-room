@@ -3,10 +3,12 @@
  * A decision always speaks of the exact version on screen; the server stays the only judge. */
 import { acceptKeepsDisk, buildExternalReviewBlocks, computeExternalReviewContent, createReviewSaves, externalReviewIntralineRows, externalReviewRowsForDecision, reviewDecision, reviewRiskSignals, settleReviewFlow, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
 import { $, act, api, classic, closeMenu, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, menuOpen, nameOf, openMenu, paint, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, toast, tools, when } from './socle.js';
-import { gone, isDone, queue, series } from './revue.js';
+import { gone, hide, isDone, queue, series } from './revue.js';
 import { about, dress, engine, prose, reach } from './texte.js';
 
 const MARKDOWN = /\.(?:md|markdown)$/i, isPage = path => /\.html?$/i.test(path), HERE = 'The file stays in the review queue.';
+/** What the server refused with its own reason: the person reads it, the bar has no room for it. */
+const NOTHING = /Nothing was changed/, unsaved = (title, why = '') => 'Not saved · ' + title + '. ' + (NOTHING.test(why) ? why : 'It stays in the review queue.');
 const link = (kind, url, text, more = '') => '<a class="' + kind + '" href="' + esc(url) + '"' + more + '>' + text + '</a>';
 const button = (kind, act, text, more = '') => '<button type="button" class="' + kind + '" data-act="' + act + '"' + more + '>' + text + '</button>';
 const LOADING = '<div class="opening" role="status"><span class="spinner"></span><span>Opening file…</span></div>' + [52, 94, 88, 76, 90, 82, 64].map(w => '<div class="skeleton-bar" style="width:' + w + '%"></div>').join('');
@@ -75,7 +77,7 @@ const saves = createReviewSaves({
       else { flow.stale = false; flow.choice[record.itemId] ||= 'accepted'; kept.delete(record.itemId); }
       keep();
     }
-    if (failure && (error || took) && (!took || !box || item?.id !== record.itemId)) toast('Not saved · ' + (i?.title || record.path) + '. It stays in the review queue.');
+    if (failure && (error || took) && (!took || !box || item?.id !== record.itemId || NOTHING.test(failure))) toast(unsaved(i?.title || record.path, failure));
     emit();
     if (took && box && item?.id === record.itemId && !busy) void load();
     return took;
@@ -102,6 +104,8 @@ function listOf(project) {
   }
   return asked;
 }
+/** Two answers about one file do not speak of the same version. */
+const unsteady = () => new Error('This file is being written, or its letters are in an old encoding. Try again in a moment, or save it in UTF-8.');
 async function read(i) {
   const q = '?path=' + encodeURIComponent(i.path), ask = path => api(path + q, { project: i.projectId }).catch(error => ({ error }));
   let text, base;
@@ -113,7 +117,7 @@ async function read(i) {
   if (error) return { error };
   if (text.dataUrl || typeof text.content !== 'string' && !away) return { other: true };
   const before = base.baseContent || '', after = away ? '' : text.content;
-  if (!away && text.contentHash && base.currentHash && text.contentHash !== base.currentHash) return { error: new Error('This file is being written. Try again in a moment.') };
+  if (!away && text.contentHash && base.currentHash && text.contentHash !== base.currentHash) return { error: unsteady() };
   let record = null, unsure = false;
   try { record = (await listOf(i.projectId)).find(entry => entry.path === i.path) || null; } catch { unsure = true; }
   // The list was read last: a version that is younger than the text on screen is not the one it would decide.
@@ -133,7 +137,7 @@ async function load() {
   if (mine !== turn || i !== item || busy) return;
   // The Hub does not answer for a moment: what is on screen stays.
   if (next.error && data && !data.error && !next.error.status) return;
-  receive(next.again ? { error: new Error('This file is being written. Try again in a moment.') } : next);
+  receive(next.again ? { error: unsteady() } : next);
   if (data.error || data.other) return;
   void checks(i, data);
   void ahead();
@@ -162,9 +166,13 @@ function forget(id) {
 /** A new answer about the file on screen. Another version is said, and nothing decided on the old one is kept. */
 function receive(next) {
   const id = item.id, result = flow.results[id];
+  let redo = false;
   if (!next.error && !next.other) {
     files.set(id, next);
     const seen = flow.seen[id], parts = flow.passages[id];
+    // Refused by the Hub: nothing is decided, so every change is shown again.
+    redo = parts && result === 'failed' && !buildExternalReviewBlocks(next.before, next.after, parts.decisions).some(b => b.kind === 'change' && !b.decision);
+    if (redo) delete flow.passages[id];
     if (parts && (parts.hash !== next.hash || parts.base !== next.base) && !isDone(result)) delete flow.passages[id];
     if (isDone(result) && next.record && next.changes && next.hash !== flow.hashes[id]) {
       forget(id);
@@ -181,7 +189,7 @@ function receive(next) {
     flow.seen[id] = next.hash;
     keep();
   }
-  if (same(data, next)) { next.checks = data.checking ? next.checks : data.checks; next.checking = false; next.signals = data.signals; next.diff = data.diff; data = next; drawBar(); return; }
+  if (!redo && same(data, next)) { next.checks = data.checking ? next.checks : data.checks; next.checking = false; next.signals = data.signals; next.diff = data.diff; data = next; drawBar(); return; }
   data = next;
   step = -1;
   draw();
@@ -191,9 +199,11 @@ function receive(next) {
 const partsOf = () => flow.passages[item.id]?.decisions || {};
 /** The server puts a page back as a whole, but not one whose next commit is prepared in Git. */
 const staged = () => isPage(item.path) && data.kind !== 'added' && /^[^ ?]/.test(data.record?.gitStatus || '');
-const rejectKind = () => !data.changes && !data.away || data.locked || /U|AA|DD/.test(data.record?.gitStatus || '') || !data.compared || staged() ? '' : data.kind === 'added' ? 'new' : 'diff';
+/** Two versions fight in Git: the Hub takes no decision before one is chosen. */
+const clash = () => /U|AA|DD/.test(data?.record?.gitStatus || '');
+const rejectKind = () => !data.changes && !data.away || data.locked || clash() || !data.compared || staged() ? '' : data.kind === 'added' ? 'new' : 'diff';
 /** The text has been on screen for a moment: a second tap meant for the page before decides nothing here. */
-const ready = () => Boolean(item && data && !data.error && !data.other && !data.unsure && data.hash && !busy && !decided(item.id) && flow.results[item.id] !== 'saving' && drawn === item.id + '\n' + data.hash && performance.now() - shownAt > 300 && (data.compared || !data.changes));
+const ready = () => Boolean(item && data && !data.error && !data.other && !data.unsure && data.hash && !clash() && !busy && !decided(item.id) && flow.results[item.id] !== 'saving' && drawn === item.id + '\n' + data.hash && performance.now() - shownAt > 300 && (data.compared || !data.changes));
 async function decide(verdict, block = '') {
   if (!ready() || verdict === 'reject' && !rejectKind()) return;
   const i = item, d = data, earlier = { ...partsOf() }, all = buildExternalReviewBlocks(d.before, d.after, earlier).filter(b => b.kind === 'change'), decisions = { ...earlier };
@@ -208,9 +218,9 @@ async function decide(verdict, block = '') {
     drawBar();
     return;
   }
-  const merged = computeExternalReviewContent(blocks, d.before, d.after), choice = refused && refused === all.length ? 'rejected' : 'accepted', stays = d.away ? !refused : merged === d.after;
+  const merged = computeExternalReviewContent(blocks, d.before, d.after), back = d.away && (refused || verdict === 'reject'), choice = back && !all.length || refused && refused === all.length ? 'rejected' : 'accepted', stays = d.away ? !back : merged === d.after; // an empty file has no change to refuse, and comes back all the same
   if (d.kind === 'added' && refused && !merged) { removeNew(i, d); return; }
-  if (refused && isPage(i.path)) {
+  if ((refused || back) && isPage(i.path)) {
     // A page is never written from here: the server brings its accepted bytes back, or nothing.
     flow.choice[i.id] = 'rejected'; flow.hashes[i.id] = d.base; flow.changed = '';
     flow.failures = flow.failures.filter(f => f.itemId !== i.id);
@@ -248,17 +258,18 @@ function send(i, decision) {
   kept.set(i.id, { decision });
   flow.results[i.id] = 'saving';
   flow.alone = false;
-  if (i.token) gone.set(i.id, i.token);
+  hide(i.id, i.token);
   keep();
   void saves.queue(decision);
   emit();
 }
 function failed(i, error, again = null) {
-  const why = error.status === 409 ? 'a newer version is waiting' : error.name === 'TypeError' ? 'Context Room does not answer' : error.message;
+  const why = /revision/.test(error.code) ? 'a newer version is waiting' : error.name === 'TypeError' ? 'Context Room does not answer' : error.message;
   flow.results[i.id] = 'failed';
   flow.stale = error.code === 'review_authority_nonce_required';
   flow.failures = [...flow.failures.filter(f => f.itemId !== i.id), { itemId: i.id, project: '', path: i.path, message: why }];
   if (again) kept.set(i.id, again);
+  if (NOTHING.test(why)) toast(unsaved(i.title, why));
   keep();
 }
 /** A file nobody ever accepted: Reject takes it out of the folder, after a second gesture. */
@@ -273,7 +284,7 @@ function removeNew(i, d) {
       catch (error) { d.diff = null; if (error.status === 409) { void load(); error.final = true; } throw error; }
       flow.results[i.id] = 'changes'; flow.choice[i.id] = 'rejected'; flow.hashes[i.id] = ''; flow.alone = false;
       flow.failures = flow.failures.filter(f => f.itemId !== i.id);
-      if (i.token) gone.set(i.id, i.token);
+      hide(i.id, i.token);
       files.delete(i.id);
       keep();
       return () => { void follow(); moved(i, 'Rejected ' + i.title + '. The file is removed, a copy is kept.'); };
@@ -328,9 +339,10 @@ const pending = () => data && !data.error && !data.other ? buildExternalReviewBl
 function status() {
   const id = item.id, bad = flow.failures.find(f => f.itemId === id) || flow.failures[0], who = bad && flow.items.find(i => i.id === bad.itemId);
   if (busy || flow.results[id] === 'saving') return { text: 'Saving…' };
-  if (bad) return { bad: true, text: 'Not saved · ' + (who?.title || bad.path) + '. It stays in the review queue.', why: bad.message, act: button('quiet-btn', 'retry', flow.stale ? 'Reload' : /newer version/.test(bad.message) ? 'Look again' : 'Retry', ' data-key="retry" data-id="' + esc(bad.itemId) + '"') };
+  if (bad) return { bad: true, text: unsaved(who?.title || bad.path), why: bad.message, act: button('quiet-btn', 'retry', flow.stale ? 'Reload' : /newer version/.test(bad.message) ? 'Look again' : 'Retry', ' data-key="retry" data-id="' + esc(bad.itemId) + '"') };
+  if (decided(id)) return { text: flow.choice[id] === 'elsewhere' ? flow.still === id ? 'Undone, but this version still counts as accepted.' : 'Nothing waits for review in this file.' : 'You ' + (flow.choice[id] === 'rejected' ? 'rejected' : 'accepted') + ' this file.' };
+  if (clash()) return { text: 'This file has a merge conflict in Git. Resolve it, then decide.' };
   if (flow.changed === id) return { text: 'Changed since this review started. You decide on the version shown.' };
-  if (decided(id)) return { text: flow.choice[id] === 'elsewhere' ? 'Nothing waits for review in this file.' : 'You ' + (flow.choice[id] === 'rejected' ? 'rejected' : 'accepted') + ' this file.' };
   return { text: flow.said || '' };
 }
 function drawBar() {
@@ -484,10 +496,10 @@ function draw() {
     return;
   }
   if (!data) { drawn = ''; frame(LOADING); drawBar(); settle(false); return; }
-  if (data.error) { drawn = ''; frame(card('This file could not be read', esc(data.error.status ? data.error.message : 'Context Room does not answer.'), button('btn-yellow', 'again', 'Try again') + link('btn-secondary', old, 'Open the classic page'), item.path)); drawBar(); settle(true); return; }
+  if (data.error) { drawn = ''; frame(card('This file could not be read', esc(data.error.name === 'TypeError' ? 'Context Room does not answer.' : data.error.message), button('btn-yellow', 'again', 'Try again') + link('btn-secondary', old, 'Open the classic page'), item.path)); drawBar(); settle(true); return; }
   about(item.projectId, item.path);
   if (isPage(item.path)) { void drawPage(); return; }
-  const now = item.id + '\n' + data.hash, first = drawn !== now, removed = data.away && !Object.values(partsOf()).includes('reject'), done = decided(item.id), whole = data.kind === 'added' && data.changes && !done;
+  const now = item.id + '\n' + data.hash, first = drawn !== now, done = decided(item.id), removed = data.away && !Object.values(partsOf()).includes('reject') && !(done && flow.choice[item.id] === 'rejected'), whole = data.kind === 'added' && data.changes && !done;
   // The title is written once: the one of the text, when it starts with a title.
   const head = MARKDOWN.test(item.path) && prose(data.after || data.before).outline[0], title = head?.level === 1 && head.text.length < 200 ? head.text : item.title;
   const page = $('[data-part="page"]', box);
@@ -513,7 +525,7 @@ function draw() {
 /** An HTML page shows as a page, in a closed frame. It can be decided once that frame is on screen. */
 async function drawPage() {
   const i = item, d = data, key = [i.id, d.hash, d.base, d.before.length, d.changes].join('\n'), page = $('[data-part="page"]', box);
-  if (d.away && decided(i.id)) { frame('<p class="doc-empty">This file is removed. Its removal is accepted.</p>'); drawBar(); settle(true); return; }
+  if (d.away && decided(i.id)) { frame('<p class="doc-empty">' + (flow.choice[i.id] === 'rejected' ? 'This page is back in the folder. Its removal is rejected.' : 'This file is removed. Its removal is accepted.') + '</p>'); drawBar(); settle(true); return; }
   if (sides?.key === key) { drawChecks(); drawBar(); settle(true); return; }
   frame('<!--' + drawn.length + shownAt + '-->');
   drawn = '';

@@ -145,13 +145,14 @@ function verdict() {
   const late = reviewed && !differs && sameBytes(text, review) && facts?.trust?.contentVerification === 'accepted' && facts.trust.dependencyFreshness === 'current';
   const waiting = doc?.pending && !late || reviewed && differs || !counted && (queued || facts?.trust?.dependencyFreshness === 'needs-review');
   if (waiting) {
+    const edit = gone || text.readOnly || HTML.test(file) ? '' : ' Decide first, then you can edit it.';
     const title = '1 proposed change awaiting your review';
     if (reviewed && kind !== 'added') {
       if (!differs) return answer('dependency', ['Accepted version', updated], { title: facts?.trust?.dependencyFreshness === 'needs-review' ? 'A document it depends on has changed' : 'This document is awaiting your review', sub: 'You are reading the accepted version. Check that it is still right.' });
-      return answer('waiting', ['Accepted version'], { title: gone ? 'A deletion is awaiting your review' : title, sub: 'You are reading the accepted version.' }, base.baseContent || '');
+      return answer('waiting', ['Accepted version'], { title: gone ? 'A deletion is awaiting your review' : title, sub: 'You are reading the accepted version.' + edit }, base.baseContent || '');
     }
     if (base && !base.baseline && differs && kind !== 'added' && base.baseContent) return answer('waiting', ['Last committed version'], { title, sub: 'You are reading the last committed version. Nobody has accepted it here.' }, base.baseContent);
-    return answer('new', ['Not accepted yet', updated], base ? { title: 'New document awaiting your review', sub: 'Nobody has accepted this text yet.' } : { title, sub: 'The accepted version could not be read. This text is not accepted yet.' });
+    return answer('new', ['Not accepted yet', updated], base ? { title: 'New document awaiting your review', sub: 'Nobody has accepted this text yet.' + edit } : { title, sub: 'The accepted version could not be read. This text is not accepted yet.' });
   }
   if (text.readOnly) return answer('readonly', ['Read only']);
   if (spot.tree.trustOffered) return answer('new', ['Not accepted yet', updated]);

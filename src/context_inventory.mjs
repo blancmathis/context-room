@@ -215,12 +215,12 @@ function claudeCodeVersion() {
 }
 
 /** Claude Code reads CLAUDE_CONFIG_DIR in place of ~/.claude. */
-function claudeHome() {
+export function claudeHome() {
   const configured = process.env.CLAUDE_CONFIG_DIR;
   return configured ? path.resolve(expandHome(configured)) : path.join(os.homedir(), ".claude");
 }
 
-function expandProviderPath(value, provider) {
+export function expandProviderPath(value, provider) {
   const text = String(value || "");
   if (provider === "codex" && (text === "~/.codex" || text.startsWith("~/.codex/"))) return path.join(expandHome(process.env.CODEX_HOME || "~/.codex"), text.slice("~/.codex".length));
   if (provider === "claude-code" && (text === "~/.claude" || text.startsWith("~/.claude/"))) return path.join(claudeHome(), text.slice("~/.claude".length));
@@ -228,7 +228,7 @@ function expandProviderPath(value, provider) {
 }
 
 /** Claude Code settings layers, lowest to highest precedence. */
-function claudeSettingsFiles(root) {
+export function claudeSettingsFiles(root) {
   const managed = process.platform === "darwin" ? "/Library/Application Support/ClaudeCode/managed-settings.json" : "/etc/claude-code/managed-settings.json";
   return [path.join(claudeHome(), "settings.json"), path.join(root, ".claude", "settings.json"), path.join(root, ".claude", "settings.local.json"), managed];
 }
@@ -454,6 +454,21 @@ export function codexSkillConfigRules(content) {
   return rules;
 }
 
+/** The name Codex knows a skill by: `name` at the head of its SKILL.md, else its folder. */
+function codexSkillName(folderName, skillFile) {
+  try {
+    const head = fs.readFileSync(skillFile, "utf8").match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---/)?.[1] || "";
+    const [, double, single, plain] = head.match(/^name[ \t]*:[ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|(.*?)(?:[ \t]#.*)?\r?$)/m) || [];
+    return (double ?? single ?? plain ?? "").trim().replace(/\s+/g, " ") || folderName;
+  } catch { return folderName; }
+}
+
+/** The `[[skills.config]]` rule that decides for one skill: the last one that names its SKILL.md or its name. */
+export function codexSkillRule(rules, folderName, skillFile) {
+  const own = stablePath(skillFile), name = rules.some((rule) => !rule.path && rule.name) ? codexSkillName(folderName, skillFile) : "";
+  return rules.findLast((rule) => rule.path ? stablePath(expandHome(rule.path)) === own : Boolean(rule.name) && rule.name === name) || null;
+}
+
 /**
  * Skills a provider turns off without deleting them. Claude Code: `skillOverrides` { name: "off" } in its settings
  * layers (the highest layer wins). Codex: `[[skills.config]]` with `path` (SKILL.md) or `name` and `enabled = false`,
@@ -473,14 +488,7 @@ export function providerSkillSwitch(provider, root) {
       .flatMap((file) => { try { return codexSkillConfigRules(fs.readFileSync(file, "utf8")); } catch { return []; } })
       .filter((rule) => typeof rule.enabled === "boolean" && (rule.path || rule.name));
     if (!rules.length) return () => false;
-    return (name, skillFile) => {
-      const own = stablePath(skillFile);
-      let off = false;
-      for (const rule of rules) {
-        if (rule.path ? stablePath(expandHome(rule.path)) === own : rule.name === name) off = !rule.enabled;
-      }
-      return off;
-    };
+    return (name, skillFile) => codexSkillRule(rules, name, skillFile)?.enabled === false;
   }
   return () => false;
 }

@@ -4,6 +4,8 @@
  *                                `decisions` says what was decided on each change: "accept" or "reject".
  *   computeExternalReviewContent the text that these decisions make: the only text a review may write.
  *   externalReviewIntralineRows  the words that changed inside a line.
+ *   diffAlignedRows              two lines that go together. Another number in a list, or another text after `last_verified:`, is a
+ *                                change that is shown; only the date of `last_verified` in the header is not.
  *   onlyIgnoredReviewMetadataChanged  only `last_verified` moved: nothing to review.
  *   reviewRiskSignals            what a reader cannot easily see (invisible characters, commands, variables, addresses) and
  *                                that is new in the proposed text. No model.
@@ -68,7 +70,8 @@ function computeExternalReviewContent(blocks, beforeText, afterText) {
     }
     lines.push(...externalReviewRowsForDecision(block).map((row) => row.line));
   }
-  return joinMergeLines(lines, splitMergeLines(afterText).trailingNewline);
+  const last = blocks[blocks.length - 1];
+  return joinMergeLines(lines, splitMergeLines(last.kind === "change" && last.decision === "reject" ? beforeText : afterText).trailingNewline);
 }
 
 function buildSimpleTextDiffRows(leftText, rightText) {
@@ -89,8 +92,10 @@ function diffLinesEqual(leftLine, rightLine) {
   return leftLine === rightLine || diffComparableLine(leftLine) === diffComparableLine(rightLine);
 }
 
-function diffContextLine(leftLine, rightLine) {
-  return leftLine === rightLine ? leftLine : rightLine;
+function diffAlignedRows(leftLine, rightLine) {
+  const dated = /^\s+last_verified\s*:\s*["']?\d{4}-\d\d-\d\d[\d\s:.TZ+-]*["']?\s*$/;
+  if (leftLine === rightLine || (dated.test(leftLine) && dated.test(rightLine))) return [{ type: "ctx", line: rightLine }];
+  return [{ type: "del", line: leftLine }, { type: "add", line: rightLine }];
 }
 
 function reviewIdentityContentForUi(content) {
@@ -134,7 +139,7 @@ function buildLcsTextDiffRows(left, right) {
   let j = 0;
   while (i < left.length && j < right.length) {
     if (diffLinesEqual(left[i], right[j])) {
-      rows.push({ type: "ctx", line: diffContextLine(left[i], right[j]) });
+      rows.push(...diffAlignedRows(left[i], right[j]));
       i += 1;
       j += 1;
     } else if (dp[i + 1][j] >= dp[i][j + 1]) {
@@ -166,11 +171,11 @@ function buildPrefixSuffixTextDiffRows(left, right) {
     rightEnd -= 1;
   }
   const rows = [];
-  for (let index = 0; index < prefix; index += 1) rows.push({ type: "ctx", line: diffContextLine(left[index], right[index]) });
+  for (let index = 0; index < prefix; index += 1) rows.push(...diffAlignedRows(left[index], right[index]));
   for (const line of left.slice(prefix, leftEnd)) rows.push({ type: "del", line });
   for (const line of right.slice(prefix, rightEnd)) rows.push({ type: "add", line });
   for (let leftIndex = leftEnd, rightIndex = rightEnd; leftIndex < left.length && rightIndex < right.length; leftIndex += 1, rightIndex += 1) {
-    rows.push({ type: "ctx", line: diffContextLine(left[leftIndex], right[rightIndex]) });
+    rows.push(...diffAlignedRows(left[leftIndex], right[rightIndex]));
   }
   return rows;
 }
@@ -562,4 +567,4 @@ function createReviewSaves({ api, currentFlow, settle, idle, lost }) {
 }
 // #endregion
 
-export { buildExternalReviewBlocks, externalReviewRowsForDecision, summarizeExternalReviewBlocks, computeExternalReviewContent, buildSimpleTextDiffRows, diffComparableLine, diffLinesEqual, diffContextLine, reviewIdentityContentForUi, onlyIgnoredReviewMetadataChanged, buildLcsTextDiffRows, buildPrefixSuffixTextDiffRows, externalReviewIntralineRows, shouldMergeIntralineDiff, isIntralineReviewCandidate, intralineTokens, appendIntralineSegment, buildIntralineTokenDiff, buildIntralineWordChange, renderIntralineSegments, renderMergedIntralineSegments, reviewRiskItems, reviewRiskSignals, acceptKeepsDisk, reviewDecision, reviewFlowDecisionRequests, settleReviewFlow, createReviewSaves };
+export { buildExternalReviewBlocks, externalReviewRowsForDecision, summarizeExternalReviewBlocks, computeExternalReviewContent, buildSimpleTextDiffRows, diffComparableLine, diffLinesEqual, diffAlignedRows, reviewIdentityContentForUi, onlyIgnoredReviewMetadataChanged, buildLcsTextDiffRows, buildPrefixSuffixTextDiffRows, externalReviewIntralineRows, shouldMergeIntralineDiff, isIntralineReviewCandidate, intralineTokens, appendIntralineSegment, buildIntralineTokenDiff, buildIntralineWordChange, renderIntralineSegments, renderMergedIntralineSegments, reviewRiskItems, reviewRiskSignals, acceptKeepsDisk, reviewDecision, reviewFlowDecisionRequests, settleReviewFlow, createReviewSaves };

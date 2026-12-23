@@ -530,7 +530,9 @@ const BACKGROUND_REPORT_INVALIDATING_PATHS = new Set([
   "/api/context-hub/trust-current",
   "/api/startup-skills/create",
   "/api/startup-skills/delete",
+  "/api/startup-skills/switch",
   "/api/startup-skills/file",
+  "/api/agent-files/file",
   "/api/startup-context/file",
   "/api/startup-context/delete",
   "/api/startup-hooks/file",
@@ -3435,9 +3437,10 @@ export function saveHumanReviewedFile(root, relPath, content, { expectedContentH
     const current = readMemoryFile(root, normalized);
     if (current.contentHash !== expectedContentHash) throw sharedRequestError("The document changed before saving. Reload its current version.", 409, "review_revision_conflict");
     const resourceMode = resourceModeForReviewFile(root, normalized, current);
-    if (!gitIndexStateMatchesReviewedResource(gitIndexStateForReviewPath(root, normalized), {
+    const indexState = gitIndexStateForReviewPath(root, normalized);
+    if (!gitIndexStateMatchesReviewedResource(indexState, {
       contentHash: hashContent(content), resourceState: "present", resourceMode,
-    })) throw sharedRequestError("The staged Git content differs from the correction. No file was changed.", 409, "review_index_mismatch");
+    })) throw reviewIndexMismatch(normalized, indexState);
     const saved = writeMemoryFileWithExpectedHash(root, normalized, content, expectedContentHash, { expectedRootIdentity });
     const state = readDocReviewState(root);
     const before = captureDocReviewReceiptBefore(root, normalized, state.reviews[normalized] || null, state);
@@ -3447,6 +3450,14 @@ export function saveHumanReviewedFile(root, relPath, content, { expectedContentH
     try { keepReviewBeforeUnderLock(root, normalized, "write", review, before); } catch {}
     return { ...saved, review, accepted: true };
   }, { expectedRootIdentity });
+}
+
+/** A file that is not UTF-8 is read with U+FFFD in place of its letters. Writing that text back would lose them for good. */
+function assertTextKeepsItsLetters(root, relPath, content) {
+  if (!String(content ?? "").includes("\uFFFD")) return;
+  const current = readMemoryFile(root, relPath);
+  if (current.content?.includes("\uFFFD") && hashContent(current.content) === current.contentHash) return;
+  throw sharedRequestError("This text has letters that could not be read (old encoding). Writing it would damage the file. Nothing was changed.", 422, "text_encoding_lost", { path: relPath });
 }
 
 function writeMemoryFileWithExpectedHash(root, relPath, content, expectedContentHash, { expectedRootIdentity = null } = {}) {
@@ -3467,6 +3478,7 @@ function writeMemoryFileWithExpectedHash(root, relPath, content, expectedContent
   if (isCronJobVirtualPath(normalized) || isCronJobMarkdownPath(normalized)) {
     return writeCronJobWithExpectedHash(root, normalized, content, expectedContentHash, { expectedRootIdentity });
   }
+  assertTextKeepsItsLetters(root, normalized, content);
   const requestedAbs = resolveMemoryPath(root, normalized);
   const external = resolveExternalPath(normalized);
   const prefix = external ? externalPrefixForPath(normalized, settings) : null;
@@ -7123,6 +7135,14 @@ function gitIndexStateMatchesReviewedResource(indexState, { contentHash, resourc
     && indexState.stagedContentHash === contentHash;
 }
 
+/** The decision would speak of a version that Git does not hold. The reason is written for the person who decides. */
+function reviewIndexMismatch(relPath, indexState, details = {}) {
+  return sharedRequestError(indexState?.unmerged
+    ? "This file has a merge conflict in Git. Resolve it, then decide again. Nothing was changed."
+    : "Git holds another staged version of this file. Stage this version or unstage it, then decide again. Nothing was changed.",
+  409, "review_index_mismatch", { path: relPath, gitIndexVersion: indexState?.version || null, ...details });
+}
+
 function gitIndexRevisionConflict(details = null) {
   return sharedRequestError("The Git index changed before the revert could be committed", 409, "git_index_revision_conflict", details);
 }
@@ -7498,6 +7518,7 @@ function revertMemoryFileLocked(root, relPath, options = null) {
     const review = readReviewBaseFile(root, normalized);
     const abs = resolveMemoryPath(root, normalized);
     if (!review.available || review.changeKind === "unchanged") return { path: normalized, reverted: false, deleted: false, reason: "No Context Room baseline change for this file." };
+    if (review.changeKind !== "added") assertTextKeepsItsLetters(root, normalized, review.baseContent);
     const claim = claimRevertFile(root, normalized, abs, expectedRevision, { expectedRootIdentity });
     let backupPath = null;
     let installed = null;
@@ -7547,6 +7568,7 @@ function revertMemoryFileLocked(root, relPath, options = null) {
   if (!gitTopLevelRoot(root) || (directBase.baseline === "review" && !directIndex?.stagedAgainstHead && !directIndex?.unmerged)) {
     const review = directBase;
     if (!review.available || review.changeKind === "unchanged") return { path: normalized, reverted: false, reason: "No change from the accepted baseline." };
+    if (review.changeKind !== "added") assertTextKeepsItsLetters(root, normalized, review.baseContent);
     const restorePath = review.oldPath || normalized;
     if (!isAllowedMemoryPath(restorePath, settings) || isReadOnlyMemoryPath(restorePath, settings)) throw new Error(`Path is not editable: ${restorePath}`);
     const restoreAbs = resolveMemoryPath(root, restorePath);
@@ -8335,6 +8357,11 @@ function writeDocReviewBaselineUnderLock(root, relPath, { note = "", expectedCon
   preflightDocReviewMutationPaths(root, normalized, { baseline: true });
   const resourceState = resourceStateForReviewFile(file);
   const resourceMode = resourceModeForReviewFile(root, normalized, file);
+  // The decision that follows is refused in this case: the accepted base must not move alone, or the change is no longer shown.
+  const indexState = gitIndexStateForReviewPath(root, normalized);
+  if (!gitIndexStateMatchesReviewedResource(indexState, { contentHash: hashContent(file.content), resourceState, resourceMode })) {
+    throw reviewIndexMismatch(normalized, indexState, { resourceState, resourceMode });
+  }
   const state = readDocReviewState(root);
   const existing = state.reviews[normalized] && typeof state.reviews[normalized] === "object" ? state.reviews[normalized] : {};
   const resourceVersion = resourceVersionForReviewFile(root, normalized, file, existing);
@@ -8499,12 +8526,7 @@ function writeDocReviewDecisionUnderLock(root, relPath, {
     resourceState,
     resourceMode,
   })) {
-    throw sharedRequestError(`The staged Git content does not match the reviewed file: ${normalized}`, 409, "review_index_mismatch", {
-      path: normalized,
-      gitIndexVersion,
-      resourceState,
-      resourceMode,
-    });
+    throw reviewIndexMismatch(normalized, gitIndexState, { resourceState, resourceMode });
   }
   const dependencyState = providedDependencyVersions == null
     ? buildAcceptedDependencyState(root, listMemoryFiles(root), state)
@@ -19550,6 +19572,14 @@ function contextHubProjectSelection(state, requestedId = "") {
   return resolveContextHubProjectSelection(state.projects || [], requestedId);
 }
 
+// A skill created or deleted while a whole project is read moves the numbers of the skill folders: read once more.
+async function rereadIfStartupFilesMoved(read) {
+  try { return await read(); } catch (error) {
+    if (error?.code !== "startup_file_not_found") throw error;
+    return read();
+  }
+}
+
 // « What agents load », per level: one effective context at the root, then one walk for the subfolders
 // and for PLAN.md / CONTEXT.md (no inventory per folder).
 async function contextHubProjectAgents(root, contextUrl) {
@@ -20301,6 +20331,10 @@ function isOwnerReviewAuthorityMutation(pathname = "", method = "GET") {
     "POST /api/file/save-reviewed",
     "POST /api/startup-context/file",
     "POST /api/startup-skills/file",
+    "POST /api/startup-skills/create",
+    "POST /api/startup-skills/delete",
+    "POST /api/startup-skills/switch",
+    "POST /api/agent-files/file",
     "POST /api/files/delete",
     "POST /api/context-hub/accept",
     "POST /api/context-hub/reject-challenge",
@@ -25466,10 +25500,10 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const agentContext = projectAgentContextOffLoop(root, contextUrl).then((value) => ({ value }), (error) => ({ error }));
     let reports;
     try {
-      reports = await readBackgroundReports(project.root, {
+      reports = await rereadIfStartupFilesMoved(() => readBackgroundReports(project.root, {
         force: url.searchParams.get("fresh") === "1",
         expectedRootIdentity: project.rootIdentity,
-      });
+      }));
     } catch (error) {
       if (error?.code !== "filesystem_lock_worker_unsupervised") throw error;
       // Same as /api/reports: a project update holds the lock; the client retries shortly.
@@ -25551,7 +25585,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     contextUrl.searchParams.set("folder", ".");
     contextUrl.searchParams.set("refresh", "0");
     contextUrl.searchParams.set("allowStale", "1");
-    sendJson(res, 200, await contextHubProjectAgents(root, contextUrl));
+    sendJson(res, 200, await rereadIfStartupFilesMoved(() => contextHubProjectAgents(root, contextUrl)));
     return;
   }
   if (["GET", "POST"].includes(req.method) && url.pathname === "/api/context-hub/project-settings") {
@@ -26855,6 +26889,22 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   if (req.method === "POST" && url.pathname === "/api/startup-skills/delete") {
     const body = await readJsonBody(req);
     sendJson(res, 200, deleteStartupSkill(root, body.folder, body.skill, null, { expectedRootIdentity }));
+    return;
+  }
+  if (url.pathname === "/api/startup-skills/switch" && (req.method === "GET" || req.method === "POST")) {
+    const [{ skillSwitches, switchSkill }, { keepPrivateCopy }] = await Promise.all([import("./skill_switch.mjs"), import("./agent_disk.mjs")]);
+    // Settings can hold keys: their copy never goes in a project, where it could be read or committed.
+    sendJson(res, 200, req.method === "GET" ? skillSwitches(root) : switchSkill(root, await readJsonBody(req), {
+      backup: (name, bytes) => keepPrivateCopy(path.join(contextHubHome(), "agent-settings-backups"), name, bytes),
+    }));
+    return;
+  }
+  if (url.pathname === "/api/agent-files/file" && (req.method === "GET" || req.method === "POST")) {
+    const { readAgentFile, saveAgentFile } = await import("./agent_files.mjs");
+    sendJson(res, 200, req.method === "GET" ? readAgentFile(root, url.searchParams.get("path"), { blocked: isBlockedPath }) : saveAgentFile(root, await readJsonBody(req), {
+      blocked: isBlockedPath, check: validateEditableContent,
+      backup: (name, bytes) => { ensureRuntimeGitExcludes(root); return backupDeletionSnapshot(root, { path: name, bytes, mode: 0o600 }, { expectedRootIdentity }); },
+    }));
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/startup-skills/file") {

@@ -1,6 +1,6 @@
 /** Juice — the decisions a human takes on what waits for review, each one in a small window. The server stays the only judge. */
 import { $, api, closeMenu, emit, esc, folderOf, follow, hub, keyOf, nameOf, plural, projects, refreshHub, toast, when } from './socle.js';
-import { gone, queue, tick } from './revue.js';
+import { hide, queue, tick } from './revue.js';
 
 const MOST = 200; // items of one batch, as on the server
 const OWN = 'I am deciding this myself. An agent never decides a review.';
@@ -110,7 +110,7 @@ const stop = (message, error) => Object.assign(error || new Error(message), { me
 
 /** The server took the decision: the rows leave now, the Hub is asked again behind. */
 function settled(rows) {
-  rows.forEach(r => gone.set(r.id, r.token));
+  rows.forEach(r => hide(r.id, r.token));
   emit();
   follow();
 }

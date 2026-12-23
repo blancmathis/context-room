@@ -3,6 +3,12 @@ import { api, classic, emit, esc, folderOf, hub, keyOf, nameOf, plural, projects
 
 /** Decided a moment ago (id → version): hidden until the Hub says the same. */
 export const gone = new Map();
+/** The same version can come back at once (an agent writes the refused text again): after a moment, only the Hub speaks. */
+export function hide(id, token) {
+  if (!token) return;
+  gone.set(id, token);
+  setTimeout(() => { if (gone.get(id) === token) { gone.delete(id); emit(); } }, 30_000);
+}
 
 // ---------- Titles: the API lists paths; the names come from the documents of each project ----------
 const titles = new Map(), line = [];

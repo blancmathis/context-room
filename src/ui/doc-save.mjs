@@ -18,7 +18,7 @@ function fileSaveRequest(startup, path, content, expectedContentHash) {
   if (!expectedContentHash) throw new Error("Refresh this file before saving it.");
   const { type, order, folder, skill } = startup || {};
   const [route, target] = type === "startup-context" || type === "startup-hook" ? [type === "startup-hook" ? "startup-hooks/file" : type + "/file", { order }]
-    : type === "startup-skill" ? ["startup-skills/file", { folder, skill }] : ["file/save-reviewed", { path }];
+    : type === "startup-skill" ? ["startup-skills/file", { folder, skill }] : [type === "agent-file" ? "agent-files/file" : "file/save-reviewed", { path }];
   return { route: "/api/" + route, body: JSON.stringify({ ...target, content, expectedContentHash }) };
 }
 
