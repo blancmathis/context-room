@@ -122,3 +122,42 @@ test('a missing file outside the allowed paths is a 404 file_not_found, not a pa
   });
   assert.throws(() => readMemoryFile(root, 'notes/image.exe'), (error) => error.code === 'file_path_not_allowed');
 });
+
+// An agent saves: the file leaves and comes back between two looks of the Hub. The next look is the answer.
+function failOnce(t, name, target) {
+  const original = fs[name];
+  let failures = 0;
+  fs[name] = function once(value, ...rest) {
+    if (!failures && value === target) {
+      failures += 1;
+      throw Object.assign(new Error(`ENOENT: no such file or directory, ${name} '${target}'`), { code: 'ENOENT' });
+    }
+    return original.call(this, value, ...rest);
+  };
+  Object.assign(fs[name], original);
+  t.after(() => { fs[name] = original; });
+  return () => failures;
+}
+
+test('a file that leaves between two looks is not taken for a link out of the project', (t) => {
+  const root = ignoredRoot(t);
+  const note = path.join(root, 'docs', 'note.md');
+  fs.writeFileSync(note, '# note\n');
+  fs.symlinkSync(path.join(os.tmpdir(), 'context-room-nowhere', 'gone.md'), path.join(root, 'docs', 'dangling.md'));
+  assert.throws(() => resolveMemoryPath(root, 'docs/dangling.md'), /escapes repository root through a symbolic link/);
+  const failures = failOnce(t, 'realpathSync', note);
+  assert.equal(resolveMemoryPath(root, 'docs/note.md'), note);
+  assert.equal(failures(), 1);
+});
+
+test('a read is done again when a file leaves while the Hub reads it', async (t) => {
+  const root = gitIgnoredRoot(t);
+  const { server } = createMemoryServer({ root });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const failures = failOnce(t, 'readFileSync', path.join(root, 'CONTEXT-plan.md'));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/file?path=CONTEXT-plan.md`);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).content, '# plan\n');
+  assert.equal(failures(), 1);
+});

@@ -2934,7 +2934,7 @@ function nearestExistingPath(value) {
   return current;
 }
 
-function projectPathIsContained(root, candidate, { allowMissing = false, canonicalRoot, exists = false } = {}) {
+function projectPathIsContained(root, candidate, { allowMissing = false, canonicalRoot, exists = false, looks = 3 } = {}) {
   const resolvedRoot = path.resolve(root);
   const resolvedCandidate = path.resolve(candidate);
   if (resolvedCandidate !== resolvedRoot && !resolvedCandidate.startsWith(`${resolvedRoot}${path.sep}`)) return false;
@@ -2953,7 +2953,9 @@ function projectPathIsContained(root, candidate, { allowMissing = false, canonic
     const canonicalAnchor = fs.realpathSync(anchor);
     return canonicalAnchor === canonicalRoot || canonicalAnchor.startsWith(`${canonicalRoot}${path.sep}`);
   } catch {
-    return false;
+    // The path left (and maybe came back) between the two looks: look again. A link to nothing stays refused.
+    return allowMissing && looks > 0 && !fs.lstatSync(anchor, { throwIfNoEntry: false })?.isSymbolicLink()
+      && projectPathIsContained(root, candidate, { allowMissing, canonicalRoot, looks: looks - 1 });
   }
 }
 
@@ -22785,7 +22787,7 @@ export function createMemoryServer({
     }
     try {
       assertManagedProjectRootIdentity(requestRoot, requestExpectedRootIdentity);
-      await routeRequest(req, res, requestRoot, globalPreferencesPath, {
+      await readAgainIfFileLeft(req, res, () => routeRequest(req, res, requestRoot, globalPreferencesPath, {
         deviceService,
         getAssistantRuntime,
         codexComposerInsert,
@@ -23013,7 +23015,7 @@ export function createMemoryServer({
         } : null,
         scheduleContextHubSnapshotRefresh,
         decorateContextHubReadiness: decorateSharedReviewReadiness,
-      });
+      }));
     } catch (error) {
       if (error?.code === "context_hub_project_unavailable") followUnavailableProject();
       const response = remoteAccess ? safeHostedRequestErrorResponse(error) : safeRequestErrorResponse(error);
@@ -23783,6 +23785,17 @@ function assertExpectedFileRevision(root, relPath, expectedRevision) {
     currentRevision: current.revision,
     currentContentHash: current.currentHash,
   });
+}
+
+// A file or a folder can leave between the moment it is listed and the moment it is read (an agent saves, a branch
+// changes). A read is then done again, on the disk as it is now. A worker sends back only the message of its error.
+async function readAgainIfFileLeft(req, res, answer) {
+  for (let left = 3; ; left -= 1) {
+    try { return await answer(); } catch (error) {
+      if (!left || req.method !== "GET" || res.headersSent || res.destroyed || !/^(?:ENOENT|ENOTDIR)\b/.test(String(error?.message || ""))) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+  }
 }
 
 async function routeRequest(req, res, root, globalPreferencesPath = null, {
@@ -27587,7 +27600,7 @@ function resolveProjectReadableMemoryPath(root, relPath, { font = false } = {}) 
     throw sharedRequestError(`Path not allowed in context room: ${relPath}`, 403, "file_path_not_allowed", { path: normalized });
   }
   const abs = path.resolve(root, normalized);
-  assertProjectPathContained(root, abs, { label: relPath });
+  assertProjectPathContained(root, abs, { allowMissing: true, label: relPath }); // it was there a moment ago
   return abs;
 }
 
