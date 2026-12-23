@@ -85,5 +85,8 @@ export function atlasAgents(folder) {
   put(path.join(folder, ".claude/skills/docs-style/templates/page.html"), "<!doctype html>\n<title>Page</title>\n<script>window.hacked = 1</script>\n");
   put(path.join(folder, "apps/web/CLAUDE.md"), "# Web app\n\nUse the shared components.\n");
   put(path.join(folder, ".mcp.json"), JSON.stringify({ mcpServers: { "atlas-db": { command: "atlas-db", env: { KEY: SECRET } } } }));
-  execFileSync("git", ["init", "-q", "-b", "main", folder]);
+  const git = (...args) => execFileSync("git", ["-C", folder, "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", "-c", "commit.gpgsign=false", ...args]);
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("commit", "-q", "--no-verify", "-m", "Start");
 }

@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { juiceHub } from "./juice-hub.mjs";
 import { SECRET } from "./juice-agents.mjs";
@@ -172,4 +174,148 @@ test("keyboard, targets and contrast, in both colours", async ({ page }, info) =
   await row(page, "skill root:docs-style").focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".doc-h1")).toHaveText("docs-style");
+});
+
+// ---------- Writing ----------
+const editor = (page) => page.locator("#main .markdown-editor-input");
+const dock = (page) => page.locator("#main .edit-doc-btn");
+const skillAt = (skill, file = "", agent = "claude-code") => hub.agents(hub.atlas.id, "&agent=" + agent + "&section=skills&skill=root:" + skill + "&file=" + file);
+const onDisk = (...parts) => path.join(hub.atlas.folder, ...parts);
+const startWriting = async (page, url) => { await page.goto(url); await expect(dock(page)).toHaveText("Edit document"); await dock(page).click(); await expect(editor(page)).toBeVisible(); };
+
+test("a skill and a CLAUDE.md are written with the editor of the documents; the text is on the disk", async ({ page }, info) => {
+  const mark = "Written on " + info.project.name + ".";
+  for (const [url, file] of [[skillAt("docs-style"), onDisk(".claude/skills/docs-style/SKILL.md")], [hub.agents(hub.atlas.id, "&agent=claude-code&file=CLAUDE.md"), onDisk("CLAUDE.md")], [hub.agents(hub.atlas.id, "&agent=codex&file=AGENTS.md"), onDisk("AGENTS.md")]]) {
+    const before = fs.readFileSync(file, "utf8");
+    await startWriting(page, url);
+    await expect(editor(page)).toHaveValue(before);
+    await editor(page).fill(before + "\n" + mark + "\n");
+    await expect(dock(page)).toHaveText("Done editing");
+    await dock(page).click();
+    await expect(page.locator("#main .prose")).toContainText(mark);
+    await expect(dock(page)).toHaveText("Edit document");
+    expect(fs.readFileSync(file, "utf8")).toBe(before + "\n" + mark + "\n");
+    fs.writeFileSync(file, before);
+  }
+});
+
+test("a text that was not saved comes back; a file changed on the disk opens Compare", async ({ page, context }) => {
+  const file = onDisk(".claude/skills/sync-test/SKILL.md"), before = fs.readFileSync(file, "utf8");
+  await startWriting(page, skillAt("sync-test"));
+  await context.route("**/api/startup-skills/file", (route) => route.request().method() === "POST" ? route.abort() : route.continue());
+  await editor(page).fill(before + "\nMy own line.\n");
+  await expect(page.locator("#main .save-status")).toContainText(/not saved/i, { timeout: 15_000 });
+  problems = problems.filter((text) => !/ERR_FAILED/.test(text));
+  // Somebody else writes the file; the page closes: nothing is replaced, and the text comes back.
+  fs.writeFileSync(file, before + "\nA line of an agent.\n");
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.reload();
+  await expect(editor(page)).toHaveValue(before + "\nMy own line.\n");
+  problems = problems.filter((text) => !/ERR_FAILED/.test(text));
+  expect(fs.readFileSync(file, "utf8")).toBe(before + "\nA line of an agent.\n");
+  await context.unroute("**/api/startup-skills/file");
+  await editor(page).press("End");
+  await editor(page).pressSequentially("x");
+  await expect(page.getByRole("button", { name: "Compare" })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Compare" }).click();
+  await expect(page.locator(".compare-grid")).toContainText("A line of an agent.");
+  await expect(page.locator(".compare-grid")).toContainText("My own line.");
+  expect(fs.readFileSync(file, "utf8")).toBe(before + "\nA line of an agent.\n");
+  problems = problems.filter((text) => !/409|ERR_FAILED/.test(text));
+  fs.writeFileSync(file, before);
+});
+
+test("New skill: a clean name, a preview of the folder, then the text to write; Delete names the folder and the files", async ({ page }) => {
+  await open(page, hub.atlas.id, "&agent=codex");
+  await act(page, "new skill").click();
+  const win = page.getByRole("dialog", { name: "New skill" });
+  await expect(win.locator("#newSkillName")).toBeFocused();
+  await expect(win.getByRole("radio", { name: "Global" })).toBeDisabled();
+  await win.getByRole("button", { name: "Create skill" }).click();
+  await expect(win.getByRole("alert")).toHaveText("Enter a skill name using lowercase letters, numbers, or hyphens");
+  await win.locator("#newSkillName").fill("sync-test");
+  await win.locator("#newSkillName").press("Enter");
+  await expect(win.getByRole("alert")).toHaveText("sync-test already exists here");
+  await win.locator("#newSkillName").fill("Release Check!");
+  await expect(win.locator("#newSkillFolder")).toHaveText(".agents/skills/release-check/SKILL.md");
+  await win.locator("#newSkillName").press("Enter");
+  await expect(page.locator(".doc-h1")).toHaveText("release-check");
+  await expect(editor(page)).toBeVisible();
+  expect(fs.existsSync(onDisk(".agents/skills/release-check/SKILL.md"))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(editor(page)).toHaveCount(0);
+  fs.mkdirSync(onDisk(".agents/skills/release-check/scripts"));
+  fs.writeFileSync(onDisk(".agents/skills/release-check/scripts/run.sh"), "true\n");
+  await act(page, "more").click();
+  await act(page, "delete skill").click();
+  const sure = page.getByRole("dialog", { name: "Delete release-check?" });
+  await expect(sure).toContainText("/atlas/.agents/skills/release-check");
+  await expect(sure).toContainText("Agents stop using it in Atlas. A copy of its 2 files is kept in the backups.");
+  await sure.getByRole("button", { name: "Cancel" }).click();
+  expect(fs.existsSync(onDisk(".agents/skills/release-check"))).toBe(true);
+  await act(page, "more").click();
+  await act(page, "delete skill").click();
+  await sure.getByRole("button", { name: "Delete skill" }).click();
+  await expect(page.locator(".agents-title")).toBeVisible();
+  await expect(sec(page, "skills")).not.toContainText("release-check");
+  expect(fs.existsSync(onDisk(".agents/skills/release-check"))).toBe(false);
+});
+
+test("Create AGENTS.md and Turn on, in a project that has neither", async ({ page }) => {
+  const tide = hub.others.Tide, file = path.join(tide.folder, "AGENTS.md");
+  await page.goto(hub.agents(tide.id, "&agent=codex"));
+  await expect(page.locator(".agents-title")).toBeVisible();
+  await page.evaluate(async (projectId) => {
+    const { api } = await import(performance.getEntriesByType("resource").find((entry) => /juice\/socle\.js/.test(entry.name)).name), url = "/api/context-hub/project-settings";
+    const { revision, settings } = await api(url + "?projectId=" + projectId);
+    await api(url, { method: "POST", body: { projectId, expectedRevision: revision, settings: { startupContext: { ...settings.startupContext, enabled: false } } } });
+  }, tide.id);
+  await page.reload();
+  await act(page, "instructions on").click();
+  await expect(act(page, "instructions on")).toHaveCount(0);
+  await page.goto(hub.agents(tide.id, "&agent=codex"));
+  await expect(page.locator(".agents-title")).toBeVisible();
+  await act(page, "create file").click();
+  await expect(editor(page)).toBeVisible();
+  await expect(page.locator(".doc-h1")).toHaveText("AGENTS.md");
+  await editor(page).fill("# Tide\n");
+  await dock(page).click();
+  await expect(page.locator("#main .markdown-editor-input")).toHaveCount(0);
+  expect(fs.readFileSync(file, "utf8")).toBe("# Tide\n");
+  fs.rmSync(file);
+});
+
+test("Changes since last commit, in the panel; Escape closes it first", async ({ page }) => {
+  const file = onDisk("AGENTS.md"), before = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file, before.replace("Read docs/ first.", "Read docs/ first. <b>Then</b> ask."));
+  await page.goto(hub.agents(hub.atlas.id, "&agent=codex&file=AGENTS.md"));
+  await expect(page.locator("#main .prose")).toContainText("Then");
+  await act(page, "more").click();
+  await act(page, "changes").click();
+  const panel = page.locator(".agents-panel");
+  await expect(panel.locator("h2")).toHaveText("Changes +1 −1");
+  await expect(panel.locator(".is-add")).toHaveText("+ Read docs/ first. <b>Then</b> ask.");
+  await expect(panel.locator(".is-del")).toHaveText("− Read docs/ first.");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(page.locator(".doc-h1")).toHaveText("AGENTS.md");
+  // A file outside the reviewed paths has no comparison: the menu does not offer it.
+  await page.goto(hub.agents(hub.atlas.id, "&agent=claude-code&file=CLAUDE.md"));
+  await expect(dock(page)).toBeVisible();
+  await act(page, "more").click();
+  await expect(act(page, "changes")).toHaveCount(0);
+  fs.writeFileSync(file, before);
+});
+
+test("read only where the Hub has no door: a global file, a plugin or built-in skill, a script", async ({ page }) => {
+  for (const [url, title] of [[hub.agents("", "&agent=codex&section=skills&skill=global:skill-creator"), "skill-creator"], [hub.agents("", "&agent=claude-code&section=skills&skill=global:diagram"), "diagram"], [skillAt("atlas-release", "scripts/release.sh"), "release.sh"]]) {
+    await page.goto(url);
+    await expect(page.locator(".doc-h1")).toHaveText(title);
+    await expect(page.locator('#main [data-part="body"]')).not.toBeEmpty();
+    await expect(dock(page)).toHaveCount(0);
+    await act(page, "more").click();
+    await expect(page.getByRole("menuitem", { name: "Copy path" })).toBeVisible();
+    await expect(act(page, "delete skill")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+  }
 });

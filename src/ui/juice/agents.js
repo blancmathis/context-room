@@ -1,7 +1,7 @@
 /** Juice — Agents: what the three agents read, for every project (Global) or for one project on top of it. Instructions,
  * skills, MCP servers, hooks, their cost in tokens and what to check. A skill opens as a small project: its files take the
  * place of the sidebar. A command, an address or a key of a hook or of an MCP server never comes here: the Hub keeps them. */
-import { $, api, began, copy, closeMenu, emit, esc, go, href, isLocal, leaveSettings, onData, openMenu, paint, place, plural, problemOf, projectAt, projects, hub, remember, settle, toast } from './socle.js';
+import { $, act as windowOf, api, began, copy, closeMenu, emit, esc, go, href, isLocal, leaveSettings, onData, openMenu, paint, place, plural, problemOf, projectAt, projects, hub, remember, settle, sheet, toast } from './socle.js';
 import { agentsAgain } from './barre.js';
 import { queue } from './revue.js';
 
@@ -11,7 +11,10 @@ const STATES = { configured: 'Configured', disabled: 'Disabled', approval: 'Need
 const IMAGE = /\.(?:png|jpe?g|gif|webp|avif|svg)$/i, TEXT = /\.(?:md|markdown)$/i, FEW = 8, SIDE = 12, LINES = 3000, MANY = 30;
 const leaf = path => path.slice(path.lastIndexOf('/') + 1), dirOf = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
 const enc = encodeURIComponent;
+const PENCIL = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
 let box = null, kind = '', body = null, shown = '', arrived = '', texts = null;
+/** The editor of the documents, the file it holds, and the file to write in as soon as it is read. */
+let pen = null, penKey = '', opening = false, wanted = '';
 const open = new Set(), every = new Set(), folders = new Set();
 
 // ---------- Where we are ----------
@@ -52,6 +55,7 @@ const isAgentFile = path => /(?:^|\/)(?:CLAUDE|AGENTS|SKILL)(?:\.[\w-]+)*\.md$/i
 /** Something changed on this device: what was read is read again, without a flash. */
 export function refresh() {
   const here = spot();
+  if (writing()) void pen.check();
   for (const [key, own] of store) if (!key.startsWith(here.id + ' ') || !own.value) store.delete(key); else own.asked = false;
   shown = shown && '?';
   if (here.id) agentsAgain(here.id);
@@ -103,16 +107,17 @@ const some = (list, id, draw) => (every.has(id) ? list : list.slice(0, FEW)).map
 function instructions(levels, here) {
   const files = level => (level?.files || []).filter(f => f.kind === 'instruction'), at = id => levels.levels.find(l => l.level === id), waits = new Set(waitingFor(here).map(r => r.path));
   const row = (f, dim = false) => link('item-row' + (dim ? ' is-dimmed' : ''), dim ? agentsUrl({ agent: here.agent }) : to({ file: f.path || f.locator }, here), '<div class="row-main">' + name(f.name) + sub(f.path || f.locator, true) + '</div><div class="row-right">' + (f.path && waits.has(f.path) ? '<span class="pending-tag">Pending</span>' : '') + tokens(f.startupTokens || f.onDemandTokens) + '</div>', ' data-key="' + esc('file ' + (f.path || f.locator)) + '"');
-  const missing = '<div class="item-row is-dimmed is-static"><div class="row-main">' + name('No ' + OWN[here.agent] + ' here') + '</div></div>', global = files(at('global'));
+  const missing = '<div class="item-row is-dimmed is-static"><div class="row-main">' + name('No ' + OWN[here.agent] + ' here') + '</div>' + (here.project ? button('btn-secondary', 'create file', 'Create ' + OWN[here.agent]) : '') + '</div>', global = files(at('global'));
   if (!here.project) return section('instructions', 'Instructions', '', '', '<div class="rows-list">' + (global.map(f => row(f)).join('') || missing) + '</div>');
   return section('instructions', 'Instructions', '', '', '<div class="rows-list">' + (global.length ? step('Global') + global.map(f => row(f, true)).join('') : '') + step(here.title) + (files(at('root')).map(f => row(f)).join('') || missing)
     + levels.levels.filter(l => l.level !== 'global' && l.level !== 'root' && files(l).length).map(l => step(l.level + '/', 'only when the agent works in this folder') + files(l).map(f => row(f)).join('')).join('') + '</div>');
 }
 function skills(tools, here) {
+  const add = button('btn-secondary', 'new skill', '+ New skill');
   const files = here.project ? get('files', here).value : null, global = itemsOf(tools.skills, here, false), row = item => skillRow(item, here, files);
-  if (!here.project) return section('skills', 'Skills', global.length, '', '<div class="rows-list">' + (some(global, 'skills', row) || empty('No skill here.')) + '</div>');
+  if (!here.project) return section('skills', 'Skills', global.length, add, '<div class="rows-list">' + (some(global, 'skills', row) || empty('No skill here.')) + '</div>');
   const own = itemsOf(tools.skills, here, true), levels = [...new Set(own.map(i => i.level))];
-  return section('skills', 'Skills', own.length, '', '<div class="rows-list">' + (own.length ? levels.map(l => (l === 'root' ? '' : step(l + '/', 'only when the agent works in this folder')) + some(own.filter(i => i.level === l), 'skills ' + l, row)).join('') : empty('No skill here.')) + '</div>'
+  return section('skills', 'Skills', own.length, add, '<div class="rows-list">' + (own.length ? levels.map(l => (l === 'root' ? '' : step(l + '/', 'only when the agent works in this folder')) + some(own.filter(i => i.level === l), 'skills ' + l, row)).join('') : empty('No skill here.')) + '</div>'
     + (global.length ? fold('skills', 'Global · ' + global.length, () => some(global, 'global skills', row)) : ''));
 }
 function servers(tools, here) {
@@ -148,7 +153,7 @@ function overview(here) {
   if (!tools.value || !levels.value) return head + '<div class="tokens-line">&nbsp;</div><div class="loading-note" role="status">Reading agent files…</div>' + [1, 3, 2].map(n => '<div class="skeleton-group">' + '<div class="skeleton-row"></div>'.repeat(n) + '</div>').join('');
   const total = levels.value.levels.filter(l => l.level === 'global' || here.project && !off && l.level === 'root').reduce((n, l) => n + l.startupTokens, 0), waits = waitingFor(here);
   return head + '<div class="tokens-line">≈ ' + total.toLocaleString('en-US') + ' tokens at the start of each session' + (off ? ' (Global only)' : '') + '</div>'
-    + (off ? note('Agent instructions are off for this project. Its own files are not counted. The global files still are.') : '')
+    + (off ? note('Agent instructions are off for this project. Its own files are not counted. The global files still are.', button('btn-secondary', 'instructions on', 'Turn on')) : '')
     + (waits.length ? '<div class="review-strip"><div class="review-strip-left"><span class="review-count-circle">' + waits.length + '</span><span class="review-strip-title">' + esc(waits.length === 1 ? leaf(waits[0].path) + ' changed by an agent' : plural(waits.length, 'agent file') + ' changed by an agent') + '</span></div>' + link('btn-yellow', waits[0].url, 'Enter review →') + '</div>' : '')
     + instructions(levels.value, here) + skills(tools.value, here) + servers(tools.value, here) + '<div class="footer-folds">' + hooks(levels.value, here) + health(tools.value, here) + '</div>';
 }
@@ -220,16 +225,178 @@ function docHead(doc, here) {
     + (doc.item && files > 1 ? '<div class="skill-files-phone">' + fold('phone files', 'Files · ' + files, () => tree(doc, here, ROWS)) + '</div>' : '')
     + (doc.item && doc.main ? (locked(doc.item) ? note((isPlugin(doc.item) ? 'This skill comes from a plugin.' : 'This skill comes with Codex.') + ' It is read only here.') : '') + readers(doc, here) + (doc.item.description ? '<div class="when-block"><div class="when-label">When agents use it</div><div class="when-text">' + esc(doc.item.description) + '</div></div>' : '') : '');
 }
-const menuOf = doc => '<button type="button" class="menu-item" role="menuitem" data-act="copy path">Copy path</button>';
+const menuOf = doc => {
+  const item = (act, label) => '<button type="button" class="menu-item" role="menuitem" data-act="' + act + '">' + label + '</button>';
+  return item('copy path', 'Copy path') + (doc.path && text?.value?.readOnly === false ? item('changes', 'Changes since last commit') : '') + (doc.main && text?.value?.home ? '<div class="menu-divider"></div>' + item('delete skill', 'Delete this skill…') : '');
+};
 
 /** The text of the file on screen: { key, value | error }. */
 let text = null;
 async function readText(doc, here, key) {
   const mine = text = { key: key, value: text?.key === key ? text.value : null, error: null, busy: true }, at = began();
   mine.at = at;
-  try { mine.value = await api('/api/file?path=' + enc(doc.path), { project: here.id }); } catch (error) { mine.error = error; }
+  try {
+    // The door to write in is looked for beside the text; without one, the file is read only here.
+    const [value, home] = await Promise.all([doc.path ? api('/api/file?path=' + enc(doc.path), { project: here.id }) : null, homeOf(doc, here).catch(() => null)]), own = !doc.item || doc.main ? home : null;
+    mine.value = { ...value || (own ? await readHome(own, here) : { far: true }), home };
+    mine.value.agent = mine.value.readOnly === false && doc.path ? null : own;
+    mine.value.write = mine.value.exists !== false && TEXT.test(doc.where) && !(doc.item && locked(doc.item)) && Boolean(own || doc.path && mine.value.readOnly === false);
+  } catch (error) { mine.error = error; }
   mine.busy = false;
-  if (box && text === mine) emit();
+  if (!box || text !== mine) return;
+  emit();
+  if (mine.value?.write) void recover(mine, doc, here);
+}
+// ---------- Writing: the editor of the documents, through the door the Hub keeps for agent files ----------
+const gone = () => Object.assign(new Error('This file is not in the list of agent files any more.'), { status: 404 });
+/** The door of a file, among the agent files of this project that the Hub lets a human write; null: none. Its number can move, so it is asked each time. */
+async function homeOf(doc, here) {
+  if (doc.item) {
+    if (locked(doc.item)) return null;
+    const own = folderOf(doc.item), at = dirOf(own || doc.where), skill = own ? leaf(own) : leaf(doc.where).replace(/\.md$/, '');
+    const { root, folders } = await api('/api/startup-skills', { project: here.id });
+    // A skill of the project has a path in it; a global one, its place under the home folder.
+    const found = folders.find(f => (doc.item.path ? f.absolutePath === root + '/' + at : f.displayPath === at) && !f.readOnly && f.skills.includes(skill));
+    return found ? { type: 'startup-skill', folder: found.order, skill, at: found.displayPath + '/' + (own ? skill : leaf(doc.where)) } : null;
+  }
+  const found = (await api('/api/startup-context', { project: here.id })).files.find(f => f.startupContext.displayPath === doc.where || doc.path && f.startupContext.explorerPath === doc.path);
+  return found ? { type: 'startup-context', order: found.startupContext.order } : null;
+}
+const readHome = (home, here) => api(home.type === 'startup-skill' ? '/api/startup-skills/file?folder=' + home.folder + '&skill=' + enc(home.skill) : '/api/startup-context/file?order=' + home.order, { project: here.id });
+const writing = () => Boolean(pen?.isOpen());
+const writer = async () => { [pen] = await Promise.all([import('./edition.js'), sheet('edition')]); return pen; };
+async function edit(draft = null) {
+  const page = text, here = spot(), doc = subject(here);
+  if (opening || writing() || !page?.value?.write) return;
+  opening = true;
+  try { texts ||= await import('./lecture.js'); await writer(); } catch { toast('Not loaded. Check the connection and try again.'); return; } finally { opening = false; }
+  // The text can have been read again meanwhile: the same file, its last version.
+  if (!box || text?.key !== page.key || !text.value?.write) return;
+  const { value } = text, find = async () => { const home = await homeOf(doc, here); if (!home) throw gone(); return home; };
+  penKey = page.key;
+  wanted = '';
+  body.hidden = true;
+  await pen.open({ project: here.id, file: doc.path || doc.where, name: leaf(doc.where), box: $('[data-part="edit"]', box), scroller: $('.main-scroll'), render: texts.editorLines, redraw: update, done: written,
+    agent: value.agent && { find, read: async () => readHome(await find(), here) } }, draft || { text: value.content || '', hash: value.contentHash });
+}
+function written({ wrote }) {
+  if (body) body.hidden = false;
+  if (wrote && text?.value) Object.assign(text.value, { content: wrote.content, contentHash: wrote.contentHash });
+  if (!box) return;
+  // The description and the tokens come from the text.
+  refresh();
+  $('[data-key="edit"]', box)?.focus({ preventScroll: true });
+}
+/** A text of this file that no save confirmed comes back; a new file opens ready to write. */
+async function recover(mine, doc, here) {
+  const file = doc.path || doc.where, start = 'context-room:juice-draft:' + here.id + '\n' + file + '\n', fresh = wanted === doc.where;
+  if (!texts) { try { texts = await import('./lecture.js'); } catch { return; } emit(); }
+  let draft = null;
+  try { if (!writing() && Object.keys(localStorage).some(key => key.startsWith(start))) draft = await (await writer()).draftOf(here.id, file, mine.value.content || ''); } catch { /* private window */ }
+  if (text !== mine || !draft && !fresh) return;
+  await edit(draft);
+  if (draft && writing()) toast('Your unsaved text is back.');
+}
+/** Where a new skill of this level goes, for the agent on screen: a folder that is already there. */
+const NEW = { 'claude-code': ['.claude/skills'], codex: ['.agents/skills', '.codex/skills'], opencode: ['.opencode/skills', '.agents/skills', '.claude/skills'] }, NEW_GLOBAL = { 'claude-code': ['~/.claude/skills'], codex: ['~/.agents/skills', '~/.codex/skills'], opencode: ['~/.config/opencode/skills', '~/.agents/skills'] };
+function placeOf(list, here, global) {
+  const at = f => global ? f.displayPath : f.absolutePath === list.root + '/' + f.folderName ? f.folderName : '';
+  return (global ? NEW_GLOBAL : NEW)[here.agent].map(want => list.folders.find(f => !f.readOnly && at(f) === want)).find(Boolean) || null;
+}
+async function newSkill() {
+  const here = spot(), clean = value => value.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  let list, level = here.project ? 'root' : 'global';
+  try { list = await api('/api/startup-skills', { project: here.id }); } catch (error) { toast('The skill folders could not be read. ' + error.message); return; }
+  const folders = { global: placeOf(list, here, true), root: here.project ? placeOf(list, here, false) : null };
+  const choice = (id, label) => '<button type="button" class="choice" role="radio" data-level="' + id + '"' + (folders[id] ? '' : ' disabled') + '>' + esc(label) + '</button>';
+  const win = await windowOf('open', { label: 'New skill', focus: folders[level] ? '#newSkillName' : '[data-close]', html: '<div class="modal-header"><h2 class="modal-title">New skill</h2><button type="button" class="kbd" data-close aria-label="Close">Esc</button></div><form class="modal-body new-skill"><label class="field-label is-first" for="newSkillName">Name</label>'
+    + '<input class="field mono" id="newSkillName" type="text" placeholder="e.g. release-check" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="newSkillFolder"><p class="field-note" id="newSkillFolder"></p><div class="field-label">Level</div><div class="choice-row" role="radiogroup" aria-label="Level">' + choice('global', 'Global') + (here.project ? choice('root', here.title) : '') + '</div>'
+    + '<p class="ask-error" role="alert"></p><div class="ask-actions"><button type="button" class="text-btn" data-close>Cancel</button><button type="submit" class="yellow-btn">Create skill</button></div></form>' });
+  if (!win) return;
+  const input = $('#newSkillName', win.box), said = $('.ask-error', win.box), ok = $('[type="submit"]', win.box);
+  const draw = () => {
+    const own = folders[level];
+    for (const one of win.box.querySelectorAll('[data-level]')) { const on = one.dataset.level === level; one.classList.toggle('is-on', on); one.setAttribute('aria-checked', String(on)); }
+    $('#newSkillFolder', win.box).textContent = own ? (level === 'root' ? own.folderName : own.displayPath) + '/' + (clean(input.value) || 'name') + '/SKILL.md'
+      : level === 'root' ? here.title + ' has no ' + NEW[here.agent].join(' or ') + ' folder that Context Room can write in.' : 'Context Room does not create a global skill yet. Open a project, or ask your agent.';
+    ok.disabled = !own || win.busy;
+    said.textContent = '';
+  };
+  draw();
+  input.addEventListener('input', draw);
+  win.box.addEventListener('click', event => { const one = event.target.closest('[data-level]'); if (one) { level = one.dataset.level; draw(); } });
+  $('form', win.box).addEventListener('submit', async event => {
+    event.preventDefault();
+    const skill = clean(input.value), folder = folders[level];
+    if (win.busy || !folder) return;
+    const stop = message => { said.textContent = message; input.focus(); };
+    if (!skill) { stop('Enter a skill name using lowercase letters, numbers, or hyphens'); return; }
+    if (folder.skills.includes(skill)) { stop(skill + ' already exists here'); return; }
+    win.busy = true;
+    draw();
+    try {
+      // The numbers of the folders may have moved while this window was open.
+      const now = (await api('/api/startup-skills', { project: here.id })).folders.find(f => f.displayPath === folder.displayPath && !f.readOnly);
+      if (!now) throw gone();
+      if (now.skills.includes(skill)) throw new Error(skill + ' already exists here');
+      await api('/api/startup-skills/create', { method: 'POST', body: { folder: now.order, skill }, project: here.id });
+    } catch (error) { win.busy = false; draw(); stop(error.name === 'TypeError' ? 'Context Room does not answer. Nothing was created here.' : error.message); return; }
+    win.busy = false;
+    void windowOf('close');
+    if (!box) return;
+    const source = (level === 'root' ? folder.folderName : folder.displayPath) + '/' + skill + '/SKILL.md';
+    await Promise.all(['tools', 'files'].filter(n => n === 'tools' || here.project).map(n => load(...READ[n](here))));
+    const item = itemsOf(entry(READ.tools(here)[0]).value?.skills, here, level !== 'global').find(i => i.source === source);
+    if (!item) { toast('Created ' + skill + '.'); refresh(); return; }
+    wanted = source;
+    go(to({ skill: skillKey(item) }, here));
+  });
+}
+async function removeSkill() {
+  const here = spot(), doc = subject(here), { item } = doc, folder = text.value.home.at, count = Math.max(1, inside((await api('/api/files', { project: here.id }).catch(() => null))?.files?.map(f => f.path) || [], item).length);
+  void windowOf('ask', { title: 'Delete ' + item.name + '?', html: '<p class="file-path">' + esc(folder).replaceAll('/', '/<wbr>') + '</p>', ok: 'Delete skill', busy: 'Deleting…',
+    text: 'Agents stop using it in ' + (item.level === 'global' ? 'every project' : here.title) + '. A copy of its ' + plural(count, 'file') + ' is kept in the backups. To keep it but not use it, turn it off.',
+    async run() {
+      const home = await homeOf(doc, here);
+      if (!home) throw gone();
+      if (writing()) pen.leave();
+      await api('/api/startup-skills/delete', { method: 'POST', body: { folder: home.folder, skill: home.skill }, project: here.id });
+      return () => { toast('Deleted ' + item.name); if (box) { go(to({ section: 'skills' }, here), { replace: true }); refresh(); } };
+    } });
+}
+async function createFile() {
+  const here = spot(), path = OWN[here.agent];
+  try { await api('/api/markdown/create', { method: 'POST', body: { path, title: path, ifMissing: true }, project: here.id }); }
+  catch (error) { toast(error.name === 'TypeError' ? 'Context Room does not answer. Nothing was created.' : path + ' was not created. ' + error.message); return; }
+  if (!box) return;
+  refresh();
+  wanted = path;
+  go(to({ file: path }, here));
+}
+async function instructionsOn() {
+  const here = spot(), url = '/api/context-hub/project-settings';
+  try {
+    const { revision, settings } = await api(url + q(here));
+    await api(url, { method: 'POST', body: { projectId: here.id, expectedRevision: revision, settings: { startupContext: { ...settings.startupContext, enabled: true } } } });
+    toast('Agent instructions are on for ' + here.title + '.');
+  } catch (error) { toast('Not changed. ' + error.message); }
+  refresh();
+}
+
+// ---------- Changes since the last commit ----------
+let panel = null;
+async function showChanges() {
+  const here = spot(), doc = subject(here), mine = panel = { key: text?.key, diff: null, error: null };
+  emit();
+  $('[data-act="panel close"]', box)?.focus({ preventScroll: true });
+  try { mine.diff = await api('/api/file/diff?path=' + enc(doc.path), { project: here.id }); } catch (error) { mine.error = error; }
+  if (box && panel === mine) emit();
+}
+function closePanel() { panel = null; emit(); $('[data-key="more"]', box)?.focus({ preventScroll: true }); }
+function panelHtml() {
+  const { diff, error } = panel, all = (diff?.patch || '').split('\n'), from = all.findIndex(line => line.startsWith('@@')), lines = from < 0 ? [] : all.slice(from).filter(line => /^[+-]/.test(line));
+  return '<div class="side-panel-head"><h2>Changes' + (diff && diff.available !== false ? ' <span class="change-count">+' + (diff.additions || 0) + ' −' + (diff.deletions || 0) + '</span>' : '') + '</h2>' + button('quiet-icon-btn', 'panel close', '×', ' aria-label="Close"') + '</div>'
+    + (error || diff?.available === false ? '<p class="fold-note">' + esc(diff?.reason || 'There is no commit to compare this file with.') + '</p>' : !diff ? '<p class="fold-note" role="status">Reading…</p>' : lines.slice(0, LINES).map(line => '<div class="diff-line ' + (line[0] === '+' ? 'is-add">+ ' : 'is-del">− ') + esc(line.slice(1)) + '</div>').join('') || '<p class="fold-note">Nothing changed since the last commit.</p>');
 }
 const withoutHead = value => value.replace(/^---\r?\n[\s\S]*?\r?\n---(?:[ \t]*\r?\n)*/, '');
 const code = value => { const lines = value.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n'); return '<div class="code-view" tabindex="0" role="region" aria-label="Text of the file">' + lines.slice(0, LINES).map((line, i) => '<div class="code-line"><span class="code-num" aria-hidden="true">' + (i + 1) + '</span><span>' + (esc(line) || ' ') + '</span></div>').join('') + '</div>' + (lines.length > LINES ? '<p class="fold-note">The first ' + LINES.toLocaleString('en-US') + ' lines are shown.</p>' : ''); };
@@ -237,6 +404,7 @@ const code = value => { const lines = value.replace(/\r\n?/g, '\n').replace(/\n$
 function drawText(doc, here) {
   const { value, error } = text, set = html => { if (body.dataset.kind !== 'plain' || body.dataset.html !== html) { body.dataset.kind = 'plain'; body.className = 'doc-plain'; body.innerHTML = html; body.dataset.html = html; } };
   if (!value) return set(error ? note(error.status === 403 || error.status === 404 ? 'This file cannot be opened here. ' + error.message : 'The file could not be read. ' + error.message, button('btn-secondary', 'read again', 'Try again')) : '<div class="loading-note" role="status">Reading…</div><div class="skeleton-row"></div><div class="skeleton-row"></div>');
+  if (value.far) return set(note('Context Room does not open the text of a global file here yet. Copy its path to open it in your editor.', button('btn-secondary', 'copy path', 'Copy path')));
   if (value.exists === false) return set(note('This file is no longer on the disk.'));
   if (value.dataUrl || IMAGE.test(doc.path)) return set(value.dataUrl ? '<div class="image-view"><img alt="' + esc(leaf(doc.path)) + '" src="' + esc(value.dataUrl) + '"></div>' : note('This image cannot be shown here.'));
   if (!TEXT.test(doc.path)) return set(code(value.content || ''));
@@ -250,10 +418,13 @@ function drawText(doc, here) {
   // A link to another file of the skill stays in the skill.
   if (folder) for (const a of body.querySelectorAll('a[data-doc-link-resolved]')) if (a.dataset.docLinkResolved.startsWith(folder)) a.href = to({ skill: skillKey(doc.item), file: a.dataset.docLinkResolved.slice(folder.length) }, here);
 }
+function stopWriting() { if (writing()) pen.leave(); if (body) body.hidden = false; }
 function drawDoc(here) {
-  const doc = subject(here), key = [here.id, here.level, here.skill, doc.where].join('\n'), head = $('[data-part="head"]', box);
+  // The list of projects comes first: until then, no file is asked.
+  const doc = here.id || here.wrong ? subject(here) : { wait: true }, key = [here.id, here.level, here.skill, doc.where].join('\n'), head = $('[data-part="head"]', box);
   document.title = (doc.title || here.skill || 'Agents') + ' — ' + here.title + ' — Context Room';
-  if (here.wrong || doc.wait || doc.error || here.skill && !doc.item) {
+  if (writing() && penKey !== key) stopWriting();
+  if (!writing() && (here.wrong || doc.wait || doc.error || here.skill && !doc.item)) {
     paint(head, link('mobile-back-link is-shown', to({ section: 'skills' }, here), '← Agents') + (doc.wait && !here.wrong ? '<div class="loading-note" role="status">Reading agent files…</div>' : note(here.wrong || (doc.error ? 'The agent files could not be read. ' + doc.error.message : here.skill + ' is not here any more.'))));
     body.innerHTML = ''; body.dataset.kind = ''; settle(!doc.wait);
     return;
@@ -262,12 +433,13 @@ function drawDoc(here) {
   if (doc.item && arrived !== key) for (let at = dirOf(doc.file); at; at = dirOf(at)) folders[doc.list.length > MANY ? 'add' : 'delete'](skillKey(doc.item) + ' ' + at + '/');
   arrived = key;
   paint(head, docHead(doc, here));
-  if (!doc.path) {
-    text = null; shown = key;
-    if (body.dataset.kind !== 'far') { body.dataset.kind = 'far'; body.className = 'doc-plain'; body.innerHTML = note('Context Room does not open the text of a global file here yet. Copy its path to open it in your editor.', button('btn-secondary', 'copy path', 'Copy path')); }
-    settle(true);
-    return;
-  }
+  const part = name => $('[data-part="' + name + '"]', box), pens = writing();
+  if (panel && panel.key !== key) panel = null;
+  part('panel').classList.toggle('is-open', Boolean(panel));
+  if (panel) paint(part('panel'), panelHtml());
+  paint(part('bar'), pens ? '<div class="editor-bar"><span class="editor-warning">' + (doc.level === 'global' || doc.item?.level === 'global' ? 'This changes every project.' : '') + '</span><span class="editor-controls">' + pen.controls() + '</span></div>' : '');
+  paint(part('dock'), pens ? button('edit-doc-btn', 'edit-done', PENCIL + '<span>Done editing</span>', ' data-focus="edit"') : text?.key === key && text.value?.write ? button('edit-doc-btn', 'edit', PENCIL + '<span>Edit document</span>') : '');
+  if (pens) { pen.status(); settle(true); return; }
   if (shown !== key) { shown = key; void readText(doc, here, key); }
   drawText(doc, here);
   settle(Boolean(text?.value || text?.error));
@@ -291,16 +463,17 @@ export function mount(target) {
   });
   document.addEventListener('visibilitychange', again);
 }
-export function unmount() { document.removeEventListener('visibilitychange', again); box = body = null; text = null; }
+export function unmount() { stopWriting(); panel = null; wanted = ''; document.removeEventListener('visibilitychange', again); box = body = null; text = null; }
 /** The files of the agents have no live event of their own: they are read again when one comes back to the window. */
 function again() { if (!document.hidden) refresh(); }
 export function update() {
   if (!box || place().view !== 'agents') return;
   const here = spot(), next = here.file || here.skill ? 'doc' : 'list';
   if (kind !== next) {
+    stopWriting();
     kind = next; shown = '';
     box.className = next === 'doc' ? 'doc-container agents-doc' : 'agents-page';
-    box.innerHTML = next === 'doc' ? '<div data-part="head"></div><div data-part="body"></div>' : '<div data-part="page"></div>';
+    box.innerHTML = next === 'doc' ? '<div data-part="head"></div><div data-part="bar"></div><div data-part="edit"></div><div data-part="body"></div><div class="doc-edit-dock" data-part="dock"></div><aside class="agents-panel" data-part="panel" aria-label="Changes since last commit"></aside>' : '<div data-part="page"></div>';
     body = $('[data-part="body"]', box);
   }
   if (next === 'doc') { drawDoc(here); return; }
@@ -315,17 +488,27 @@ export function update() {
 /** Escape: from a file to the list, from the list to where one came from. */
 export function escape() {
   const { up } = history.state || {}, here = spot();
+  if (panel) { closePanel(); return; }
+  if (writing()) { void pen.finish(); return; }
   if (!here.file && !here.skill) leaveSettings();
   else if (up) history.go(-up);
   else go(to(here.skill ? { section: 'skills' } : {}, here), { replace: true });
 }
 function act(name, target) {
   const here = spot(), rest = name.slice(name.indexOf(' ') + 1), first = name.split(' ')[0], flip = (set, id) => { if (!set.delete(id)) set.add(id); emit(); };
-  if (first === 'agent') { remember('agent', rest); go(agentsUrl({ project: here.project, agent: rest, section: here.section }), { replace: true }); }
+  if (first.startsWith('edit-')) pen?.run(first);
+  else if (first === 'agent') { remember('agent', rest); go(agentsUrl({ project: here.project, agent: rest, section: here.section }), { replace: true }); }
   else if (first === 'fold') flip(open, rest);
   else if (first === 'folder') flip(folders, rest);
   else if (first === 'every') flip(every, rest);
   else if (name === 'more') openMenu(target, $('#agentsMenu', box));
   else if (name === 'copy path') { closeMenu({ focus: true }); const { where } = subject(here); void copy(where, 'Copied ' + where); }
+  else if (name === 'edit') void edit();
+  else if (name === 'new skill') void newSkill();
+  else if (name === 'create file') void createFile();
+  else if (name === 'instructions on') void instructionsOn();
+  else if (name === 'changes') { closeMenu({ focus: true }); void showChanges(); }
+  else if (name === 'panel close') closePanel();
+  else if (name === 'delete skill') { closeMenu({ focus: true }); void removeSkill(); }
   else if (name === 'again' || name === 'read again') { for (const own of store.values()) own.asked = false; shown = ''; emit(); }
 }

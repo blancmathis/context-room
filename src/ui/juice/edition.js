@@ -54,7 +54,8 @@ export async function draftOf(project, file, content) {
 }
 
 // ---------- Saving: one at a time ----------
-const readDisk = mine => api('/api/file?path=' + encodeURIComponent(mine.file), { project: mine.project });
+// `agent`: a file of an agent has its own door, found again each time (its number moves when a folder appears).
+const readDisk = mine => mine.agent ? mine.agent.read() : api('/api/file?path=' + encodeURIComponent(mine.file), { project: mine.project });
 /** The disk holds another version than expected: this page wrote it, or someone else did. */
 function meet(mine, disk) {
   if (isOwnDiskText(disk, mine.saved, mine.sent) || disk.exists && disk.content === mine.text) {
@@ -83,7 +84,8 @@ async function send(mine, closing) {
     keep(mine);
     status(mine);
     try {
-      const { route, body } = fileSaveRequest(null, mine.file, text, mine.hash);
+      if (mine.agent && !(closing && mine.startup)) mine.startup = await mine.agent.find();
+      const { route, body } = fileSaveRequest(mine.startup || null, mine.file, text, mine.hash);
       const answer = await api(route, { method: 'POST', body, project: mine.project, keepalive: closing && fitsKeepalive(body) });
       Object.assign(mine, { saved: text, hash: answer.contentHash, updatedAt: answer.updatedAt, sent: [], tries: 0, told: '', turn: mine.turn + 1, wrote: true, taken: false });
       keep(mine);
