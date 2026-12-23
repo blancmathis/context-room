@@ -57,6 +57,8 @@ a.item-row:hover, .item-row.has-switch:hover { background: var(--bg-hover); bord
 .switch-choose { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border: 1px solid var(--line-panel); border-radius: var(--radius-btn); font-size: 12px; color: var(--ink-primary); }
 .switch-choose:hover { background: var(--bg-hover); color: var(--ink-white); }
 .is-touch .switch-choose { height: 44px; }
+.agents-doc .menu-item[aria-disabled="true"] { color: var(--ink-muted); cursor: default; }
+.agents-doc .menu-item-note { display: block; margin-top: 2px; font-size: 11px; color: var(--ink-muted); }
 .notice-actions { display: flex; flex-wrap: wrap; flex-shrink: 0; gap: 8px; }
 .skills-note { margin-top: -4px; }
 .on-why { margin: -4px 0 12px; }

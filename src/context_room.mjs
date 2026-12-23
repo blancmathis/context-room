@@ -532,6 +532,7 @@ const BACKGROUND_REPORT_INVALIDATING_PATHS = new Set([
   "/api/startup-skills/delete",
   "/api/startup-skills/switch",
   "/api/startup-skills/file",
+  "/api/agent-files/file",
   "/api/startup-context/file",
   "/api/startup-context/delete",
   "/api/startup-hooks/file",
@@ -20226,6 +20227,7 @@ function isOwnerReviewAuthorityMutation(pathname = "", method = "GET") {
     "POST /api/startup-context/file",
     "POST /api/startup-skills/file",
     "POST /api/startup-skills/switch",
+    "POST /api/agent-files/file",
     "POST /api/files/delete",
     "POST /api/context-hub/accept",
     "POST /api/context-hub/reject-challenge",
@@ -26785,6 +26787,14 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   if (url.pathname === "/api/startup-skills/switch" && (req.method === "GET" || req.method === "POST")) {
     const { skillSwitches, switchSkill } = await import("./skill_switch.mjs");
     sendJson(res, 200, req.method === "GET" ? skillSwitches(root) : switchSkill(root, await readJsonBody(req), {
+      backup: (name, bytes) => backupDeletionSnapshot(root, { path: name, bytes, mode: 0o600 }, { expectedRootIdentity }),
+    }));
+    return;
+  }
+  if (url.pathname === "/api/agent-files/file" && (req.method === "GET" || req.method === "POST")) {
+    const { readAgentFile, saveAgentFile } = await import("./agent_files.mjs");
+    sendJson(res, 200, req.method === "GET" ? readAgentFile(root, url.searchParams.get("path"), { blocked: isBlockedPath }) : saveAgentFile(root, await readJsonBody(req), {
+      blocked: isBlockedPath, check: validateEditableContent,
       backup: (name, bytes) => backupDeletionSnapshot(root, { path: name, bytes, mode: 0o600 }, { expectedRootIdentity }),
     }));
     return;

@@ -161,7 +161,7 @@ function verdict() {
 }
 
 // ---------- Text: the engine of the classic page, then links and images made safe ----------
-let known = new Set(), made = {};
+let known = new Set(), made = {}, alone = false;
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 const engine = createMarkdownRenderer({
   escapeHtml: value => String(value).replace(/[&<>"]/g, c => ENTITIES[c]),
@@ -173,7 +173,7 @@ const engine = createMarkdownRenderer({
 function prose(text, more = []) {
   const files = docsOf(id).files;
   if (made.text === text && made.files === files && made.file === file) return made;
-  known = new Set([...(files || []).map(f => f.path), ...more]);
+  known = new Set([...(alone ? [] : files || []).map(f => f.path), ...more]);
   const path = file.replace(/\.markdown$/i, '.md'), cut = engine.useSectionedMarkdownView(path, text), plain = !cut && engine.usePlainTextSurface(path, text);
   const outline = plain ? [] : engine.markdownOutline(text);
   const options = { renderMermaid: true, semantic: true, interactiveLinks: true, reader: true, figureLines: true, headingSlugs: new Map(outline.map(h => [h.index, h.slug])) };
@@ -236,7 +236,7 @@ async function picture(img) {
   // The project list has no images: a target is read next to the document, then from the project folder.
   const sign = img.previousElementSibling?.classList.contains('md-sign') ? img.previousElementSibling : null, target = sign?.textContent.match(/\]\(\s*<?([^\s>)]+)/)?.[1] || '';
   const path = img.dataset.mdImage, folder = file.includes('/') ? file.slice(0, file.lastIndexOf('/') + 1) : '', near = folder + path, key = id + '\n' + folder + '\n' + path;
-  const places = !folder || known.has(path) || /^\.{1,2}\//.test(target) ? [path] : path.split('/')[0] === folder.split('/')[0] ? [path, near] : [near, path];
+  const places = alone ? [] : !folder || known.has(path) || /^\.{1,2}\//.test(target) ? [path] : path.split('/')[0] === folder.split('/')[0] ? [path, near] : [near, path];
   sign?.remove();
   const read = at => api('/api/file?path=' + encodeURIComponent(at), { project: id }).then(value => value.dataUrl || '', () => '');
   if (!pictures.has(key)) pictures.set(key, places.reduce((found, at) => found.then(url => url || read(at)), Promise.resolve('')));
@@ -725,11 +725,13 @@ function onClick(event) {
   if (run) run();
 }
 const turn = by => scroller.scrollBy({ top: by * (scroller.clientHeight - 80) });
-/** For the Agents screen: the same text, links and pictures, while this screen is closed. */
+/** For the Agents screen: the same text, links and pictures, while this screen is closed. `alone`: a file outside the project, so
+ * no file of the project answers for one of its links or pictures. */
 export function textInto(target, at, text) {
-  id = at.project; file = at.file; shown = ''; made = {};
+  id = at.project; file = at.file; shown = ''; made = {}; alone = Boolean(at.alone);
   target.innerHTML = prose(text, at.more).html;
   made = {};
   dress(target, at.title);
+  alone = false;
 }
 export const editorLines = text => engine.renderMarkdownLines(text, { sourceFaithful: true });

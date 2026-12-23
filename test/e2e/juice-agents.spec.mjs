@@ -125,7 +125,7 @@ test("nothing of a skill runs: a hostile SKILL.md and a page are shown as text, 
   expect(await page.evaluate(() => window.hacked)).toBeUndefined();
 });
 
-test("an instruction file of a project shows its text; a global one says why it does not", async ({ page }) => {
+test("an instruction file shows its text, in a project and for every project", async ({ page }) => {
   await open(page, hub.atlas.id, "&agent=claude-code");
   await row(page, "file CLAUDE.md").click();
   await expect(page.locator("#main .prose")).toContainText("Read docs/ first.");
@@ -135,6 +135,8 @@ test("an instruction file of a project shows its text; a global one says why it 
   await expect(page.locator(".doc-h1")).toHaveText("CLAUDE.md");
   await expect(page.locator(".breadcrumb")).toContainText("Global");
   await expect(page.locator(".breadcrumb")).not.toContainText("Atlas");
+  await expect(page.locator("#main .prose")).toContainText("Write in plain, direct English.");
+  await expect(page.locator(".doc-meta-line")).toContainText("in every project");
 });
 
 test("the rows « Agents » of the sidebar and of the home lead here", async ({ page }, info) => {
@@ -307,8 +309,8 @@ test("Changes since last commit, in the panel; Escape closes it first", async ({
   fs.writeFileSync(file, before);
 });
 
-test("read only where the Hub has no door: a global file, a plugin or built-in skill, a script", async ({ page }) => {
-  for (const [url, title] of [[hub.agents("", "&agent=codex&section=skills&skill=global:skill-creator"), "skill-creator"], [hub.agents("", "&agent=claude-code&section=skills&skill=global:diagram"), "diagram"], [skillAt("atlas-release", "scripts/release.sh"), "release.sh"]]) {
+test("read only where the Hub has no door: a built-in skill, a script", async ({ page }) => {
+  for (const [url, title] of [[hub.agents("", "&agent=codex&section=skills&skill=global:skill-creator"), "skill-creator"], [skillAt("atlas-release", "scripts/release.sh"), "release.sh"]]) {
     await page.goto(url);
     await expect(page.locator(".doc-h1")).toHaveText(title);
     await expect(page.locator('#main [data-part="body"]')).not.toBeEmpty();
@@ -319,6 +321,99 @@ test("read only where the Hub has no door: a global file, a plugin or built-in s
     await page.keyboard.press("Escape");
   }
 });
+
+// ---------- Global files ----------
+const globalSkill = (skill, file = "", agent = "claude-code") => hub.agents("", "&agent=" + agent + "&section=skills&skill=global:" + skill + "&file=" + file);
+const inHome = (...parts) => path.join(hub.home, ...parts);
+/** One file as it was, whatever a test did to it. */
+const keptFile = async (file, run) => { const before = fs.readFileSync(file, "utf8"); try { await run(before); } finally { fs.writeFileSync(file, before); } };
+
+test("a global skill opens as a small project: its files, its links, nothing of the project behind it", async ({ page }, info) => keptFile(inHome(".claude/skills/pdf-report/SKILL.md"), async (before) => {
+  // A link and a picture that a project could answer for: they stay words.
+  fs.writeFileSync(inHome(".claude/skills/pdf-report/SKILL.md"), before + "\nSee [the readme](README.md) and docs/guide.md.\n\n![Cover](assets/cover.png)\n");
+  const asked = [];
+  page.on("request", (request) => { if (/\/api\/file\?/.test(request.url())) asked.push(request.url()); });
+  await page.goto(globalSkill("pdf-report"));
+  await expect(page.locator("#main .prose")).toContainText("Read the notes and keep their order.");
+  await expect(page.locator("#main .prose")).toContainText("cover.png could not be shown");
+  if (isPhone(info)) await act(page, "fold phone files").click();
+  else await expect(page.locator(".sidebar .sidebar-project-meta")).toHaveText("7 files · Global");
+  const tree = page.locator(isPhone(info) ? ".skill-files-phone" : ".sidebar .skill-tree");
+  for (const name of ["SKILL.md", "page-layout.md", "writing-style.md", "make_pdf.py", "letter.html", "cover.png"]) await expect(tree.locator(".tree-doc-btn", { hasText: name })).toHaveCount(1);
+  await expect(page.locator("#main .prose a")).toHaveText(["page-layout.md", "make_pdf.py"]);
+  await page.locator("#main .prose").getByRole("link", { name: "page-layout.md" }).click();
+  await expect(page.locator(".doc-h1")).toHaveText("page-layout.md");
+  await expect(page.locator("#main .prose")).toContainText("Use A4, with a margin of 20 mm.");
+  expect(param(page, "file")).toBe("references/page-layout.md");
+  expect(param(page, "project")).toBeNull();
+  await page.goto(globalSkill("pdf-report", "templates/letter/letter.html"));
+  await expect(page.locator(".code-view")).toContainText("window.hacked = 1");
+  await expect(dock(page)).toHaveCount(0);
+  await page.goto(globalSkill("pdf-report", "assets/cover.png"));
+  await expect(page.locator('#main [data-part="body"]')).toContainText("Context Room does not show an image of a global skill yet.");
+  expect(await page.evaluate(() => window.hacked)).toBeUndefined();
+  expect(asked).toEqual([]);
+}));
+
+test("a global file is written with the same editor, and the screen says that it changes every project", async ({ page }, info) => {
+  const mark = "Written on " + info.project.name + ".";
+  for (const [url, file] of [[hub.agents("", "&agent=claude-code&file=~/.claude/CLAUDE.md"), ".claude/CLAUDE.md"], [hub.agents("", "&agent=codex&file=~/.codex/AGENTS.md"), ".codex/AGENTS.md"], [globalSkill("diagram"), ".claude/skills/diagram/SKILL.md"], [globalSkill("pdf-report", "references/page-layout.md"), ".claude/skills/pdf-report/references/page-layout.md"]]) await keptFile(inHome(file), async (before) => {
+    await startWriting(page, url);
+    await expect(page.locator(".editor-warning")).toHaveText("This changes every project.");
+    await expect(editor(page)).toHaveValue(before);
+    await editor(page).fill(before + "\n" + mark + "\n");
+    await dock(page).click();
+    await expect(page.locator("#main .prose")).toContainText(mark);
+    await expect(dock(page)).toHaveText("Edit document");
+    expect(fs.readFileSync(inHome(file), "utf8")).toBe(before + "\n" + mark + "\n");
+  });
+});
+
+test("a global file changed on the disk opens Compare, and nothing is replaced", async ({ page }) => keptFile(inHome(".claude/skills/pdf-report/references/writing-style.md"), async (before) => {
+  const file = inHome(".claude/skills/pdf-report/references/writing-style.md");
+  await startWriting(page, globalSkill("pdf-report", "references/writing-style.md"));
+  fs.writeFileSync(file, before + "\nA line of an agent.\n");
+  await editor(page).fill(before + "\nMy own line.\n");
+  await expect(page.getByRole("button", { name: "Compare" })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Compare" }).click();
+  await expect(page.locator(".compare-grid")).toContainText("A line of an agent.");
+  await expect(page.locator(".compare-grid")).toContainText("My own line.");
+  expect(fs.readFileSync(file, "utf8")).toBe(before + "\nA line of an agent.\n");
+  problems = problems.filter((text) => !/409/.test(text));
+}));
+
+test("New skill and Delete stay closed for every project, and say it", async ({ page }) => {
+  await open(page, "", "&agent=claude-code");
+  await act(page, "new skill").click();
+  const win = page.getByRole("dialog", { name: "New skill" });
+  await expect(win.locator("#newSkillFolder")).toHaveText("Context Room does not create a global skill yet. Open a project, or ask your agent.");
+  await expect(win.getByRole("button", { name: "Create skill" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(win).toHaveCount(0);
+  await page.goto(globalSkill("diagram"));
+  await expect(dock(page)).toHaveText("Edit document");
+  await act(page, "more").click();
+  const closed = page.getByRole("menuitem", { name: "Delete this skill…" });
+  await expect(closed).toContainText("Context Room does not delete a global skill yet");
+  await expect(closed).toHaveAttribute("aria-disabled", "true");
+  await closed.click({ force: true });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(fs.existsSync(inHome(".claude/skills/diagram/SKILL.md"))).toBe(true);
+});
+
+test("only a person's gesture writes a global file; settings and hidden files have no door", async ({ page }) => keptFile(inHome(".claude/CLAUDE.md"), async (before) => {
+  await open(page, "", "&agent=claude-code");
+  const answers = await page.evaluate(async (id) => {
+    const project = (await fetch("/api/context-hub")).headers.get("x-context-room-project") || "", headers = { "content-type": "application/json", "x-context-room-project": project, "x-context-room-target-project": id };
+    const read = (at) => fetch("/api/agent-files/file?path=" + encodeURIComponent(at), { headers });
+    const { contentHash } = await (await read("~/.claude/CLAUDE.md")).json(), body = JSON.stringify({ path: "~/.claude/CLAUDE.md", content: "# Mine\n", expectedContentHash: contentHash });
+    const write = async (more) => (await fetch("/api/agent-files/file", { method: "POST", body, headers: { ...headers, ...more } })).status;
+    return [Boolean(contentHash), await write({}), await write({ "x-context-room-owner-nonce": "wrong" }), ...await Promise.all(["~/.claude/settings.json", "~/.claude.json", "~/.codex/config.toml", "~/.claude/skills/pdf-report/../../settings.json"].map(async (at) => { const answer = await read(at); return answer.ok ? "open" : (await answer.text()).includes("sk-demo") ? "secret" : "closed"; }))];
+  }, hub.atlas.id);
+  expect(answers).toEqual([true, 403, 403, "closed", "closed", "closed", "closed"]);
+  problems = problems.filter((text) => !/40[034]/.test(text));
+  expect(fs.readFileSync(inHome(".claude/CLAUDE.md"), "utf8")).toBe(before);
+}));
 
 // ---------- Skill switches ----------
 const flip = (page, name) => page.locator("#main").getByRole("switch", { name });

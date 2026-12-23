@@ -7,59 +7,23 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createHash, randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { applyEdits, modify } from "jsonc-parser";
 import { claudeHome, claudeSettingsFiles, codexSkillRule, createContextInventoryReaders, expandProviderPath } from "./context_inventory.mjs";
 import { sourceNames } from "./context_tools.mjs";
 import { listContextProviderProfiles } from "./provider_profiles.mjs";
+import { CHANGED, keepAndReplace, readFile, real, reason, refuse, tilde } from "./agent_disk.mjs";
 import { parseToml } from "./toml_strict.mjs";
 
 const AGENTS = ["claude-code", "codex", "opencode"];
-const MAX_BYTES = 4 * 1024 * 1024;
-const STALE_MS = 60_000;
-const LEFTOVER = /^\.(?:settings\.json|settings\.local\.json|config\.toml)\.context-room-\d+-[0-9a-f]+\.tmp$/;
 const CLOSED = {
   codex: "Codex has one switch for each skill, for every project. It does not obey a switch kept in one project.",
   opencode: "OpenCode has no switch that Context Room could prove. Change it in the settings of OpenCode.",
 };
 
-const refuse = (message, code, statusCode = 409) => Object.assign(new Error(message), { statusCode, code, expose: true });
-const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const real = (file) => { try { return fs.realpathSync(file); } catch { return path.resolve(file); } };
-const within = (root, file) => file === root || file.startsWith(root + path.sep);
 const isTable = (value) => Boolean(value && typeof value === "object" && !Array.isArray(value));
-const tilde = (file) => within(os.homedir(), file) ? "~" + file.slice(os.homedir().length) : file;
 
 // ---------- Reading ----------
-/** A settings file as it is on the disk: { name, target, exists, hash, text, problem }. Nothing is created. */
-function readFile(file, { root = "" } = {}) {
-  const own = { name: tilde(file), target: file, exists: false, hash: "", text: "", problem: "" };
-  const bad = (problem) => ({ ...own, problem: own.name + " " + problem });
-  let link;
-  try { link = fs.lstatSync(file); } catch (error) {
-    if (error.code !== "ENOENT") return bad("cannot be read.");
-    // The folder can be missing too: the nearest one that exists tells where the file would be made.
-    let folder = path.dirname(file), missing = [path.basename(file)];
-    while (!fs.existsSync(folder) && path.dirname(folder) !== folder) { missing.unshift(path.basename(folder)); folder = path.dirname(folder); }
-    own.target = path.join(real(folder), ...missing);
-    return root && !within(real(root), own.target) ? bad("is outside the project.") : own;
-  }
-  try { own.target = fs.realpathSync(file); } catch { return bad("is a link to a file that is missing."); }
-  if (root && !within(real(root), own.target)) return bad("is outside the project.");
-  let handle;
-  try {
-    handle = fs.openSync(own.target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-    const stats = fs.fstatSync(handle);
-    if (!stats.isFile()) return bad("is not a file.");
-    if (stats.nlink > 1) return bad("has more than one hard link.");
-    if (stats.size > MAX_BYTES) return bad("is too large.");
-    const bytes = fs.readFileSync(handle);
-    Object.assign(own, { exists: true, link: link.isSymbolicLink(), stats, bytes, hash: sha(bytes) });
-    try { own.text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); } catch { return bad("is not UTF-8 text."); }
-    return own;
-  } catch { return bad("cannot be read."); } finally { if (handle !== undefined) fs.closeSync(handle); }
-}
 function readJson(file, options) {
   const own = readFile(file, options);
   own.value = {};
@@ -193,41 +157,6 @@ function changedToml(file, name, skillFile, on) {
 }
 
 // ---------- Writing ----------
-const reason = (error) => error.expose ? error.message : ["EACCES", "EPERM", "EROFS"].includes(error.code) ? "it is read only" : error.code === "ENOSPC" ? "the disk is full" : "it could not be written";
-/** All or nothing: a new file beside the old one takes its place in one step. The file keeps its rights, a link stays a link. */
-function replaceFile(file, text, { rename = fs.renameSync } = {}) {
-  const folder = path.dirname(file.target), temp = path.join(folder, "." + path.basename(file.target) + ".context-room-" + process.pid + "-" + randomBytes(6).toString("hex") + ".tmp");
-  if (file.exists) fs.accessSync(file.target, fs.constants.W_OK); else fs.mkdirSync(folder, { recursive: true });
-  for (const name of fs.readdirSync(folder)) {
-    // What a Hub stopped in the middle of a change left behind.
-    if (LEFTOVER.test(name)) try { if (Date.now() - fs.lstatSync(path.join(folder, name)).mtimeMs > STALE_MS) fs.unlinkSync(path.join(folder, name)); } catch { /* another time */ }
-  }
-  const handle = fs.openSync(temp, "wx", 0o600);
-  try {
-    try {
-      fs.writeFileSync(handle, text);
-      if (file.exists) {
-        const made = fs.fstatSync(handle);
-        if (made.uid !== file.stats.uid) throw Object.assign(new Error("owner"), { code: "EPERM" });
-        if (made.gid !== file.stats.gid) try { fs.fchownSync(handle, made.uid, file.stats.gid); } catch { /* a group this person is not in */ }
-        fs.fchmodSync(handle, file.stats.mode & 0o777);
-      }
-      fs.fsyncSync(handle);
-    } finally { fs.closeSync(handle); }
-    if (file.exists) {
-      if (fs.realpathSync(file.target) !== file.target || sha(fs.readFileSync(file.target)) !== file.hash) throw refuse("it changed on the disk", "skill_settings_changed");
-      rename(temp, file.target);
-    } else {
-      // Never over a file that appeared meanwhile.
-      try { fs.linkSync(temp, file.target); } catch (error) { throw error.code === "EEXIST" ? refuse("it changed on the disk", "skill_settings_changed") : error; }
-      fs.unlinkSync(temp);
-    }
-  } catch (error) { try { fs.unlinkSync(temp); } catch { /* moved already */ } throw error; }
-  try { const own = fs.openSync(folder, "r"); try { fs.fsyncSync(own); } finally { fs.closeSync(own); } } catch { /* the change is made */ }
-}
-
-/** What this Hub wrote last in each file: the copy of the original is already made. */
-const written = new Map();
 /**
  * One gesture: { agent, scope, folder, skill, state: "on" | "off", expected: { <file>: <fingerprint> } }.
  * backup(name, bytes) keeps a copy of a file before Context Room changes it for the first time.
@@ -250,13 +179,11 @@ export function switchSkill(root, body, { backup, readers = createContextInvento
   const changed = [], failed = [];
   for (const { file, text } of plan) {
     try {
-      if (file.exists && written.get(file.target) !== file.hash) backup(file.name, file.bytes);
-      replaceFile(file, text, { rename });
-      written.set(file.target, sha(text));
+      keepAndReplace(file, text, { backup, rename });
       changed.push(file.name);
     } catch (error) {
       // The folder in use comes first: when it stays as it was, the others do too.
-      if (file === level.files[0]) throw refuse(file.name + " was not changed: " + reason(error) + ". Nothing was written.", error.code === "skill_settings_changed" ? error.code : "skill_settings_not_written");
+      if (file === level.files[0]) throw refuse(file.name + " was not changed: " + reason(error) + ". Nothing was written.", error.code === CHANGED ? "skill_settings_changed" : "skill_settings_not_written");
       failed.push({ folder: path.posix.dirname(file.name), error: reason(error) });
     }
   }

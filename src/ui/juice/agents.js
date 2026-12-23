@@ -46,9 +46,11 @@ const READ = {
   // Slow on a large project, and never needed to read the page: asked after the rest.
   health: here => [here.id + ' health', () => api('/api/context-hub/project-inspection' + q(here)).then(value => (value.effectiveContext?.healthIssues || []).filter(issue => isAgentFile(issue.path || '')))],
   files: here => [here.id + ' files', () => api('/api/files', { project: here.id }).then(value => (value.files || []).map(f => f.path))],
+  // The files of a global skill: no project lists them.
+  beside: (here, where) => [here.id + ' beside ' + where, () => readHome({ type: 'agent-file', path: where }, here).then(value => value.files || [])],
 };
-function get(name, here) {
-  const [key, read] = READ[name](here), own = entry(key);
+function get(name, here, where) {
+  const [key, read] = READ[name](here, where), own = entry(key);
   if (here.id && !own.asked) void load(key, read);
   return own;
 }
@@ -217,9 +219,9 @@ function subject(here) {
   if (here.skill) {
     const tools = get('tools', here), [wanted, twin = ''] = here.skill.split('|'), item = itemsOf(tools.value?.skills, here, here.level !== 'global').find(i => i.level === here.level && i.name === wanted && (i.twin || '') === twin);
     if (!item) return { wait: !tools.value && !tools.error, error: tools.error };
-    const own = item, files = item.path && folderOf(item) ? get('files', here) : null, list = files ? inside(files.value, own) : [], file = here.file || 'SKILL.md', folder = folderOf(item);
+    const own = item, folder = folderOf(item), files = folder ? item.path ? get('files', here) : get('beside', here, item.source) : null, list = item.path ? inside(files?.value, own) : [...files?.value || []], file = here.file || 'SKILL.md';
     if (folder && !list.includes('SKILL.md')) list.unshift('SKILL.md');
-    return { item: own, main: file === 'SKILL.md' || !folder, file, list, title: here.file && file !== 'SKILL.md' ? leaf(file) : item.name, where: folder ? folder + '/' + file : item.source, path: item.path ? folder ? dirOf(item.path) + '/' + file : item.path : '' };
+    return { item: own, counted: Boolean(item.path || files?.value), main: file === 'SKILL.md' || !folder, file, list, title: here.file && file !== 'SKILL.md' ? leaf(file) : item.name, where: folder ? folder + '/' + file : item.source, path: item.path ? folder ? dirOf(item.path) + '/' + file : item.path : '' };
   }
   const levels = get('levels', here), device = here.file.startsWith('~') || here.file.startsWith('/'), known = levels.value?.levels.flatMap(l => l.files.map(f => ({ ...f, level: l.level }))).find(f => f.kind === 'instruction' && (f.path || f.locator) === here.file);
   return { title: leaf(here.file), where: here.file, path: device ? '' : here.file, tokens: known && (known.startupTokens || known.onDemandTokens), level: device ? 'global' : known?.level || 'root', list: [] };
@@ -261,7 +263,7 @@ export function side() {
   if (!here.skill) return null;
   const doc = subject(here), back = link('back-link', to({ section: 'skills' }, here), '← Skills' + (here.project ? ' of ' + esc(here.title) : ''));
   if (!doc.item) return { head: '<div class="skill-head">' + back + '</div>', html: '' };
-  return { head: '<div class="skill-head">' + back + '<div class="sidebar-project-head"><span class="sidebar-project-name">' + esc(doc.item.name) + '</span><span class="sidebar-project-meta">' + (doc.item.path ? plural(Math.max(1, doc.list.length), 'file') + ' · ' : '') + esc(levelName(doc.item.level, here)) + '</span></div></div>', html: '<div class="skill-tree">' + tree(doc, here, ROWS) + '</div>' };
+  return { head: '<div class="skill-head">' + back + '<div class="sidebar-project-head"><span class="sidebar-project-name">' + esc(doc.item.name) + '</span><span class="sidebar-project-meta">' + (doc.counted ? plural(Math.max(1, doc.list.length), 'file') + ' · ' : '') + esc(levelName(doc.item.level, here)) + '</span></div></div>', html: '<div class="skill-tree">' + tree(doc, here, ROWS) + '</div>' };
 }
 /** Folders and « + N more » of that sidebar. */
 export function press(target) { if (target.dataset.act) act(target.dataset.act, target); }
@@ -283,9 +285,10 @@ function docHead(doc, here) {
     + (doc.item && files > 1 ? '<div class="skill-files-phone">' + fold('phone files', 'Files · ' + files, () => tree(doc, here, ROWS)) + '</div>' : '')
     + (doc.item && doc.main ? (locked(doc.item) ? note((isPlugin(doc.item) ? 'This skill comes from a plugin.' : 'This skill comes with Codex.') + ' It is read only here.') : '') + readers(doc, here) + (doc.item.description ? '<div class="when-block"><div class="when-label">When agents use it</div><div class="when-text">' + esc(doc.item.description) + '</div></div>' : '') : '');
 }
-const menuOf = doc => {
+const menuOf = (doc, here) => {
   const item = (act, label) => '<button type="button" class="menu-item" role="menuitem" data-act="' + act + '">' + label + '</button>';
-  return item('copy path', 'Copy path') + (doc.path && text?.value?.readOnly === false ? item('changes', 'Changes since last commit') : '') + (doc.main && text?.value?.home ? '<div class="menu-divider"></div>' + item('delete skill', 'Delete this skill…') : '');
+  return item('copy path', 'Copy path') + (doc.path && text?.value?.readOnly === false ? item('changes', 'Changes since last commit') : '') + (!doc.main || locked(doc.item) ? '' : doc.item.path ? text?.value?.home ? '<div class="menu-divider"></div>' + item('delete skill', 'Delete this skill…') : ''
+    : '<div class="menu-divider"></div><button type="button" class="menu-item" role="menuitem" aria-disabled="true"><span>Delete this skill…<span class="menu-item-note">Context Room does not delete a global skill yet</span></span></button>');
 };
 
 /** The text of the file on screen: { key, value | error }. */
@@ -294,11 +297,11 @@ async function readText(doc, here, key) {
   const mine = text = { key: key, value: text?.key === key ? text.value : null, error: null, busy: true }, at = began();
   mine.at = at;
   try {
-    // The door to write in is looked for beside the text; without one, the file is read only here.
-    const [value, home] = await Promise.all([doc.path ? api('/api/file?path=' + enc(doc.path), { project: here.id }) : null, homeOf(doc, here).catch(() => null)]), own = !doc.item || doc.main ? home : null;
-    mine.value = { ...value || (own ? await readHome(own, here) : { far: true }), home };
+    // The door to write in is looked for beside the text; without one, a file of the project is read only here.
+    const far = !doc.path && IMAGE.test(doc.where), [value, own] = await Promise.all([doc.path ? api('/api/file?path=' + enc(doc.path), { project: here.id }) : null, far ? null : doorOf(doc, here).catch(error => { if (!doc.path) throw error; return null; })]);
+    mine.value = { ...value || (far ? { far } : await readHome(own, here)), home: own };
     mine.value.agent = mine.value.readOnly === false && doc.path ? null : own;
-    mine.value.write = mine.value.exists !== false && TEXT.test(doc.where) && !(doc.item && locked(doc.item)) && Boolean(own || doc.path && mine.value.readOnly === false);
+    mine.value.write = mine.value.exists !== false && TEXT.test(doc.where) && !(doc.item && locked(doc.item)) && !(own?.type === 'agent-file' && mine.value.readOnly) && Boolean(own || doc.path && mine.value.readOnly === false);
   } catch (error) { mine.error = error; }
   mine.busy = false;
   if (!box || text !== mine) return;
@@ -320,7 +323,9 @@ async function homeOf(doc, here) {
   const found = (await api('/api/startup-context', { project: here.id })).files.find(f => f.startupContext.displayPath === doc.where || doc.path && f.startupContext.explorerPath === doc.path);
   return found ? { type: 'startup-context', order: found.startupContext.order } : null;
 }
-const readHome = (home, here) => api(home.type === 'startup-skill' ? '/api/startup-skills/file?folder=' + home.folder + '&skill=' + enc(home.skill) : '/api/startup-context/file?order=' + home.order, { project: here.id });
+/** The door to one file: the one above, where a watched file keeps its review; else, for a file outside the project, its place on this Mac. */
+const doorOf = async (doc, here) => (doc.item && !doc.main ? null : await homeOf(doc, here)) || (doc.path ? null : { type: 'agent-file', path: doc.where });
+const readHome = (home, here) => api(home.type === 'agent-file' ? '/api/agent-files/file?path=' + enc(home.path) : home.type === 'startup-skill' ? '/api/startup-skills/file?folder=' + home.folder + '&skill=' + enc(home.skill) : '/api/startup-context/file?order=' + home.order, { project: here.id });
 const writing = () => Boolean(pen?.isOpen());
 const writer = async () => { [pen] = await Promise.all([import('./edition.js'), sheet('edition')]); return pen; };
 async function edit(draft = null) {
@@ -330,7 +335,7 @@ async function edit(draft = null) {
   try { texts ||= await import('./lecture.js'); await writer(); } catch { toast('Not loaded. Check the connection and try again.'); return; } finally { opening = false; }
   // The text can have been read again meanwhile: the same file, its last version.
   if (!box || text?.key !== page.key || !text.value?.write) return;
-  const { value } = text, find = async () => { const home = await homeOf(doc, here); if (!home) throw gone(); return home; };
+  const { value } = text, find = async () => { const home = await doorOf(doc, here); if (!home) throw gone(); return home; };
   penKey = page.key;
   wanted = '';
   body.hidden = true;
@@ -356,16 +361,14 @@ async function recover(mine, doc, here) {
   if (draft && writing()) toast('Your unsaved text is back.');
 }
 /** Where a new skill of this level goes, for the agent on screen: a folder that is already there. */
-const NEW = { 'claude-code': ['.claude/skills'], codex: ['.agents/skills', '.codex/skills'], opencode: ['.opencode/skills', '.agents/skills', '.claude/skills'] }, NEW_GLOBAL = { 'claude-code': ['~/.claude/skills'], codex: ['~/.agents/skills', '~/.codex/skills'], opencode: ['~/.config/opencode/skills', '~/.agents/skills'] };
-function placeOf(list, here, global) {
-  const at = f => global ? f.displayPath : f.absolutePath === list.root + '/' + f.folderName ? f.folderName : '';
-  return (global ? NEW_GLOBAL : NEW)[here.agent].map(want => list.folders.find(f => !f.readOnly && at(f) === want)).find(Boolean) || null;
-}
+const NEW = { 'claude-code': ['.claude/skills'], codex: ['.agents/skills', '.codex/skills'], opencode: ['.opencode/skills', '.agents/skills', '.claude/skills'] };
+const placeOf = (list, here) => NEW[here.agent].map(want => list.folders.find(f => !f.readOnly && f.folderName === want && f.absolutePath === list.root + '/' + want)).find(Boolean) || null;
 async function newSkill() {
   const here = spot(), clean = value => value.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-  let list, level = here.project ? 'root' : 'global';
-  try { list = await api('/api/startup-skills', { project: here.id }); } catch (error) { toast('The skill folders could not be read. ' + error.message); return; }
-  const folders = { global: placeOf(list, here, true), root: here.project ? placeOf(list, here, false) : null };
+  // Global stays closed: its folders are the agent's own.
+  let level = here.project ? 'root' : 'global';
+  const folders = { global: null, root: null };
+  if (here.project) try { folders.root = placeOf(await api('/api/startup-skills', { project: here.id }), here); } catch (error) { toast('The skill folders could not be read. ' + error.message); return; }
   const choice = (id, label) => '<button type="button" class="choice" role="radio" data-level="' + id + '"' + (folders[id] ? '' : ' disabled') + '>' + esc(label) + '</button>';
   const win = await windowOf('open', { label: 'New skill', focus: folders[level] ? '#newSkillName' : '[data-close]', html: '<div class="modal-header"><h2 class="modal-title">New skill</h2><button type="button" class="kbd" data-close aria-label="Close">Esc</button></div><form class="modal-body new-skill"><label class="field-label is-first" for="newSkillName">Name</label>'
     + '<input class="field mono" id="newSkillName" type="text" placeholder="e.g. release-check" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="newSkillFolder"><p class="field-note" id="newSkillFolder"></p><div class="field-label">Level</div><div class="choice-row" role="radiogroup" aria-label="Level">' + choice('global', 'Global') + (here.project ? choice('root', here.title) : '') + '</div>'
@@ -375,7 +378,7 @@ async function newSkill() {
   const draw = () => {
     const own = folders[level];
     for (const one of win.box.querySelectorAll('[data-level]')) { const on = one.dataset.level === level; one.classList.toggle('is-on', on); one.setAttribute('aria-checked', String(on)); }
-    $('#newSkillFolder', win.box).textContent = own ? (level === 'root' ? own.folderName : own.displayPath) + '/' + (clean(input.value) || 'name') + '/SKILL.md'
+    $('#newSkillFolder', win.box).textContent = own ? own.folderName + '/' + (clean(input.value) || 'name') + '/SKILL.md'
       : level === 'root' ? here.title + ' has no ' + NEW[here.agent].join(' or ') + ' folder that Context Room can write in.' : 'Context Room does not create a global skill yet. Open a project, or ask your agent.';
     ok.disabled = !own || win.busy;
     said.textContent = '';
@@ -402,9 +405,9 @@ async function newSkill() {
     win.busy = false;
     void windowOf('close');
     if (!box) return;
-    const source = (level === 'root' ? folder.folderName : folder.displayPath) + '/' + skill + '/SKILL.md';
-    await Promise.all(['tools', 'files'].filter(n => n === 'tools' || here.project).map(n => load(...READ[n](here))));
-    const item = itemsOf(entry(READ.tools(here)[0]).value?.skills, here, level !== 'global').find(i => i.source === source);
+    const source = folder.folderName + '/' + skill + '/SKILL.md';
+    await Promise.all(['tools', 'files'].map(n => load(...READ[n](here))));
+    const item = itemsOf(entry(READ.tools(here)[0]).value?.skills, here, true).find(i => i.source === source);
     if (!item) { toast('Created ' + skill + '.'); refresh(); return; }
     wanted = source;
     go(to({ skill: skillKey(item) }, here));
@@ -413,7 +416,7 @@ async function newSkill() {
 async function removeSkill() {
   const here = spot(), doc = subject(here), { item } = doc, folder = text.value.home.at, count = Math.max(1, inside((await api('/api/files', { project: here.id }).catch(() => null))?.files?.map(f => f.path) || [], item).length);
   void windowOf('ask', { title: 'Delete ' + item.name + '?', html: '<p class="file-path">' + esc(folder).replaceAll('/', '/<wbr>') + '</p>', ok: 'Delete skill', busy: 'Deleting…',
-    text: 'Agents stop using it in ' + (item.level === 'global' ? 'every project' : here.title) + '. A copy of its ' + plural(count, 'file') + ' is kept in the backups. To keep it but not use it, turn it off.',
+    text: 'Agents stop using it in ' + here.title + '. A copy of its ' + plural(count, 'file') + ' is kept in the backups. To keep it but not use it, turn it off.',
     async run() {
       const home = await homeOf(doc, here);
       if (!home) throw gone();
@@ -462,19 +465,20 @@ const code = value => { const lines = value.replace(/\r\n?/g, '\n').replace(/\n$
 function drawText(doc, here) {
   const { value, error } = text, set = html => { if (body.dataset.kind !== 'plain' || body.dataset.html !== html) { body.dataset.kind = 'plain'; body.className = 'doc-plain'; body.innerHTML = html; body.dataset.html = html; } };
   if (!value) return set(error ? note(error.status === 403 || error.status === 404 ? 'This file cannot be opened here. ' + error.message : 'The file could not be read. ' + error.message, button('btn-secondary', 'read again', 'Try again')) : '<div class="loading-note" role="status">Reading…</div><div class="skeleton-row"></div><div class="skeleton-row"></div>');
-  if (value.far) return set(note('Context Room does not open the text of a global file here yet. Copy its path to open it in your editor.', button('btn-secondary', 'copy path', 'Copy path')));
+  if (value.far) return set(note('Context Room does not show an image of a global skill yet. Copy its path to open it.', button('btn-secondary', 'copy path', 'Copy path')));
   if (value.exists === false) return set(note('This file is no longer on the disk.'));
-  if (value.dataUrl || IMAGE.test(doc.path)) return set(value.dataUrl ? '<div class="image-view"><img alt="' + esc(leaf(doc.path)) + '" src="' + esc(value.dataUrl) + '"></div>' : note('This image cannot be shown here.'));
-  if (!TEXT.test(doc.path)) return set(code(value.content || ''));
+  const at = doc.path || doc.where;
+  if (value.dataUrl || IMAGE.test(at)) return set(value.dataUrl ? '<div class="image-view"><img alt="' + esc(leaf(at)) + '" src="' + esc(value.dataUrl) + '"></div>' : note('This image cannot be shown here.'));
+  if (!TEXT.test(at)) return set(code(value.content || ''));
   if (!texts) { void import('./lecture.js').then(module => { texts = module; emit(); }, () => toast('Not loaded. Check the connection and try again.')); return; }
   const sign = text.key + '\n' + value.contentHash;
   if (body.dataset.sign === sign && body.dataset.kind === 'prose') return;
   Object.assign(body.dataset, { kind: 'prose', sign, html: '' });
   body.className = 'prose';
-  const folder = doc.item && folderOf(doc.item) ? dirOf(doc.item.path) + '/' : '';
-  texts.textInto(body, { project: here.id, file: doc.path, title: doc.title, more: doc.list.map(path => folder + path) }, withoutHead(value.content || ''));
-  // A link to another file of the skill stays in the skill.
-  if (folder) for (const a of body.querySelectorAll('a[data-doc-link-resolved]')) if (a.dataset.docLinkResolved.startsWith(folder)) a.href = to({ skill: skillKey(doc.item), file: a.dataset.docLinkResolved.slice(folder.length) }, here);
+  const folder = doc.item && folderOf(doc.item) ? (doc.item.path ? dirOf(doc.item.path) : folderOf(doc.item)) + '/' : '';
+  texts.textInto(body, { project: here.id, file: at, title: doc.title, more: doc.list.map(path => folder + path), alone: !doc.path }, withoutHead(value.content || ''));
+  // A link to another file of the skill stays in the skill. A global file has no other link: its words stay.
+  for (const a of body.querySelectorAll('a[data-doc-link-resolved]')) if (folder && a.dataset.docLinkResolved.startsWith(folder)) a.href = to({ skill: skillKey(doc.item), file: a.dataset.docLinkResolved.slice(folder.length) }, here); else if (!doc.path) a.replaceWith(...a.childNodes);
 }
 function stopWriting() { if (writing()) pen.leave(); if (body) body.hidden = false; }
 function drawDoc(here) {
