@@ -86,7 +86,7 @@ test("a question, its answer, and the pill of a closed conversation", async ({ p
   codex.finish("It speaks of **boats**.\n\n- One\n- Two\n\n<img src=x onerror=\"window.hacked=1\"><b>raw</b>");
   await settled(page);
   const answer = pane(page).getByRole("article", { name: "Codex" }).last();
-  await expect(answer.locator("strong")).toHaveText("boats");
+  await expect(answer.locator("strong")).toHaveText("boats", { useInnerText: true });
   await expect(answer.locator("li")).toHaveCount(2);
   await expect(answer).toContainText("<b>raw</b>");
   await expect(answer.locator("img, b")).toHaveCount(0);
@@ -109,6 +109,7 @@ test("the panel takes the place of the contents, and never covers the text", asy
   const boxOf = (selector) => page.locator(selector).boundingBox(), noOverflow = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   if (phone(info)) {
     await discuss(page);
+    await expect(pane(page)).toBeVisible();
     const sheet = await boxOf("#convPanel");
     expect([sheet.x, sheet.width]).toEqual([0, 390]);
     expect(sheet.y).toBeGreaterThan(60); expect(Math.round(sheet.y + sheet.height)).toBe(page.viewportSize().height);
@@ -119,6 +120,9 @@ test("the panel takes the place of the contents, and never covers the text", asy
   }
   await expect(page.locator(".doc-nav").filter({ visible: true }).first()).toBeVisible();
   await discuss(page);
+  await expect(pane(page)).toBeVisible();
+  // Its name is whole.
+  expect(await page.locator("#convTitleBtn .conv-title-text.is-wide").evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
   for (const [width, height, wide] of [[1440, 900, 400], [1180, 820, 370]]) {
     await page.setViewportSize({ width, height });
     const [panel, prose] = [await boxOf("#convPanel"), await boxOf("#docProse")];

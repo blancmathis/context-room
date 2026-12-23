@@ -82,7 +82,8 @@ export function open({ about, main, reach, subject, close, show }) {
   const click = event => {
     event.preventDefault(); event.stopPropagation();
     if (drawn) { drawn = false; return; }
-    const node = event.target.closest('[data-line-number]'), n = node && Number(node.dataset.lineNumber);
+    // The click comes from the text as a whole, which holds the pointer: the paragraph is the one under the point.
+    const node = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-line-number]'), n = node && Number(node.dataset.lineNumber);
     if (!n) return;
     const same = marks.findIndex(mark => !mark.points && mark.lines.includes(n));
     if (same >= 0) marks.splice(same, 1); else marks.push({ points: null, lines: [n] });

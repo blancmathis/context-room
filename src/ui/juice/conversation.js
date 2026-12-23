@@ -92,7 +92,7 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
     let words = $('.prose', node);
     if (!words) { node.innerHTML = '<div class="prose"></div><div class="msg-actions" hidden></div>'; words = $('.prose', node); }
     about(project, file);
-    words.innerHTML = markdown.renderMarkdownLines(message.text, { semantic: true, interactiveLinks: true, reader: true });
+    words.innerHTML = markdown.renderMarkdownLines(message.text, { renderMermaid: true, semantic: true, interactiveLinks: true, reader: true, lineOffset: 1 });
     dress(words, '\0');
     node.lastElementChild.hidden = message.complete === false;
   } });
