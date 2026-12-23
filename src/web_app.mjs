@@ -34,6 +34,9 @@ function publicSource(file) {
   if (!bytes) throw new TypeError('Unknown public web asset.');
   return bytes;
 }
+/** The comments are for the people who read the source, as in the classic script: a line that is only a comment is not served. */
+export const COMMENT_LINE = /^[ \t]*(?:\/\/.*|\/\*\*(?:(?!\*\/).)*\*\/[ \t]*)\n/gm;
+export const withoutCommentLines = source => source.replace(COMMENT_LINE, '');
 export function versionWebSource(source) {
   // Every lazy module and its transitive imports belong to the same build.
   // Old open clients can load their own cohort from the worker after a Mac update.
@@ -64,7 +67,7 @@ export function webAppResponse(url, bundle) {
   const asset = WEB_ASSETS.get(url.pathname);
   if (asset) {
     let body = publicSource(asset.file);
-    if (/javascript|text\/css/.test(asset.type)) body = versionWebSource(body.toString('utf8'));
+    if (/javascript|text\/css/.test(asset.type)) body = versionWebSource(asset.file.startsWith('ui/juice/') && asset.file.endsWith('.js') ? withoutCommentLines(body.toString('utf8')) : body.toString('utf8'));
     return { status: 200, headers: { ...headers, 'content-type': asset.type }, body };
   }
   if (url.pathname === '/manifest.webmanifest') return { status: 200, headers: { ...headers, 'content-type': 'application/manifest+json' }, body: JSON.stringify({

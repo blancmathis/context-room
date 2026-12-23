@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { contextRoomWebAssetBundle } from '../src/context_room.mjs';
-import { captureWebBuild, WEB_ASSETS, webAppResponse, webAppVersion, versionWebSource } from '../src/web_app.mjs';
+import { captureWebBuild, COMMENT_LINE, WEB_ASSETS, webAppResponse, webAppVersion, versionWebSource, withoutCommentLines } from '../src/web_app.mjs';
 import { offlineNotebookRoute, watchHubReturn } from '../src/ui/notebook-offline.mjs';
 
 test('public offline build is complete, version-coherent and contains no owner authority', () => {
@@ -42,6 +42,24 @@ test('public offline build is complete, version-coherent and contains no owner a
   assert.equal(get('/assets/ui/notebook-editor.mjs?v=obsolete').status, 409);
   assert.equal(JSON.parse(get('/manifest.webmanifest').body).display, 'standalone');
   assert.ok(bundle.js.includes('/assets/ui/notebook-editor.mjs?v='));
+});
+
+test('the scripts of the new page lose their comment lines, and nothing else', async t => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), { spawnSync } = await import('node:child_process');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cr-comment-lines-')); t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const parses = text => { const file = path.join(directory, 'one.mjs'); fs.writeFileSync(file, text); return spawnSync(process.execPath, ['--check', file]).status === 0; };
+  // In a comment, "${)" means nothing; in a text on several lines it breaks the script. So every line taken away is a comment.
+  const marked = text => text.replace(COMMENT_LINE, '// ${)\n');
+  assert.equal(parses(marked('const text = `\n// an address\n`;\n')), false);
+  assert.equal(withoutCommentLines('/** one */ const a = 1; /* two */\n  // three\n/** four */\nb();\n'), '/** one */ const a = 1; /* two */\nb();\n');
+  for (const [url, { file }] of WEB_ASSETS) {
+    if (!/^ui\/juice\/.*\.js$/.test(file)) continue;
+    const source = fs.readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');
+    assert.ok(parses(marked(source)), file);
+    const served = String(webAppResponse(new URL(url, 'https://room.example.test'), contextRoomWebAssetBundle()).body);
+    assert.doesNotMatch(served, /^[ \t]*\/\//m, file);
+    assert.ok(parses(served), file);
+  }
 });
 
 test('versioning is idempotent and leaves non-application URLs alone', () => {
