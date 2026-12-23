@@ -1,6 +1,6 @@
 /** Juice — start page: where you were, what waits for you, and on a phone the agents and the projects. */
 import { $, act, api, classic, closeMenu, docsOf, docUrl, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, toast, waitingIn, when } from './socle.js';
-import { agentsOf } from './barre.js';
+import { agentUrl, agentsOf } from './barre.js';
 import { ALL_CLEAR, LOUPE, doubts, enter, incomplete, optionsMenu, pill, proposalBlock, queue, sinceVisit, unreachable, waitingCard } from './revue.js';
 
 const phone = matchMedia('(max-width: 820px)'), FEW = 3;
@@ -46,10 +46,10 @@ function groupOf(group) {
 function agents() {
   const first = projects().find(p => isLocal(p, p) && !problemOf(p));
   if (!first) return '';
-  const found = agentsOf(first.id), url = esc(classic({ project: first.id })), row = (name, side = '') => '<a class="mobile-project-row" href="' + url + '"><span class="project-main"><span class="project-name">' + esc(name) + '</span></span>' + (side === '' ? '' : '<span class="project-count">' + esc(side) + '</span>') + '</a>';
+  const found = agentsOf(first.id), row = (name, next, side = '') => '<a class="mobile-project-row" href="' + esc(agentUrl('', next)) + '"><span class="project-main"><span class="project-name">' + esc(name) + '</span></span>' + (side === '' ? '' : '<span class="project-count">' + esc(side) + '</span>') + '</a>';
   const count = list => found.files ? list.filter(l => l.level === 'global').reduce((n, l) => n + l.items.length, 0) : '';
   return '<div class="mobile-projects-block">' + head('Agents', '<span class="section-meta">Global</span>') + '<div class="mobile-project-list mobile-agents-list">'
-    + (found.files || []).filter(f => f.level === 'global').map(f => row(f.name, { 'claude-code': 'Claude Code', codex: 'Codex' }[f.provider])).join('') + row('Skills', count(found.skills)) + row('MCP servers', count(found.mcp)) + '</div></div>';
+    + (found.files || []).filter(f => f.level === 'global').map(f => row(f.name, { agent: f.provider || 'claude-code', file: f.locator }, { 'claude-code': 'Claude Code', codex: 'Codex' }[f.provider])).join('') + row('Skills', { section: 'skills' }, count(found.skills)) + row('MCP servers', { section: 'mcp' }, count(found.mcp)) + '</div></div>';
 }
 function projectList() {
   const list = projects(), sorted = [...list.filter(waitingIn), ...list.filter(p => !waitingIn(p))], shown = allProjects ? sorted : sorted.slice(0, FEW);

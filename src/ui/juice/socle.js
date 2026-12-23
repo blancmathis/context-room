@@ -27,7 +27,7 @@ export const workspaceId = [new URLSearchParams(location.search).get('workspace'
 stored.set('context-room:workspace-id', workspaceId);
 export function place() {
   const q = new URLSearchParams(location.search);
-  return { project: q.get('project') || '', view: q.get('view') || (q.get('settings') ? 'settings' : 'hub'), file: q.get('file') || '', settings: q.get('settings') || '' };
+  return { project: q.get('project') || '', view: q.get('view') || (q.get('settings') ? 'settings' : 'hub'), file: q.get('file') || '', settings: q.get('settings') || '', agent: q.get('agent') || '', section: q.get('section') || '', skill: q.get('skill') || '' };
 }
 function address(juice, next) {
   const q = new URLSearchParams(juice ? { ui: 'juice', hub: '1' } : { hub: '1' });
@@ -43,7 +43,7 @@ export const classic = (next = {}) => address(false, next);
 /** Texts, HTML pages, images and PDFs open in this page; any other file opens in the classic one. */
 const READS = /\.(?:md|markdown|html?|png|jpe?g|gif|webp|avif|svg|pdf)$/i;
 export const docUrl = (project, file) => (READS.test(file) ? href : classic)({ project, view: 'file', file });
-const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes', 'settings'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'file' && READS.test(url.searchParams.get('file') || ''));
+const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes', 'settings', 'agents'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'file' && READS.test(url.searchParams.get('file') || ''));
 
 // ---------- API ----------
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -247,9 +247,10 @@ export async function copy(text, said) {
 }
 
 // ---------- Screens and history ----------
-const SCREENS = { reglages: () => import('./reglages.js'), projet: () => import('./projet.js'), lecture: () => import('./lecture.js'), accueil: () => import('./accueil.js'), changements: () => import('./changements.js') };
-/** The first one is the drawing of the screen: only the screen that is open has it. The others stay. */
-const SHEETS = { reglages: ['reglages', 'actions'], projet: ['projet'], lecture: ['lecture'], accueil: ['revue', 'actions'], changements: ['revue', 'actions'] };
+const SCREENS = { reglages: () => import('./reglages.js'), projet: () => import('./projet.js'), lecture: () => import('./lecture.js'), accueil: () => import('./accueil.js'), changements: () => import('./changements.js'), agents: () => import('./agents.js') };
+/** The first one is the drawing of the screen: only the screens that name it have it, while they are open. The others stay. */
+const SHEETS = { reglages: ['reglages', 'actions'], projet: ['projet'], lecture: ['lecture'], accueil: ['revue', 'actions'], changements: ['revue', 'actions'], agents: ['agents', 'lecture', 'actions'] };
+const DRAWINGS = new Set(Object.values(SHEETS).map(parts => parts[0]));
 const sheets = new Map();
 /** One stylesheet of this folder, asked once, ready when it resolves. `own`: the drawing of a screen, it waits for that screen to open. */
 export function sheet(name, own = false) {
@@ -274,18 +275,18 @@ export function settle(ready) {
   if (ready || !wanted) wanted = null;
 }
 async function show() {
-  const at = place(), name = at.view === 'settings' ? 'reglages' : at.view === 'file' ? 'lecture' : at.view === 'changes' ? 'changements' : at.project ? 'projet' : 'accueil', mine = ++turn;
+  const at = place(), name = at.view === 'agents' ? 'agents' : at.view === 'settings' ? 'reglages' : at.view === 'file' ? 'lecture' : at.view === 'changes' ? 'changements' : at.project ? 'projet' : 'accueil', mine = ++turn;
   closeMenu();
   gotoWindow?.close({ focus: false });
   sidebar(false);
-  const [module] = await Promise.all([SCREENS[name](), ...SHEETS[name].map((part, i) => sheet(part, !i))]);
+  const [module] = await Promise.all([SCREENS[name](), ...SHEETS[name].map(part => sheet(part, DRAWINGS.has(part)))]);
   if (mine !== turn) return;
   if (screenName !== name) {
     screen?.unmount();
     // A new box for each screen: what the last one listened to goes away with it.
     const box = $('#screen').cloneNode(false);
     $('#screen').replaceWith(box);
-    document.querySelectorAll('link[data-sheet]').forEach(link => { link.media = link.dataset.sheet === SHEETS[name][0] ? 'all' : 'not all'; });
+    document.querySelectorAll('link[data-sheet]').forEach(link => { link.media = SHEETS[name].includes(link.dataset.sheet) ? 'all' : 'not all'; });
     screen = module; screenName = name;
     screen.mount(box);
   }
@@ -295,11 +296,13 @@ async function show() {
 }
 /** What the open screen shows in the sidebar instead of the projects. */
 export const screenSide = () => screen?.side?.();
-/** Inside the settings, each address knows how many steps lead back to where one came from. */
+export const pressSide = button => screen?.press?.(button);
+/** Inside the settings and the agents, each address knows how many steps lead back to where one came from; `up`: to the list a file was opened from. */
 function steps(url, replace) {
-  if (url.searchParams.get('view') !== 'settings') return {};
-  const at = place(), inside = at.view === 'settings', was = history.state || {};
-  return { depth: (inside && was.depth || 0) + (replace ? 0 : 1), from: inside ? was.from : location.pathname + location.search, list: inside && !at.settings };
+  const view = url.searchParams.get('view'), at = place(), inside = at.view === view, was = history.state || {}, by = replace ? 0 : 1;
+  if (view === 'agents') return { depth: (inside && was.depth || 0) + by, from: inside ? was.from : location.pathname + location.search, up: !url.searchParams.get('file') && !url.searchParams.get('skill') ? 0 : !inside ? 0 : at.file || at.skill ? was.up && was.up + by : by };
+  if (view !== 'settings') return {};
+  return { depth: (inside && was.depth || 0) + by, from: inside ? was.from : location.pathname + location.search, list: inside && !at.settings };
 }
 export function leaveSettings() {
   const { depth, from } = history.state || {}, { project } = place();
@@ -413,7 +416,7 @@ async function register({ required = false } = {}) {
   if (!visible && !required) return;
   const at = place(), found = projectAt(at.project), project = found?.project, tree = found?.tree;
   const body = { workspaceId, clientInstanceId, projectId: tree?.id || '', scopeProjectId: project ? project.shared?.projectId || keyOf(project) : '',
-    projectTitle: project?.title || '', locationId: tree?.id || '', worktree: tree?.branch || tree?.root || '', view: at.view, folder: '', file: at.file, proposal: '',
+    projectTitle: project?.title || '', locationId: tree?.id || '', worktree: tree?.branch || tree?.root || '', view: at.view, folder: '', file: at.view === 'agents' ? '' : at.file, proposal: '',
     label: session.label || '', sessionId: session.sessionId || '', visible, focused: visible && document.hasFocus(), url: location.href, title: document.title };
   const text = JSON.stringify(body);
   if (!required && text === lastPresence && Date.now() - lastPresenceAt < 2000) return;
@@ -462,7 +465,7 @@ function refresh() {
     const at = () => projectAt(place().project), shown = at()?.tree.id;
     for (const id of docs.keys()) if (id !== shown) docs.delete(id);
     // The Hub answers first: a folder that is gone is not read again.
-    void refreshHub().then(() => { const spot = at(); if (spot && !problemOf(spot.project, spot.tree)) { docs.get(spot.tree.id)?.load(); screen?.refresh?.(); } else if (place().view === 'settings') screen?.refresh?.(); });
+    void refreshHub().then(() => { const spot = at(); if (spot && !problemOf(spot.project, spot.tree)) { docs.get(spot.tree.id)?.load(); screen?.refresh?.(); } else if (['settings', 'agents'].includes(place().view)) screen?.refresh?.(); });
   }, Math.max(150, refreshedAt + 2000 - Date.now()));
 }
 function lost() {

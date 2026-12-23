@@ -170,10 +170,10 @@ const engine = createMarkdownRenderer({
   // A path that is not in the list may still exist: the page does not say it is missing.
   docLinkCheck: () => 'unchecked',
 });
-function prose(text) {
+function prose(text, more = []) {
   const files = docsOf(id).files;
   if (made.text === text && made.files === files && made.file === file) return made;
-  known = new Set((files || []).map(f => f.path));
+  known = new Set([...(files || []).map(f => f.path), ...more]);
   const path = file.replace(/\.markdown$/i, '.md'), cut = engine.useSectionedMarkdownView(path, text), plain = !cut && engine.usePlainTextSurface(path, text);
   const outline = plain ? [] : engine.markdownOutline(text);
   const options = { renderMermaid: true, semantic: true, interactiveLinks: true, reader: true, figureLines: true, headingSlugs: new Map(outline.map(h => [h.index, h.slug])) };
@@ -273,7 +273,7 @@ async function diagrams(root) {
       const { svg } = await mermaid.render('juice-diagram-' + ++drawings, safe.join('\n'));
       holder.innerHTML = svg;
       if (left) $('figcaption > span', figure).textContent = 'Mermaid diagram · ' + left + (left === 1 ? ' line' : ' lines') + ' left out: an address or a script';
-      reach();
+      if (box?.isConnected) reach();
     } catch (error) { holder.textContent = 'This diagram could not be drawn: ' + error.message; }
   }
 }
@@ -725,3 +725,11 @@ function onClick(event) {
   if (run) run();
 }
 const turn = by => scroller.scrollBy({ top: by * (scroller.clientHeight - 80) });
+/** For the Agents screen: the same text, links and pictures, while this screen is closed. */
+export function textInto(target, at, text) {
+  id = at.project; file = at.file; shown = ''; made = {};
+  target.innerHTML = prose(text, at.more).html;
+  made = {};
+  dress(target, at.title);
+}
+export const editorLines = text => engine.renderMarkdownLines(text, { sourceFaithful: true });
