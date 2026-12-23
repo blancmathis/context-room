@@ -501,6 +501,7 @@ test("a voice conversation listens only after a press, and stops with the panel"
   expect(await captures(page)).toBe(0);
   await press(page, "Voice").click();
   await expect(pane(page)).toContainText("Listening…");
+  await expect.poll(() => captures(page)).toBeGreaterThan(0);
   const asked = codex.turns.length;
   await speech(page, "speech-start"); await speech(page, "speech-end");
   await expect.poll(() => codex.turns.length).toBe(asked + 1);
