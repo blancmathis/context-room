@@ -581,7 +581,7 @@ test("keyboard, the menus, and a decided file that is read only", async ({ page 
   await expect(act(page, "accept")).toBeEnabled();
   await act(page, "more").focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator("#moreMenu .menu-item")).toHaveText(["Discuss", "Mark a passage", "Correct the proposed text", "Why review this file", "Context", "Changes since last commit", "Delete…"]);
+  await expect(page.locator("#moreMenu .menu-item")).toHaveText(["Discuss", "Correct the proposed text", "Why review this file", "Context", "Changes since last commit", "Delete…"]);
   await page.getByRole("menuitem", { name: "Why review this file" }).click();
   await expect(dialog(page)).toBeVisible();
   await page.keyboard.press("Escape");

@@ -154,7 +154,7 @@ function appearance() {
     + tall('<div class="row-head">' + name('Sounds') + toggle('sounds', 'Sounds', sounds, on => setPref('sounds', 'enabled', on)) + '</div><div class="slider-row"><input class="range-input" type="range" min="0" max="100" value="' + volume + '" data-pick="volume" data-key="volume" aria-label="Volume"><span class="row-note mono">' + volume + '%</span></div>'
       + '<div class="sound-btns">' + CUES.map(([cue, text]) => button('cue ' + cue, text, () => import('/assets/ui/sounds.mjs').then(sound => sound.playCue(cue, (pref('sounds', 'volume') ?? 0))).catch(() => toast('The sound did not load.')), { more: ' data-sound' })).join('') + '</div>')
     + row(name('Show hidden files'), toggle('hidden', 'Show hidden files', pref('appearance', 'showHiddenFiles'), on => setPref('appearance', 'showHiddenFiles', on).then(readAgain)))
-    + row(words('Send a selection to Codex', note(recording || 'Works in the classic view')), '<div class="row-right">' + (recording ? button('record', 'Press the keys…', stopRecording, { kind: 'btn-secondary', more: ' data-recording' })
+    + row(recording ? words('Send a selection to Codex', note(recording)) : name('Send a selection to Codex'), '<div class="row-right">' + (recording ? button('record', 'Press the keys…', stopRecording, { kind: 'btn-secondary', more: ' data-recording' })
       : keys ? '<span class="kbd">' + esc(formatShortcutForPlatform(keys).replace(/[⌘⌃⌥⇧]/g, '$& ')) + '</span>' + button('clear keys', 'Clear', () => setPref('shortcuts', 'codexReference', ''), { label: 'Clear the shortcut' }) : button('record', 'Record shortcut', record, { kind: 'btn-secondary' })) + '</div>')
     + row(name('Codex Prompt Center'), door('Open', classic({ view: 'codex-prompts' }))));
 }

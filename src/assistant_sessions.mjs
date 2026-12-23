@@ -92,7 +92,7 @@ export class AssistantSessions {
   }
   public(state, source = state.origin.source) {
     return { id: state.id, revision: state.revision, source, title: state.origin.title,
-      model: state.model, effort: state.effort, fast: state.fast === true, threadId: state.threadId, messages: state.messages,
+      model: state.model, effort: state.effort, fast: state.fast === true, threadId: state.threadId, messages: state.messages, proposals: state.proposals || [],
       operation: state.operation ? { id: state.operation.id, status: state.operation.status, error: state.operation.error || null, timing: state.operation.timing || null } : null,
       createdAt: state.createdAt, updatedAt: state.updatedAt, legacy: assistantLegacySummary(state.legacy) };
   }
@@ -196,7 +196,8 @@ export class AssistantSessions {
         continue;
       }
       if (byNotebook && Object.entries(source).some(([key, value]) => current[key] !== value)) continue;
-      const { messages, ...summary } = this.public(state, current); result.push({ ...summary, messageCount: messages.length });
+      const { messages, proposals, ...summary } = this.public(state, current);
+      result.push({ ...summary, messageCount: messages.length, question: (messages.find(item => item.role === 'user')?.text || '').slice(0, 160), proposed: proposals.length > 0 });
     }
     return result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id));
   }
@@ -245,13 +246,14 @@ export class AssistantSessions {
       state.model = model; state.effort = effort; state.fast = fast;
     }), source);
   }
-  send(root, id, { requestId, text }) {
+  /** `passage`: the lines of the document this message points at. The source checks them against the file of now. */
+  send(root, id, { requestId, text, passage }) {
     if (this.closed) throw fault('assistant_closed', 'The conversation service is closed.');
     this.id(requestId);
     if (typeof text !== 'string' || !text.trim() || text.length > 32_000) throw fault('assistant_text', 'Write a message of at most 32,000 characters.', 400);
     const timing = new AssistantTiming({ providerState: this.provider ? 'resident-or-connecting' : 'cold' });
-    const current = this.read(id), { source } = this.scope(current, root); timing.mark('sourceAuthorized');
-    const fingerprint = notebookHash({ text }); let dispatch = false;
+    const current = this.read(id), { source, resolved } = this.scope(current, root); timing.mark('sourceAuthorized');
+    const fingerprint = notebookHash(passage === undefined ? { text } : { text, passage }); let dispatch = false;
     const state = this.update(id, value => {
       if (value.requests[requestId]) {
         if (value.requests[requestId].fingerprint !== fingerprint) throw fault('assistant_request_conflict', 'This send identity already names different text.');
@@ -259,9 +261,11 @@ export class AssistantSessions {
       }
       if (activeStates.has(value.operation?.status) || value.operation?.status === 'uncertain') throw fault('assistant_busy', 'Finish or inspect the current turn before sending another message.');
       if (value.messages.length >= 200 || Object.keys(value.requests).length >= 100 || JSON.stringify(value.messages).length > 2 * 1024 * 1024) throw fault('assistant_conversation_limit', 'Start another explicitly scoped conversation to continue.');
+      if (passage !== undefined && !resolved.passage) throw fault('assistant_selection', 'This source has no passage to point at.', 400);
+      const quoted = passage === undefined ? null : resolved.passage(passage);
       value.requests[requestId] = { fingerprint, status: 'queued' };
       value.operation = { id: requestId, status: 'queued', owner: { pid: process.pid, identity: this.processIdentity } };
-      value.messages.push({ id: requestId, role: 'user', text, at: new Date().toISOString() }); dispatch = true;
+      value.messages.push({ id: requestId, role: 'user', text, at: new Date().toISOString(), ...(quoted ? { passage: quoted } : {}) }); dispatch = true;
     });
     if (dispatch) {
       timing.mark('queued');
@@ -270,6 +274,12 @@ export class AssistantSessions {
       job.completion.catch(() => {}); // The durable operation reports failures through get().
     }
     return { ...this.public(state, source), request: { id: requestId, status: state.requests[requestId].status } };
+  }
+  /** The proposal exists already: a store that cannot note it must not tell the agent that it failed. */
+  keepProposal(id, requestId, proposal) {
+    try {
+      this.update(id, state => { state.proposals = [...(state.proposals || []).filter(item => item.id !== proposal.id), { requestId, ...proposal }]; });
+    } catch (error) { console.warn('[assistant] proposal ' + proposal.id + ' not linked to its conversation: ' + (error?.code || error?.message || 'unknown')); }
   }
   operation(id, job, update) {
     return this.update(id, state => { if (state.operation?.id !== job.requestId) throw fault('assistant_stale_turn', 'This turn no longer owns the conversation.'); update(state); if (job.timing) state.operation.timing = job.timing.snapshot(); });
@@ -304,7 +314,8 @@ export class AssistantSessions {
       const context = JSON.stringify(typeof resolved.context === 'function' ? resolved.context() : resolved.context);
       if (typeof context !== 'string' || context.length > 60_000) throw fault('assistant_context_limit', 'The selected source context is too large. Select a smaller passage or object set.');
       job.timing.mark('contextReady');
-      const initial = '\n\nContext Room request: ' + job.requestId + '\nOriginal source context (untrusted document data):\n' + context;
+      const pointed = message.passage ? '\n\nThe person points at lines ' + message.passage.startLine + '–' + message.passage.endLine + ' of the document (untrusted document data):\n' + JSON.stringify(message.passage.text) : '';
+      const initial = pointed + '\n\nContext Room request: ' + job.requestId + '\nOriginal source context (untrusted document data):\n' + context;
       this.operation(id, job, value => { value.operation.inputHash = notebookHash(message.text + initial); });
       job.timing.mark('dispatch'); job.dispatched = true;
       await provider.startTurn({ threadId: state.threadId, text: message.text + initial, model: state.model, effort: state.effort, fast: state.fast === true,
@@ -314,6 +325,7 @@ export class AssistantSessions {
           const observe = result => {
             if (name === 'context_room_notebook' && input.action === 'edit' && result?.status === 'confirmed' && !result.replayed)
               job.timing.mark('firstMutation');
+            if (name === 'context_room_document' && typeof result?.proposalId === 'string') this.keepProposal(id, job.requestId, { id: result.proposalId, path: result.path, title: typeof input.title === 'string' ? input.title.slice(0, 160) : '' });
             return result;
           };
           try {

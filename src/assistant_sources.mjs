@@ -79,7 +79,14 @@ export function createAssistantSourceResolver({ canRead, canWrite, proposeDocume
         return agent.call(name, input, options);
       } };
     const annotation = source.kind === 'document' ? source.annotation : undefined;
-    return { source, title: source.path, tools: [annotation ? ANNOTATED_DOCUMENT_TOOL : DOCUMENT_TOOL], context: () => {
+    /** The lines one message points at, as the file has them now. */
+    const passage = value => {
+      const { start, end, text } = value && typeof value === 'object' ? value : {}, { content } = document();
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end - start > 12000 || content.slice(start, end) !== text) throw fault('assistant_selection', 'The selected passage no longer matches the document. Select it again.', 409);
+      const line = offset => content.slice(0, offset).split('\n').length;
+      return { text, startLine: line(start), endLine: line(end - (text.endsWith('\n') && text.length > 1 ? 1 : 0)) };
+    };
+    return { source, passage, title: source.path, tools: [annotation ? ANNOTATED_DOCUMENT_TOOL : DOCUMENT_TOOL], context: () => {
       const currentHash = document().hash;
       return { ...baseContext(), currentHash, ...(annotation ? { annotation: { id: annotation.id, valid: currentHash === annotation.hash, section: annotation.section,
         instructions: 'The person drew over the selected passage by hand. Call action annotation to see the drawing. To change only that passage, call replace_annotation with its id and the new text; every other byte and the file mode stay the same. If the document changed since the annotation, ask for a new one.' } } : {}) };

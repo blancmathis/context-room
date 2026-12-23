@@ -50,7 +50,7 @@ test("a page fills the reading zone, with its own look", async ({ page }) => {
   await expect(frame(page).locator("h1")).toHaveCSS("color", "rgb(1, 120, 90)");
   await expect(page.locator(".doc-title, .review-bar, .page-buttons, .doc-nav")).toHaveCount(0);
   await expect(run(page)).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Discuss" })).toHaveAttribute("href", /^(?!.*ui=juice).*guide\.html/);
+  await expect(page.getByRole("button", { name: "Discuss" }).filter({ visible: true })).toHaveCount(1);
   await more(page).click();
   await expect(menuItem(page, "View HTML and JavaScript")).toHaveCount(0);
   // A Markdown document after a page has its own frame again.

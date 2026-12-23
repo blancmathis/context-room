@@ -4710,50 +4710,14 @@ function handAnnotationSection(lineIndex) {
   return stack.map(heading => heading.text).join(" › ").slice(0, 400);
 }
 
-// The snapshot redraws the passage words at their on-screen places, then the strokes on top.
-function handAnnotationSnapshot(body, range) {
-  const origin = body.getBoundingClientRect();
-  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  const include = (l, t, r, b) => { left = Math.min(left, l); top = Math.min(top, t); right = Math.max(right, r); bottom = Math.max(bottom, b); };
-  for (const line of body.querySelectorAll(".hand-annotation-line")) {
-    const rect = line.getBoundingClientRect();
-    include(rect.left - origin.left, rect.top - origin.top, rect.right - origin.left, rect.bottom - origin.top);
-  }
-  for (const stroke of handAnnotation.strokes) for (const [x, y] of stroke.points) include(x - 4, y - 4, x + 4, y + 4);
-  left = Math.max(0, left - 12); top = Math.max(0, top - 12); right = Math.min(body.scrollWidth, right + 12); bottom = Math.min(body.scrollHeight, bottom + 12);
-  const width = Math.max(1, right - left), height = Math.max(1, bottom - top), scale = Math.min(2, 1024 / width, 1024 / height);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.floor(width * scale)); canvas.height = Math.max(1, Math.floor(height * scale));
-  const context = canvas.getContext("2d");
-  context.fillStyle = "#fff"; context.fillRect(0, 0, canvas.width, canvas.height);
-  context.scale(scale, scale); context.translate(-left, -top);
-  context.fillStyle = "#111"; context.textBaseline = "middle";
-  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), words = document.createRange();
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const parent = node.parentElement;
-    if (!parent || parent.closest(".hand-annotation-layer")) continue;
-    const box = parent.getBoundingClientRect();
-    if (!box.height || box.bottom - origin.top < top || box.top - origin.top > bottom) continue;
-    const style = getComputedStyle(parent);
-    context.font = style.fontStyle + " " + style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
-    for (const match of node.data.matchAll(/\S+/g)) {
-      words.setStart(node, match.index); words.setEnd(node, match.index + match[0].length);
-      const rect = words.getClientRects()[0];
-      if (rect && rect.bottom - origin.top >= top && rect.top - origin.top <= bottom) context.fillText(match[0], rect.left - origin.left, rect.top - origin.top + rect.height / 2);
-    }
-  }
-  context.strokeStyle = "#d1242f"; context.lineWidth = 3; context.lineCap = "round"; context.lineJoin = "round";
-  for (const stroke of handAnnotation.strokes) { context.stroke(new Path2D(handAnnotationPath(stroke.points))); }
-  let image = canvas.toDataURL("image/png");
-  if (image.length > 1_398_130) image = canvas.toDataURL("image/jpeg", 0.85);
-  return image;
-}
-
 async function discussHandAnnotation() {
   const body = handAnnotationBody(), range = handAnnotation?.range;
   if (!body || !range) throw new Error("Draw over the passage you want to discuss.");
   if (handAnnotation.hash !== state.savedHash) throw new Error("The document changed since this annotation. Clear it and annotate again.");
-  const path = handAnnotation.path, image = handAnnotationSnapshot(body, range), section = handAnnotationSection(range.first);
+  const { passageSnapshot } = await loadContextRoomAssistantUi();
+  if (!body.isConnected || handAnnotation?.range !== range) throw new Error("Draw over the passage you want to discuss.");
+  const path = handAnnotation.path, section = handAnnotationSection(range.first);
+  const image = passageSnapshot({ body, lines: body.querySelectorAll(".hand-annotation-line"), strokes: handAnnotation.strokes.map((stroke) => stroke.points) });
   await openOriginalDocumentConversation("text", { selection: { start: range.start, end: range.end, text: range.text }, image, ...(section ? { section } : {}) });
   try { localStorage.removeItem(handAnnotationKey(path)); } catch {}
   stopHandAnnotation();

@@ -89,6 +89,50 @@ export function documentDraftPreview(text, baseHash, selection = null) {
   return { text: text.slice(offset, offset + 20000), baseHash, offset, totalLength: text.length, selection };
 }
 
+/** What a person marked, as an image: the words of the passage at their places on screen, then the strokes on top.
+ * `body`: the text; `lines`: its marked lines; `strokes`: lists of points, from the corner of `body`. */
+export function passageSnapshot({ body, lines, strokes }) {
+  const origin = body.getBoundingClientRect();
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  const include = (l, t, r, b) => { left = Math.min(left, l); top = Math.min(top, t); right = Math.max(right, r); bottom = Math.max(bottom, b); };
+  for (const line of lines) {
+    const rect = line.getBoundingClientRect();
+    include(rect.left - origin.left, rect.top - origin.top, rect.right - origin.left, rect.bottom - origin.top);
+  }
+  for (const points of strokes) for (const [x, y] of points) include(x - 4, y - 4, x + 4, y + 4);
+  left = Math.max(0, left - 12); top = Math.max(0, top - 12); right = Math.min(body.scrollWidth, right + 12); bottom = Math.min(body.scrollHeight, bottom + 12);
+  const width = Math.max(1, right - left), height = Math.max(1, bottom - top), scale = Math.min(2, 1024 / width, 1024 / height);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(width * scale)); canvas.height = Math.max(1, Math.floor(height * scale));
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#fff'; context.fillRect(0, 0, canvas.width, canvas.height);
+  context.scale(scale, scale); context.translate(-left, -top);
+  context.fillStyle = '#111'; context.textBaseline = 'middle';
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), words = document.createRange();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (!parent || parent.closest('svg')) continue;
+    const box = parent.getBoundingClientRect();
+    if (!box.height || box.bottom - origin.top < top || box.top - origin.top > bottom) continue;
+    const style = getComputedStyle(parent);
+    context.font = style.fontStyle + ' ' + style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+    for (const match of node.data.matchAll(/\S+/g)) {
+      words.setStart(node, match.index); words.setEnd(node, match.index + match[0].length);
+      const rect = words.getClientRects()[0];
+      if (rect && rect.bottom - origin.top >= top && rect.top - origin.top <= bottom) context.fillText(match[0], rect.left - origin.left, rect.top - origin.top + rect.height / 2);
+    }
+  }
+  Object.assign(context, { strokeStyle: '#d1242f', lineWidth: 3, lineCap: 'round', lineJoin: 'round' });
+  for (const [first, ...rest] of strokes) {
+    if (!first) continue;
+    context.beginPath(); context.moveTo(...first);
+    if (rest.length) for (const point of rest) context.lineTo(...point); else context.lineTo(first[0] + .01, first[1]);
+    context.stroke();
+  }
+  const image = canvas.toDataURL('image/png');
+  return image.length > 1_398_130 ? canvas.toDataURL('image/jpeg', .85) : image;
+}
+
 /** A read-only drawing sheet for a document conversation. It is never a file and never a write target. */
 export function createSketchSheet({ onChange = () => {} } = {}) {
   const make = (tag, text = '', className = '') => { const node = document.createElement(tag); node.textContent = text; node.className = className; return node; };

@@ -1,7 +1,7 @@
 /** Juice — reading screen: one Markdown document, its outline, its context, find in page and the ⋯ menu.
- * Writing, Delete and Revert live in edition.js, loaded on the first use. Discuss, Enter review and the graph open the classic page at the same file.
+ * Writing, Delete and Revert live in edition.js, loaded on the first use. The graph opens the classic page at the same file. Discuss is in parler.js: a Markdown, HTML or .txt file only, as on the server.
  * An HTML page, an image or a PDF fills this same screen: its surface is in page-html.js, loaded with the first one. Its text is not edited here, as in the classic page: it is only shown, and run on request. */
-import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, nameOf as labelOf, openMenu, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, toast, when } from './socle.js';
+import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, nameOf as labelOf, openMenu, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, talking, TALKS, toast, when } from './socle.js';
 import { about, DIAGRAM, dress, engine, IMAGE, isTwin, leaf, plainLine, plainLineAt, prose, reach } from './texte.js';
 import { queue } from './revue.js';
 
@@ -24,7 +24,7 @@ const PENCIL = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stro
 const narrow = matchMedia('(max-width: 1120px)');
 let box, panel, shade, part, scroller, shown = '', spot = null, id = '', file = '', list = null;
 let page = null, facts = null, diff = null, order = null, reads = 0, started = false;
-let mode = 'outline', tab = 'details', opened = {}, finding = false, query = '', exact = false, hits = [], hit = 0, arrived = '', said = null;
+let mode = 'outline', tab = 'details', opened = {}, finding = false, query = '', exact = false, hits = [], hit = 0, arrived = '', said = null, stuck = false;
 let pen = null, opening = false, press = null;
 /** `pages`: the module of the pages, or why it did not load. `surface`: the page on screen, if it is one. */
 let pages = null, surface = null;
@@ -296,7 +296,7 @@ function draw() {
   frameAs(!stop && isPage(file));
   if (!stop && isPage(file)) { drawPage(view, top); return; }
   if (stop) {
-    said = null;
+    said = null; stuck = stop !== LOADING;
     document.title = title + ' — Context Room';
     paint(part('top'), '<div class="top-line">' + top + '</div>');
     paint(box, stop); paint(part('find'), ''); paint(part('foot'), ''); paint(body, '');
@@ -310,10 +310,10 @@ function draw() {
   const heads = sections(text.outline, title), locked = view.state === 'readonly', fixed = locked || Boolean(page.text.foreign), [before, after] = neighbours();
   said = { ...view, title, heads, before, after, locked, fixed };
   document.title = title + ' — ' + spot.project.title + ' — Context Room';
-  paint(part('top'), '<div class="top-line">' + top + '<div class="top-controls">' + (locked ? '' : link('quiet-btn', old(), 'Discuss')) + moreAs('quiet-icon-btn') + '</div></div>');
+  paint(part('top'), '<div class="top-line">' + top + '<div class="top-controls">' + (locked ? '' : talkAs('quiet-btn')) + moreAs('quiet-icon-btn') + '</div></div>');
   paint(box, '<h1 class="doc-title">' + esc(title) + '</h1><div class="doc-meta">' + esc(view.meta === 'Read only · Markdown' ? 'Read only' : view.meta) + '</div>'
     + (view.card ? '<div class="review-waiting-card"><div><div class="review-waiting-title">' + view.card.title + '</div><div class="review-waiting-sub">' + view.card.sub + '</div></div>' + link('btn-yellow', reviewUrl(id, file), 'Enter review') + '</div>' : '')
-    + '<div class="mobile-actions">' + (fixed || view.card ? '' : button('btn-secondary', 'edit', 'Edit', ' data-key="edit"')) + (locked ? '' : link('btn-secondary', old(), 'Discuss')) + moreAs('btn-secondary') + '</div>'
+    + '<div class="mobile-actions">' + (fixed || view.card ? '' : button('btn-secondary', 'edit', 'Edit', ' data-key="edit"')) + (locked ? '' : talkAs('btn-secondary')) + moreAs('btn-secondary') + '</div>'
     + (heads.length ? '<div class="mobile-toc"><button type="button" class="mobile-toc-btn" data-act="toc" data-key="toc" aria-expanded="' + Boolean(opened.toc) + '"><span>On this page</span><span aria-hidden="true">▾</span></button><div class="mobile-toc-list' + (opened.toc ? ' is-open' : '') + '">' + contents(heads) + '</div></div>' : ''));
   paint(part('find'), findBar());
 
@@ -372,6 +372,7 @@ async function fill(templateId) {
 const findBar = () => finding ? '<div class="find-bar" role="search"><input class="find-input" id="findInput" type="text" placeholder="Find" aria-label="Find in this page" autocomplete="off" autocapitalize="off" spellcheck="false" data-key="find">'
     + button('find-btn', 'find-prev', '‹', ' aria-label="Previous match"') + button('find-btn', 'find-next', '›', ' aria-label="Next match"') + button('find-btn', 'find-exact', 'Exact', ' aria-pressed="false" title="Match upper and lower case"') + '<span class="find-count" role="status"></span>' + button('find-btn is-close', 'find-close', '×', ' aria-label="Close find"') + '</div>' : '';
 const moreAs = kind => button(kind, 'more', '⋯', ' aria-label="More options" aria-haspopup="menu" aria-expanded="false" data-key="' + kind + '"' + (kind === 'quiet-icon-btn' ? ' id="moreMenuBtn"' : ''));
+const talkAs = kind => !TALKS.test(file) || page?.text.foreign ? '' : button(kind, 'discuss', 'Discuss', ' aria-haspopup="menu" aria-expanded="false" data-key="discuss-' + kind + '"');
 /** The same screen for a text and for a page: only its frame changes. */
 function frameAs(paged) {
   for (const node of [$('#docContainer', box), panel, shade]) node.classList.toggle('is-page', paged);
@@ -390,7 +391,7 @@ function drawPage(view, top) {
   said = { ...view, title, heads, before, after, locked, asset, fixed: true };
   document.title = title + ' — ' + spot.project.title + ' — Context Room';
   paint(part('top'), '<div class="app-line">' + top + '<div class="app-controls">' + (surface.canRun() ? button('quiet-btn', 'run', 'Run JavaScript', ' data-key="run"') : '')
-    + (asset ? '' : button('quiet-btn', 'headings', 'On this page', ' id="tocBtn" aria-haspopup="dialog" aria-expanded="false" data-key="headings"')) + (locked ? '' : link('quiet-btn', old(), 'Discuss')) + moreAs('quiet-icon-btn') + '</div></div>');
+    + (asset ? '' : button('quiet-btn', 'headings', 'On this page', ' id="tocBtn" aria-haspopup="dialog" aria-expanded="false" data-key="headings"')) + (locked ? '' : talkAs('quiet-btn')) + moreAs('quiet-icon-btn') + '</div></div>');
   paint(part('head'), view.card ? '<div class="review-bar"><div class="review-bar-text"><strong>' + view.card.title + '</strong><span>' + view.card.sub + '</span></div>' + link('btn-yellow', reviewUrl(id, file), 'Enter review') + '</div>' : '');
   paint(part('find'), findBar()); paint(part('foot'), '');
   drawPanel();
@@ -503,6 +504,33 @@ export function back(at) {
   land();
   // What is above it takes its real height when it comes on screen.
   requestAnimationFrame(() => (line.startContainer || line).isConnected && land());
+  return true;
+}
+
+// ---------- What the conversation is about ----------
+/** The file as it is on the disk, also when the page shows its accepted version. */
+export function subject() {
+  if (!said) return stuck ? null : undefined;
+  if (said.locked || !TALKS.test(file) || !page || page.text.error || page.text.foreign) return null;
+  const pages = HTML.test(file), wrote = writing() ? pen.saved() : null, text = wrote ? wrote.content : page.text.content || '', waiting = said.state === 'waiting' || said.state === 'new';
+  return { project: id, file, title: said.title, kind: pages ? 'page' : 'doc', text, hash: wrote ? wrote.hash : page.text.contentHash, live: () => writing() ? pen.live() : text, waiting, review: waiting && said.card ? reviewUrl(id, file) : '',
+    prose: pages || wrote ? '' : '#docProse', exact: !pages && !wrote && said.content === text, append: pages || said.card ? null : append };
+}
+/** Dictated words go at the end of the document, through the editor: it keeps them until their save is confirmed. Null: nothing was added. */
+async function append(words) {
+  if (writing()) await pen.finish();
+  if (writing() || !editable()) return null;
+  const kept = page.text.content || '', end = kept.match(/\r\n?|\n/)?.[0] || '\n', tail = kept && !kept.endsWith(end) ? end + end : kept && !kept.endsWith(end + end) ? end : '', first = (kept + tail).split(end).length, key = shown;
+  await edit({ draft: { text: kept + tail + words.replace(/\r\n?|\n/g, end) + end, saved: kept, hash: page.text.contentHash } });
+  if (!writing()) return null;
+  await pen.finish();
+  if (writing()) return false;
+  if (key === shown) {
+    const lines = [...document.querySelectorAll('#docProse [data-line-number]')].filter(line => Number(line.dataset.lineNumber) >= first);
+    lines[0]?.scrollIntoView({ block: 'center' });
+    for (const line of lines) line.classList.add('is-highlighted');
+    setTimeout(() => { for (const line of lines) line.classList.remove('is-highlighted'); }, 1800);
+  }
   return true;
 }
 
@@ -655,6 +683,7 @@ function onClick(event) {
     find: () => { closeMenu(); find(); }, 'find-prev': () => step(-1), 'find-next': () => step(1), 'find-exact': () => { exact = !exact; hit = 0; search(true); }, 'find-close': closeFind,
     sizes: () => { closeMenu(); sizes(); }, size: () => { setting('reading-size', target.dataset.size); size(); sizes(); }, 'modal-close': () => $('#readingModal', box).close(),
     toc: () => { opened.toc = !opened.toc; draw(); }, fold: () => { opened[target.dataset.fold] = !opened[target.dataset.fold]; drawPanel(); }, tab: () => { tab = target.dataset.tab; drawPanel(); },
+    discuss: () => talking().then(talk => talk.discuss(target), notLoaded),
     copy: () => copy(file, 'Path copied'), 'copy-full': () => copy(/^[~/]/.test(file) ? file : spot.tree.root.replace(/\/$/, '') + '/' + file, 'Path copied'), 'page-up': () => turn(-1), 'page-down': () => turn(1),
     edit: () => void edit(), template: () => void fill(target.dataset.template),
     delete: () => { closeMenu(); moreButton()?.focus({ preventScroll: true }); writer().then(p => p.remove({ project: id, file, done: () => { void docsOf(id).load(); go(href({ project: id }), { replace: true }); } }), notLoaded); },

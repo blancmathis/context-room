@@ -160,6 +160,8 @@ function typed(mine) {
 // ---------- The editor in the page ----------
 export const isOpen = () => Boolean(job);
 export const text = () => job.source.value;
+/** What the disk has, and what is written here with the line ends of the file. */
+export const saved = () => ({ content: job.saved, hash: job.hash }), live = () => job.text;
 /** A text without a layout: only the lines that changed are drawn again, so a long file stays quick. */
 function drawPlain(layer, was, now) {
   const most = Math.min(was.length, now.length);
@@ -207,7 +209,7 @@ export async function open(host, { text: content, saved = content, hash, sent = 
     isMacPlatform: () => /Mac|iPhone|iPad/.test(navigator.platform), isDocLinkModifierEventActive: () => false, wireMarkdownEditorDocLinks: nothing,
     updateMarkdownEditorHighlight: () => { frame ||= requestAnimationFrame(() => { frame = 0; draw(); reveal(mine); }); },
     loadTextTools: () => import('/assets/ui/text-tools.mjs'), setStatus: toast, scheduleDocAutosave: () => typed(mine),
-    syncMarkdownEditorScroll: nothing, scheduleCodexReferenceActionUpdate: nothing, updateHeader: nothing, updatePreview: nothing, updateConflictCompareLive: nothing, scheduleConflictCheck: nothing, scheduleSessionStatePush: nothing,
+    syncMarkdownEditorScroll: nothing, scheduleCodexReferenceActionUpdate: () => dispatchEvent(new Event('juice-select')), updateHeader: nothing, updatePreview: nothing, updateConflictCompareLive: nothing, scheduleConflictCheck: nothing, scheduleSessionStatePush: nothing,
   });
   mine.core.wireRenderedMarkdownEditor();
   area.addEventListener('keydown', () => requestAnimationFrame(() => reveal(mine)));

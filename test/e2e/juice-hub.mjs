@@ -40,8 +40,9 @@ function body(title, html) {
  * `settings`: devices can connect, and two shared repositories exist; Harbor is connected to the first one.
  * `agents`: the agent files of the demo, for Global and for Atlas (juice-agents.mjs), in the temporary HOME.
  * `reviews`: projects of a test, `{ title: { before: {file: text}, after: {file: text, or null when it is removed}, readOnly, git } }`: `before` is accepted, `after` waits.
+ * `assistant`: a Codex of a test (syntheticCodex) and its `audio`; `mention` receives what « @ Codex » sends.
  * `pages`: the address the hostile page of Orbit tries to reach; HTML pages, an image and a PDF come with it (juice-html-pages.mjs). */
-export async function juiceHub({ port = 0, decisions = false, pages = "", settings = false, agents = false, reviews = {} } = {}) {
+export async function juiceHub({ port = 0, decisions = false, pages = "", settings = false, agents = false, reviews = {}, assistant = null } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cr-juice-")));
   const previous = {};
   for (const key of ["HOME", "CONTEXT_ROOM_HUB_HOME", "CONTEXT_ROOM_SHARED_HOME", "CONTEXT_ROOM_REVIEW_AUTHORITY_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GIT_CONFIG_GLOBAL"]) {
@@ -133,7 +134,8 @@ export async function juiceHub({ port = 0, decisions = false, pages = "", settin
   await deviceService?.listen();
   let runtime = null;
   const start = async (at) => {
-    runtime = createMemoryServer({ root: hostRoot, registerInHub: false, globalPreferencesPath, deviceService });
+    runtime = createMemoryServer({ root: hostRoot, registerInHub: false, globalPreferencesPath, deviceService, ...(assistant ? { codexReferenceInsert: assistant.mention,
+      assistantOptions: { root: path.join(base, "private-assistant"), audio: assistant.audio, providerFactory: assistant.providerFactory, sessionRoots: async (project) => [fs.realpathSync(project)], openUrl: async (url) => { assistant.opened?.push(url); } } } : {}) });
     await new Promise((resolve) => runtime.server.listen(at, "127.0.0.1", resolve));
   };
   const stop = async () => {
