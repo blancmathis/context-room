@@ -1,10 +1,11 @@
-// A strict TOML 1.0 reader for one use: change one value of a person's config file as text, and prove that nothing else
+// A strict TOML 1.1 reader for one use: change one value of a person's config file as text, and prove that nothing else
 // changed. It gives the values and the place of each one. Anything it does not know is an error, so the caller writes
-// nothing. An error names a line, never its text: a config file can hold keys.
+// nothing. An error names a line, never its text: a config file can hold keys. 1.1, because Codex reads 1.1: there, an
+// inline table can take several lines.
 const BARE = /[A-Za-z0-9_-]+/y;
-const STAMP = /(?:\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})?)?|\d{2}:\d{2}:\d{2}(?:\.\d+)?)/y;
+const STAMP = /(?:\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:\d{2})?)?|\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)/y;
 const NUMBER = /(?:0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0o[0-7](?:_?[0-7])*|0b[01](?:_?[01])*|[+-]?(?:inf|nan|(?:0|[1-9](?:_?\d)*)(?:\.\d(?:_?\d)*)?(?:[eE][+-]?\d(?:_?\d)*)?))/y;
-const ESCAPES = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+const ESCAPES = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", e: "\x1b", '"': '"', "\\": "\\" };
 const MAX_DEPTH = 64;
 
 /**
@@ -29,7 +30,7 @@ export function parseToml(text) {
   function escaped() {
     const ch = text[at + 1];
     if (Object.hasOwn(ESCAPES, ch || "")) { at += 2; return ESCAPES[ch]; }
-    const size = ch === "u" ? 4 : ch === "U" ? 8 : 0, hex = text.slice(at + 2, at + 2 + size), point = Number.parseInt(hex, 16);
+    const size = ch === "x" ? 2 : ch === "u" ? 4 : ch === "U" ? 8 : 0, hex = text.slice(at + 2, at + 2 + size), point = Number.parseInt(hex, 16);
     if (!size || !/^[0-9A-Fa-f]+$/.test(hex) || hex.length !== size || point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff)) fail();
     at += 2 + size;
     return String.fromCodePoint(point);
@@ -98,14 +99,12 @@ export function parseToml(text) {
     if (ch === "{") {
       const table = make("inline");
       at += 1;
-      space();
-      if (text[at] === "}") { at += 1; return table; }
       for (;;) {
-        entry(table, depth + 1);
-        space();
+        blank();
         if (text[at] === "}") { at += 1; return table; }
-        if (text[at] !== ",") fail();
-        at += 1;
+        entry(table, depth + 1);
+        blank();
+        if (text[at] === ",") at += 1; else if (text[at] !== "}") fail();
       }
     }
     const word = match(/true|false/y), literal = word || match(STAMP) || match(NUMBER);
