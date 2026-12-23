@@ -366,8 +366,8 @@ test("a change rejected before a correction never comes back in silence", async 
   await expect(status(page)).not.toHaveText("A change you rejected waits for your decision again.");
   if (!await page.locator(".finished-h1").isVisible()) await act(page, "accept").click();
   await expect(page.locator(".finished-h1")).toHaveText("Review finished");
-  expect(entry.disk(file)).toContain("Delay is 60 days.\n\nNo exception.");
-  expect(entry.disk(file)).not.toContain("phone");
+  // The added line and the other change follow each other: they are one change on the page, and they are rejected together.
+  expect(entry.disk(file)).toBe(RULES("Delay is 60 days.", "Send by mail."));
 });
 
 test("a block that moved: what is said follows the decisions of the two files", async ({ page }) => {
@@ -384,6 +384,9 @@ test("a block that moved: what is said follows the decisions of the two files", 
   made = propose(R.Laurel, files);
   await review(page, made, "docs/status.md");
   await act(page, "accept").click();
+  // Status was the last file; Beta still waits.
+  await expect(page.locator(".finished-h1")).toHaveText("1 file left");
+  await page.getByRole("link", { name: "Continue" }).click();
   await expect(h1(page)).toHaveText("Beta page");
   await expect(checksOf(page)).toContainText("The blocks moved here are already gone from Status. If you reject this file, your project loses them.");
   await pos(page).click();
@@ -410,7 +413,7 @@ test("the question about the rest is for the files it names, in the version it n
   // Back leaves the file, and the window with it.
   await page.goBack();
   await expect(h1(page)).toHaveText("Alpha");
-  await expect(page.locator(".modal-window")).toHaveCount(0);
+  await expect(page.locator(".modal-backdrop.is-open")).toHaveCount(0);
   await ask();
   await dialog(page).getByRole("button", { name: "Reject proposal" }).click();
   await expect(results(page)).toHaveText(["Rejected", "Rejected"]);

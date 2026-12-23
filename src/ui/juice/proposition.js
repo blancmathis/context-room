@@ -203,7 +203,7 @@ function write(text, from = state()) {
     if (same) carried.add(key); else fresh = true;
     list.forEach((b, i) => { const was = same && old[i].decision; if (was) made[b.id] = was; else waits = true; });
   }
-  const lost = fresh && [...from.changes].some(([key, list]) => !carried.has(key) && list.some(b => b.decision === 'rejected'));
+  const lost = fresh && [...from.changes].some(([key, list]) => !carried.has(key) && list.some(b => b.decision === 'reject'));
   astray = waits && (lost || from.astray) ? file : '';
   if (text === data.after) delete own.drafts[file]; else own.drafts[file] = { hash: data.hash, text };
   if (failure?.path === file) failure = null;
