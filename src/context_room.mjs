@@ -3600,10 +3600,21 @@ function createMarkdownFileLocked(root, { relPath, title, templateId, applyTempl
 // A refusal the person can act on (name taken, link, folder outside the project) answers 4xx with its sentence, not the generic 500.
 const CREATE_REFUSAL = /escapes repository root|cannot use symbolic links|not allowed in context room|read-only in context room|path is required|must be Markdown|cannot be created from the explorer|Unknown markdown template/i;
 
+/** A folder the system does not let us write, or a full disk: a sentence for the person, without the path of this computer. */
+function createWriteRefusal(error) {
+  for (let cause = error; cause; cause = cause.cause) {
+    if (["EACCES", "EPERM", "EROFS", "ENOTDIR"].includes(cause.code)) return sharedRequestError("This folder cannot be written. Choose another folder.", 403, "create_path_not_writable");
+    if (cause.code === "ENOSPC") return sharedRequestError("This disk is full. Free some space, then try again.", 507, "create_disk_full");
+  }
+  return null;
+}
+
 function answerCreateRefusal(create) {
   try {
     return create();
   } catch (error) {
+    const unwritable = createWriteRefusal(error);
+    if (unwritable) throw unwritable;
     if (error?.statusCode || error?.code) throw error;
     if (/^(Markdown file|Folder) already exists: /.test(error?.message)) throw sharedRequestError(error.message, 409, "create_path_exists");
     if (CREATE_REFUSAL.test(error?.message)) throw sharedRequestError(error.message, 400, "create_path_refused");
@@ -6757,7 +6768,7 @@ function installRevertFile(abs, relPath, bytes, mode, {
         throw sharedRequestError(`A ${atomicScope} filesystem transaction could not be recovered`, 500, "filesystem_recovery_required", { path: relPath });
       }
       if (["EEXIST", "ELOOP", "ESTALE", "ENOENT", "ENOTDIR"].includes(error?.code)) throw revertRevisionConflict(relPath, "");
-      throw sharedRequestError(`A ${atomicScope} filesystem transaction failed and was rolled back`, 500, `${atomicScope}_filesystem_transaction_failed`, { path: relPath });
+      throw Object.assign(sharedRequestError(`A ${atomicScope} filesystem transaction failed and was rolled back`, 500, `${atomicScope}_filesystem_transaction_failed`, { path: relPath }), { cause: error });
     }
     const publishedExpected = { ...created, ...newExpected };
     delete publishedExpected.ctimeMs;
@@ -6775,7 +6786,7 @@ function installRevertFile(abs, relPath, bytes, mode, {
         throw sharedRequestError(`A ${atomicScope} filesystem transaction could not be recovered`, 500, "filesystem_recovery_required", { path: relPath });
       }
       if (["EEXIST", "ELOOP", "ESTALE", "ENOENT", "ENOTDIR"].includes(error?.code)) throw revertRevisionConflict(relPath, "");
-      throw sharedRequestError(`A ${atomicScope} filesystem transaction failed and was rolled back`, 500, `${atomicScope}_filesystem_transaction_failed`, { path: relPath });
+      throw Object.assign(sharedRequestError(`A ${atomicScope} filesystem transaction failed and was rolled back`, 500, `${atomicScope}_filesystem_transaction_failed`, { path: relPath }), { cause: error });
     }
   } else {
     try {
@@ -15199,6 +15210,11 @@ export function createContextHubProject({ computerRoot, parent, folderName, titl
     throw new Error("Project folder must stay inside the configured Computer Explorer root");
   }
   if (pathEntryExists(projectRoot)) throw new Error(`Project folder already exists: ${projectRoot}`);
+  // The folder of a known project is away (moved, or its disk is not there): a new one here would take its place, and its Shared link with it.
+  const place = (value) => process.platform === "darwin" ? path.resolve(value).toLowerCase() : path.resolve(value);
+  if (listContextHubProjects({ readOnly: true }).some((entry) => place(entry.root) === place(projectRoot))) {
+    throw sharedRequestError("This place belongs to a project that is not reachable. Reconnect it or choose another name.", 409, "context_hub_project_unreachable");
+  }
   const projectTitle = String(title || safeFolderName).trim().slice(0, 160) || safeFolderName;
   fs.mkdirSync(projectRoot);
   try {
@@ -24916,6 +24932,9 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
         title: body.title,
       });
     } catch (error) {
+      if (error.code === "context_hub_project_unreachable") throw error;
+      const unwritable = createWriteRefusal(error);
+      if (unwritable) throw unwritable;
       const status = /already exists/i.test(error.message) ? 409 : 400;
       throw sharedRequestError(error.message, status, "context_hub_project_create_failed");
     }
@@ -25043,6 +25062,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       });
     } catch (error) {
       if (push && error?.retryable === true) throw sharedRemotePublicationError(error);
+      if (error?.code === "shared_proposal_open") throw sharedRequestError(error.message, 409, error.code);
       const status = /already exists/i.test(error.message) ? 409 : 400;
       throw sharedRequestError(`Could not create this Shared project proposal: ${error.message}`, status, "shared_project_create_failed");
     }
@@ -25078,6 +25098,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       });
     } catch (error) {
       if (push && error?.retryable === true) throw sharedRemotePublicationError(error);
+      if (error?.code === "shared_proposal_open") throw sharedRequestError(error.message, 409, error.code);
       throw sharedRequestError(`Could not create this shared document: ${error.message}`, 400, "shared_document_create_failed");
     }
     if (!hostedSharedProvider) await markContextHubSnapshotStaleAsync();

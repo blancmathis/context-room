@@ -42,6 +42,7 @@ const toast = (page) => page.locator("#toast");
 const editor = (page) => page.locator("#docEditor");
 const project = async (page, entry) => { await page.goto(hub.page(entry.id)); await expect(page.locator(".project-title")).toHaveText(entry.title); };
 const state = (page) => page.evaluate(async () => (await fetch("/api/context-hub")).json());
+const socle = (page, work, value) => page.evaluate(async ({ body, value }) => { const { name } = performance.getEntriesByType("resource").find((one) => /\/juice\/socle\.js/.test(one.name)); return new Function("m", "value", "return (" + body + ")(m, value)")(await import(name), value); }, { body: String(work), value });
 const posts = (page, route) => { const all = []; page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname === route) all.push(request.postDataJSON()); }); return all; };
 const folderAt = (...parts) => path.join(hub.home, "Projects", ...parts);
 const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); return file; };
@@ -106,6 +107,68 @@ test("a document in a new folder, and a name that a person wrote is kept", async
   expect(fs.existsSync(path.join(hub.others.Orbit.folder, "docs/ete-2027/plan.md"))).toBe(true);
 });
 
+test("a new folder that is there under another case: the document goes under the name on the disk", async ({ page }) => {
+  fs.mkdirSync(path.join(hub.others.Orbit.folder, "docs/Archive"), { recursive: true });
+  const sent = posts(page, "/api/markdown/create");
+  await newDoc(page, hub.others.Orbit);
+  await expect(el(page, "folder").locator('option[value="docs/Archive"]')).toBeAttached();
+  await el(page, "title").fill("Old rules " + Date.now());
+  await el(page, "folder").selectOption("+");
+  await el(page, "newFolder").fill("archive");
+  await expect(line(page)).toHaveText(/^Saves as docs\/Archive\/old-rules-\d+\.md$/);
+  await send(page).click();
+  await expect(editor(page)).toBeFocused();
+  expect(sent[0].path).toMatch(/^docs\/Archive\//);
+});
+
+test("a window closed by mistake opens again with what was typed, until the document exists", async ({ page }) => {
+  const open = async () => { await page.locator("#addDocBtn").click(); await expect(win(page)).toHaveAccessibleName("New document"); await expect(page.locator(".is-create .choice-btn").nth(1)).toBeAttached(); };
+  await newDoc(page, hub.others.Forma);
+  await el(page, "title").fill("Kept words");
+  await el(page, "folder").selectOption("+");
+  await el(page, "newFolder").fill("Long notes");
+  await page.locator(".is-create summary").click();
+  await el(page, "deps").fill("research.interview-guide");
+  await page.keyboard.press("Escape");
+  await expect(win(page)).toHaveCount(0);
+  await open();
+  await expect(el(page, "title")).toHaveValue("Kept words");
+  await expect(el(page, "title")).toBeFocused();
+  await expect(el(page, "file")).toHaveValue("kept-words.md");
+  await expect(el(page, "deps")).toHaveValue("research.interview-guide");
+  await expect(line(page)).toHaveText("Saves as docs/long-notes/kept-words.md");
+  // The file still follows the title: only what a person wrote is theirs.
+  await el(page, "title").fill("Kept words two");
+  await expect(line(page)).toHaveText("Saves as docs/long-notes/kept-words-two.md");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await open();
+  await send(page).click();
+  await expect(editor(page)).toBeFocused();
+  await page.goBack();
+  await open();
+  await expect(el(page, "title")).toHaveValue("");
+  await expect(el(page, "file")).toHaveValue("new-document.md");
+});
+
+test("the answer of the first press got lost: the second one opens what exists, and writes nothing twice", async ({ page }) => {
+  allowed.push(/Failed to load resource|network connection was lost|status of 409/);
+  const cut = (route) => route.fetch().then(() => route.abort());
+  const sent = posts(page, "/api/markdown/create");
+  await newDoc(page, hub.others.Forma);
+  await el(page, "title").fill("Lost answer " + Date.now());
+  const made = (await line(page).textContent()).replace("Saves as ", ""), file = path.join(hub.others.Forma.folder, made);
+  await page.route("**/api/markdown/create", cut);
+  await send(page).click();
+  await expect(said(page)).toHaveText("Context Room does not answer. Check that it is running, then try again.");
+  const text = fs.readFileSync(file, "utf8");
+  await page.unroute("**/api/markdown/create");
+  await send(page).click();
+  await expect(toast(page)).toHaveText(made + " is there already");
+  await expect(page.locator("#docProse")).toBeVisible();
+  expect(sent).toHaveLength(2);
+  expect(fs.readFileSync(file, "utf8")).toBe(text);
+});
+
 test("each refusal stays in the window, keeps the text and says what to do", async ({ page }) => {
   const { folder } = hub.others.Meridian, sent = posts(page, "/api/markdown/create");
   const outside = path.join(hub.base, "outside-docs");
@@ -115,8 +178,11 @@ test("each refusal stays in the window, keeps the text and says what to do", asy
   await send(page).click();
   await expect(said(page)).toHaveText("Give the document a title.");
   await expect(el(page, "title")).toBeFocused();
+  await expect(el(page, "title")).toHaveAttribute("aria-invalid", "true");
+  await expect(el(page, "title")).toHaveAccessibleDescription("Give the document a title.");
   await el(page, "title").fill("Glossary");
   await expect(said(page)).toBeHidden();
+  await expect(el(page, "title")).not.toHaveAttribute("aria-invalid");
   await el(page, "folder").selectOption("docs/overview");
   await send(page).click();
   await expect(said(page)).toHaveText("docs/overview/glossary.md already exists. Choose another name.");
@@ -377,20 +443,39 @@ test("a shared project starts as a proposal of the team's repository", async ({ 
 
 test("a new document of a shared project without a local copy is a proposal too", async ({ page }) => {
   await home(page);
+  // The Hub reads the shared repositories in its own time: ask for it.
+  await socle(page, (m) => m.api("/api/context-hub/refresh", { method: "POST", body: {} }));
   const away = (await state(page)).projects.find((p) => p.mode === "shared" && p.shared?.projectId === "atlas");
   expect(away).toBeTruthy();
   await page.goto(hub.page(away.id));
-  const sent = posts(page, "/api/context-hub/shared-documents");
+  allowed.push(/status of (400|409)/);
+  const sent = posts(page, "/api/context-hub/shared-documents"), title = "Shared rules " + Date.now(), file = "projects/atlas/docs/" + title.toLowerCase().replace(/ /g, "-") + ".md";
   await page.locator("#addDocBtn").click();
   await expect(win(page)).toContainText("Your team reviews the new file first.");
   await expect(el(page, "folder").locator("option")).toHaveCount(2);
-  await el(page, "title").fill("Shared rules " + Date.now());
+  await el(page, "title").fill(title);
   await send(page).click();
   await expect(said(page)).toHaveText("Say why your team needs this document.");
   await el(page, "why").fill("Two teams ask the same thing.");
+  // A document the team has already.
+  await el(page, "file").fill("README.md");
+  await send(page).click();
+  await expect(said(page)).toHaveText("docs/README.md already exists. Choose another name.", { timeout: 60_000 });
+  await el(page, "file").fill(path.basename(file));
   await send(page).click();
   await expect(toast(page)).toHaveText("Proposal created", { timeout: 60_000 });
-  expect(sent).toHaveLength(1);
+  expect(sent).toHaveLength(2);
+  // In the docs/ of the project, on one branch, and not on main.
+  const git = (...args) => execFileSync("git", ["-C", hub.shared[0], ...args], { encoding: "utf8" }), holding = () => git("for-each-ref", "--format=%(refname)", "refs/heads/main", "refs/heads/proposal").split("\n").filter((ref) => ref && git("ls-tree", "-r", "--name-only", ref).split("\n").includes(file));
+  expect(holding()).toHaveLength(1);
+  expect(holding()).not.toContain("refs/heads/main");
+  // The same document again, from another tab: the first proposal stays alone.
+  await page.locator("#addDocBtn").click();
+  await el(page, "title").fill(title);
+  await el(page, "why").fill("Two teams ask the same thing.");
+  await send(page).click();
+  await expect(said(page)).toHaveText("A proposal already creates docs/" + path.basename(file) + ". Choose another name.", { timeout: 60_000 });
+  expect(holding()).toHaveLength(1);
 });
 
 test("import from Codex: what is ready is ticked, a stale list is read again, nothing else is touched", async ({ page }, info) => {

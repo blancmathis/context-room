@@ -14,19 +14,35 @@ const pick = (name, list, on) => '<select class="select-input" id="w_' + name + 
 const saves = word => '<p class="save-as">' + word + ' <span class="mono"></span></p>';
 /** Refuses to send: the reason, and the field to look at. */
 const refuse = (message, name) => { throw Object.assign(new Error(message), { field: name }); };
-const taken = error => /already exists/i.test(error.message) || error.code === 'file_revision_conflict';
+const taken = error => /already exists/i.test(error.message) || error.code === 'file_revision_conflict', waiting = error => error.code === 'shared_proposal_open';
+/** What a person typed, kept until the server has it: a window closed by mistake opens again with the same text. */
+const drafts = new Map();
+/** Keeps in mind what was sent when no answer came: the next press may meet its own work. */
+const answered = (w, error, what) => { if (error.name === 'TypeError' || error.status >= 500) w.lost = what; return placed(error); };
 /** The server refuses a place outside the project, or behind a link: say what to do. */
-const placed = error => /symlink|symbolic link|outside/i.test(error.message) ? Object.assign(error, { message: error.message.replace(/\.?$/, '. Choose another folder.') }) : error;
+const placed = error => error.code === 'create_path_not_writable' ? Object.assign(error, { field: 'folder' }) : /symlink|symbolic link|outside/i.test(error.message) ? Object.assign(error, { message: error.message.replace(/\.?$/, '. Choose another folder.') }) : error;
 
-function show({ title, html, ok, busy, other = '', cancel = 'Cancel', calm = false, send }) {
+function show({ title, about = '', html, ok, busy, other = '', cancel = 'Cancel', calm = false, send }) {
   const mine = open({
     label: title, wide: true,
-    html: '<form class="modal-body" novalidate><h2 class="modal-heading">' + esc(title) + '</h2>' + html + '<p class="win-error" role="alert" hidden></p><div class="modal-footer">'
+    html: '<form class="modal-body" novalidate><h2 class="modal-heading">' + esc(title) + '</h2>' + html + '<p class="win-error" id="w_error" role="alert" hidden></p><div class="modal-footer">'
       + (other ? '<button type="button" class="quiet-btn win-other">' + other + '</button>' : '') + '<button type="button" class="secondary-btn" data-close>' + cancel + '</button><button type="submit" class="' + (calm ? 'secondary-btn is-strong' : 'primary-yellow-btn') + '">' + ok + '</button></div></form>',
   });
-  const { box } = mine, form = $('form', box), button = $('[type=submit]', box), error = $('.win-error', box);
+  const { box } = mine, form = $('form', box), button = $('[type=submit]', box), error = $('.win-error', box), key = title + ' ' + about;
+  let bad = null;
+  /** The refused field says so, and names its reason, until something is typed. */
+  const mark = field => {
+    if (bad) { bad.removeAttribute('aria-invalid'); if (bad.dataset.note) bad.setAttribute('aria-describedby', bad.dataset.note); else bad.removeAttribute('aria-describedby'); }
+    bad = field;
+    if (!bad) return;
+    bad.dataset.note = bad.getAttribute('aria-describedby') || '';
+    bad.setAttribute('aria-invalid', 'true');
+    bad.setAttribute('aria-describedby', (bad.dataset.note + ' w_error').trim());
+  };
   const w = {
-    box, off: false,
+    box, off: false, draft: drafts.get(key) || {},
+    /** What was sent when the answer got lost: the server may have it. */
+    lost: '',
     here: () => box.isConnected,
     el: name => form.elements.namedItem(name),
     val: name => w.el(name)?.value.trim() || '',
@@ -40,9 +56,24 @@ function show({ title, html, ok, busy, other = '', cancel = 'Cancel', calm = fal
       target.addEventListener('input', () => { own = Boolean(target.value); });
       w.el(from).addEventListener('input', () => { if (!own) target.value = make(w.val(from)); });
     },
+    /** Once the fields follow each other: what was typed comes back, as if typed again. */
+    restore() {
+      for (const [name, value] of Object.entries(w.draft)) {
+        const at = w.el(name), was = at?.value;
+        if (!at || was === value) continue;
+        at.value = value;
+        if (at.value === value) at.dispatchEvent(new Event('input', { bubbles: true })); else at.value = was;
+      }
+      if (document.activeElement === first) first.select?.();
+    },
   };
   box.classList.add('is-create');
-  form.addEventListener('input', () => w.say(''));
+  form.addEventListener('input', event => {
+    w.say('');
+    mark(null);
+    const { name, type, value } = event.target;
+    if (name && type !== 'checkbox') { w.draft[name] = value; drafts.set(key, w.draft); }
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (mine.busy || w.off) return;
@@ -54,10 +85,12 @@ function show({ title, html, ok, busy, other = '', cancel = 'Cancel', calm = fal
       hold(false);
       w.say(reason(problem));
       const at = problem.field && w.el(problem.field);
+      mark(at || null);
       if (at) { const fold = at.closest('details'); if (fold) fold.open = true; at.focus(); } else if (document.activeElement === document.body) (button.disabled ? rest[0] : button).focus();
       return;
     }
     mine.busy = false;
+    drafts.delete(key);
     close();
     then?.();
   });
@@ -86,11 +119,12 @@ export function document_({ id, folder }) {
   const list = () => [...[...places].sort((a, b) => a[1].localeCompare(b[1], 'en')), ...(away ? [] : [['', 'Project root']]), ['+', 'New folder…']];
   let templates = [], on = '';
   const where = () => {
-    const at = w.val('folder'), dir = at === '+' ? 'docs/' + (slugifyUiId(w.val('newFolder')) || '…') : at;
+    // « research » where docs/Research exists: a Mac has one folder for both names, so the document goes under the name that is there.
+    const at = w.val('folder'), made = 'docs/' + (slugifyUiId(w.val('newFolder')) || '…'), dir = at === '+' ? [...places.keys()].find(path => path.toLowerCase() === made) || made : at;
     return (dir ? dir + '/' : '') + (w.val('file') || 'new-document.md');
   };
   const w = show({
-    title: 'New document', ok: away ? 'Create proposal' : 'Create file', busy: 'Creating…',
+    title: 'New document', about: tree.id + ' ' + (folder || ''), ok: away ? 'Create proposal' : 'Create file', busy: 'Creating…',
     html: (away ? copy('Your team reviews the new file first. Nothing goes on main before that.') : '') + field('Title', text('title', { hint: 'e.g. Release plan' }))
       + '<div class="field-pair">' + field('Folder', pick('folder', list(), start)) + field('File', text('file', { mono: true, value: 'new-document.md' })) + '</div>'
       + '<div class="new-folder" hidden>' + field('New folder', text('newFolder', { hint: 'e.g. Research' })) + '</div>' + saves('Saves as')
@@ -98,6 +132,7 @@ export function document_({ id, folder }) {
         : '<details class="win-more"><summary><span class="win-chev" aria-hidden="true">›</span>Template and dependencies</summary><div class="win-more-in"><div class="field-label" id="w_template">Template</div><div class="choice-row" role="group" aria-labelledby="w_template"></div>'
           + field('Document ID', text('id', { mono: true, noted: true }), 'It stays the same when the file moves.') + field('Depends on', area('deps', 'one document ID per line', true), 'When one of them changes, this document goes back to review.') + '</div></details>'),
     async send() {
+      await listed;
       const title = w.val('title'), path = where(), file = w.val('file');
       if (!title) refuse('Give the document a title.', 'title');
       if (w.val('folder') === '+' && !slugifyUiId(w.val('newFolder'))) refuse(w.val('newFolder') ? 'The folder name needs letters or numbers.' : 'Give the new folder a name.', 'newFolder');
@@ -108,8 +143,13 @@ export function document_({ id, folder }) {
       if (away) {
         const { repository, projectId } = project.shared || {}, description = w.val('why');
         if (!description) refuse('Say why your team needs this document.', 'why');
-        try { await api('/api/context-hub/shared-documents', { method: 'POST', body: { repository, projectId, path, title, description } }); }
-        catch (error) { if (taken(error)) refuse(exists, 'file'); throw placed(error); }
+        // The server puts every document in docs/ itself.
+        try { await api('/api/context-hub/shared-documents', { method: 'POST', body: { repository, projectId, path: path.replace(/^docs\//, ''), title, description } }); }
+        catch (error) {
+          if (taken(error)) refuse(exists, 'file');
+          if (!waiting(error)) throw answered(w, error, path);
+          if (w.lost !== path) refuse('A proposal already creates ' + path + '. Choose another name.', 'file');
+        }
         await refreshHub();
         return () => toast('Proposal created');
       }
@@ -121,7 +161,14 @@ export function document_({ id, folder }) {
       const body = markdownCreateBody({ path, title, templateId: on, id: w.val('id'), dependsOn });
       let saved;
       try { saved = await api('/api/markdown/create', { method: 'POST', project: id, body: template ? body : { path, title, applyTemplate: false } }); }
-      catch (error) { if (taken(error)) refuse(exists, 'file'); throw placed(error); }
+      catch (error) {
+        if (!taken(error)) throw answered(w, error, path);
+        if (w.lost !== path) refuse(exists, 'file');
+        // The answer of the first press was lost. The file is there: it opens for reading, and nothing is written again.
+        await docsOf(tree.id).load();
+        void refreshHub();
+        return () => { toast(path + ' is there already'); go(docUrl(tree.id, path)); };
+      }
       Object.assign(fresh, { id: tree.id, file: saved.path || path, hash: saved.contentHash || '' });
       await docsOf(tree.id).load();
       void refreshHub();
@@ -134,25 +181,27 @@ export function document_({ id, folder }) {
     $('.save-as .mono', w.box).textContent = path;
     if (own && !own.dataset.own) own.value = documentIdForUiPath(path).replace(/-{2,}/g, '-');
   };
+  let listed = null;
   w.follow('title', 'file', markdownFileNameFromName);
   $('form', w.box).addEventListener('input', event => { if (event.target.name === 'id') event.target.dataset.own = event.target.value ? '1' : ''; paint(); });
   paint();
+  w.restore();
   if (away) return;
   const row = $('.choice-row', w.box), choices = () => { row.innerHTML = (templates.length ? templates : [{ id: '', title: 'Blank' }]).map(t => '<button type="button" class="choice-btn' + (t.id === on ? ' is-active' : '') + '" aria-pressed="' + (t.id === on) + '" data-template="' + esc(t.id) + '">' + esc(t.title || t.id) + '</button>').join(''); };
   row.addEventListener('click', event => {
     const button = event.target.closest('[data-template]');
     if (!button) return;
-    on = button.dataset.template;
+    on = w.draft.template = button.dataset.template;
     for (const b of row.children) { b.classList.toggle('is-active', b === button); b.setAttribute('aria-pressed', String(b === button)); }
     w.say('');
   });
   // The same templates and the same first choice as the classic page. Settings that cannot be read leave an empty document.
   const ready = api('/api/context-hub/project-settings?projectId=' + encodeURIComponent(tree.id)).then(answer => {
     templates = (answer.settings?.markdownTemplates || []).filter(t => t.enabled !== false);
-    on = (templates.find(t => t.id === 'context-golden') || templates[0])?.id || '';
+    on = (templates.find(t => t.id === w.draft.template) || templates.find(t => t.id === 'context-golden') || templates[0])?.id || '';
   }).catch(() => {}).then(choices);
-  docFolders(tree.id).then(found => {
-    const more = found.filter(path => !places.has(path)), box = w.el('folder'), was = box.value;
+  listed = docFolders(tree.id).then(found => {
+    const more = found.filter(path => !places.has(path)), box = w.el('folder'), was = found.includes(w.draft.folder) ? w.draft.folder : box.value;
     if (!more.length || !w.here()) return;
     more.forEach(path => places.set(path, folderOf(path + '/x')));
     box.innerHTML = options(list(), was || (places.has('docs') && !files.length ? 'docs' : was));
@@ -165,12 +214,15 @@ export function folder({ id }) {
   if (!spot) return;
   const { tree } = spot, path = () => 'docs/' + (slugifyUiId(w.val('name')) || '…');
   const w = show({
-    title: 'New folder', ok: 'Create folder', busy: 'Creating…', html: field('Name', text('name', { hint: 'e.g. Research' })) + saves('Creates'),
+    title: 'New folder', about: tree.id, ok: 'Create folder', busy: 'Creating…', html: field('Name', text('name', { hint: 'e.g. Research' })) + saves('Creates'),
     async send() {
       const made = path();
       if (!slugifyUiId(w.val('name'))) refuse(w.val('name') ? 'The folder name needs letters or numbers.' : 'Give the folder a name.', 'name');
       try { await api('/api/folder/create', { method: 'POST', project: tree.id, body: { path: made } }); }
-      catch (error) { if (taken(error)) refuse(made + ' already exists.', 'name'); throw placed(error); }
+      catch (error) {
+        if (!taken(error)) throw answered(w, error, made);
+        if (w.lost !== made) refuse(made + ' already exists.', 'name');
+      }
       remember('made ' + tree.id, [...new Set([...remember('made ' + tree.id) || [], made])]);
       await refreshHub();
       return () => toast('Created ' + made);
@@ -179,6 +231,7 @@ export function folder({ id }) {
   const paint = () => { $('.save-as .mono', w.box).textContent = path(); };
   $('form', w.box).addEventListener('input', paint);
   paint();
+  w.restore();
 }
 
 // ---------- A project ----------
@@ -239,7 +292,7 @@ export function project() {
       message = error.name === 'TypeError' ? reason(error) : error.code === KEY ? root ? 'This folder cannot be read. Choose one inside ' + root + '.' : UNREAD : error.code === 'context_hub_computer_root_unavailable' ? error.message : UNREAD;
     }
     if (at !== turn || !w.here()) return;
-    if (now) { root ||= now.root; if (!typed) path.value = now.current; }
+    if (now) { root ||= now.root; if (!typed) path.value = w.draft.path = now.current; }
     if (!own) { const word = now && now.current !== root ? leaf(now.current) : ''; name.value = word && word[0].toUpperCase() + word.slice(1).replace(/-/g, ' '); }
     paint(message);
   }
@@ -250,7 +303,9 @@ export function project() {
   w.el('hidden').addEventListener('change', () => read(now ? now.current : path.value.trim(), !now));
   $('.win-other', w.box).addEventListener('click', () => newProject(now && !rootsOf().has(now.current) ? now.current : root));
   dirs.innerHTML = '<div class="trust-item is-none" role="status">Reading the folders…</div>';
-  void read();
+  const last = w.draft.path;
+  w.restore();
+  if (!last) void read();
 }
 function newProject(start) {
   const target = () => w.val('parent').replace(/\/+$/, '') + '/' + (w.val('folder') || '…');
@@ -265,9 +320,18 @@ function newProject(start) {
       let answer;
       try { answer = await api('/api/context-hub/projects', { method: 'POST', body: { title, folderName, parent } }); }
       catch (error) {
-        if (taken(error)) refuse(target() + ' already exists.', 'folder');
+        const at = target();
+        if (taken(error)) {
+          // The answer of the first press was lost, and the project is there.
+          if (w.lost === at) await refreshHub();
+          const made = w.lost === at && hub.value?.projects.find(p => p.root === at);
+          if (made) return arrive(made, 'Created ' + made.title, false);
+          refuse(at + ' already exists.', 'folder');
+        }
+        if (error.code === 'context_hub_project_unreachable') refuse(error.message, 'folder');
+        if (error.code === 'create_path_not_writable') refuse(error.message, 'parent');
         if (/parent must be/i.test(error.message)) refuse('This parent folder cannot be read.', 'parent');
-        throw placed(error);
+        throw answered(w, error, at);
       }
       return arrive(answer.project, 'Created ' + (answer.project.title || title), false);
     },
@@ -277,6 +341,7 @@ function newProject(start) {
   $('.win-other', w.box).addEventListener('click', project);
   $('form', w.box).addEventListener('input', paint);
   paint();
+  w.restore();
 }
 
 export function shared() {
@@ -296,12 +361,17 @@ export function shared() {
       if (!/[^/]\.md$/.test(path)) refuse('The first document must end with .md.', 'path');
       if (!description) refuse('Say why your team needs this project.', 'why');
       try { await api('/api/context-hub/shared-projects', { method: 'POST', body: { repository, projectId, title, path, description } }); }
-      catch (error) { if (taken(error)) refuse(projectId + ' already exists in this repository. Choose another ID.', 'id'); throw error; }
+      catch (error) {
+        if (taken(error)) refuse(projectId + ' already exists in this repository. Choose another ID.', 'id');
+        if (!waiting(error)) throw answered(w, error, repository + ' ' + projectId);
+        if (w.lost !== repository + ' ' + projectId) refuse('A proposal already creates ' + projectId + '. Choose another ID.', 'id');
+      }
       await refreshHub();
       return () => { toast('Proposal created'); go(href()); };
     },
   });
   w.follow('name', 'id', slugifyUiId);
+  w.restore();
 }
 
 export async function codex() {

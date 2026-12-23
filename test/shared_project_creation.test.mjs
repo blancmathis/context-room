@@ -10,6 +10,7 @@ import {
   initializeSharedRepository,
   listSharedRepositoryProposals,
   materializeSharedRepositoryReview,
+  proposeSharedDocumentationFile,
   proposeSharedProject,
   publishSharedRepositoryProposal,
   rejectSharedRepositoryProposal,
@@ -226,6 +227,21 @@ test("Shared project creation validates identity, title, and initial document bo
   assert.throws(() => proposeSharedProject(repository.remote, { ...valid, projectId: "escape-doc", path: "../README.md" }), /safe repository-relative path/);
   assert.throws(() => proposeSharedProject(repository.remote, { ...valid, projectId: "wrong-format", path: "README.txt" }), /must use the \.md extension/);
   assert.deepEqual(listSharedRepositoryProposals(repository.remote, { allowOffline: false }).proposals, []);
+});
+
+test("the same press twice, or two tabs, make one Shared proposal", (t) => {
+  const { repositories: [repository] } = fixture(t);
+  const why = "Prove that a second press never opens a second proposal for the same file.";
+  const names = () => listSharedRepositoryProposals(repository.remote, { allowOffline: false }).proposals.map((item) => item.projectId).sort();
+  const orbit = { projectId: "orbit", title: "Orbit", description: why }, plan = { projectId: "demo", path: "plan.md", title: "Plan", description: why };
+  proposeSharedProject(repository.remote, orbit);
+  assert.throws(() => proposeSharedProject(repository.remote, { ...orbit, path: "OTHER.md" }), (error) => error.code === "shared_proposal_open" && /open proposal already creates this project/.test(error.message));
+  proposeSharedDocumentationFile(repository.remote, plan);
+  assert.throws(() => proposeSharedDocumentationFile(repository.remote, { ...plan, title: "Another plan" }), (error) => error.code === "shared_proposal_open");
+  assert.deepEqual(names(), ["demo", "orbit"]);
+  // Another file, another project: nothing in the way.
+  proposeSharedDocumentationFile(repository.remote, { ...plan, path: "plan-2.md" });
+  assert.deepEqual(names(), ["demo", "demo", "orbit"]);
 });
 
 test("a project-creation proposal cannot smuggle another projects.json edit", (t) => {

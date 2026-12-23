@@ -3,7 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createFolder, createMarkdownFile, createMemoryServer, initializeContextRoomProject } from "../src/context_room.mjs";
+import { listContextHubProjects, registerContextHubProject } from "../src/context_hub.mjs";
+import { createContextHubProject, createFolder, createMarkdownFile, createMemoryServer, initializeContextRoomProject } from "../src/context_room.mjs";
 import { contextHubProjectSharedRecovery, contextHubSharedRecoveryOperationLabel, documentIdForUiPath, documentIdProblem, markdownCreateBody, markdownFileNameFromName, slugifyUiId } from "../src/ui/create.mjs";
 
 // What the « create » windows of /?ui=juice stand on: the names both pages give, and what the server never does.
@@ -68,9 +69,10 @@ test("the server says why it refuses to create: 409 for a taken name, 400 for a 
   fs.symlinkSync(outside, at("docs/linked"), "dir");
   fs.mkdirSync(at("docs/taken"));
   fs.writeFileSync(at("docs/plan.md"), "Mine.\n");
+  fs.mkdirSync(at("docs/locked"), { mode: 0o555 });
   const room = createMemoryServer({ root });
   await new Promise((resolve) => room.server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise((resolve) => room.server.close(resolve)));
+  t.after(() => new Promise((resolve) => { room.server.close(resolve); room.server.closeAllConnections(); }));
   const post = async (kind, body) => {
     const response = await fetch("http://127.0.0.1:" + room.server.address().port + "/api/" + kind + "/create", { method: "POST", headers: { "content-type": "application/json", "x-context-room-owner-nonce": room.ownerMutationNonce }, body: JSON.stringify(body) });
     return [response.status, await response.json()];
@@ -83,6 +85,10 @@ test("the server says why it refuses to create: 409 for a taken name, 400 for a 
     ["markdown", "../outside/plan.md", 400, "create_path_refused", /escapes repository root/],
     ["folder", "", 400, "create_path_refused", /required/],
     ["markdown", "docs/plan.txt", 400, "create_path_refused", /must be Markdown/],
+    ...(process.getuid?.() === 0 ? [] : [
+      ["markdown", "docs/locked/plan.md", 403, "create_path_not_writable", /^This folder cannot be written\. Choose another folder\.$/],
+      ["folder", "docs/locked/deep", 403, "create_path_not_writable", /^This folder cannot be written\. Choose another folder\.$/],
+    ]),
   ]) {
     const [got, body] = await post(kind, { path: target, title: "Plan", applyTemplate: true });
     assert.deepEqual([got, body.code], [status, code], kind + " " + target + ": " + JSON.stringify(body));
@@ -91,4 +97,21 @@ test("the server says why it refuses to create: 409 for a taken name, 400 for a 
   }
   assert.equal(fs.readFileSync(at("docs/plan.md"), "utf8"), "Mine.\n");
   assert.deepEqual(fs.readdirSync(outside), []);
+});
+
+test("a new project never takes the place of a known project whose folder is away", (t) => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cr-create-"))), previous = process.env.CONTEXT_ROOM_HUB_HOME;
+  process.env.CONTEXT_ROOM_HUB_HOME = path.join(base, "hub");
+  t.after(() => { if (previous === undefined) delete process.env.CONTEXT_ROOM_HUB_HOME; else process.env.CONTEXT_ROOM_HUB_HOME = previous; fs.rmSync(base, { recursive: true, force: true }); });
+  const root = path.join(base, "projects", "orbit"), shared = { repository: path.join(base, "team.git"), projectId: "orbit" };
+  fs.mkdirSync(path.join(root, "docs"), { recursive: true });
+  initializeContextRoomProject(root, { title: "Orbit", allowedPaths: ["docs/"], watchAllow: ["docs/"] });
+  const { id } = registerContextHubProject(root, { title: "Orbit", shared });
+  fs.renameSync(root, path.join(base, "elsewhere"));
+  const make = (folderName) => createContextHubProject({ computerRoot: base, parent: path.join(base, "projects"), folderName, title: "Orbit" });
+  for (const name of process.platform === "darwin" ? ["orbit", "Orbit"] : ["orbit"]) assert.throws(() => make(name), (error) => error.statusCode === 409 && error.code === "context_hub_project_unreachable" && /not reachable/.test(error.message));
+  assert.equal(fs.existsSync(root), false);
+  const kept = listContextHubProjects({ readOnly: true }).filter((entry) => entry.root === root);
+  assert.deepEqual(kept.map((entry) => [entry.id, entry.shared?.projectId]), [[id, "orbit"]]);
+  assert.equal(make("orbit-2").registered.title, "Orbit");
 });
