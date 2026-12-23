@@ -3,6 +3,8 @@
 [data-theme="light"] { --state-red: #b83c3c; --state-green: #147a52; --diff-acc-bg: #e7f3ec; --diff-acc-line: #b9dcc8; --diff-acc-ink: #162b21; --diff-acc-label: #147a52; --diff-acc-del: rgba(184, 60, 60, 0.14); --diff-prop-bg: #fbf3db; --diff-prop-line: #e4d29d; --diff-prop-ink: #241e11; --diff-prop-label: #7a5c12; --diff-prop-add: rgba(246, 207, 25, 0.32); }
 
 .main-scroll { padding: 0; scroll-padding: 64px 0 24px; }
+body:has(.is-review-screen) > .modal-backdrop.is-open { align-items: center; padding: 20px; }
+body:has(.is-review-screen) > .modal-backdrop > .modal-window { margin: 0; }
 .is-review-screen [data-part="bar"] { position: sticky; top: 0; z-index: 30; }
 .is-review-screen [data-part="strip"], .is-review-screen [data-part="low"] { display: none; }
 
