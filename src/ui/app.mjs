@@ -1,9 +1,9 @@
 import fs from "node:fs";
 
-// The classic page has one inline script: it gets the shared Markdown renderer, the shared save rules, the shared HTML
+// The classic page has one inline script: it gets the shared Markdown renderer, the shared save and review rules, the shared HTML
 // preview, the sounds, the shortcuts and the rules of the review scope as text. Read from the file, never with toString():
 // a loader may rewrite the function.
-const [markdownRendererSource, docSaveSource, htmlPreviewSource, soundsSource, shortcutsSource, reviewScopeSource] = ["markdown", "doc-save", "html-preview", "sounds", "shortcuts", "review-scope"].map((name) => fs.readFileSync(new URL("./" + name + ".mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1]);
+const [markdownRendererSource, docSaveSource, htmlPreviewSource, soundsSource, shortcutsSource, reviewScopeSource, reviewCoreSource] = ["markdown", "doc-save", "html-preview", "sounds", "shortcuts", "review-scope", "review-core"].map((name) => fs.readFileSync(new URL("./" + name + ".mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1]);
 
 export function isReviewProposal(item) {
   return item.type === "shared" || item.type === "local-proposal";
@@ -7774,9 +7774,9 @@ async function decideReviewFlow(action) {
     // (openReviewFlowItem), so this save must not wait for that open.
     const next = flow.items[flow.index];
     const leavesProject = Boolean(next && next.projectId !== state.activeProjectLocationId);
-    if (leavesProject) queueReviewFlowDecision(decision);
+    if (leavesProject) reviewFlowSaves.queue(decision);
     const opened = openReviewFlowItem();
-    if (!leavesProject) queueReviewFlowDecision(decision, opened);
+    if (!leavesProject) reviewFlowSaves.queue(decision, opened);
     await opened;
     return;
   }
@@ -7791,265 +7791,17 @@ async function decideReviewFlow(action) {
 }
 
 // Accept and Request changes in flow never wait for the server write (about
-// 0.5 s): the decision on the shown version is queued and the next file opens
-// at once. A save starts once that file is shown, so the write never competes
-// with opening it. Saves run one after another, each once (own requestId, no
-// retry); a page closed before a save starts sends it on pagehide. A failed
-// save stays in the bar and in the summary; the file stays pending.
-const reviewFlowSaves = { chain: Promise.resolve(), pending: 0, settleTimer: 0, unsent: new Set(), sending: new Map(), inFlight: new Set() };
-// Decisions not yet confirmed by the server. They outlive the page, so a page
-// closed or reloaded mid-save shows the outcome the next time it opens.
-const REVIEW_FLOW_OUTBOX_KEY = "context-room:review-flow-outbox:v1";
-
-// Accepting every block of a review change keeps the disk as it is: the same
-// two writes as the inline path (review base, then decision) are queued, with
-// the expected versions read now, so nothing is written to the file.
-function externalChangeAcceptKeepsDisk(change) {
-  if (change.source !== "review" || change.changeKind === "added" || change.changeKind === "deleted") return false;
-  if (state.selectedStartupContext || state.selectedReadOnly) return false;
-  const diskContent = change.diskContent || "";
-  const accepted = { ...(change.reviewDecisions || {}) };
-  const baseContent = externalReviewBaseContent(change);
-  for (const block of buildExternalReviewBlocks(baseContent, diskContent, accepted)) {
-    if (block.kind === "change" && !block.decision) accepted[block.id] = "accept";
-  }
-  return computeExternalReviewContent(buildExternalReviewBlocks(baseContent, diskContent, accepted), baseContent, diskContent) === diskContent;
-}
-
-function reviewFlowDecisionFor(item, status, externalChange = null) {
-  const path = state.selected;
-  const reviewItem = reviewQueueItemForPath(path);
-  const expectedContentHash = (externalChange && externalChange.diskHash) || state.savedHash || reviewItem?.currentHash;
-  if (!expectedContentHash) throw new Error("Refresh this review before deciding it.");
-  return {
-    itemId: item.id,
-    projectId: state.activeProjectLocationId || "",
-    path,
-    status,
-    flowStartedAt: currentReviewFlow()?.startedAt || "",
-    // The base becomes the version shown, or the write fails with a 409.
-    baseline: externalChange ? { path, note: "inline review applied", expectedContentHash } : null,
-    body: {
-      path,
-      status,
-      note: status === "verified" ? "verified from Context Room review queue" : "needs changes from Context Room review queue",
-      expectedContentHash,
-      expectedResourceState: reviewItem?.resourceState || null,
-      expectedResourceVersion: reviewItem?.resourceVersion || null,
-      expectedDependencyVersions: reviewItem?.dependencyVersions || {},
-      requestId: crypto.randomUUID(),
-    },
-  };
-}
-
-function readReviewFlowOutbox() {
-  try {
-    const records = JSON.parse(window.localStorage?.getItem(REVIEW_FLOW_OUTBOX_KEY) || "[]");
-    return Array.isArray(records) ? records.filter((record) => record && record.requestId && record.path) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeReviewFlowOutbox(records) {
-  try {
-    if (records.length) window.localStorage?.setItem(REVIEW_FLOW_OUTBOX_KEY, JSON.stringify(records));
-    else window.localStorage?.removeItem(REVIEW_FLOW_OUTBOX_KEY);
-  } catch {}
-}
-
-function reviewFlowOutboxRecord(decision) {
-  return {
-    requestId: decision.body.requestId,
-    flowStartedAt: decision.flowStartedAt || "",
-    itemId: decision.itemId,
-    projectId: decision.projectId,
-    path: decision.path,
-    status: decision.status,
-    expectedContentHash: decision.body.expectedContentHash,
-    tab: reviewFlowTabId(),
-    at: new Date().toISOString(),
-  };
-}
-
-function reviewFlowTabId() {
-  try {
-    let id = window.sessionStorage?.getItem("context-room:tab-id");
-    if (!id) {
-      id = crypto.randomUUID();
-      window.sessionStorage?.setItem("context-room:tab-id", id);
-    }
-    return id;
-  } catch {
-    return "";
-  }
-}
-
-function removeReviewFlowOutbox(requestId) {
-  const records = readReviewFlowOutbox();
-  const kept = records.filter((record) => record.requestId !== requestId);
-  if (kept.length !== records.length) writeReviewFlowOutbox(kept);
-}
-
-function queueReviewFlowDecision(decision, after = null) {
-  reviewFlowSaves.pending += 1;
-  reviewFlowSaves.unsent.add(decision);
-  writeReviewFlowOutbox([...readReviewFlowOutbox(), reviewFlowOutboxRecord(decision)]);
-  window.clearTimeout(reviewFlowSaves.settleTimer);
-  reviewFlowSaves.chain = reviewFlowSaves.chain
-    .then(() => Promise.resolve(after).catch(() => {}))
-    .then(() => saveReviewFlowDecision(decision))
-    .finally(() => {
-      reviewFlowSaves.pending -= 1;
-      if (!reviewFlowSaves.pending) scheduleReviewFlowSavesSettled();
-    });
-  return reviewFlowSaves.chain;
-}
-
-function reviewFlowDecisionRequests(decision) {
-  const request = (body) => ({
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    keepalive: true,
-    targetProjectId: decision.projectId,
-  });
-  return {
-    baseline: decision.baseline ? ["/api/docqa/review-baseline", request(decision.baseline)] : null,
-    review: ["/api/docqa/review", request(decision.body)],
-  };
-}
-
-// The page is going away: send what the queue has not started, each decision
-// with base and review sent together (both carry the hash of the version
-// shown, so order does not matter). A decision whose base is still on its way
-// sends its review now too: after pagehide, nothing would send it later.
-// Their outcome is read back the next time the page shows (the outbox), or
-// here if the page comes back from the cache.
-function flushUnsentReviewFlowDecisions() {
-  for (const decision of reviewFlowSaves.inFlight) {
-    if (!decision.reviewSent) sendReviewFlowReviewOnce(decision, reviewFlowDecisionRequests(decision)).catch(() => {});
-  }
-  const decisions = [...reviewFlowSaves.unsent];
-  reviewFlowSaves.unsent.clear();
-  for (const decision of decisions) void sendReviewFlowDecision(decision, true);
-}
-
-// One review request per decision, whoever sends it first (the queue or pagehide).
-function sendReviewFlowReviewOnce(decision, requests) {
-  decision.reviewSent ||= api(...requests.review);
-  return decision.reviewSent;
-}
-
-async function saveReviewFlowDecision(decision) {
-  if (!reviewFlowSaves.unsent.delete(decision)) return;
-  await sendReviewFlowDecision(decision);
-}
-
-async function sendReviewFlowDecision(decision, together = false) {
-  reviewFlowSaves.sending.set(decision.body.requestId, decision.itemId);
-  reviewFlowSaves.inFlight.add(decision);
-  const requests = reviewFlowDecisionRequests(decision);
-  let failure = null;
-  try {
-    if (together) {
-      // The page is leaving: nothing after the first answer would run.
-      await Promise.all([requests.baseline && api(...requests.baseline), sendReviewFlowReviewOnce(decision, requests)]);
-    } else {
-      if (requests.baseline) await api(...requests.baseline);
-      await sendReviewFlowReviewOnce(decision, requests);
-    }
-    state.reviewHistoryStale = true;
-  } catch (error) {
-    // No answer (network, page unloading): the request may still land, so
-    // the outbox reads the outcome back from the review queue.
-    if (error instanceof TypeError) {
-      reviewFlowSaves.sending.delete(decision.body.requestId);
-      reviewFlowSaves.inFlight.delete(decision);
-      window.setTimeout(() => reconcileReviewFlowOutbox().catch(() => {}), 1500);
-      return;
-    }
-    failure = error?.code === "review_revision_conflict" ? "a newer version is waiting" : error?.message || String(error);
-  }
-  reviewFlowSaves.sending.delete(decision.body.requestId);
-  reviewFlowSaves.inFlight.delete(decision);
-  settleReviewFlowDecision(reviewFlowOutboxRecord(decision), failure);
-}
-
-// A failure belongs to one file of the flow (its item), not to a path: two projects can share one.
-function sameReviewFlowFile(entry, record) {
-  return entry.itemId && record.itemId ? entry.itemId === record.itemId : entry.path === record.path;
-}
-
-function settleReviewFlowDecision(record, failure) {
-  removeReviewFlowOutbox(record.requestId);
-  if (failure) setStatus("Not saved · " + record.path + " · " + failure);
-  const flow = currentReviewFlow();
-  if (!flow || (record.flowStartedAt && flow.startedAt !== record.flowStartedAt) || !(record.itemId in (flow.results || {}))) return false;
-  if (failure) {
-    // The file is still to review: the next snapshot lists it again.
-    decidedReviews.delete((record.projectId || state.activeProjectLocationId) + " > " + record.path);
-    flow.results[record.itemId] = "failed";
-    const item = flow.items.find((entry) => entry.id === record.itemId);
-    const project = new Set(flow.items.map((entry) => entry.projectId)).size > 1 ? item?.projectTitle || "" : "";
-    flow.failures = [...(flow.failures || []).filter((entry) => !sameReviewFlowFile(entry, record)), { itemId: record.itemId, project, path: record.path, message: failure }];
-  } else {
-    flow.results[record.itemId] = record.status === "verified" ? "accepted" : "changes";
-    // A file decided again after "Previous" no longer shows its first failure.
-    if (flow.failures?.length) flow.failures = flow.failures.filter((entry) => !sameReviewFlowFile(entry, record));
-  }
-  saveReviewFlow();
-  renderReviewFlowBar();
-  if (flow.done) renderReviewFlowPanel();
-  return true;
-}
-
-// A save that the last page could not see end is read back from the review
-// queue: the file left it (or carries this decision) = saved; still there =
-// not saved. A "saving" left without any record ends the same way.
-async function reconcileReviewFlowOutbox() {
-  const flow = currentReviewFlow();
-  // Another open tab may still be sending its own: leave those a minute.
-  const tab = reviewFlowTabId();
-  const records = readReviewFlowOutbox().filter((record) => !reviewFlowSaves.sending.has(record.requestId)
-    && (record.tab === tab || Date.now() - Date.parse(record.at || 0) > 60_000));
-  const recorded = new Set(records.map((record) => record.itemId));
-  const sendingItems = new Set(reviewFlowSaves.sending.values());
-  if (flow) {
-    const queued = new Set([...reviewFlowSaves.unsent].map((decision) => decision.itemId));
-    for (const item of flow.items) {
-      if (flow.results[item.id] !== "saving" || recorded.has(item.id) || queued.has(item.id) || sendingItems.has(item.id)) continue;
-      records.push({ requestId: "orphan:" + item.id, flowStartedAt: flow.startedAt, itemId: item.id, projectId: item.projectId, path: item.path, status: "", expectedContentHash: item.currentHash || "" });
-    }
-  }
-  if (!records.length) return;
-  const byProject = new Map();
-  for (const record of records) byProject.set(record.projectId || "", [...(byProject.get(record.projectId || "") || []), record]);
-  const lost = [];
-  for (const [projectId, group] of byProject) {
-    let queue = null;
-    try {
-      queue = (await api("/api/docqa", projectId ? { targetProjectId: projectId } : undefined))?.queue || [];
-    } catch {}
-    for (const record of group) {
-      const live = queue?.find((entry) => entry.path === record.path) || null;
-      const decided = live?.review?.current && (record.status ? live.review.status === record.status : ["verified", "needs_changes"].includes(live.review.status));
-      let failure = null;
-      if (!queue) failure = "could not be confirmed; check the review queue";
-      else if (live && !decided) failure = live.currentHash && live.currentHash !== record.expectedContentHash ? "a newer version is waiting" : "the decision did not reach Context Room";
-      const outcome = { ...record, status: record.status || live?.review?.status || "verified" };
-      if (!settleReviewFlowDecision(outcome, failure) && failure) lost.push(record.path);
-    }
-  }
-  if (lost.length) setStatus("Not saved · " + lost.length + " review decision" + (lost.length === 1 ? "" : "s") + " from your last visit · they stay in the review queue: " + lost.join(", "));
-}
-
-// The queue counts and related links follow once the saves are done and the
-// reviewer pauses, so they never compete with opening the next file.
-function scheduleReviewFlowSavesSettled() {
-  window.clearTimeout(reviewFlowSaves.settleTimer);
-  reviewFlowSaves.settleTimer = window.setTimeout(() => {
-    if (reviewFlowSaves.pending) return;
+// 0.5 s): the decision on the shown version is queued (review-core.mjs) and the
+// next file opens at once. A save starts once that file is shown, so the write
+// never competes with opening it. A failed save stays in the bar and in the
+// summary; the file stays pending. Once the saves are done and the reviewer
+// pauses, the queue counts and related links follow.
+const reviewFlowSaves = createReviewSaves({
+  api: (...request) => api(...request),
+  currentFlow: currentReviewFlow,
+  settle: settleReviewFlowDecision,
+  lost: (message) => setStatus(message),
+  idle() {
     const locationId = state.activeProjectLocationId;
     workspaceUpdate("review-decided", { path: state.selected || "" });
     api("/api/docqa").then((docqa) => {
@@ -8057,7 +7809,43 @@ function scheduleReviewFlowSavesSettled() {
       state.docqa = docqa;
       renderReviewFlowBar();
     }).catch(() => {});
-  }, 1500);
+  },
+});
+
+// Accepting every block of a review change keeps the disk as it is: the same
+// two writes as the inline path (review base, then decision) are queued, with
+// the expected versions read now, so nothing is written to the file.
+function externalChangeAcceptKeepsDisk(change) {
+  return change.source === "review" && change.changeKind !== "added" && change.changeKind !== "deleted" && !state.selectedStartupContext && !state.selectedReadOnly
+    && acceptKeepsDisk(externalReviewBaseContent(change), change.diskContent || "", change.reviewDecisions);
+}
+
+function reviewFlowDecisionFor(item, status, externalChange = null) {
+  const path = state.selected;
+  const review = reviewQueueItemForPath(path);
+  return reviewDecision({
+    itemId: item.id,
+    projectId: state.activeProjectLocationId || "",
+    path,
+    status,
+    flowStartedAt: currentReviewFlow()?.startedAt || "",
+    baseline: externalChange,
+    expectedContentHash: externalChange?.diskHash || state.savedHash || review?.currentHash,
+    review,
+  });
+}
+
+function settleReviewFlowDecision(record, failure) {
+  if (failure) setStatus("Not saved · " + record.path + " · " + failure);
+  else state.reviewHistoryStale = true;
+  const flow = currentReviewFlow();
+  if (!settleReviewFlow(flow, record, failure)) return false;
+  // The file is still to review: the next snapshot lists it again.
+  if (failure) decidedReviews.delete((record.projectId || state.activeProjectLocationId) + " > " + record.path);
+  saveReviewFlow();
+  renderReviewFlowBar();
+  if (flow.done) renderReviewFlowPanel();
+  return true;
 }
 
 // Other decision paths end in applyReviewDecision; the flow moves on once the caller has finished.
@@ -23203,64 +22991,6 @@ function externalReviewFileActionOptions() {
   };
 }
 
-const REVIEW_INVISIBLE_NAMES = { "00AD": "soft hyphen", "180E": "Mongolian vowel separator", "200B": "zero-width space", "200C": "zero-width non-joiner", "200D": "zero-width joiner", "200E": "left-to-right mark", "200F": "right-to-left mark", "2060": "word joiner", "FEFF": "zero-width no-break space" };
-const REVIEW_SHELL_FENCE = /^\s*(?:\x60{3,}|~{3,})\s*(?:bash|sh|zsh|fish|shell|console|terminal|powershell|pwsh|ps1|cmd|bat)\b/i;
-const REVIEW_FENCE = /^\s*(?:\x60{3,}|~{3,})/;
-
-function reviewRiskItems(text) {
-  const items = [];
-  let shellFence = false;
-  let fence = false;
-  String(text || "").split("\n").forEach((line, index) => {
-    const lineNumber = index + 1;
-    for (const match of line.matchAll(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu)) {
-      if (index === 0 && match.index === 0 && match[0] === "\uFEFF") continue;
-      const code = match[0].codePointAt(0).toString(16).toUpperCase().padStart(4, "0");
-      const name = REVIEW_INVISIBLE_NAMES[code] || (code.startsWith("E00") ? "tag character" : "bidirectional control");
-      items.push({ kind: "invisible", key: "U+" + code, label: "U+" + code + " (" + name + ")", line: lineNumber });
-    }
-    for (const match of line.matchAll(/\b(?:https?|ftp|wss?):\/\/[^\s<>"'\x60)\]]+/gi)) {
-      const url = match[0].replace(/[.,;:!?]+$/, "");
-      items.push({ kind: "url", key: url, label: url, line: lineNumber });
-    }
-    for (const match of line.matchAll(/\$\{?([A-Z][A-Z0-9_]+)\b|process\.env\.([A-Za-z_][A-Za-z0-9_]*)|process\.env\[["']([^"']+)["']\]|%([A-Z][A-Z0-9_]+)%|\bexport\s+([A-Za-z_][A-Za-z0-9_]*)=|\$env:([A-Za-z_][A-Za-z0-9_]*)/g)) {
-      const name = match.slice(1).find(Boolean);
-      items.push({ kind: "env", key: name, label: name, line: lineNumber });
-    }
-    if (REVIEW_FENCE.test(line)) {
-      if (fence) { fence = false; shellFence = false; }
-      else { fence = true; shellFence = REVIEW_SHELL_FENCE.test(line); }
-      return;
-    }
-    const command = shellFence
-      ? line.trim().replace(/^\$\s+/, "")
-      : (line.match(/^\s*\$\s+(\S.*)$/) || line.match(/"command"\s*:\s*"((?:[^"\\]|\\.)+)"/) || line.match(/^\s*-?\s*(?:run|command):\s*(\S.*)$/) || [])[1] || "";
-    if (command && !command.startsWith("#")) items.push({ kind: "command", key: command.trim(), label: command.trim(), line: lineNumber });
-  });
-  return items;
-}
-
-// Deterministic, model-free signals for content a reviewer cannot easily see:
-// items present in the proposed text more often than in the accepted text.
-function reviewRiskSignals(beforeText, afterText) {
-  const counts = new Map();
-  for (const item of reviewRiskItems(beforeText)) counts.set(item.kind + "\n" + item.key, (counts.get(item.kind + "\n" + item.key) || 0) + 1);
-  const added = [];
-  const reported = new Map();
-  for (const item of reviewRiskItems(afterText)) {
-    const id = item.kind + "\n" + item.key;
-    const left = counts.get(id) || 0;
-    if (left > 0) { counts.set(id, left - 1); continue; }
-    const existing = reported.get(id);
-    if (existing) { existing.count += 1; if (!existing.lines.includes(item.line)) existing.lines.push(item.line); continue; }
-    const signal = { kind: item.kind, key: item.key, label: item.label, count: 1, lines: [item.line] };
-    reported.set(id, signal);
-    added.push(signal);
-  }
-  const order = ["invisible", "command", "env", "url"];
-  return added.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
-}
-
 function reviewRiskNoticeMarkup(beforeText, afterText) {
   const cache = state.reviewRiskCache;
   const signals = cache && cache.before === beforeText && cache.after === afterText
@@ -23332,145 +23062,7 @@ function renderExternalReviewRows(rows, options = {}) {
   return '<div class="external-review-lines markdown-view"' + label + '>' + renderMarkdownLines(text, { lineDecorations, interactiveLinks: true }) + '</div>';
 }
 
-function externalReviewIntralineRows(rows) {
-  const result = new Map();
-  const deleted = [];
-  const added = [];
-  rows.forEach((row, index) => {
-    if (row.type === "del" && isIntralineReviewCandidate(row.line)) deleted.push({ index, line: row.line });
-    if (row.type === "add" && isIntralineReviewCandidate(row.line)) added.push({ index, line: row.line });
-  });
-  if (!deleted.length || !added.length || deleted.length > 12 || added.length > 12) return result;
-  const candidates = [];
-  for (const before of deleted) {
-    for (const after of added) {
-      const diff = buildIntralineTokenDiff(before.line, after.line);
-      if (diff && diff.similarity >= 0.34) candidates.push({ before, after, diff });
-    }
-  }
-  candidates.sort((left, right) => right.diff.similarity - left.diff.similarity || Math.abs(left.before.index - left.after.index) - Math.abs(right.before.index - right.after.index));
-  const usedDeleted = new Set();
-  const usedAdded = new Set();
-  for (const candidate of candidates) {
-    if (usedDeleted.has(candidate.before.index) || usedAdded.has(candidate.after.index)) continue;
-    usedDeleted.add(candidate.before.index);
-    usedAdded.add(candidate.after.index);
-    const hasAddition = candidate.diff.merged.some((segment) => segment.type === "add");
-    const hasDeletion = candidate.diff.merged.some((segment) => segment.type === "del");
-    const kind = hasAddition && hasDeletion ? "mixed" : hasDeletion ? "removal" : "addition";
-    const marker = kind === "mixed" ? "±" : kind === "removal" ? "-" : "+";
-    if (shouldMergeIntralineDiff(candidate.diff)) {
-      result.set(candidate.before.index, { hidden: true });
-      result.set(candidate.after.index, { html: renderMergedIntralineSegments(candidate.diff.merged), merged: true, kind, marker });
-      continue;
-    }
-    result.set(candidate.before.index, { html: renderIntralineSegments(candidate.diff.before, "del"), split: true });
-    result.set(candidate.after.index, { html: renderIntralineSegments(candidate.diff.after, "add"), split: true });
-  }
-  return result;
-}
-
-function shouldMergeIntralineDiff(diff) {
-  return Boolean(diff && (diff.deletedWords === 0 || diff.addedWords === 0 || diff.changeRatio <= 0.25));
-}
-
-function isIntralineReviewCandidate(line) {
-  const text = String(line || "");
-  if (!text.trim() || text.length > 4000) return false;
-  return !/^\s*(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|\`\`\`|~~~)/.test(text);
-}
-
-function intralineTokens(value) {
-  return String(value || "").match(/\[[^\n]+?\]\([^\n)]+\)|\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\*[^*\n]+\*|_[^_\n]+_|\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) || [];
-}
-
-function appendIntralineSegment(segments, type, text) {
-  if (!text) return;
-  const previous = segments[segments.length - 1];
-  if (previous?.type === type) previous.text += text;
-  else segments.push({ type, text });
-}
-
-function buildIntralineTokenDiff(beforeText, afterText) {
-  const before = intralineTokens(beforeText);
-  const after = intralineTokens(afterText);
-  if (!before.length || !after.length || before.length * after.length > 40_000) return null;
-  const dp = Array.from({ length: before.length + 1 }, () => new Uint16Array(after.length + 1));
-  for (let i = before.length - 1; i >= 0; i -= 1) {
-    for (let j = after.length - 1; j >= 0; j -= 1) {
-      dp[i][j] = before[i] === after[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-  const beforeSegments = [];
-  const afterSegments = [];
-  const mergedSegments = [];
-  let commonMeaningful = 0;
-  let i = 0;
-  let j = 0;
-  while (i < before.length && j < after.length) {
-    if (before[i] === after[j]) {
-      appendIntralineSegment(beforeSegments, "same", before[i]);
-      appendIntralineSegment(afterSegments, "same", after[j]);
-      appendIntralineSegment(mergedSegments, "same", before[i]);
-      if (before[i].trim()) commonMeaningful += 1;
-      i += 1;
-      j += 1;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      appendIntralineSegment(beforeSegments, "del", before[i]);
-      appendIntralineSegment(mergedSegments, "del", before[i]);
-      i += 1;
-    } else {
-      appendIntralineSegment(afterSegments, "add", after[j]);
-      appendIntralineSegment(mergedSegments, "add", after[j]);
-      j += 1;
-    }
-  }
-  while (i < before.length) {
-    appendIntralineSegment(beforeSegments, "del", before[i]);
-    appendIntralineSegment(mergedSegments, "del", before[i]);
-    i += 1;
-  }
-  while (j < after.length) {
-    appendIntralineSegment(afterSegments, "add", after[j]);
-    appendIntralineSegment(mergedSegments, "add", after[j]);
-    j += 1;
-  }
-  const beforeMeaningful = before.filter((token) => token.trim()).length;
-  const afterMeaningful = after.filter((token) => token.trim()).length;
-  const similarity = commonMeaningful / Math.max(1, beforeMeaningful, afterMeaningful);
-  const wordChange = buildIntralineWordChange(beforeText, afterText);
-  return { before: beforeSegments, after: afterSegments, merged: mergedSegments, similarity, ...wordChange };
-}
-
-function buildIntralineWordChange(beforeText, afterText) {
-  const beforeWords = String(beforeText || "").match(/[\p{L}\p{N}_]+/gu) || [];
-  const afterWords = String(afterText || "").match(/[\p{L}\p{N}_]+/gu) || [];
-  const dp = Array.from({ length: beforeWords.length + 1 }, () => new Uint16Array(afterWords.length + 1));
-  for (let i = beforeWords.length - 1; i >= 0; i -= 1) {
-    for (let j = afterWords.length - 1; j >= 0; j -= 1) {
-      dp[i][j] = beforeWords[i] === afterWords[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-  const commonWords = dp[0][0];
-  const deletedWords = beforeWords.length - commonWords;
-  const addedWords = afterWords.length - commonWords;
-  const changeRatio = (deletedWords + addedWords) / Math.max(1, beforeWords.length + afterWords.length);
-  return { beforeWords: beforeWords.length, afterWords: afterWords.length, deletedWords, addedWords, changeRatio };
-}
-
-function renderIntralineSegments(segments, changeType) {
-  return segments.map((segment) => {
-    const rendered = renderMarkdownInline(segment.text);
-    return segment.type === "same" ? rendered : '<span class="external-review-token ' + changeType + '">' + rendered + '</span>';
-  }).join("");
-}
-
-function renderMergedIntralineSegments(segments) {
-  return segments.map((segment) => {
-    const rendered = renderMarkdownInline(segment.text);
-    return segment.type === "same" ? rendered : '<span class="external-review-token ' + segment.type + '">' + rendered + '</span>';
-  }).join("");
-}
+${reviewCoreSource}
 
 function renderExternalReviewFinalLines(rows, options = {}) {
   if (!rows.length) return "";
@@ -23503,42 +23095,6 @@ function finalLineIndexForRow(row, rows, finalLineStart = null) {
   if (!Number.isInteger(finalLineStart)) return null;
   const index = rows.indexOf(row);
   return index >= 0 ? finalLineStart + index : null;
-}
-
-function externalReviewRowsForDecision(block) {
-  if (block.decision === "accept") return block.rows.filter((row) => row.type !== "del").map((row) => ({ type: "ctx", line: row.line }));
-  if (block.decision === "reject") return block.rows.filter((row) => row.type !== "add").map((row) => ({ type: "ctx", line: row.line }));
-  return block.rows;
-}
-
-function buildExternalReviewBlocks(beforeText, afterText, decisions = {}) {
-  const rows = buildSimpleTextDiffRows(beforeText, afterText);
-  const blocks = [];
-  let current = null;
-  let changeIndex = 0;
-  for (const row of rows) {
-    const kind = row.type === "add" || row.type === "del" ? "change" : "context";
-    if (!current || current.kind !== kind) {
-      const id = kind === "change" ? "change-" + changeIndex++ : "context-" + blocks.length;
-      current = { id, kind, rows: [], decision: kind === "change" ? decisions[id] || null : null };
-      blocks.push(current);
-    }
-    current.rows.push(row);
-  }
-  return blocks;
-}
-
-function summarizeExternalReviewBlocks(blocks) {
-  return blocks.reduce((summary, block) => {
-    const pendingBlock = block.kind === "change" && !block.decision;
-    if (pendingBlock) summary.pending += 1;
-    for (const row of block.rows) {
-      if (row.type === "add") summary.additions += 1;
-      if (row.type === "del") summary.deletions += 1;
-      if (pendingBlock && (row.type === "add" || row.type === "del")) summary.pendingLines += 1;
-    }
-    return summary;
-  }, { pending: 0, pendingLines: 0, additions: 0, deletions: 0 });
 }
 
 async function finalizeExternalReview(settlePromise, blocks, viewState) {
@@ -24063,20 +23619,6 @@ function waitForExternalReviewBlockSettle(block) {
   });
 }
 
-function computeExternalReviewContent(blocks, beforeText, afterText) {
-  if (blocks.every((block) => block.kind !== "change" || block.decision === "accept")) return afterText;
-  if (blocks.every((block) => block.kind !== "change" || block.decision === "reject")) return beforeText;
-  const lines = [];
-  for (const block of blocks) {
-    if (block.kind === "context") {
-      lines.push(...block.rows.map((row) => row.line));
-      continue;
-    }
-    lines.push(...externalReviewRowsForDecision(block).map((row) => row.line));
-  }
-  return joinMergeLines(lines, splitMergeLines(afterText).trailingNewline);
-}
-
 function renderConflictPanel(conflict, editorText) {
   const compare = state.conflictCompare ? renderConflictCompare(conflict, editorText) : "";
   return '<section class="conflict-panel">' +
@@ -24137,110 +23679,6 @@ function compactConflictDiffRows(rows, contextSize = 3) {
   const trailing = rows.length - previous - 1;
   if (trailing > 0) compact.push({ type: "skip", line: trailing + " unchanged line" + (trailing > 1 ? "s" : "") });
   return compact;
-}
-
-function buildSimpleTextDiffRows(leftText, rightText) {
-  const left = splitMergeLines(leftText).lines;
-  const right = splitMergeLines(rightText).lines;
-  const cellCount = (left.length + 1) * (right.length + 1);
-  if (cellCount <= 700000) return buildLcsTextDiffRows(left, right);
-  return buildPrefixSuffixTextDiffRows(left, right);
-}
-
-function diffComparableLine(line) {
-  return String(line || "")
-    .replace(/^(\s*last_verified\s*:).*/, "$1 #")
-    .replace(/^(\s*)\d+([.)])(\s+)/, "$1#$2$3");
-}
-
-function diffLinesEqual(leftLine, rightLine) {
-  return leftLine === rightLine || diffComparableLine(leftLine) === diffComparableLine(rightLine);
-}
-
-function diffContextLine(leftLine, rightLine) {
-  return leftLine === rightLine ? leftLine : rightLine;
-}
-
-function reviewIdentityContentForUi(content) {
-  const normalized = String(content || "").replace(/\r\n?/g, "\n");
-  const lines = normalized.split("\n");
-  if (lines[0]?.trim() !== "---") return normalized;
-  const frontmatterEnd = lines.slice(1).findIndex((line) => line.trim() === "---");
-  if (frontmatterEnd < 0) return normalized;
-  const endIndex = frontmatterEnd + 1;
-  let contextIndent = null;
-  return lines.filter((line, index) => {
-    if (index < 1 || index >= endIndex) return true;
-    const match = line.match(/^(\s*)([^#\s][^:]*)\s*:/);
-    if (match && match[2].trim() === "context_room") {
-      contextIndent = match[1].length;
-      return true;
-    }
-    if (contextIndent == null) return true;
-    const indent = line.match(/^\s*/)?.[0].length || 0;
-    if (line.trim() && indent <= contextIndent) {
-      contextIndent = null;
-      return true;
-    }
-    return !/^\s+last_verified\s*:/.test(line);
-  }).join("\n");
-}
-
-function onlyIgnoredReviewMetadataChanged(leftContent, rightContent) {
-  return leftContent !== rightContent && reviewIdentityContentForUi(leftContent) === reviewIdentityContentForUi(rightContent);
-}
-
-function buildLcsTextDiffRows(left, right) {
-  const dp = Array.from({ length: left.length + 1 }, () => new Uint32Array(right.length + 1));
-  for (let i = left.length - 1; i >= 0; i -= 1) {
-    for (let j = right.length - 1; j >= 0; j -= 1) {
-      dp[i][j] = diffLinesEqual(left[i], right[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-  const rows = [];
-  let i = 0;
-  let j = 0;
-  while (i < left.length && j < right.length) {
-    if (diffLinesEqual(left[i], right[j])) {
-      rows.push({ type: "ctx", line: diffContextLine(left[i], right[j]) });
-      i += 1;
-      j += 1;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      rows.push({ type: "del", line: left[i] });
-      i += 1;
-    } else {
-      rows.push({ type: "add", line: right[j] });
-      j += 1;
-    }
-  }
-  while (i < left.length) {
-    rows.push({ type: "del", line: left[i] });
-    i += 1;
-  }
-  while (j < right.length) {
-    rows.push({ type: "add", line: right[j] });
-    j += 1;
-  }
-  return rows;
-}
-
-function buildPrefixSuffixTextDiffRows(left, right) {
-  let prefix = 0;
-  while (prefix < left.length && prefix < right.length && diffLinesEqual(left[prefix], right[prefix])) prefix += 1;
-  let leftEnd = left.length;
-  let rightEnd = right.length;
-  while (leftEnd > prefix && rightEnd > prefix && diffLinesEqual(left[leftEnd - 1], right[rightEnd - 1])) {
-    leftEnd -= 1;
-    rightEnd -= 1;
-  }
-  const rows = [];
-  for (let index = 0; index < prefix; index += 1) rows.push({ type: "ctx", line: diffContextLine(left[index], right[index]) });
-  for (const line of left.slice(prefix, leftEnd)) rows.push({ type: "del", line });
-  for (const line of right.slice(prefix, rightEnd)) rows.push({ type: "add", line });
-  for (let leftIndex = leftEnd, rightIndex = rightEnd; leftIndex < left.length && rightIndex < right.length; leftIndex += 1, rightIndex += 1) {
-    rows.push({ type: "ctx", line: diffContextLine(left[leftIndex], right[rightIndex]) });
-  }
-  return rows;
 }
 
 function ensureConflictMergeText(conflict, editorText) {
@@ -27268,10 +26706,10 @@ el("unwatchSelected").addEventListener("click", () => removeSelectedFromWatch().
 el("clearSelection").addEventListener("click", () => clearDeleteSelection());
 el("deleteSelected").addEventListener("click", () => deletePaths([...state.selectedForDelete]).catch((error) => setStatus(error.message)));
 window.addEventListener("pagehide", handleWorkspacePageHide);
-window.addEventListener("pagehide", flushUnsentReviewFlowDecisions);
+window.addEventListener("pagehide", reviewFlowSaves.flush);
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) resumeWorkspaceRuntime();
-  reconcileReviewFlowOutbox().catch(() => {});
+  reviewFlowSaves.reconcile().catch(() => {});
 });
 document.addEventListener("visibilitychange", () => {
   window.clearTimeout(state.workspaceVisibilityTimer);

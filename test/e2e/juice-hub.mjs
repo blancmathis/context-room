@@ -39,8 +39,9 @@ function body(title, html) {
 /** `decisions`: more projects, one for each kind of decision of the start page and of the list.
  * `settings`: devices can connect, and two shared repositories exist; Harbor is connected to the first one.
  * `agents`: the agent files of the demo, for Global and for Atlas (juice-agents.mjs), in the temporary HOME.
+ * `reviews`: projects of a test, `{ title: { before: {file: text}, after: {file: text, or null when it is removed}, readOnly, git } }`: `before` is accepted, `after` waits.
  * `pages`: the address the hostile page of Orbit tries to reach; HTML pages, an image and a PDF come with it (juice-html-pages.mjs). */
-export async function juiceHub({ port = 0, decisions = false, pages = "", settings = false, agents = false } = {}) {
+export async function juiceHub({ port = 0, decisions = false, pages = "", settings = false, agents = false, reviews = {} } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cr-juice-")));
   const previous = {};
   for (const key of ["HOME", "CONTEXT_ROOM_HUB_HOME", "CONTEXT_ROOM_SHARED_HOME", "CONTEXT_ROOM_REVIEW_AUTHORITY_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GIT_CONFIG_GLOBAL"]) {
@@ -68,7 +69,7 @@ export async function juiceHub({ port = 0, decisions = false, pages = "", settin
       fs.mkdirSync(path.dirname(path.join(folder, rel)), { recursive: true });
       fs.writeFileSync(path.join(folder, rel), content);
     }
-    const { configPath } = initializeContextRoomProject(folder, { title, allowedPaths: ["docs/"], watchAllow });
+    const { configPath } = initializeContextRoomProject(folder, { title, allowedPaths: [...new Set(["docs/", ...watchAllow])], watchAllow });
     if (accepted) for (const [rel] of [...docs, ...Object.keys(files).filter((name) => !name.endsWith(".woff2") && (name !== "CLAUDE.md" || !files["AGENTS.md"])).map((name) => [name])]) if (files[rel] || watchAllow.some((scope) => rel === scope || scope.endsWith("/") && rel.startsWith(scope))) writeDocReviewDecision(folder, rel, { status: "verified" });
     // Dates like the demo: a few recent files, then one day each.
     docs.forEach(([rel, , doc], index) => {
@@ -120,6 +121,7 @@ export async function juiceHub({ port = 0, decisions = false, pages = "", settin
   }
   submitLocalDocumentationProposal(atlas.folder, proposal.id);
   const more = decisions ? decisionProjects({ project, change, paths }) : {};
+  more.reviews = Object.fromEntries(Object.entries(reviews).map(([title, spec]) => [title, reviewProject(project, title, spec)]));
   const globalPreferencesPath = path.join(base, "preferences.json");
   writeGlobalContextRoomPreferences({ appearance: { colorMode: "system" }, explorer: { computerRoot: process.env.HOME } }, globalPreferencesPath);
   const shared = settings ? [sharedRepository(base, "handbook", "Handbook", ["Harbor", "Atlas"]), sharedRepository(base, "lab", "Lab", [])] : [];
@@ -177,6 +179,23 @@ function sharedRepository(base, name, title, titles) {
   git("add", "-A"); git("commit", "-q", "-m", "Start"); git("push", "-q", "origin", "main");
   registerContextHubSharedRepository(remote);
   return remote;
+}
+
+function reviewProject(project, title, { before = {}, after = {}, readOnly = [], git = false }) {
+  const entry = project(title, {}, { files: before, watchAllow: ["docs/", ...new Set([...Object.keys(before), ...Object.keys(after)].filter((file) => !file.startsWith("docs/")))] });
+  if (git) {
+    const run = (...args) => execFileSync("git", ["-C", entry.folder, "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", ...args], { stdio: "pipe" });
+    run("init", "-q", "-b", "main"); run("add", "-A"); run("commit", "-q", "-m", "Start");
+    entry.id = registerContextHubProject(entry.folder, { title }).id;
+  }
+  if (readOnly.length) fs.writeFileSync(entry.configPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(entry.configPath, "utf8")), readOnlyPaths: readOnly }, null, 2) + "\n");
+  for (const [file, text] of Object.entries(after)) {
+    const full = path.join(entry.folder, file);
+    if (text === null) { fs.rmSync(full); continue; }
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, text);
+  }
+  return { ...entry, full: (file) => path.join(entry.folder, file), disk: (file) => fs.readFileSync(path.join(entry.folder, file), "utf8"), put: (file, text) => fs.writeFileSync(path.join(entry.folder, file), text) };
 }
 
 function decisionProjects({ project, change, paths }) {

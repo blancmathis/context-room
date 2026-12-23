@@ -27,6 +27,7 @@ import {
   readDocReviewState,
   readMemoryWebappSettings,
   revertMemoryFile,
+  saveHumanReviewedFile,
   writeDocReviewBaseline,
   writeDocReviewDecision,
   writeMemoryFile,
@@ -1617,6 +1618,51 @@ test("verified review becomes fail-closed when staged content differs from the r
   fs.writeFileSync(abs, "# Reviewed C\n", "utf8");
   const report = buildContextRoomReports(root);
   assert.equal(report.docqa.queue.some((item) => item.path === relPath), true);
+});
+
+test("the accepted version does not move when the decision would be refused", () => {
+  const root = makeProject("review-index-baseline");
+  const relPath = "docs/README.md";
+  const abs = path.join(root, relPath);
+  writeDocReviewBaseline(root, relPath);
+  writeDocReviewDecision(root, relPath, { status: "verified" });
+  const accepted = fs.readFileSync(abs, "utf8");
+  fs.writeFileSync(abs, "# Staged B\n", "utf8");
+  execFileSync("git", ["add", "--", relPath], { cwd: root });
+  fs.writeFileSync(abs, "# Worktree C\n", "utf8");
+  const before = JSON.stringify(readDocReviewState(root));
+  const refused = (error) => error?.code === "review_index_mismatch" && error?.statusCode === 409 && /another staged version/.test(error.message);
+  assert.throws(() => writeDocReviewBaseline(root, relPath), refused);
+  assert.throws(() => saveHumanReviewedFile(root, relPath, accepted, { expectedContentHash: readMemoryFile(root, relPath).contentHash }), refused);
+  assert.equal(JSON.stringify(readDocReviewState(root)), before);
+  assert.equal(fs.readFileSync(abs, "utf8"), "# Worktree C\n");
+  assert.equal(readFileDiff(root, relPath).available, true);
+  execFileSync("git", ["add", "--", relPath], { cwd: root });
+  writeDocReviewBaseline(root, relPath);
+  assert.equal(writeDocReviewDecision(root, relPath, { status: "verified" }).status, "verified");
+});
+
+test("a text read with lost letters is never written over a file", () => {
+  const root = path.join(suiteHome, "old-encoding");
+  fs.mkdirSync(path.join(root, "docs"), { recursive: true });
+  const relPath = "docs/menu.md", abs = path.join(root, relPath), latin = Buffer.from("# Caf\u00e9\n", "latin1");
+  fs.writeFileSync(abs, latin);
+  initializeContextRoomProject(root, { title: "Old encoding", allowedPaths: ["docs/"], watchAllow: ["docs/"] });
+  writeDocReviewBaseline(root, relPath);
+  writeDocReviewDecision(root, relPath, { status: "verified" });
+  const lost = (error) => error?.code === "text_encoding_lost" && error?.statusCode === 422;
+  // The same file, still in the old encoding: a save from an editor would replace its letters.
+  assert.throws(() => saveHumanReviewedFile(root, relPath, "# Caf\uFFFD\n\nMore.\n", { expectedContentHash: readMemoryFile(root, relPath).contentHash }), lost);
+  assert.deepEqual(fs.readFileSync(abs), latin);
+  fs.writeFileSync(abs, "# Caf\u00e9 noir\n", "utf8");
+  const current = readMemoryFile(root, relPath);
+  assert.throws(() => saveHumanReviewedFile(root, relPath, "# Caf\uFFFD\n", { expectedContentHash: current.contentHash }), lost);
+  assert.throws(() => revertMemoryFile(root, relPath, { expectedRevision: readFileDiff(root, relPath).revision }), lost);
+  assert.equal(fs.readFileSync(abs, "utf8"), "# Caf\u00e9 noir\n");
+  // The character itself, written on purpose in a UTF-8 file, stays allowed.
+  fs.writeFileSync(abs, "# The sign \uFFFD\n", "utf8");
+  const sign = saveHumanReviewedFile(root, relPath, "# The sign \uFFFD, explained\n", { expectedContentHash: readMemoryFile(root, relPath).contentHash });
+  assert.equal(sign.accepted, true);
 });
 
 test("verified review rejects an invalid UTF-8 staged blob that decodes like the reviewed worktree", () => {

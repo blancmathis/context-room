@@ -1,4 +1,4 @@
-/* Juice — Agents: the drawing of the demo (R6 v2). The text of a file comes from lecture.css. */
+/* Juice — Agents: the drawing of the demo (R6 v2). The text of a file comes from texte.css, its head and its buttons from lecture.css. */
 :root { --bg-code: #1a1a19; --state-yellow-bg: rgba(248, 213, 28, 0.14); --state-yellow-line: rgba(248, 213, 28, 0.36); --state-yellow-ink: #f8d51c; }
 [data-theme="light"] { --bg-code: #efeee9; --state-yellow-bg: rgba(246, 207, 25, 0.24); --state-yellow-line: rgba(204, 168, 0, 0.45); --state-yellow-ink: #7d6200; }
 #main.main-scroll, #main .main-scroll, .main-scroll:has(> .agents-page, > .agents-doc) { padding: 0; }

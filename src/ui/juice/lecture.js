@@ -1,10 +1,10 @@
 /** Juice — reading screen: one Markdown document, its outline, its context, find in page and the ⋯ menu.
  * Writing, Delete and Revert live in edition.js, loaded on the first use. Discuss, Enter review and the graph open the classic page at the same file.
  * An HTML page, an image or a PDF fills this same screen: its surface is in page-html.js, loaded with the first one. Its text is edited in the classic page. */
-import { createMarkdownRenderer } from '/assets/ui/markdown.mjs';
-import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, go, href, hub, isLocal, menuOpen, openMenu, paint, place, problemOf, projectAt, refreshHub, remember, settle, sheet, toast, when } from './socle.js';
+import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, go, href, hub, isLocal, menuOpen, openMenu, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, toast, when } from './socle.js';
+import { about, dress, engine, IMAGE, isTwin, leaf, prose, reach } from './texte.js';
 
-const SIZES = [17, 18, 20, 22, 24, 26], IMAGE = /\.(?:png|jpe?g|gif|webp|avif|svg)$/i, WEB = /^https?:\/\//i;
+const SIZES = [17, 18, 20, 22, 24, 26];
 const HTML = /\.html?$/i, ASSET = /\.(?:png|jpe?g|gif|webp|avif|svg|pdf)$/i, isPage = path => HTML.test(path) || ASSET.test(path);
 const PENCIL = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/></svg>';
 const narrow = matchMedia('(max-width: 1120px)');
@@ -21,7 +21,6 @@ const setting = (key, value) => {
   try { return value === undefined ? localStorage.getItem('context-room:' + key) || '' : localStorage.setItem('context-room:' + key, value); } catch { return ''; }
 };
 const old = (more = {}) => classic({ project: id, view: 'file', file, ...more });
-const leaf = path => path.slice(path.lastIndexOf('/') + 1);
 
 export function mount(target) {
   box = target;
@@ -39,7 +38,7 @@ export function mount(target) {
   scroller = $('.main-scroll');
   scroller.addEventListener('scroll', onScroll, { passive: true });
   narrow.addEventListener('change', hold);
-  addEventListener('resize', reach);
+  addEventListener('resize', widths);
   for (const area of [box, panel]) area.addEventListener('click', onClick);
   // A tap on the text opens it for writing; the module comes while the finger is still down.
   for (const area of [box, panel]) area.addEventListener('pointerdown', event => {
@@ -71,7 +70,7 @@ export function unmount() {
   reads++;
   scroller.removeEventListener('scroll', onScroll);
   narrow.removeEventListener('change', hold);
-  removeEventListener('resize', reach);
+  removeEventListener('resize', widths);
   unmark();
   closeSurface();
   $('#main').inert = false;
@@ -88,7 +87,7 @@ export function update() {
   if (key !== shown) {
     pen?.leave();
     closeSurface();
-    shown = key; id = spot ? spot.tree.id : at.project; file = at.file;
+    shown = key; id = spot ? spot.tree.id : at.project; file = at.file; about(id, file);
     page = facts = diff = said = null; started = false; reads++;
     mode = 'outline'; tab = 'details'; opened = {}; finding = false; query = ''; hits = []; hit = 0; arrived = '';
     hold();
@@ -146,136 +145,19 @@ function verdict() {
   const late = reviewed && !differs && sameBytes(text, review) && facts?.trust?.contentVerification === 'accepted' && facts.trust.dependencyFreshness === 'current';
   const waiting = doc?.pending && !late || reviewed && differs || !counted && (queued || facts?.trust?.dependencyFreshness === 'needs-review');
   if (waiting) {
+    const edit = gone || text.readOnly || HTML.test(file) ? '' : ' Decide first, then you can edit it.';
     const title = '1 proposed change awaiting your review';
     if (reviewed && kind !== 'added') {
       if (!differs) return answer('dependency', ['Accepted version', updated], { title: facts?.trust?.dependencyFreshness === 'needs-review' ? 'A document it depends on has changed' : 'This document is awaiting your review', sub: 'You are reading the accepted version. Check that it is still right.' });
-      return answer('waiting', ['Accepted version'], { title: gone ? 'A deletion is awaiting your review' : title, sub: 'You are reading the accepted version.' }, base.baseContent || '');
+      return answer('waiting', ['Accepted version'], { title: gone ? 'A deletion is awaiting your review' : title, sub: 'You are reading the accepted version.' + edit }, base.baseContent || '');
     }
     if (base && !base.baseline && differs && kind !== 'added' && base.baseContent) return answer('waiting', ['Last committed version'], { title, sub: 'You are reading the last committed version. Nobody has accepted it here.' }, base.baseContent);
-    return answer('new', ['Not accepted yet', updated], base ? { title: 'New document awaiting your review', sub: 'Nobody has accepted this text yet.' } : { title, sub: 'The accepted version could not be read. This text is not accepted yet.' });
+    return answer('new', ['Not accepted yet', updated], base ? { title: 'New document awaiting your review', sub: 'Nobody has accepted this text yet.' + edit } : { title, sub: 'The accepted version could not be read. This text is not accepted yet.' });
   }
   if (text.readOnly) return answer('readonly', ['Read only']);
   if (spot.tree.trustOffered) return answer('new', ['Not accepted yet', updated]);
   // No count yet, or no accepted version on record: the page does not claim one.
   return reviewed && !differs && counted && sameBytes(text, review) ? answer('accepted', ['Accepted version', updated]) : answer('unknown', [updated]);
-}
-
-// ---------- Text: the engine of the classic page, then links and images made safe ----------
-let known = new Set(), made = {}, alone = false;
-const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
-const engine = createMarkdownRenderer({
-  escapeHtml: value => String(value).replace(/[&<>"]/g, c => ENTITIES[c]),
-  currentDocumentDirectory: () => file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '',
-  isKnownContextRoomFile: path => known.has(path) || IMAGE.test(path),
-  // A path that is not in the list may still exist: the page does not say it is missing.
-  docLinkCheck: () => 'unchecked',
-});
-function prose(text, more = []) {
-  const files = docsOf(id).files;
-  if (made.text === text && made.files === files && made.file === file) return made;
-  known = new Set([...(alone ? [] : files || []).map(f => f.path), ...more]);
-  const path = file.replace(/\.markdown$/i, '.md'), cut = engine.useSectionedMarkdownView(path, text), plain = !cut && engine.usePlainTextSurface(path, text);
-  const outline = plain ? [] : engine.markdownOutline(text);
-  const options = { renderMermaid: true, semantic: true, interactiveLinks: true, reader: true, figureLines: true, headingSlugs: new Map(outline.map(h => [h.index, h.slug])) };
-  return made = { text, files, file, outline, html: plain ? '<pre class="plain-text">' + esc(text) + '</pre>' : cut ? engine.renderMarkdownSections(text, outline, options) : engine.renderMarkdownLines(text, options) };
-}
-function put(kind, text, more = {}) { return Object.assign(document.createElement(kind), { textContent: text }, more); }
-function dress(root, title) {
-  const first = $('h1.markdown-line', root);
-  if (first && isTwin(first.textContent.replace(/^#\s+/, ''), title)) first.classList.add('is-title-twin');
-  for (const a of root.querySelectorAll('a[data-doc-link-resolved]')) {
-    const path = a.dataset.docLinkResolved, anchor = a.dataset.docLinkAnchor;
-    if (IMAGE.test(path) && !known.has(path) && a.classList.contains('markdown-inline-code')) { a.replaceWith(put('code', a.textContent, { className: 'markdown-inline-code' })); continue; }
-    a.href = docUrl(id, path) + (anchor ? '#' + encodeURIComponent(anchor.replace(/^#/, '')) : '');
-  }
-  for (const node of root.querySelectorAll('.markdown-source-link')) {
-    const label = $('.markdown-link-label', node), to = $('.markdown-link-target', node)?.textContent.trim() || '';
-    if (label && (WEB.test(to) || /^mailto:/i.test(to))) label.replaceWith(Object.assign(put('a', ''), { innerHTML: label.innerHTML, href: to, target: '_blank', rel: 'noopener noreferrer', className: 'external-link', title: to }));
-  }
-  // An image from the web is a link: nothing leaves this device before a click.
-  for (const sign of root.querySelectorAll('.md-sign')) {
-    const [, alt, to] = sign.textContent.match(/^!\[([^\]]*)\]\(\s*<?([^\s>)]+)[^)]*\)$/) || [];
-    if (!to || sign.parentElement.querySelector('img[data-md-image]')) continue;
-    if (WEB.test(to)) { let host = to; try { host = new URL(to).host; } catch { /* shown as written */ } sign.replaceWith(put('a', (alt || 'Image') + ' — image on ' + host, { href: to, target: '_blank', rel: 'noopener noreferrer', className: 'external-link' })); }
-    else sign.replaceWith(put('span', (alt ? alt + ' — ' : '') + leaf(to), { className: 'image-name', title: to }));
-  }
-  for (const img of root.querySelectorAll('img[data-md-image]')) void picture(img);
-  for (const table of root.querySelectorAll('.markdown-table')) {
-    const frame = put('div', '', { className: 'table-wrap' });
-    table.replaceWith(frame);
-    frame.append(table);
-    table.setAttribute('role', 'table');
-    const rows = [...table.querySelectorAll('.md-row')], head = rows[1]?.classList.contains('table-sep');
-    rows.forEach((row, i) => {
-      row.setAttribute('role', 'row');
-      if (!i && head) row.classList.add('is-head');
-      for (const cell of row.querySelectorAll('.md-cell')) cell.setAttribute('role', !i && head ? 'columnheader' : 'cell');
-    });
-  }
-  let block = null;
-  for (const line of [...root.querySelectorAll('.markdown-line.fence, .markdown-line.code')]) {
-    if (line.classList.contains('fence') && !line.classList.contains('fence-end')) { block = put('div', '', { className: 'code-block' }); line.before(block); }
-    if (block) block.append(line);
-    if (line.classList.contains('fence-end')) block = null;
-  }
-  for (const item of root.querySelectorAll('li.markdown-line')) {
-    const marker = $('.markdown-marker', item), deep = marker ? Math.min(5, Math.floor((marker.textContent.match(/^\s*/)[0].replace(/\t/g, '    ').length + 1) / 2)) : 0;
-    if (deep) item.style.setProperty('--deep', deep);
-    const words = document.createTreeWalker(item, NodeFilter.SHOW_TEXT, node => node.parentElement.closest('.markdown-marker') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT).nextNode();
-    const [all, done] = words?.data.match(/^\s*\[([ xX])\]\s+/) || [];
-    if (!all) continue;
-    words.data = words.data.slice(all.length);
-    item.classList.add('is-task');
-    const text = item.textContent.replace(marker?.textContent || '', '').trim();
-    item.prepend(put('input', '', { type: 'checkbox', disabled: true, checked: done !== ' ', ariaLabel: text }));
-  }
-  void diagrams(root);
-}
-const pictures = new Map();
-async function picture(img) {
-  // The project list has no images: a target is read next to the document, then from the project folder.
-  const sign = img.previousElementSibling?.classList.contains('md-sign') ? img.previousElementSibling : null, target = sign?.textContent.match(/\]\(\s*<?([^\s>)]+)/)?.[1] || '';
-  const path = img.dataset.mdImage, folder = file.includes('/') ? file.slice(0, file.lastIndexOf('/') + 1) : '', near = folder + path, key = id + '\n' + folder + '\n' + path;
-  const places = alone ? [] : !folder || known.has(path) || /^\.{1,2}\//.test(target) ? [path] : path.split('/')[0] === folder.split('/')[0] ? [path, near] : [near, path];
-  sign?.remove();
-  const read = at => api('/api/file?path=' + encodeURIComponent(at), { project: id }).then(value => value.dataUrl || '', () => '');
-  if (!pictures.has(key)) pictures.set(key, places.reduce((found, at) => found.then(url => url || read(at)), Promise.resolve('')));
-  const url = await pictures.get(key);
-  if (!url) { pictures.delete(key); img.replaceWith(put('span', (img.alt ? img.alt + ' — ' : '') + leaf(path) + ' could not be shown', { className: 'image-name', title: path })); return; }
-  const figure = put('span', '', { className: 'doc-figure' });
-  img.src = url;
-  img.replaceWith(figure);
-  figure.append(img);
-  if (img.alt) figure.append(put('span', leaf(path) + ' — ' + img.alt, { className: 'doc-caption', ariaHidden: 'true' }));
-}
-
-// ---------- Diagrams: drawn on this device; a line that names an address or a script is left out, and the page says so ----------
-let drawing = null, drawings = 0;
-const UNSAFE = /\b(?:callback|javascript:|file:)|\/\/|\\|url\s*\(|\bimg\s*:|<\/?[A-Za-z][^>]*>|^\s*%%\{/i, CLICK = /^\s*click\s/i;
-async function diagrams(root) {
-  const figures = [...root.querySelectorAll('[data-mermaid-document]')];
-  if (!figures.length) return;
-  drawing ||= new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = '/vendor/mermaid.min.js';
-    script.onload = () => resolve(window.mermaid);
-    script.onerror = () => { drawing = null; reject(new Error('The diagram viewer could not be loaded.')); };
-    document.head.append(script);
-  });
-  for (const figure of figures) {
-    const holder = $('[data-mermaid-source]', figure), source = holder.textContent, links = $('[data-diagram-links]', figure);
-    const targets = [...source.matchAll(/^\s*click\s+([\w.:-]+)\s+["'](cr:\/\/[^"']+)["']/gim)];
-    if (links && targets.length) links.innerHTML = '<strong>Diagram links</strong><ul>' + targets.map(([, node, to]) => '<li><a href="#" data-doc-link-cr="' + esc(to) + '">' + esc(node + ' → ' + to) + '</a></li>').join('') + '</ul>';
-    try {
-      const mermaid = await drawing;
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, suppressErrorRendering: true, theme: document.documentElement.dataset.theme === 'light' ? 'neutral' : 'dark' });
-      const lines = source.replace(/\r\n?/g, '\n').replace(/^\s*---\n[\s\S]*?\n---\n/, '').split('\n').filter(line => !CLICK.test(line)), safe = lines.filter(line => !UNSAFE.test(line.replace(/<br\s*\/?>/gi, ' '))), left = lines.length - safe.length;
-      const { svg } = await mermaid.render('juice-diagram-' + ++drawings, safe.join('\n'));
-      holder.innerHTML = svg;
-      if (left) $('figcaption > span', figure).textContent = 'Mermaid diagram · ' + left + (left === 1 ? ' line' : ' lines') + ' left out: an address or a script';
-      if (box?.isConnected) reach();
-    } catch (error) { holder.textContent = 'This diagram could not be drawn: ' + error.message; }
-  }
 }
 
 // ---------- Writing ----------
@@ -343,7 +225,6 @@ function drawEditing() {
 }
 
 // ---------- Page ----------
-const isTwin = (heading, title) => heading.trim() === title || title.startsWith(heading.trim() + ' · ');
 const titleOf = outline => list?.find(d => d.path === file)?.title || outline.find(h => h.level === 1)?.text || leaf(file);
 const sections = (outline, title) => {
   const kept = outline.filter((h, i) => h.level < 4 && !(h.level === 1 && outline.findIndex(o => o.level === 1) === i && isTwin(h.text, title)));
@@ -378,7 +259,7 @@ function draw() {
   else {
     view = verdict();
     const { error } = page.text;
-    if (view.gone) stop = error?.status === 404 || !error ? missing('This file no longer exists', 'It may have been moved or deleted.', back + again + (view.card ? link('btn-secondary', old(), 'Enter review') : '')) : missing('Could not open this file', esc(error.message), back + again);
+    if (view.gone) stop = error?.status === 404 || !error ? missing('This file no longer exists', 'It may have been moved or deleted.', back + again + (view.card ? link('btn-secondary', reviewUrl(id, file), 'Enter review') : '')) : missing('Could not open this file', esc(error.message), back + again);
   }
   const box = part('head'), body = $('#docProse');
   if (stop) closeSurface();
@@ -401,7 +282,7 @@ function draw() {
   document.title = title + ' — ' + spot.project.title + ' — Context Room';
   paint(part('top'), '<div class="top-line">' + top + '<div class="top-controls">' + (locked ? '' : link('quiet-btn', old(), 'Discuss')) + moreAs('quiet-icon-btn') + '</div></div>');
   paint(box, '<h1 class="doc-title">' + esc(title) + '</h1><div class="doc-meta">' + esc(view.meta.replace(locked && view.meta === 'Read only · Markdown' ? ' · Markdown' : /$^/, '')) + '</div>'
-    + (view.card ? '<div class="review-waiting-card"><div><div class="review-waiting-title">' + view.card.title + '</div><div class="review-waiting-sub">' + view.card.sub + '</div></div>' + link('btn-yellow', old(), 'Enter review') + '</div>' : '')
+    + (view.card ? '<div class="review-waiting-card"><div><div class="review-waiting-title">' + view.card.title + '</div><div class="review-waiting-sub">' + view.card.sub + '</div></div>' + link('btn-yellow', reviewUrl(id, file), 'Enter review') + '</div>' : '')
     + '<div class="mobile-actions">' + (locked || view.card ? '' : button('btn-secondary', 'edit', 'Edit', ' data-key="edit"')) + (locked ? '' : link('btn-secondary', old(), 'Discuss')) + moreAs('btn-secondary') + '</div>'
     + (heads.length ? '<div class="mobile-toc"><button type="button" class="mobile-toc-btn" data-act="toc" data-key="toc" aria-expanded="' + Boolean(opened.toc) + '"><span>On this page</span><span aria-hidden="true">▾</span></button><div class="mobile-toc-list' + (opened.toc ? ' is-open' : '') + '">' + contents(heads) + '</div></div>' : ''));
   paint(part('find'), findBar());
@@ -414,7 +295,7 @@ function draw() {
     dress(body, title);
     if (keep !== null) scroller.scrollTop = keep;
     if (finding) search();
-    reach();
+    widths();
   }
   const card = (doc, name, next) => doc ? link('doc-nav-card' + (next ? ' is-next' : ''), docUrl(id, doc.path), '<span class="doc-nav-label">' + name + '</span><span class="doc-nav-title">' + (next ? esc(doc.title) + ' →' : '← ' + esc(doc.title)) + '</span>') : '<span></span>';
   paint(part('foot'), (setting('page-buttons') === '1' ? '<div class="page-buttons-bar">' + button('', 'page-up', '‹ Previous page') + button('', 'page-down', 'Next page ›') + '</div>' : '')
@@ -592,14 +473,6 @@ function mark() {
     if (on) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current');
   }
 }
-/** A wide table or code block can be scrolled with the keyboard. */
-function reach() {
-  for (const node of box.querySelectorAll('.table-wrap, .code-block, .mermaid-render')) {
-    const wide = node.scrollWidth > node.clientWidth + 1;
-    if (wide) { node.tabIndex = 0; node.setAttribute('role', 'region'); node.setAttribute('aria-label', node.classList.contains('table-wrap') ? 'Table' : node.classList.contains('code-block') ? 'Code' : 'Diagram'); }
-    else for (const name of ['tabindex', 'role', 'aria-label']) node.removeAttribute(name);
-  }
-}
 
 // ---------- Find in page: the text is marked, never changed ----------
 export function find() {
@@ -724,14 +597,5 @@ function onClick(event) {
   }[act];
   if (run) run();
 }
+const widths = () => reach(box);
 const turn = by => scroller.scrollBy({ top: by * (scroller.clientHeight - 80) });
-/** For the Agents screen: the same text, links and pictures, while this screen is closed. `alone`: a file outside the project, so
- * no file of the project answers for one of its links or pictures. */
-export function textInto(target, at, text) {
-  id = at.project; file = at.file; shown = ''; made = {}; alone = Boolean(at.alone);
-  target.innerHTML = prose(text, at.more).html;
-  made = {};
-  dress(target, at.title);
-  alone = false;
-}
-export const editorLines = text => engine.renderMarkdownLines(text, { sourceFaithful: true });

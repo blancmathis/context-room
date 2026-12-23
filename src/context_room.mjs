@@ -3437,13 +3437,22 @@ export function saveHumanReviewedFile(root, relPath, content, { expectedContentH
     const current = readMemoryFile(root, normalized);
     if (current.contentHash !== expectedContentHash) throw sharedRequestError("The document changed before saving. Reload its current version.", 409, "review_revision_conflict");
     const resourceMode = resourceModeForReviewFile(root, normalized, current);
-    if (!gitIndexStateMatchesReviewedResource(gitIndexStateForReviewPath(root, normalized), {
+    const indexState = gitIndexStateForReviewPath(root, normalized);
+    if (!gitIndexStateMatchesReviewedResource(indexState, {
       contentHash: hashContent(content), resourceState: "present", resourceMode,
-    })) throw sharedRequestError("The staged Git content differs from the correction. No file was changed.", 409, "review_index_mismatch");
+    })) throw reviewIndexMismatch(normalized, indexState);
     const saved = writeMemoryFileWithExpectedHash(root, normalized, content, expectedContentHash, { expectedRootIdentity });
     const review = writeDocReviewDecisionUnderLock(root, normalized, { status: "verified", expectedContentHash: saved.contentHash, note: "Human correction saved", providedDependencyVersions: {} });
     return { ...saved, review, accepted: true };
   }, { expectedRootIdentity });
+}
+
+/** A file that is not UTF-8 is read with U+FFFD in place of its letters. Writing that text back would lose them for good. */
+function assertTextKeepsItsLetters(root, relPath, content) {
+  if (!String(content ?? "").includes("\uFFFD")) return;
+  const current = readMemoryFile(root, relPath);
+  if (current.content?.includes("\uFFFD") && hashContent(current.content) === current.contentHash) return;
+  throw sharedRequestError("This text has letters that could not be read (old encoding). Writing it would damage the file. Nothing was changed.", 422, "text_encoding_lost", { path: relPath });
 }
 
 function writeMemoryFileWithExpectedHash(root, relPath, content, expectedContentHash, { expectedRootIdentity = null } = {}) {
@@ -3464,6 +3473,7 @@ function writeMemoryFileWithExpectedHash(root, relPath, content, expectedContent
   if (isCronJobVirtualPath(normalized) || isCronJobMarkdownPath(normalized)) {
     return writeCronJobWithExpectedHash(root, normalized, content, expectedContentHash, { expectedRootIdentity });
   }
+  assertTextKeepsItsLetters(root, normalized, content);
   const requestedAbs = resolveMemoryPath(root, normalized);
   const external = resolveExternalPath(normalized);
   const prefix = external ? externalPrefixForPath(normalized, settings) : null;
@@ -7120,6 +7130,14 @@ function gitIndexStateMatchesReviewedResource(indexState, { contentHash, resourc
     && indexState.stagedContentHash === contentHash;
 }
 
+/** The decision would speak of a version that Git does not hold. The reason is written for the person who decides. */
+function reviewIndexMismatch(relPath, indexState, details = {}) {
+  return sharedRequestError(indexState?.unmerged
+    ? "This file has a merge conflict in Git. Resolve it, then decide again. Nothing was changed."
+    : "Git holds another staged version of this file. Stage this version or unstage it, then decide again. Nothing was changed.",
+  409, "review_index_mismatch", { path: relPath, gitIndexVersion: indexState?.version || null, ...details });
+}
+
 function gitIndexRevisionConflict(details = null) {
   return sharedRequestError("The Git index changed before the revert could be committed", 409, "git_index_revision_conflict", details);
 }
@@ -7495,6 +7513,7 @@ function revertMemoryFileLocked(root, relPath, options = null) {
     const review = readReviewBaseFile(root, normalized);
     const abs = resolveMemoryPath(root, normalized);
     if (!review.available || review.changeKind === "unchanged") return { path: normalized, reverted: false, deleted: false, reason: "No Context Room baseline change for this file." };
+    if (review.changeKind !== "added") assertTextKeepsItsLetters(root, normalized, review.baseContent);
     const claim = claimRevertFile(root, normalized, abs, expectedRevision, { expectedRootIdentity });
     let backupPath = null;
     let installed = null;
@@ -7544,6 +7563,7 @@ function revertMemoryFileLocked(root, relPath, options = null) {
   if (!gitTopLevelRoot(root) || (directBase.baseline === "review" && !directIndex?.stagedAgainstHead && !directIndex?.unmerged)) {
     const review = directBase;
     if (!review.available || review.changeKind === "unchanged") return { path: normalized, reverted: false, reason: "No change from the accepted baseline." };
+    if (review.changeKind !== "added") assertTextKeepsItsLetters(root, normalized, review.baseContent);
     const restorePath = review.oldPath || normalized;
     if (!isAllowedMemoryPath(restorePath, settings) || isReadOnlyMemoryPath(restorePath, settings)) throw new Error(`Path is not editable: ${restorePath}`);
     const restoreAbs = resolveMemoryPath(root, restorePath);
@@ -8332,6 +8352,11 @@ function writeDocReviewBaselineUnderLock(root, relPath, { note = "", expectedCon
   preflightDocReviewMutationPaths(root, normalized, { baseline: true });
   const resourceState = resourceStateForReviewFile(file);
   const resourceMode = resourceModeForReviewFile(root, normalized, file);
+  // The decision that follows is refused in this case: the accepted base must not move alone, or the change is no longer shown.
+  const indexState = gitIndexStateForReviewPath(root, normalized);
+  if (!gitIndexStateMatchesReviewedResource(indexState, { contentHash: hashContent(file.content), resourceState, resourceMode })) {
+    throw reviewIndexMismatch(normalized, indexState, { resourceState, resourceMode });
+  }
   const state = readDocReviewState(root);
   const existing = state.reviews[normalized] && typeof state.reviews[normalized] === "object" ? state.reviews[normalized] : {};
   const resourceVersion = resourceVersionForReviewFile(root, normalized, file, existing);
@@ -8485,12 +8510,7 @@ function writeDocReviewDecisionUnderLock(root, relPath, {
     resourceState,
     resourceMode,
   })) {
-    throw sharedRequestError(`The staged Git content does not match the reviewed file: ${normalized}`, 409, "review_index_mismatch", {
-      path: normalized,
-      gitIndexVersion,
-      resourceState,
-      resourceMode,
-    });
+    throw reviewIndexMismatch(normalized, gitIndexState, { resourceState, resourceMode });
   }
   const dependencyState = providedDependencyVersions == null
     ? buildAcceptedDependencyState(root, listMemoryFiles(root), state)

@@ -70,7 +70,7 @@ test("the start page shows what waits, and leads to it", async ({ page }, info) 
   await expect(page.locator(".proposal-row, .proposal-block .review-group > *")).not.toHaveCount(0);
   await expect(page.locator("#screen")).toContainText("Rewrite the sync guide");
   const north = group(page, "Northstar"), enter = new URL(await north.locator(".enter-review-btn").getAttribute("href"), hub.origin);
-  expect([enter.searchParams.get("ui"), enter.searchParams.get("view")]).toEqual([null, "file"]);
+  expect([enter.searchParams.get("ui"), enter.searchParams.get("view"), enter.searchParams.get("review")]).toEqual(["juice", "file", "1"]);
   if (info.project.name === "chromium-mobile") {
     await expect(north.locator(".review-item-row")).toHaveCount(0);
     await north.locator("button.review-group-left").tap();

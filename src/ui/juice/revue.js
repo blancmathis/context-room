@@ -1,8 +1,14 @@
 /** Juice — what waits for review: one model, drawn by the start page and by the full list. */
-import { api, classic, emit, esc, folderOf, hub, keyOf, nameOf, plural, projects, proposalsOf, remember } from './socle.js';
+import { api, classic, emit, esc, folderOf, hub, keyOf, nameOf, plural, projects, proposalsOf, remember, reviewUrl } from './socle.js';
 
 /** Decided a moment ago (id → version): hidden until the Hub says the same. */
 export const gone = new Map();
+/** The same version can come back at once (an agent writes the refused text again): after a moment, only the Hub speaks. */
+export function hide(id, token) {
+  if (!token) return;
+  gone.set(id, token);
+  setTimeout(() => { if (gone.get(id) === token) { gone.delete(id); emit(); } }, 30_000);
+}
 
 // ---------- Titles: the API lists paths; the names come from the documents of each project ----------
 const titles = new Map(), line = [];
@@ -58,7 +64,7 @@ export function queue() {
         const names = titlesOf(tree, list.map(r => r.revisionToken).join()), seen = new Map();
         const made = list.map(r => ({
           id: item.id + ':worktree:' + tree + ':file:' + r.path, token: r.revisionToken, kind: 'file', project: key, projectName, tree, path: r.path, title: nameOf(r.path, names?.get(r.path) || ''), place: folderOf(r.path),
-          flag: flagOf(r), removed: isRemoval(r), stuck: r.reviewStatus === 'needs_changes', url: classic({ project: tree, view: 'file', file: r.path }),
+          flag: flagOf(r), removed: isRemoval(r), stuck: r.reviewStatus === 'needs_changes', url: reviewUrl(tree, r.path),
         }));
         for (const row of made) seen.set(row.place + '\n' + row.title, (seen.get(row.place + '\n' + row.title) || 0) + 1);
         for (const row of made) {
@@ -82,6 +88,23 @@ export function queue() {
     groups: [...groups.values()].sort((a, b) => (a.rank === b.rank ? 0 : a.rank - b.rank) || b.at.localeCompare(a.at) || a.name.localeCompare(b.name, 'en')),
   };
 }
+// ---------- The review under way: this tab keeps it, one project at a time ----------
+const SERIES = 'context-room:juice-review:v1';
+export const isDone = result => result === 'accepted' || result === 'changes';
+export const series = {
+  read() { try { const flow = JSON.parse(sessionStorage.getItem(SERIES)); return flow?.items?.length && flow.results ? flow : null; } catch { return null; } },
+  write(flow) { try { sessionStorage.setItem(SERIES, JSON.stringify(flow)); } catch { /* storage refused: the review goes on without a memory */ } },
+};
+/** Where « Enter review » of a project leads: its first file, or the place where the review was left. */
+export function entry(group, text = 'Enter review') {
+  const kept = series.read(), flow = kept?.alone ? null : kept, done = flow?.project === group.key ? Object.values(flow.results).filter(isDone).length : 0;
+  const waits = flow?.project === group.key && Object.keys(flow.results).length ? flow.items.map(i => group.rows.find(r => r.id === i.id && !isDone(flow.results[i.id]))).filter(Boolean) : [];
+  const first = waits.find(r => flow.results[r.id] !== 'later') || waits[0], total = Math.max(flow?.total || 0, done + group.rows.length);
+  return enter((first || group.rows[0]).url, group.name, first ? 'Continue · ' + Math.min(done + 1, total) + ' of ' + total : text);
+}
+// A decision that could not leave before the page closed is checked here too.
+try { if (localStorage.getItem('context-room:review-flow-outbox:v1')) import('./relecture.js').catch(() => {}); } catch { /* storage refused */ }
+
 /** The list is complete only when every readable project gave its answer. */
 export function doubts() {
   const value = hub.value, open = projects().filter(p => p.available !== false && p.root && p.mode !== 'shared');
