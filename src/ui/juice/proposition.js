@@ -115,6 +115,8 @@ async function checks(path, mine) {
 }
 /** A new answer about the file on screen. Another version is said, and no change decided on the old one is kept. */
 function receive(next) {
+  // A gesture is made again only on the version it was made on.
+  if (failure?.path === file && failure.again.token !== next.token) failure = null;
   files.set(file, next);
   const f = entry(file), decision = next.got.decision?.status || '';
   if (f && f.decision !== decision) { f.decision = decision; const mine = own.files.find(o => o.path === file); if (mine) mine.decision = decision; emit(); }
@@ -228,7 +230,7 @@ async function decide(verdict, block = '') {
   drawBar();
   let answer;
   try { answer = await from.decide(path, status, d.got.revision, body); }
-  catch (error) { busy = ''; if (from === source) await failed(path, error, { verdict, block }); return; }
+  catch (error) { busy = ''; if (from === source) await failed(path, error, { verdict, block, token: d.token }); return; }
   busy = '';
   if (from !== source) return;
   if (decisions && status === 'accepted') note(decisions);
@@ -247,7 +249,7 @@ function settled(path, answer, row) {
 }
 async function failed(path, error, again) {
   const title = nameOf(path), gone = error.name === 'TypeError', row = source.row();
-  if (error.code === 'local_proposal_conflict' && error.details?.action === 'compare-current') { clash = path; drawChecks(); drawBar(); $('[data-key="compare"]', box)?.scrollIntoView({ block: 'center' }); return; }
+  if (error.code === 'local_proposal_conflict' && error.details?.details?.action === 'compare-current') { clash = path; drawChecks(); drawBar(); $('[data-key="compare"]', box)?.scrollIntoView({ block: 'center' }); return; }
   await relist();
   if (!own) return;
   // The answer was lost, not the decision.
@@ -264,15 +266,16 @@ const unsaved = (title, why = '') => 'Not saved · ' + title + '. ' + (why || 'I
 function retry() {
   const last = failure;
   if (!last) return;
-  if (last.reload) { keep(); location.reload(); return; }
+  // The Hub started again: the page is opened again to speak to it, and says what is still not saved.
+  if (last.reload) { own.unsent = { path: last.path, why: '', again: last.again }; keep(); location.reload(); return; }
   failure = null;
   if (last.path !== file) { move(last.path); return; }
+  if (!ready()) return;
   // The write may have arrived: the file is read first, then the same gesture is made again on the same version.
-  const token = data?.token;
   void load().then(() => {
     if (file !== last.path || !box) return;
     if (decided()) { drawBar(); return; }
-    if (data?.token === token && !listError) void decide(last.again.verdict, last.again.block); else drawBar();
+    if (data?.token === last.again.token && !listError) void decide(last.again.verdict, last.again.block); else drawBar();
   });
 }
 /** The file of the project changed: it is shown beside the version of the agent. */
@@ -581,7 +584,7 @@ export function update() {
   if (key !== who) {
     if (own) keep();
     who = key; at = { project: to.project, proposal: to.proposal }; source = localSource(at.project, at.proposal); own = recall(key);
-    listed = own.files.length > 0; listError = null; moves = null; movesOf = ''; file = ''; data = null; busy = ''; failure = null; clash = ''; renewed = ''; files.clear();
+    listed = own.files.length > 0; listError = null; moves = null; movesOf = ''; file = ''; data = null; busy = ''; failure = own.unsent || null; own.unsent = null; clash = ''; renewed = ''; files.clear();
     if (!leaving) own.said = '';
     void begin();
   }

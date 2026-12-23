@@ -91,7 +91,7 @@ test("four files: accept, reject, later, stop; Continue, reload and Back keep th
   await page.locator("#continueReviewBtn").click();
   await expect(h1(page)).toHaveText("Delta");
   await page.goBack();
-  await expect(page.locator(".finished-h1")).toHaveText("Review stopped");
+  await expect(page.locator(".finished-h1")).toHaveText("2 files left");
   await page.goForward();
   await expect(act(page, "accept")).toBeEnabled();
   await act(page, "accept").click();
@@ -247,11 +247,17 @@ test("the Hub stops during the send: not saved, the correction stays, Retry send
     expect(entry.disk(file)).toBe(short("Alpha"));
     await expect(passages(page).first()).toContainText("Written by a person.");
   } finally { await hub.start(); }
+  // A Hub that started again asks for the page again (« Reload »): the correction and « Not saved » are still there after it.
   await act(page, "retry").click();
-  await expect(async () => {
-    if (await page.locator(".finished-h1").count() === 0 && await act(page, "retry").count()) await act(page, "retry").click();
-    await expect(page.locator(".finished-h1")).toHaveText("Review finished", { timeout: 2_000 });
-  }).toPass({ timeout: 60_000 });
+  await expect(act(page, "retry")).toHaveText("Reload");
+  expect(entry.disk(file)).toBe(short("Alpha"));
+  await Promise.all([page.waitForEvent("load"), act(page, "retry").click()]);
+  await expect(status(page)).toContainText("Not saved · Alpha");
+  await expect(passages(page).first()).toContainText("Written by a person.");
+  expect(entry.disk(file)).toBe(short("Alpha"));
+  await expect(act(page, "retry")).toHaveText("Retry");
+  await act(page, "retry").click();
+  await expect(page.locator(".finished-h1")).toHaveText("Review finished");
   expect(entry.disk(file)).toBe(short("Alpha", "\nWritten by a person.\n"));
 });
 
@@ -335,7 +341,10 @@ test("an HTML page stays closed in its frame, and is accepted", async ({ page })
   allowed.push(/sandboxed|script/i);
   await review(page, made, file);
   const frame = page.locator(".page-host iframe").first();
-  await expect(frame).toHaveAttribute("sandbox", /^(?!.*allow-same-origin).*$/);
+  // The same closed frame as in the review of a page: no script of the document runs, nothing is asked from the network.
+  await expect(frame).toHaveAttribute("srcdoc", /script-src 'none'[^"]*connect-src 'none'/);
+  await expect(page.frameLocator(".page-host iframe").first().locator("h1")).toHaveText("Guide");
+  await expect(page.frameLocator(".page-host iframe").first().locator("body[data-ran]")).toHaveCount(0);
   expect(await page.evaluate(() => window.hacked)).toBeUndefined();
   await act(page, "accept").click();
   await expect(page.locator(".finished-h1")).toHaveText("Review finished");
@@ -347,11 +356,11 @@ test("a diagram, a picture and a format without a preview", async ({ page }) => 
   await review(page, made, "docs/flow.mmd");
   await expect(page.locator(".proposal-diagram svg")).toHaveCount(2, { timeout: 30_000 });
   await act(page, "accept").click();
-  await expect(h1(page)).toHaveText("Picture");
+  await expect(h1(page)).toHaveText("picture.png");
   await expect(page.locator(".proposal-versions img")).toHaveCount(2);
   await expect(act(page, "accept")).toBeEnabled();
   await act(page, "accept").click();
-  await expect(h1(page)).toHaveText("Table");
+  await expect(h1(page)).toHaveText("table.xlsx");
   await expect(page.locator(".proposal-versions")).toContainText("Integrated preview is not available for this format yet.");
   expect(fs.readFileSync(entry.full("docs/picture.png")).equals(more)).toBe(true);
   await expect(act(page, "accept")).toBeEnabled();
@@ -365,6 +374,11 @@ test("letters that are not in UTF-8: decided as a whole, byte for byte", async (
   await review(page, made, file);
   await expect(page.locator("#screen")).toContainText("letters that are not in UTF-8");
   await expect(page.locator("[data-edit], [data-act=passage]")).toHaveCount(0);
+  // The accepted version is kept as text: its bytes are not those of the project, so the server asks for a comparison first.
+  allowed.push(/409/);
+  await act(page, "accept").click();
+  await page.locator("#compareBtn").click();
+  await expect(act(page, "accept")).toBeEnabled();
   await act(page, "accept").click();
   await expect(page.locator(".finished-h1")).toHaveText("Review finished");
   expect(fs.readFileSync(entry.full(file)).equals(next)).toBe(true);
@@ -413,7 +427,7 @@ test("keyboard, the menus, and a decided file that is read only", async ({ page 
 });
 
 test("every way in opens this screen", async ({ page }, info) => {
-  const href = /[?&]view=proposal&proposal=local-|[?&]proposal=local-[^&]*&view=proposal/, name = "Rewrite the sync guide";
+  const href = /^(?=.*[?&]ui=juice)(?=.*[?&]view=proposal)(?=.*[?&]proposal=local-)/, name = "Rewrite the sync guide";
   await page.goto(hub.page(""));
   await expect(page.locator('a.enter-review-btn[aria-label*="' + name + '"]')).toHaveAttribute("href", href, { timeout: 60_000 });
   await page.goto(hub.list);
