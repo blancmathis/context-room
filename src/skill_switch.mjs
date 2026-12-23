@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { applyEdits, modify } from "jsonc-parser";
+import { parseTree } from "jsonc-parser";
 import { claudeHome, claudeSettingsFiles, codexSkillRule, createContextInventoryReaders, expandProviderPath } from "./context_inventory.mjs";
 import { sourceNames } from "./context_tools.mjs";
 import { listContextProviderProfiles } from "./provider_profiles.mjs";
@@ -44,6 +44,8 @@ function readCodex() {
   return own;
 }
 
+/** A folder Claude Code really uses, not a copy someone keeps beside it. The usual one keeps its account file outside. */
+const isAccount = (folder) => path.basename(folder) === ".claude" || ["settings.json", ".claude.json"].some((name) => fs.lstatSync(path.join(folder, name), { throwIfNoEntry: false }));
 /** The Claude Code folders of this Mac that read the same skills folder; the one in use first. */
 function claudeFolders() {
   const main = claudeHome(), found = [main], skills = path.join(main, "skills"), shared = fs.existsSync(skills) ? real(skills) : "";
@@ -51,7 +53,7 @@ function claudeFolders() {
   try { names = fs.readdirSync(os.homedir()).filter((name) => name.startsWith(".claude")).sort(); } catch { /* the main folder alone */ }
   for (const name of shared ? names : []) {
     const folder = path.join(os.homedir(), name), own = path.join(folder, "skills");
-    if (!found.some((other) => real(other) === real(folder)) && fs.existsSync(own) && real(own) === shared) found.push(folder);
+    if (!found.some((other) => real(other) === real(folder)) && fs.existsSync(own) && real(own) === shared && isAccount(folder)) found.push(folder);
   }
   return found;
 }
@@ -119,15 +121,30 @@ export function skillSwitches(root, { readers = createContextInventoryReaders() 
 
 // ---------- The text of one change ----------
 const UNSAFE = (file) => refuse(file.name + " cannot be changed safely. Nothing was written.", "skill_settings_unsafe");
+/** One entry of "skillOverrides" set, or removed (state ""): the only bytes that change; a new one is written as its neighbour is. */
+function withEntry(before, name, state) {
+  const eol = before.includes("\r\n") ? "\r\n" : "\n", end = (node) => node.offset + node.length, cut = (from, to, text) => before.slice(0, from) + text + before.slice(to);
+  // JSON keeps the last of two entries with the same name.
+  const of = (object, key) => object.children.findLast((entry) => entry.children[0].value === key);
+  const lead = (node) => { const space = before.slice(0, node.offset).match(/\s*$/)[0], line = space.lastIndexOf("\n"); return line < 0 ? space : eol + space.slice(line + 1); };
+  const colon = (entry) => before.slice(end(entry.children[0]), entry.children[1].offset);
+  const list = (entry, sign) => { const line = lead(entry), text = JSON.stringify(name) + sign + JSON.stringify(state); return line.startsWith(eol) ? "{" + line + line.slice(eol.length) + text + line + "}" : "{ " + text + " }"; };
+  const top = parseTree(before), owner = of(top, "skillOverrides"), all = owner?.children[1], old = all && of(all, name), last = (all || top).children.at(-1);
+  if (old && state) return cut(old.children[1].offset, end(old), JSON.stringify(state));
+  if (old) {
+    const at = all.children.indexOf(old);
+    if (all.children.length === 1) return cut(all.offset, end(all), "{}");
+    return at ? cut(end(all.children[at - 1]), end(old), "") : cut(old.offset, all.children[1].offset, "");
+  }
+  if (!last) return all ? cut(all.offset, end(all), list(owner, colon(owner))) : cut(top.offset, end(top), JSON.stringify({ skillOverrides: { [name]: state } }, null, 2).replaceAll("\n", eol));
+  return cut(end(last), end(last), "," + lead(last) + (all ? JSON.stringify(name) + colon(last) + JSON.stringify(state) : '"skillOverrides"' + colon(last) + list(last, colon(last))));
+}
 /** state "" removes the entry. */
 function changedJson(file, name, state) {
   if (entryOf(file, name) === (state || undefined)) return file.text;
-  const expected = file.exists ? JSON.parse(file.text) : {}, before = file.exists ? file.text : "{}\n";
+  const expected = file.exists ? JSON.parse(file.text) : {};
   if (state) expected.skillOverrides = { ...expected.skillOverrides, [name]: state }; else delete expected.skillOverrides[name];
-  const indent = before.match(/\n([ \t]+)\S/)?.[1] || "  ", eol = before.includes("\r\n") ? "\r\n" : "\n";
-  // A list written on one line stays on one line; else the new entry takes the indent of the file.
-  const formattingOptions = /"skillOverrides"\s*:\s*\{[^\n{}]*\S[^\n{}]*\}/.test(before) ? undefined : { insertSpaces: indent[0] !== "\t", tabSize: indent[0] === "\t" ? 1 : indent.length, eol };
-  const text = applyEdits(before, modify(before, ["skillOverrides", name], state || undefined, { formattingOptions }));
+  const text = withEntry(file.exists ? file.text : "{}\n", name, state);
   let after;
   try { after = JSON.parse(text); } catch { throw UNSAFE(file); }
   if (!isDeepStrictEqual(after, expected)) throw UNSAFE(file);

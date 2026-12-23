@@ -439,6 +439,12 @@ test("a switch, for every project: the three folders that share the skills chang
   expect(fs.readFileSync(path.join(hub.home, ".claude-other/settings.json"), "utf8")).toBe("{}\n");
   expect(JSON.parse(fs.readFileSync(homes()[0], "utf8")).hooks.PreToolUse).toHaveLength(1);
   await expect(sec(page, "skills").locator(".item-row", { hasText: "diagram" })).toContainText("Off");
+  // The copies of these settings can hold keys: they stay with the Hub, for this person alone, and never go in the project.
+  const all = (folder) => fs.existsSync(folder) ? fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name === "settings.json").map((entry) => path.join(entry.parentPath || entry.path, entry.name)) : [];
+  const copies = all(path.join(process.env.CONTEXT_ROOM_HUB_HOME, "agent-settings-backups"));
+  expect(copies.length).toBeGreaterThanOrEqual(3);
+  for (const file of copies) expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  expect(all(onDisk(".context-room"))).toEqual([]);
   await nothingSecret(page);
   await one.click();
   await expect(one).toHaveAttribute("aria-checked", "true");
@@ -523,9 +529,11 @@ test("only a person's gesture turns a switch: a call without the page's key is r
     const level = (await (await fetch("/api/startup-skills/switch", { headers })).json()).agents["claude-code"].global;
     const body = JSON.stringify({ agent: "claude-code", scope: "global", folder: "~/.claude/skills", skill: "diagram", state: "off", expected: level.files });
     const ask = async (more) => (await fetch("/api/startup-skills/switch", { method: "POST", body, headers: { ...headers, ...more } })).status;
-    return [Object.keys(level.files).length, await ask({}), await ask({ "x-context-room-owner-nonce": "wrong" })];
+    const other = async (what) => (await fetch("/api/startup-skills/" + what, { method: "POST", body: JSON.stringify({ folder: ".claude/skills", skill: "nobody" }), headers })).status;
+    return [Object.keys(level.files).length, await ask({}), await ask({ "x-context-room-owner-nonce": "wrong" }), await other("create"), await other("delete")];
   }, hub.atlas.id);
-  expect(answers).toEqual([3, 403, 403]);
+  expect(answers).toEqual([3, 403, 403, 403, 403]);
+  expect(fs.existsSync(onDisk(".claude/skills/nobody"))).toBe(false);
   problems = problems.filter((text) => !/403/.test(text));
   expect(homes().map((file) => fs.readFileSync(file, "utf8"))).toEqual(before);
 }));

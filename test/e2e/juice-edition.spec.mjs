@@ -386,6 +386,17 @@ test("line ends of the file are kept", async ({ page }) => {
   expect(one.disk()).toBe(text + "Two\r\nlines");
 });
 
+test("a file that mixes two kinds of line ends: only the line that is written changes", async ({ page }) => {
+  const one = doc(hub.others.Pine, "Welcome"), text = one.disk().replace(/\r\n/g, "\n").split("\n").map((line, i, all) => i === all.length - 1 ? line : line + (i % 2 ? "\n" : "\r\n")).join("");
+  fs.writeFileSync(one.full, text);
+  await page.goto(hub.read(one.entry.id, one.file));
+  await socle(page, (m, { file, content, expectedContentHash, project }) => m.api("/api/file/save-reviewed", { method: "POST", body: { path: file, content, expectedContentHash }, project }), { file: one.file, content: text, expectedContentHash: hash(text), project: one.entry.id });
+  await expect(async () => { await start(page, one); }).toPass({ timeout: 60_000 });
+  await type(page, "Two\nlines");
+  await expect(status(page)).toHaveText("Saved");
+  expect(one.disk()).toBe(text + "Two\r\nlines");
+});
+
 test("what nobody may write here is not opened for writing", async ({ page }) => {
   for (const { entry, file } of [{ entry: hub.others.Orbit, file: "AGENTS.md" }, { entry: hub.atlas, file: "docs/engineering/offline-sync.md" }]) {
     await page.goto(hub.read(entry.id, file));

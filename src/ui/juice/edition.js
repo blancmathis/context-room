@@ -14,8 +14,18 @@ const leaf = path => path.slice(path.lastIndexOf('/') + 1), wait = ms => new Pro
 const button = (kind, name, text, more = '') => '<button type="button" class="' + kind + '" data-act="edit-' + name + '"' + more + '>' + text + '</button>';
 const arrow = path => '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>';
 const UNDO = arrow('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'), REDO = arrow('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>');
-/** Every line ends the Windows way: the text goes back to the disk the same way. */
-const windows = value => /\r\n/.test(value) && !/(^|[^\r])\n/.test(value);
+/** How the lines of a file end, by its first one. */
+const lineEnd = value => value.match(/\r\n?|\n/)?.[0] || '\n';
+/** The text of the editor as it goes to the disk: a line nobody touched keeps its own end, a new one takes `eol`. `was`: the text before this keystroke. */
+function withEnds(value, was, eol) {
+  if (eol === '\n' && !was.includes('\r')) return value;
+  const old = was.split(/(\r\n?|\n)/), now = value.split('\n'), count = (old.length + 1) / 2, most = Math.min(count, now.length);
+  let head = 0, tail = 0;
+  while (head < most && old[2 * head] === now[head]) head++;
+  while (tail < most - head && old[2 * (count - 1 - tail)] === now[now.length - 1 - tail]) tail++;
+  const end = i => i >= now.length - tail ? old[2 * (i + count - now.length) + 1] : i < count - tail ? old[2 * i + 1] || eol : eol;
+  return now.map((line, i) => i === now.length - 1 ? line : line + end(i)).join('');
+}
 /** The document being written, and those left before their save was confirmed. */
 let job = null;
 const left = new Map();
@@ -137,7 +147,7 @@ export async function check() {
   redraw(mine);
 }
 function typed(mine) {
-  mine.text = mine.crlf ? mine.source.value.replace(/\n/g, '\r\n') : mine.source.value;
+  mine.text = withEnds(mine.source.value, mine.text, mine.eol);
   mine.touched = true;
   clearTimeout(mine.timer);
   mine.timer = 0;
@@ -156,8 +166,8 @@ export async function open(host, { text: content, saved = content, hash, sent = 
   const before = left.get(place(host.project, host.file));
   // The same file was left before its save ended: that work stops, its text is in the draft.
   if (before) { before.dead = true; clearTimeout(before.timer); left.delete(place(host.project, host.file)); }
-  const crlf = windows(saved), shown = content.replace(/\r\n?/g, '\n');
-  const mine = job = { ...host, text: content, saved, hash, sent, crlf, source: { value: shown }, touched: content !== saved, turn: 0, tries: 0, timer: 0, saving: null, conflict: null, error: null, all: false };
+  const shown = content.replace(/\r\n?/g, '\n');
+  const mine = job = { ...host, text: content, saved, hash, sent, eol: lineEnd(saved), source: { value: shown }, touched: content !== saved, turn: 0, tries: 0, timer: 0, saving: null, conflict: null, error: null, all: false };
   keep(mine);
   if (key && key !== place(mine.project, mine.file) + pen && !mine.unkept) drop(key);
   await sheet('edition');
@@ -339,7 +349,7 @@ function put(mine, value) {
 }
 function takeDisk(mine, seen) {
   base(mine, seen);
-  mine.crlf = windows(seen.content);
+  mine.eol = lineEnd(seen.content);
   put(mine, seen.content.replace(/\r\n?/g, '\n'));
   // Nothing was typed since: a file with mixed line ends is not written again.
   clearTimeout(mine.timer);

@@ -20246,6 +20246,8 @@ function isOwnerReviewAuthorityMutation(pathname = "", method = "GET") {
     "POST /api/file/save-reviewed",
     "POST /api/startup-context/file",
     "POST /api/startup-skills/file",
+    "POST /api/startup-skills/create",
+    "POST /api/startup-skills/delete",
     "POST /api/startup-skills/switch",
     "POST /api/agent-files/file",
     "POST /api/files/delete",
@@ -26805,9 +26807,10 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     return;
   }
   if (url.pathname === "/api/startup-skills/switch" && (req.method === "GET" || req.method === "POST")) {
-    const { skillSwitches, switchSkill } = await import("./skill_switch.mjs");
+    const [{ skillSwitches, switchSkill }, { keepPrivateCopy }] = await Promise.all([import("./skill_switch.mjs"), import("./agent_disk.mjs")]);
+    // Settings can hold keys: their copy never goes in a project, where it could be read or committed.
     sendJson(res, 200, req.method === "GET" ? skillSwitches(root) : switchSkill(root, await readJsonBody(req), {
-      backup: (name, bytes) => backupDeletionSnapshot(root, { path: name, bytes, mode: 0o600 }, { expectedRootIdentity }),
+      backup: (name, bytes) => keepPrivateCopy(path.join(contextHubHome(), "agent-settings-backups"), name, bytes),
     }));
     return;
   }
@@ -26815,7 +26818,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const { readAgentFile, saveAgentFile } = await import("./agent_files.mjs");
     sendJson(res, 200, req.method === "GET" ? readAgentFile(root, url.searchParams.get("path"), { blocked: isBlockedPath }) : saveAgentFile(root, await readJsonBody(req), {
       blocked: isBlockedPath, check: validateEditableContent,
-      backup: (name, bytes) => backupDeletionSnapshot(root, { path: name, bytes, mode: 0o600 }, { expectedRootIdentity }),
+      backup: (name, bytes) => { ensureRuntimeGitExcludes(root); return backupDeletionSnapshot(root, { path: name, bytes, mode: 0o600 }, { expectedRootIdentity }); },
     }));
     return;
   }

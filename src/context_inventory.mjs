@@ -454,10 +454,19 @@ export function codexSkillConfigRules(content) {
   return rules;
 }
 
+/** The name Codex knows a skill by: `name` at the head of its SKILL.md, else its folder. */
+function codexSkillName(folderName, skillFile) {
+  try {
+    const head = fs.readFileSync(skillFile, "utf8").match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---/)?.[1] || "";
+    const [, double, single, plain] = head.match(/^name[ \t]*:[ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|(.*?)(?:[ \t]#.*)?\r?$)/m) || [];
+    return (double ?? single ?? plain ?? "").trim().replace(/\s+/g, " ") || folderName;
+  } catch { return folderName; }
+}
+
 /** The `[[skills.config]]` rule that decides for one skill: the last one that names its SKILL.md or its name. */
-export function codexSkillRule(rules, name, skillFile) {
-  const own = stablePath(skillFile);
-  return rules.findLast((rule) => rule.path ? stablePath(expandHome(rule.path)) === own : rule.name === name) || null;
+export function codexSkillRule(rules, folderName, skillFile) {
+  const own = stablePath(skillFile), name = rules.some((rule) => !rule.path && rule.name) ? codexSkillName(folderName, skillFile) : "";
+  return rules.findLast((rule) => rule.path ? stablePath(expandHome(rule.path)) === own : Boolean(rule.name) && rule.name === name) || null;
 }
 
 /**

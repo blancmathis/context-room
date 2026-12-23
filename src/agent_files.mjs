@@ -7,18 +7,20 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CHANGED, fingerprint, keepAndReplace, readFile, real, reason, refuse, within } from "./agent_disk.mjs";
-import { createContextInventoryReaders } from "./context_inventory.mjs";
+import { claudeHome, createContextInventoryReaders, expandProviderPath } from "./context_inventory.mjs";
 
 const AGENTS = ["claude-code", "codex", "opencode"];
 const MAX_BYTES = 750_000, MAX_FILES = 2_000, MAX_DEPTH = 8, MAX_PATH = 4_096;
-const SETTINGS = /^(?:settings(?:\.[\w-]+)?\.json|config\.toml|opencode\.jsonc?|\.?mcp\.json|hooks\.json|managed-settings\.json)$/i;
+const SETTINGS = /^(?:settings(?:\.[\w-]+)?\.json|config\.(?:toml|json|ya?ml|ini)|opencode\.jsonc?|\.?mcp\.json|hooks\.json|managed-settings\.json)$/i;
 const KEY = /\.(?:pem|key|p8|p12|pfx|jks|keystore|kdbx|asc|gpg)$/i;
+/** A data file named after what it keeps: password.txt, api-key.txt, cookies.json, service-account.json. A guide in Markdown stays open. */
+const SECRET_NAME = /(?:^|[-_.])(?:passwords?|passwd|secrets?|credentials?|tokens?|cookies?|api[-_]?keys?|private[-_]?keys?|service[-_]?accounts?)(?:[-_.][\w.-]*)?\.(?:txt|json|ya?ml|toml|ini|cfg|conf|csv)$/i;
 
 const missing = () => refuse("This file is not in the list of agent files.", "agent_file_not_found", 404);
 const closed = () => refuse("Context Room does not open this file here: it is hidden, or it can hold settings or keys.", "agent_file_closed", 403);
 
 /** A name that never passes, in any part of a path inside a skill. */
-const isClosed = (rel, blocked) => blocked(rel) || rel.split("/").some((part) => part.startsWith(".")) || SETTINGS.test(path.basename(rel)) || KEY.test(rel);
+const isClosed = (rel, blocked) => blocked(rel) || rel.split("/").some((part) => part.startsWith(".")) || SETTINGS.test(path.basename(rel)) || SECRET_NAME.test(path.basename(rel)) || KEY.test(rel);
 const slashes = (file) => file.split(path.sep).join("/");
 
 /** The file a path names: { file, readOnly, skill } — skill = the real folder of the skill, for a file of one. */
@@ -27,7 +29,9 @@ function find(root, asked, { readers, blocked }) {
   const home = real(os.homedir()), wanted = asked[0] === "~" ? path.join(home, asked.slice(2)) : asked;
   const places = AGENTS.flatMap((agent) => readers.listProviderSkillFolders(root, root, agent)).filter((place) => place.scope === "device");
   const fixed = places.filter((place) => place.plugin || place.readOnly || path.basename(place.absolutePath) === ".system").map((place) => place.absolutePath);
-  const readOnly = (file) => fixed.some((folder) => within(folder, file)) || file.split(path.sep).includes(".system");
+  // A plugin that is turned off is a plugin still: a skill can be a link to it.
+  const plugins = [path.join(claudeHome(), "plugins"), expandProviderPath("~/.codex/plugins", "codex")].map(real);
+  const readOnly = (file) => [...fixed, ...plugins].some((folder) => within(folder, file)) || /\/\.(?:claude|codex)[^/]*\/plugins\//.test(file) || file.split(path.sep).includes(".system");
   /** An instruction, a rule or a command: one Markdown file; a link to it is followed, and stays a link. */
   const single = (file) => {
     const target = real(file), name = path.basename(target);

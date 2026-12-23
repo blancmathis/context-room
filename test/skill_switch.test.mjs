@@ -11,6 +11,7 @@ test.after(() => fs.rmSync(TOP, { recursive: true, force: true }));
 process.env.HOME = path.join(TOP, "nowhere");
 for (const key of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "CONTEXT_ROOM_HUB_HOME", "CONTEXT_ROOM_SHARED_HOME"]) delete process.env[key];
 const { skillSwitches, switchSkill } = await import("../src/skill_switch.mjs");
+const { keepPrivateCopy } = await import("../src/agent_disk.mjs");
 
 const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 const read = (file) => fs.readFileSync(file, "utf8");
@@ -29,7 +30,7 @@ function place() {
   const level = (agent, scope) => skillSwitches(root).agents[agent][scope];
   const find = (agent, scope, name) => level(agent, scope).skills.find((skill) => skill.name === name);
   const turn = (agent, scope, name, state, more = {}) => switchSkill(root, { agent, scope, folder: find(agent, scope, name).folder, skill: name, state, expected: level(agent, scope).files, ...more.body }, { backup: (file, bytes) => kept.push([file, String(bytes)]), ...more.options });
-  return { home, root, claude, codex, local, kept, level, find, turn, neighbour(name, linked = true) { const own = path.join(home, name); fs.mkdirSync(own, { recursive: true }); if (linked) fs.symlinkSync(path.join(home, ".claude/skills"), path.join(own, "skills")); return path.join(own, "settings.json"); } };
+  return { home, root, claude, codex, local, kept, level, find, turn, neighbour(name, linked = true) { const own = path.join(home, name); fs.mkdirSync(own, { recursive: true }); if (linked) { fs.symlinkSync(path.join(home, ".claude/skills"), path.join(own, "skills")); put(path.join(own, ".claude.json"), "{}"); } return path.join(own, "settings.json"); } };
 }
 const fails = (run, code) => assert.throws(run, (error) => error.code === code && error.expose === true && !/sk-secret/.test(error.message), code);
 const BUSY = '{\n    "env": { "KEY": "sk-secret" },\n    "skillOverrides": { "notes": "off", "other": "name-only" },\n    "model": "opus"\n}\n';
@@ -51,6 +52,45 @@ test("Claude Code, every project: one entry changes, the rest stays to the byte"
   at.turn("claude-code", "global", "notes", "off");
   assert.equal(at.kept.length, 2);
   assert.deepEqual(fs.readdirSync(path.dirname(at.claude)).filter((name) => name.endsWith(".tmp")), []);
+});
+
+test("Claude Code: only the bytes of the entry change, however the file is written", () => {
+  const cases = [
+    ['{"a":1,"b":[1,2]}', '{"a":1,"b":[1,2],"skillOverrides":{ "pdf":"off" }}'],
+    ['{ "a" : [ 1,2 ],\n\t"b":{"c" :1} }\n', '{ "a" : [ 1,2 ],\n\t"b":{"c" :1},\n\t"skillOverrides":{\n\t\t"pdf":"off"\n\t} }\n'],
+    ['{\r\n    "a": 1\r\n}', '{\r\n    "a": 1,\r\n    "skillOverrides": {\r\n        "pdf": "off"\r\n    }\r\n}'],
+    ['{\n  "skillOverrides": {},\n  "a":   1\n}\n', '{\n  "skillOverrides": {\n    "pdf": "off"\n  },\n  "a":   1\n}\n'],
+    ['{\n  "skillOverrides": {\n    "x" : "off",   "y": "off"\n  }\n}\n', '{\n  "skillOverrides": {\n    "x" : "off",   "y": "off",   "pdf": "off"\n  }\n}\n'],
+    ['{\n  "skillOverrides": {\n    "x" : "off"\n  }\n}\n', '{\n  "skillOverrides": {\n    "x" : "off",\n    "pdf" : "off"\n  }\n}\n'],
+    ["{}", '{\n  "skillOverrides": {\n    "pdf": "off"\n  }\n}'],
+  ];
+  for (const [before, after] of cases) {
+    const at = place();
+    put(at.claude, before);
+    at.turn("claude-code", "global", "pdf", "off");
+    assert.equal(read(at.claude), after);
+    at.turn("claude-code", "global", "pdf", "on");
+    assert.deepEqual(JSON.parse(read(at.claude)), { ...JSON.parse(before), skillOverrides: JSON.parse(before).skillOverrides || {} });
+    // The list was there: taking the entry out gives the file back.
+    if (/"x"/.test(before)) assert.equal(read(at.claude), before);
+  }
+  const at = place();
+  put(at.claude, '{ "skillOverrides": { "pdf": "off",  "z" : "off" } }');
+  at.turn("claude-code", "global", "pdf", "on");
+  assert.equal(read(at.claude), '{ "skillOverrides": { "z" : "off" } }');
+});
+
+test("the copy of a settings file goes in a private folder, never over another copy", () => {
+  const at = place(), folder = path.join(at.home, "hub/agent-settings-backups"), kept = [];
+  put(at.claude, BUSY);
+  at.turn("claude-code", "global", "pdf", "off", { options: { backup: (name, bytes) => kept.push(keepPrivateCopy(folder, name, bytes)) } });
+  kept.push(keepPrivateCopy(folder, "~/.claude/settings.json", "{}"), keepPrivateCopy(folder, "/elsewhere/config.toml", "x"));
+  assert.equal(new Set(kept).size, 3);
+  assert.equal(read(kept[0]), BUSY);
+  assert.match(kept[0].slice(folder.length), /^\/[^/]+\/home\/\.claude\/settings\.json$/);
+  assert.match(kept[2].slice(folder.length), /^\/[^/]+\/absolute\/elsewhere\/config\.toml$/);
+  for (const file of kept) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(folder).mode & 0o777, 0o700);
 });
 
 test("Claude Code: a missing settings file is made for this entry alone", () => {
@@ -111,11 +151,11 @@ test("an unreadable or unusual settings file stops every switch of its level", (
     fails(() => at.turn("claude-code", "global", "pdf", "off"), "skill_settings_unreadable");
     assert.deepEqual(fs.readFileSync(at.claude), Buffer.from(text));
   }
-  // Two blocks of the same name: a reader keeps the last one, an editor would change the first one.
-  const twice = place(), text = '{"skillOverrides":{"a":"off"},"skillOverrides":{"b":"off"}}';
-  put(twice.claude, text);
-  fails(() => twice.turn("claude-code", "global", "pdf", "off"), "skill_settings_unsafe");
-  assert.equal(read(twice.claude), text);
+  // Two blocks of the same name: a reader keeps the last one, so the last one changes.
+  const twice = place();
+  put(twice.claude, '{"skillOverrides":{"a":"off"},"skillOverrides":{"b":"off"}}');
+  twice.turn("claude-code", "global", "pdf", "off");
+  assert.equal(read(twice.claude), '{"skillOverrides":{"a":"off"},"skillOverrides":{"b":"off","pdf":"off"}}');
 });
 
 test("a value that is not on or off is shown as it is and never changed", () => {
@@ -132,10 +172,15 @@ test("Claude Code folders that share the skills folder change together; the othe
   put(other, "{}");
   put(two, BUSY);
   fs.symlinkSync(path.join(at.home, ".claude"), path.join(at.home, ".claude-alias"));
+  // A copy of the folder that Claude Code never used: no settings are made in it.
+  const copy = path.join(at.home, ".claude-backup");
+  fs.mkdirSync(copy);
+  fs.symlinkSync(path.join(at.home, ".claude/skills"), path.join(copy, "skills"));
   assert.deepEqual(at.level("claude-code", "global").folders, ["~/.claude", "~/.claude-team2", "~/.claude-team3"]);
   assert.deepEqual(at.turn("claude-code", "global", "pdf", "off").changed, ["~/.claude/settings.json", "~/.claude-team2/settings.json", "~/.claude-team3/settings.json"]);
   for (const file of [at.claude, two, three]) assert.equal(JSON.parse(read(file)).skillOverrides.pdf, "off");
   assert.equal(read(other), "{}");
+  assert.deepEqual(fs.readdirSync(copy), ["skills"]);
   // They differ: it is said, and one gesture makes them the same.
   assert.deepEqual(at.find("claude-code", "global", "notes").states, ["on", "off", "on"]);
   at.turn("claude-code", "global", "notes", "off");
@@ -232,6 +277,24 @@ test("Codex: a rule by name stays, and the last rule decides", () => {
   assert.equal(read(fresh.codex), '[[skills.config]]\npath = "' + path.join(fresh.home, ".codex/skills/codexa/SKILL.md") + '"\nenabled = false\n');
 });
 
+test("Codex: a rule by name means the name written in SKILL.md, not the folder", () => {
+  const at = place(), folder = path.join(at.home, ".codex/skills/folder"), rule = (name) => '[[skills.config]]\nname = "' + name + '"\nenabled = false\n';
+  for (const [head, name] of [["name: other-name", "other-name"], ['name: "other name" # why', "other name"], ["description: x\nname: 'other'", "other"], ["description: no name", "folder"]]) {
+    put(path.join(folder, "SKILL.md"), "---\n" + head + "\n---\nname: in-the-text\n");
+    put(at.codex, rule(name));
+    assert.equal(at.find("codex", "global", "folder").state, "off", head);
+    for (const wrong of [name === "folder" ? "other-name" : "folder", "in-the-text"]) {
+      put(at.codex, rule(wrong));
+      assert.equal(at.find("codex", "global", "folder").state, "on", head + " / " + wrong);
+    }
+  }
+  // The rule that looked like its own is another skill's: turning this one off writes its own rule.
+  put(path.join(folder, "SKILL.md"), "---\nname: other-name\n---\n");
+  put(at.codex, rule("folder"));
+  at.turn("codex", "global", "folder", "off");
+  assert.equal(read(at.codex), rule("folder") + '\n[[skills.config]]\npath = "' + path.join(folder, "SKILL.md") + '"\nenabled = false\n');
+});
+
 test("Codex: a config it could not read itself is not written", () => {
   const cases = [["a = [1,", "not valid TOML"], ['[[skills.config]]\nname = "x"\n', "without enabled"]];
   for (const [text, says] of cases) {
@@ -261,6 +324,16 @@ test("closed switches say why and refuse a gesture", () => {
   fails(() => switchSkill(at.root, { agent: "claude-code", scope: "global", folder: "~/.claude/skills", skill: "../x", state: "off", expected: at.level("claude-code", "global").files }), "skill_not_found");
   for (const body of [null, {}, { agent: "claude-code", scope: "toString", folder: "", skill: "pdf", state: "off", expected: {} }, { agent: "claude-code", scope: "global", folder: "~/.claude/skills", skill: "pdf", state: "name-only", expected: {} }]) fails(() => switchSkill(at.root, body), "skill_switch_invalid");
   assert.equal(fs.existsSync(at.claude), false);
+});
+
+test("the Hub stops while it makes a new file: its second name goes at the next reading", () => {
+  const at = place();
+  at.turn("claude-code", "global", "pdf", "off");
+  fs.linkSync(at.claude, path.join(path.dirname(at.claude), ".settings.json.context-room-1-0123456789ab.tmp"));
+  assert.equal(at.level("claude-code", "global").problem, "");
+  assert.equal(fs.statSync(at.claude).nlink, 1);
+  fs.linkSync(at.claude, path.join(at.home, "mine.json"));
+  assert.match(at.level("claude-code", "global").problem, /hard link/);
 });
 
 test("the Hub stops in the middle of a change: the settings are whole, and the leftover goes later", () => {

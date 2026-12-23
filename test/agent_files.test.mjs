@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 
 // Never a real agent folder: every home is a throwaway one, set before anything is read.
 const TOP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "context-room-agent-files-")));
@@ -66,12 +67,17 @@ test("a path outside the inventory, or not written plainly, is not a file of an 
 
 test("settings, a key and a hidden file never pass, even inside a skill or behind a link", () => {
   const at = place();
-  const names = ["settings.json", "settings.local.json", "config.toml", "opencode.json", "mcp.json", ".mcp.json", "hooks.json", ".env", "prod.env.md", ".hidden.md", ".git/config", "server.pem", "id_rsa", "deep/auth.json", "credentials.md", "SETTINGS.JSON"];
+  const names = ["settings.json", "settings.local.json", "config.toml", "opencode.json", "mcp.json", ".mcp.json", "hooks.json", ".env", "prod.env.md", ".hidden.md", ".git/config", "server.pem", "id_rsa", "deep/auth.json", "credentials.md", "SETTINGS.JSON", "config.json", "password.txt", "api-key.txt", "apikey.json", "my_api_key.prod.txt", "cookies.json", "service-account.json", "google-service-account-1.json"];
   for (const name of names) {
     put(at.pdf(name), SECRET);
     fails(() => at.get(PDF + name), "agent_file_closed");
     fails(() => at.save(PDF + name, "x", { hash: "0" }), "agent_file_closed");
   }
+  // A guide about keys is a guide.
+  for (const name of ["references/api-keys.md", "keywords.txt"]) { put(at.pdf(name), "Text\n"); assert.equal(at.get(PDF + name).content, "Text\n"); fs.rmSync(at.pdf(name)); }
+  // The disk of a Mac reads the old long s as an s: the name on the disk is the one that counts.
+  put(at.pdf("secrets/notes.md"), SECRET);
+  if (fs.existsSync(at.pdf("\u017fecrets/notes.md"))) fails(() => at.get(PDF + "\u017fecrets/notes.md"), "agent_file_closed");
   link(at.pdf("server.pem"), at.pdf("plain.md"));
   fails(() => at.get(PDF + "plain.md"), "agent_file_closed");
   assert.deepEqual(at.get(PDF + "SKILL.md").files, ["SKILL.md", "references/style.md", "scripts/make.py"]);
@@ -147,6 +153,25 @@ test("a plugin and what comes with an agent are read only, also through a link",
   const builtin = "~/.codex/skills/.system/builtin/SKILL.md";
   assert.equal(at.get(builtin).readOnly, true);
   fails(() => at.save(builtin, "x"), "agent_file_read_only");
+});
+
+test("a skill that leads to a plugin nobody turned on is read only too", () => {
+  const at = place(), plugin = at.claude("plugins/cache/market/off/1.0.0/skills/quiet");
+  put(path.join(plugin, "SKILL.md"), "---\nname: quiet\ndescription: d\n---\n");
+  link(plugin, at.claude("skills/quiet"));
+  assert.equal(at.get("~/.claude/skills/quiet/SKILL.md").readOnly, true);
+  fails(() => at.save("~/.claude/skills/quiet/SKILL.md", "x"), "agent_file_read_only");
+  assert.equal(at.get(PDF + "SKILL.md").readOnly, false);
+});
+
+test("a save keeps the extended attributes and the access list", { skip: process.platform !== "darwin" }, () => {
+  const at = place(), file = at.pdf("SKILL.md"), run = (...parts) => execFileSync(parts[0], parts.slice(1), { encoding: "utf8" });
+  run("xattr", "-w", "com.example.tag", "blue", file);
+  run("chmod", "+a", "everyone allow read", file);
+  at.save(PDF + "SKILL.md", "short");
+  assert.equal(read(file), "short");
+  assert.equal(run("xattr", "-p", "com.example.tag", file).trim(), "blue");
+  assert.match(run("ls", "-le", file), /everyone allow read/);
 });
 
 test("too large, not a text, or a second name of another file: not opened, not written", () => {
