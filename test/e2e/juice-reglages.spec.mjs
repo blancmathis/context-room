@@ -122,12 +122,16 @@ test("two tabs change two settings: both stay", async ({ page, context }) => {
   const other = await context.newPage();
   watch(other);
   const entry = hub.others.Meridian;
+  // A tab reads again when the Hub tells it to: here the second one keeps its first answer, so that it is late for sure.
+  let first = null, late = true;
+  await other.route((url) => url.pathname === "/api/context-hub/project-settings", async (route) => late && !isWrite(route) ? route.fulfill({ response: await (first ||= route.fetch()) }) : route.fallback());
   await open(page, entry.id, "git");
   await open(other, entry.id, "git");
   await act(page, "gate commit").click();
   await expect.poll(() => readReviewGateSettings(entry.folder).operations).toEqual(["commit"]);
   // The second tab still shows the old state; its write starts from the new one.
   await expect(act(other, "gate commit")).toHaveAttribute("aria-checked", "false");
+  late = false;
   await act(other, "gate push").click();
   await expect.poll(() => readReviewGateSettings(entry.folder).operations.toSorted()).toEqual(["commit", "push"]);
   await expect(act(other, "gate commit")).toHaveAttribute("aria-checked", "true");
