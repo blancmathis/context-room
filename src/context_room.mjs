@@ -3597,6 +3597,20 @@ function createMarkdownFileLocked(root, { relPath, title, templateId, applyTempl
   return saved;
 }
 
+// A refusal the person can act on (name taken, link, folder outside the project) answers 4xx with its sentence, not the generic 500.
+const CREATE_REFUSAL = /escapes repository root|cannot use symbolic links|not allowed in context room|read-only in context room|path is required|must be Markdown|cannot be created from the explorer|Unknown markdown template/i;
+
+function answerCreateRefusal(create) {
+  try {
+    return create();
+  } catch (error) {
+    if (error?.statusCode || error?.code) throw error;
+    if (/^(Markdown file|Folder) already exists: /.test(error?.message)) throw sharedRequestError(error.message, 409, "create_path_exists");
+    if (CREATE_REFUSAL.test(error?.message)) throw sharedRequestError(error.message, 400, "create_path_refused");
+    throw error;
+  }
+}
+
 export function createFolder(root, { path: relPath } = {}, { expectedRootIdentity = null } = {}) {
   assertManagedProjectRootIdentity(root, expectedRootIdentity);
   const settings = effectiveMemoryWebappSettings(root, { expectedRootIdentity });
@@ -27433,12 +27447,12 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     if (body.ifMissing === true && !secretHeaderMatches(ownerMutationNonce, req.headers["x-context-room-owner-nonce"])) {
       throw sharedRequestError("This review-authority action must come from the current Context Room owner interface.", 403, "review_authority_nonce_required");
     }
-    sendJson(res, 200, createMarkdownFile(root, { path: body.path, title: body.title, templateId: body.templateId, applyTemplate: body.applyTemplate, metadata: body.metadata, ifMissing: body.ifMissing === true }, { expectedRootIdentity }));
+    sendJson(res, 200, answerCreateRefusal(() => createMarkdownFile(root, { path: body.path, title: body.title, templateId: body.templateId, applyTemplate: body.applyTemplate, metadata: body.metadata, ifMissing: body.ifMissing === true }, { expectedRootIdentity })));
     return;
   }
   if (req.method === "POST" && url.pathname === "/api/folder/create") {
     const body = await readJsonBody(req);
-    sendJson(res, 200, createFolder(root, { path: body.path }, { expectedRootIdentity }));
+    sendJson(res, 200, answerCreateRefusal(() => createFolder(root, { path: body.path }, { expectedRootIdentity })));
     return;
   }
   if (req.method === "POST" && url.pathname === "/api/markdown/apply-template") {

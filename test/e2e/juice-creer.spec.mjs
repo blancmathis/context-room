@@ -281,14 +281,18 @@ test("a folder that cannot be read, or outside the allowed one, is refused in th
     await expect(send(page)).toBeDisabled();
     await expect(el(page, "path")).toHaveValue(wrong);
   }
-  // A link is not in the list, and its address typed by hand is refused or known.
+  // A link is not in the list, and its address typed by hand is refused.
   if (!fs.existsSync(folderAt("orbit-link"))) fs.symlinkSync(folderAt("orbit"), folderAt("orbit-link"), "dir");
   await el(page, "path").fill(folderAt());
   await expect(page.locator('[data-dir="' + folderAt("orbit") + '"]')).toBeVisible();
   await expect(page.locator('[data-dir="' + folderAt("orbit-link") + '"]')).toHaveCount(0);
+  const kept = fs.readFileSync(path.join(process.env.CONTEXT_ROOM_HUB_HOME, "registry.json"), "utf8");
   await el(page, "path").fill(folderAt("orbit-link"));
-  await expect(said(page)).not.toBeEmpty();
-  await expect(send(page)).toBeDisabled();
+  await expect(send(page)).toBeEnabled();
+  await send(page).click();
+  await expect(said(page)).toContainText("This path uses a symbolic link. Choose the real folder.");
+  await expect(el(page, "path")).toHaveValue(folderAt("orbit-link"));
+  expect(JSON.parse(fs.readFileSync(path.join(process.env.CONTEXT_ROOM_HUB_HOME, "registry.json"), "utf8")).projects.map((p) => p.id)).toEqual(JSON.parse(kept).projects.map((p) => p.id));
   await page.keyboard.press("Escape");
   await expect(win(page)).toHaveCount(0);
 });

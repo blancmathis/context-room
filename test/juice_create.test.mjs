@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createFolder, createMarkdownFile, initializeContextRoomProject } from "../src/context_room.mjs";
+import { createFolder, createMarkdownFile, createMemoryServer, initializeContextRoomProject } from "../src/context_room.mjs";
 import { contextHubProjectSharedRecovery, contextHubSharedRecoveryOperationLabel, documentIdForUiPath, documentIdProblem, markdownCreateBody, markdownFileNameFromName, slugifyUiId } from "../src/ui/create.mjs";
 
 // What the « create » windows of /?ui=juice stand on: the names both pages give, and what the server never does.
@@ -58,4 +58,37 @@ test("a document or a folder never leaves the project, by its path or by a link"
   for (const target of ["docs/linked/deep", "../outside/deep", path.join(outside, "deep"), "docs/linked"]) assert.throws(() => createFolder(root, { path: target }), undefined, target);
   assert.deepEqual(fs.readdirSync(outside), []);
   assert.throws(() => createMarkdownFile(root, { path: "docs/linked/plan.md", title: "Plan" }), /symlink|symbolic link|outside/i, "the window reads these words to say what to do");
+});
+
+test("the server says why it refuses to create: 409 for a taken name, 400 for a path it does not take", async (t) => {
+  const { base, root, at } = makeProject(t), outside = path.join(base, "outside"), previous = process.env.CONTEXT_ROOM_HUB_HOME;
+  process.env.CONTEXT_ROOM_HUB_HOME = path.join(base, "hub");
+  t.after(() => { if (previous === undefined) delete process.env.CONTEXT_ROOM_HUB_HOME; else process.env.CONTEXT_ROOM_HUB_HOME = previous; });
+  fs.mkdirSync(outside);
+  fs.symlinkSync(outside, at("docs/linked"), "dir");
+  fs.mkdirSync(at("docs/taken"));
+  fs.writeFileSync(at("docs/plan.md"), "Mine.\n");
+  const room = createMemoryServer({ root });
+  await new Promise((resolve) => room.server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => room.server.close(resolve)));
+  const post = async (kind, body) => {
+    const response = await fetch("http://127.0.0.1:" + room.server.address().port + "/api/" + kind + "/create", { method: "POST", headers: { "content-type": "application/json", "x-context-room-owner-nonce": room.ownerMutationNonce }, body: JSON.stringify(body) });
+    return [response.status, await response.json()];
+  };
+  for (const [kind, target, status, code, says] of [
+    ["markdown", "docs/plan.md", 409, "create_path_exists", /^Markdown file already exists: docs\/plan\.md$/],
+    ["folder", "docs/taken", 409, "create_path_exists", /^Folder already exists: docs\/taken$/],
+    ["markdown", "docs/linked/plan.md", 400, "create_path_refused", /symbolic link/],
+    ["folder", "docs/linked/deep", 400, "create_path_refused", /symbolic link/],
+    ["markdown", "../outside/plan.md", 400, "create_path_refused", /escapes repository root/],
+    ["folder", "", 400, "create_path_refused", /required/],
+    ["markdown", "docs/plan.txt", 400, "create_path_refused", /must be Markdown/],
+  ]) {
+    const [got, body] = await post(kind, { path: target, title: "Plan", applyTemplate: true });
+    assert.deepEqual([got, body.code], [status, code], kind + " " + target + ": " + JSON.stringify(body));
+    assert.match(body.error, says);
+    assert.equal(JSON.stringify(body).includes(base), false, "no path of this computer in the answer");
+  }
+  assert.equal(fs.readFileSync(at("docs/plan.md"), "utf8"), "Mine.\n");
+  assert.deepEqual(fs.readdirSync(outside), []);
 });
