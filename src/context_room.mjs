@@ -3439,7 +3439,12 @@ export function saveHumanReviewedFile(root, relPath, content, { expectedContentH
       contentHash: hashContent(content), resourceState: "present", resourceMode,
     })) throw sharedRequestError("The staged Git content differs from the correction. No file was changed.", 409, "review_index_mismatch");
     const saved = writeMemoryFileWithExpectedHash(root, normalized, content, expectedContentHash, { expectedRootIdentity });
+    const state = readDocReviewState(root);
+    const before = captureDocReviewReceiptBefore(root, normalized, state.reviews[normalized] || null, state);
     const review = writeDocReviewDecisionUnderLock(root, normalized, { status: "verified", expectedContentHash: saved.contentHash, note: "Human correction saved", providedDependencyVersions: {} });
+    // A review that writes the text sends its base and its decision next: they keep this earlier evidence.
+    // The text is already saved: without that evidence, Undo only goes back to this save.
+    try { keepReviewBeforeUnderLock(root, normalized, "write", review, before); } catch {}
     return { ...saved, review, accepted: true };
   }, { expectedRootIdentity });
 }
@@ -8333,6 +8338,16 @@ function writeDocReviewBaselineUnderLock(root, relPath, { note = "", expectedCon
   const state = readDocReviewState(root);
   const existing = state.reviews[normalized] && typeof state.reviews[normalized] === "object" ? state.reviews[normalized] : {};
   const resourceVersion = resourceVersionForReviewFile(root, normalized, file, existing);
+  const contentHash = hashContent(file.content);
+  const earlier = readReviewBeforeUnderLock(root, normalized, existing, contentHash);
+  // A closing page sends the base and the decision together: this exact version can already be accepted.
+  // Writing its base again would only make the receipt of that decision old, and its Undo impossible.
+  if (existing.status === "verified" && existing.contentHash === contentHash && existing.baselineHash === contentHash && existing.resourceState === resourceState
+    && existing.resourceMode === resourceMode && existing.resourceVersion === resourceVersion && readDocReviewBaseline(root, normalized, existing)) {
+    if (earlier?.step === "write") keepReviewBeforeUnderLock(root, normalized, "base", existing, earlier.before);
+    return { path: normalized, ...existing };
+  }
+  const before = earlier?.before || captureDocReviewReceiptBefore(root, normalized, state.reviews[normalized] || null, state);
   const controlFiles = [
     path.join(path.resolve(root), DOCQA_REVIEW_STATE),
     path.join(path.resolve(root), reviewBaselinePathFor(normalized)),
@@ -8353,6 +8368,7 @@ function writeDocReviewBaselineUnderLock(root, relPath, { note = "", expectedCon
     if (note) next.note = String(note || "").slice(0, 500);
     state.reviews[normalized] = next;
     writeDocReviewState(root, state);
+    keepReviewBeforeUnderLock(root, normalized, "base", next, before);
     return { path: normalized, ...next };
   });
 }
@@ -8522,6 +8538,10 @@ function writeDocReviewDecisionUnderLock(root, relPath, {
       return { path: normalized, status: "unverified", note: "", reviewedAt: new Date().toISOString(), contentHash: hashContent(file.content), reviewHash: reviewContentHash(file.content), resourceState, resourceMode, resourceVersion, gitIndexVersion };
     }
     const receiptBefore = batchControl ? null : captureDocReviewReceiptBefore(root, normalized, existing, state);
+    // The base of this gesture is already written: Undo goes back to what was there before it.
+    const earlier = receiptBefore?.trusted && status === "verified" && REVIEW_UNDO_SOURCES.has(receiptSource) ? readReviewBeforeUnderLock(root, normalized, existing, currentContentHash) : null;
+    // A closing page can send the decision ahead of the base: right after the write, the evidence of the write counts too.
+    if (earlier && (earlier.step === "base" || Date.now() - Date.parse(existing.baselineAt) < 120_000)) Object.assign(receiptBefore, earlier.before);
     let acceptedVersion = existing?.status === "verified" ? existing : existing?.acceptedVersion;
     if (status !== "verified" && acceptedVersion) {
       const accepted = readDocReviewBaseline(root, normalized, acceptedVersion);
@@ -8573,6 +8593,7 @@ function writeDocReviewDecisionUnderLock(root, relPath, {
       undo: { eligible: !ineligible, reason: ineligible },
       ...(receiptBefore.baseline.bytes && !ineligible ? { blob: { hash: receiptBefore.baseline.hash, bytes: receiptBefore.baseline.bytes } } : {}),
     });
+    dropReviewBeforeUnderLock(root, normalized);
     return { path: normalized, ...decision, receipt: publicDocReviewReceipt(committed, { available: !ineligible, reason: ineligible }) };
   };
   const result = batchControl
@@ -9612,6 +9633,65 @@ function docReviewUndoIneligibility(root, relPath, { status, source, before }) {
   return "";
 }
 
+// One gesture of a review writes up to three times: the text, its base, then the decision. The evidence that Undo must
+// bring back is the one from before the first of them. Each write that comes before the decision keeps it here, signed
+// and private, one record per file. The record speaks of one exact write: another content or another base write makes it
+// void, and the decision then keeps what it sees itself, as before.
+function reviewBeforeName(root, relPath) {
+  return "p-" + createHash("sha256").update(safeRealPath(path.resolve(root)) + "\0" + relPath).digest("hex").slice(0, 32);
+}
+
+function keepReviewBeforeUnderLock(root, relPath, step, written, before) {
+  assertDocReviewEvidenceLockHeld(root);
+  const store = docReviewReceiptStore(root);
+  const name = reviewBeforeName(root, relPath);
+  const { bytes = null, ...baseline } = before.baseline;
+  if (bytes) store.writeBytes(`${name}.bin`, bytes);
+  store.writeJson(`${name}.json`, store.sign({
+    version: 1,
+    step,
+    projectRoot: safeRealPath(path.resolve(root)),
+    path: relPath,
+    contentHash: written.baselineHash,
+    baselinePath: written.baselinePath,
+    baselineAt: written.baselineAt,
+    before: { ...before, baseline },
+  }));
+}
+
+function readReviewBeforeUnderLock(root, relPath, entry, contentHash) {
+  assertDocReviewEvidenceLockHeld(root);
+  if (!entry?.baselineAt || entry.baselineHash !== contentHash) return null;
+  try {
+    const store = docReviewReceiptStore(root);
+    const name = reviewBeforeName(root, relPath);
+    const record = store.readJson(`${name}.json`);
+    if (record?.version !== 1 || !store.verify(record) || record.projectRoot !== safeRealPath(path.resolve(root)) || record.path !== relPath) return null;
+    if (record.contentHash !== contentHash || record.baselineAt !== entry.baselineAt || record.baselinePath !== entry.baselinePath) return null;
+    const before = record.before;
+    const ledger = readGlobalReviewLedger(root).reviews[before.ledgerKey] ?? null;
+    if (before.ledgerKey !== globalReviewKeyFor(root, relPath)) return null;
+    if (ledger?.contentHash !== contentHash && JSON.stringify(ledger) !== JSON.stringify(before.ledger ?? null)) return null;
+    if (before.baseline.exists && !before.baseline.unavailable) {
+      const bytes = store.readBytes(`${name}.bin`);
+      if (!bytes || createHash("sha256").update(bytes).digest("hex") !== before.baseline.hash) return null;
+      before.baseline.bytes = bytes;
+    }
+    return { step: record.step, before };
+  } catch {
+    return null;
+  }
+}
+
+function dropReviewBeforeUnderLock(root, relPath) {
+  try {
+    const store = docReviewReceiptStore(root);
+    const name = reviewBeforeName(root, relPath);
+    store.remove(`${name}.json`);
+    store.remove(`${name}.bin`);
+  } catch {}
+}
+
 // Writes the receipt, then the signed index that makes it (and its transaction) committed.
 function commitDocReviewReceiptUnderLock(root, receipt) {
   const active = assertDocReviewEvidenceLockHeld(root);
@@ -9754,6 +9834,11 @@ function removeDocReviewControlFile(root, relPath) {
 
 // Undo restores the evidence that existed before one acceptance. The file and the Git index
 // stay as they are: the file simply goes back to review against the previous accepted version.
+// After a file refused as a whole, the disk already holds the earlier accepted text: nothing waits.
+function undoLeavesInReview(entry, revision) {
+  return !(entry?.status === "verified" && entry.contentHash === revision.contentHash);
+}
+
 export function undoDocReviewAcceptance(root, { receiptId, requestId = null, expectedRootIdentity = null } = {}) {
   return withDocReviewEvidenceLock(root, () => {
     const resolvedRoot = safeRealPath(path.resolve(root));
@@ -9764,7 +9849,7 @@ export function undoDocReviewAcceptance(root, { receiptId, requestId = null, exp
       if (prior) {
         if (prior.action !== "undo" || prior.undoOf !== receiptId) throw sharedRequestError("This request was already used for another decision.", 409, "review_request_reused");
         const replayed = loadDocReviewReceipt(store, index, prior.id);
-        return { path: replayed.target.path, undoOf: replayed.undoOf, status: replayed.after.entry?.status || "unverified", receipt: publicDocReviewReceipt(replayed, { available: false, reason: "is_undo" }), replayed: true };
+        return { path: replayed.target.path, undoOf: replayed.undoOf, status: replayed.after.entry?.status || "unverified", inReview: undoLeavesInReview(replayed.after.entry, replayed.revision), receipt: publicDocReviewReceipt(replayed, { available: false, reason: "is_undo" }), replayed: true };
       }
     }
     const receipt = loadDocReviewReceipt(store, index, receiptId);
@@ -9835,7 +9920,7 @@ export function undoDocReviewAcceptance(root, { receiptId, requestId = null, exp
         after: { entry: before.entry, ledger: before.ledger },
         undo: { eligible: false, reason: "is_undo" },
       });
-      return { path: relPath, undoOf: receipt.id, status: before.entry?.status || "unverified", receipt: publicDocReviewReceipt(committed, { available: false, reason: "is_undo" }) };
+      return { path: relPath, undoOf: receipt.id, status: before.entry?.status || "unverified", inReview: undoLeavesInReview(before.entry, revision), receipt: publicDocReviewReceipt(committed, { available: false, reason: "is_undo" }) };
     });
     try {
       appendContextRoomEvent("review.undo", { ...contextRoomEventIdentity(resolvedRoot), resource: { path: relPath }, data: { undoOf: receipt.id } });

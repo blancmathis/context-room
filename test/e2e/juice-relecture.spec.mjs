@@ -22,6 +22,7 @@ const reviews = {
   Birch: { before: { "docs/plan.md": plan() }, after: { "docs/plan.md": plan(true) } },
   Hazel: pair(["Alpha", "Bravo"]),
   Willowbrook: pair(["Alpha", "Bravo"]),
+  Rosewood: { before: { "docs/plan.md": plan() }, after: { "docs/plan.md": plan(true, true) } },
   Aspen: { after: { "docs/draft.md": short("Draft", "\nAn agent wrote it.\n") } },
   Rowan: { before: { "docs/long.md": LONG }, after: { "docs/long.md": LONGER } },
   Linden: {
@@ -236,8 +237,10 @@ test("a held key decides one file; the letters and the arrows", async ({ page },
   await expect.poll(() => queued(page, R.Juniper), { timeout: 30_000 }).toEqual(["docs/bravo.md"]);
 });
 
-test("Undo says what the Hub really did with the file", async ({ page }) => {
-  await review(page, R.Willowbrook, "docs/alpha.md", "File 1 of 2");
+test("Undo puts the file back in review, with the same passages and the same text on the disk", async ({ page }) => {
+  const file = "docs/alpha.md", shown = R.Willowbrook.disk(file);
+  await review(page, R.Willowbrook, file, "File 1 of 2");
+  const passage = await passages(page).first().innerText();
   await act(page, "accept").click();
   await expect(h1(page)).toHaveText("Bravo");
   await expect.poll(() => queued(page, R.Willowbrook), { timeout: 30_000 }).toEqual(["docs/bravo.md"]);
@@ -245,12 +248,29 @@ test("Undo says what the Hub really did with the file", async ({ page }) => {
   await expect(status(page)).toHaveText("You accepted this file.");
   await act(page, "undo").click();
   await dialog(page).getByRole("button", { name: "Undo acceptance" }).click();
-  // The base sent before the decision is not undone by the server: it still counts this version as accepted (as after the classic page).
-  await expect(status(page)).toHaveText("Undone, but this version still counts as accepted.", { timeout: 25_000 });
-  await expect(act(page, "accept")).toHaveCount(0);
+  await expect(act(page, "accept")).toBeEnabled({ timeout: 25_000 });
+  await expect(passages(page)).toHaveCount(1);
+  expect(await passages(page).first().innerText()).toBe(passage);
   await expect(act(page, "undo")).toHaveCount(0);
-  expect(R.Willowbrook.disk("docs/alpha.md")).toContain("It was changed today.");
-  await expect.poll(() => queued(page, R.Willowbrook), { timeout: 30_000 }).toEqual(["docs/bravo.md"]);
+  await expect(page.getByText("still counts as accepted")).toHaveCount(0);
+  expect(R.Willowbrook.disk(file)).toBe(shown);
+  await expect.poll(() => queued(page, R.Willowbrook), { timeout: 30_000 }).toEqual([file, "docs/bravo.md"]);
+});
+
+test("Undo after a refused passage: the accepted one comes back, and the screen says that the other is gone", async ({ page }) => {
+  const file = "docs/plan.md";
+  await review(page, R.Rosewood, file);
+  await verdict(page, 0, "Accept").click();
+  await verdict(page, 0, "Reject").click();
+  await expect(act(page, "undo")).toBeVisible({ timeout: 25_000 });
+  await act(page, "undo").click();
+  await dialog(page).getByRole("button", { name: "Undo acceptance" }).click();
+  await expect(act(page, "accept")).toBeEnabled({ timeout: 25_000 });
+  await expect(status(page)).toHaveText("Back in review. What you rejected is no longer in the file.");
+  await expect(passages(page)).toHaveCount(1);
+  await expect(passages(page)).toContainText("every single week");
+  expect(R.Rosewood.disk(file)).toBe(plan(true, false));
+  await expect.poll(() => queued(page, R.Rosewood), { timeout: 30_000 }).toEqual([file]);
 });
 
 test("a document of more than 2,000 lines", async ({ page }) => {

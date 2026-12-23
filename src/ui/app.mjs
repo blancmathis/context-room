@@ -8089,14 +8089,14 @@ function confirmReviewUndo(receiptId) {
     confirmVariant: "primary",
     onConfirm: async () => {
       await settleReviewFlowSavesBeforeBulkReview();
-      await api("/api/context-hub/review-undo", {
+      const done = await api("/api/context-hub/review-undo", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ projectId: receipt.projectId, receiptId, requestId }),
       });
       state.reviewHistoryStale = true;
       decidedReviews.clear();
-      setStatus("Acceptance undone · " + receipt.path + " is back in review");
+      setStatus("Acceptance undone · " + receipt.path + (done.inReview === false ? " holds its accepted text, nothing waits" : " is back in review"));
       refreshReviewCachesAfterBulkReview(receipt.projectId, receipt.path);
       await refreshContextHubReviewQueueAfterUndo();
     },

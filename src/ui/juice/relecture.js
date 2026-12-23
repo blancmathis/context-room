@@ -171,9 +171,9 @@ function receive(next) {
       flow.failures = flow.failures.filter(f => f.itemId !== id);
     }
     // After Undo, the list of the Hub can be a moment late.
-    if (next.record && flow.undone && !next.changes) flow.said = 'Back in review. The accepted text before this one was not kept, so no change is shown.';
+    if (next.record && flow.undone) flow.said = !next.changes ? 'Back in review. The accepted text before this one was not kept, so no change is shown.' : flow.cut ? 'Back in review. What you rejected is no longer in the file.' : '';
     if (next.record || !flow.undone) flow.undone = 0; else if (--flow.undone) setTimeout(() => { if (item?.id === id && !busy) void load(); }, 1500);
-    else { flow.results[id] = 'accepted'; flow.choice[id] = 'elsewhere'; flow.still = id; }
+    else { flow.results[id] = 'accepted'; flow.choice[id] = 'elsewhere'; }
     flow.changed = seen && seen !== next.hash && !decided(id) ? id : flow.changed === id && !decided(id) ? id : '';
     flow.seen[id] = next.hash;
     keep();
@@ -306,7 +306,7 @@ function retry(id) {
 function undo() {
   const i = item, receipt = flow.receipts[i.id];
   if (!receipt) return;
-  void act('undo', { ...receipt, action: 'verified', path: i.path, projectId: i.projectId, projectTitle: i.projectTitle }, () => { tools.close(); forget(i.id); flow.undone = 4; keep(); files.delete(i.id); data = null; draw(); void load(); });
+  void act('undo', { ...receipt, action: 'verified', path: i.path, projectId: i.projectId, projectTitle: i.projectTitle }, () => { tools.close(); flow.cut = Object.values(partsOf()).includes('reject'); forget(i.id); delete flow.seen[i.id]; flow.undone = 4; keep(); files.delete(i.id); data = null; draw(); void load(); });
 }
 
 // ---------- The bar ----------
@@ -316,7 +316,7 @@ function status() {
   if (busy || flow.results[id] === 'saving') return { text: 'Saving…' };
   if (bad) return { bad: true, text: 'Not saved · ' + (who?.title || bad.path) + '. It stays in the review queue.', why: bad.message, act: button('quiet-btn', 'retry', flow.stale ? 'Reload' : /newer version/.test(bad.message) ? 'Look again' : 'Retry', ' data-key="retry" data-id="' + esc(bad.itemId) + '"') };
   if (flow.changed === id) return { text: 'Changed since this review started. You decide on the version shown.' };
-  if (decided(id)) return { text: flow.choice[id] === 'elsewhere' ? flow.still === id ? 'Undone, but this version still counts as accepted.' : 'Nothing waits for review in this file.' : 'You ' + (flow.choice[id] === 'rejected' ? 'rejected' : 'accepted') + ' this file.' };
+  if (decided(id)) return { text: flow.choice[id] === 'elsewhere' ? 'Nothing waits for review in this file.' : 'You ' + (flow.choice[id] === 'rejected' ? 'rejected' : 'accepted') + ' this file.' };
   return { text: flow.said || '' };
 }
 function drawBar() {

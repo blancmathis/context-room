@@ -269,11 +269,12 @@ export function undo(receipt, from) {
     text: trust ? (n === 1 ? 'The file trusted in ' + where + ' loses its' : 'The ' + n + ' files trusted in ' + where + ' lose their') + ' accepted version. ' + (n === 1 ? 'The file is not changed: it goes back to review, and agents stop getting it.' : 'The files are not changed: they go back to review, and agents stop getting them.')
       : 'The acceptance of ' + receipt.path + ' in ' + where + ' is removed. The file is not restored: it goes back to review against the previous accepted version.',
     async run() {
-      try { await api('/api/context-hub/review-undo', { method: 'POST', body: { projectId: receipt.projectId, receiptId: receipt.id, requestId } }); }
+      let done;
+      try { done = await api('/api/context-hub/review-undo', { method: 'POST', body: { projectId: receipt.projectId, receiptId: receipt.id, requestId } }); }
       catch (error) { if (error.status === 409) stop('This decision can no longer be undone. ' + (WHY[error.details?.reason] || error.message), error); throw error; }
       if (trust) trusted.delete(receipt.projectId);
       settled([]);
-      return trust ? 'Trust undone · ' + plural(n, 'file') + (n === 1 ? ' is' : ' are') + ' back in review' : 'Acceptance undone · ' + receipt.path + ' is back in review';
+      return trust ? 'Trust undone · ' + plural(n, 'file') + (n === 1 ? ' is' : ' are') + ' back in review' : 'Acceptance undone · ' + receipt.path + (done.inReview === false ? ' holds its accepted text, nothing waits' : ' is back in review');
     },
   });
 }

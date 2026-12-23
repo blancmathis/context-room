@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,7 +13,9 @@ import {
   readDocReviewHistory,
   readDocReviewState,
   readGlobalReviewLedger,
+  saveHumanReviewedFile,
   undoDocReviewAcceptance,
+  writeDocReviewBaseline,
   writeDocReviewDecision,
 } from "../src/context_room.mjs";
 
@@ -166,6 +169,109 @@ test("Hub routes list receipts, undo one acceptance and refuse a bare unverify",
   const undo = await fetch(origin + "/api/context-hub/review-undo", { method: "POST", headers, body: JSON.stringify({ projectId: registered.id, receiptId: accepted.receipt.id, requestId: "route-undo" }) });
   assert.equal(undo.status, 200, await undo.clone().text());
   assert.equal(entryOf(root), null);
+});
+
+// The review page sends the base, then the decision. A closing page sends both at once: they can arrive in either order.
+const hashOf = (root) => createHash("sha256").update(fs.readFileSync(path.join(root, DOC))).digest("hex");
+const base = (root) => writeDocReviewBaseline(root, DOC, { expectedContentHash: hashOf(root) });
+function changedProject(name) {
+  const root = makeProject(name);
+  accept(root);
+  const before = { entry: entryOf(root), baseline: fs.readFileSync(baselinePathOf(root), "utf8"), ledger: readGlobalReviewLedger(root).reviews };
+  fs.appendFileSync(path.join(root, DOC), "\nAgent edit.\n", "utf8");
+  return { root, before, disk: fs.readFileSync(path.join(root, DOC), "utf8") };
+}
+function assertBack({ root, before, disk }) {
+  assert.deepEqual(entryOf(root), before.entry);
+  assert.equal(fs.readFileSync(baselinePathOf(root), "utf8"), before.baseline);
+  assert.deepEqual(readGlobalReviewLedger(root).reviews, before.ledger);
+  assert.equal(fs.readFileSync(path.join(root, DOC), "utf8"), disk);
+}
+
+for (const [name, send] of [
+  ["base then decision", (root) => { base(root); return accept(root); }],
+  ["decision then base", (root) => { const accepted = accept(root); base(root); return accepted; }],
+  ["base twice then decision", (root) => { base(root); base(root); return accept(root); }],
+  ["base, decision, then the base again", (root) => { base(root); const accepted = accept(root); base(root); return accepted; }],
+]) {
+  test(`undo brings back the accepted version from before the gesture: ${name}`, () => {
+    const project = changedProject("undo-order");
+    const accepted = send(project.root);
+    assert.equal(entryOf(project.root).baselineHash, hashOf(project.root));
+    assert.equal(accepted.receipt.undo.available, true);
+    undoDocReviewAcceptance(project.root, { receiptId: accepted.receipt.id });
+    assertBack(project);
+  });
+}
+
+for (const [name, send] of [
+  ["write, base, decision", (root) => { base(root); return accept(root); }],
+  ["write, decision, base", (root) => { const accepted = accept(root); base(root); return accepted; }],
+]) {
+  test(`undo after a refused passage goes back to the earlier accepted version and keeps the rewritten text: ${name}`, () => {
+    const project = changedProject("undo-partial");
+    const partial = project.before.baseline + "\nThe part that was kept.\n";
+    saveHumanReviewedFile(project.root, DOC, partial, { expectedContentHash: hashOf(project.root) });
+    const accepted = send(project.root);
+    undoDocReviewAcceptance(project.root, { receiptId: accepted.receipt.id });
+    assertBack({ ...project, disk: partial });
+  });
+}
+
+test("undo after a file refused as a whole says that nothing waits", () => {
+  const project = changedProject("undo-whole");
+  saveHumanReviewedFile(project.root, DOC, project.before.baseline, { expectedContentHash: hashOf(project.root) });
+  base(project.root);
+  const accepted = accept(project.root);
+  const requestId = "undo-whole-1";
+  assert.equal(undoDocReviewAcceptance(project.root, { receiptId: accepted.receipt.id, requestId }).inReview, false);
+  const again = undoDocReviewAcceptance(project.root, { receiptId: accepted.receipt.id, requestId });
+  assert.deepEqual([again.replayed, again.inReview], [true, false]);
+  assertBack({ ...project, disk: project.before.baseline });
+  const changed = changedProject("undo-in-review");
+  base(changed.root);
+  assert.equal(undoDocReviewAcceptance(changed.root, { receiptId: accept(changed.root).receipt.id }).inReview, true);
+});
+
+test("undo of a first acceptance sent as base then decision restores absence", () => {
+  const root = makeProject("undo-first-base");
+  base(root);
+  const accepted = accept(root);
+  const baselineFile = baselinePathOf(root);
+  undoDocReviewAcceptance(root, { receiptId: accepted.receipt.id });
+  assert.equal(entryOf(root), null);
+  assert.equal(fs.existsSync(baselineFile), false);
+});
+
+test("the evidence of a base serves only the decision on that exact version", () => {
+  const project = changedProject("undo-other-version");
+  base(project.root);
+  const afterBase = entryOf(project.root);
+  fs.appendFileSync(path.join(project.root, DOC), "\nAnother edit.\n", "utf8");
+  const accepted = accept(project.root);
+  undoDocReviewAcceptance(project.root, { receiptId: accepted.receipt.id });
+  assert.deepEqual(entryOf(project.root), afterBase);
+
+  // A file that changed after the acceptance still refuses Undo, whatever the order.
+  const other = changedProject("undo-changed-after");
+  base(other.root);
+  const late = accept(other.root);
+  fs.appendFileSync(path.join(other.root, DOC), "\nLater edit.\n", "utf8");
+  assert.throws(() => undoDocReviewAcceptance(other.root, { receiptId: late.receipt.id }), { code: "review_revision_conflict" });
+});
+
+test("evidence changed outside Context Room is never restored", () => {
+  const project = changedProject("undo-forged");
+  base(project.root);
+  const afterBase = entryOf(project.root);
+  const store = path.join(process.env.CONTEXT_ROOM_HUB_HOME, "review-authority", "review-receipts");
+  const kept = fs.readdirSync(store, { recursive: true }).map(String).filter((name) => /(^|\/)p-[a-f0-9]{32}\.json$/.test(name)).map((name) => path.join(store, name))
+    .filter((file) => fs.readFileSync(file, "utf8").includes(JSON.stringify(fs.realpathSync(project.root))));
+  assert.equal(kept.length, 1);
+  fs.writeFileSync(kept[0], fs.readFileSync(kept[0], "utf8").replace('"step": "base"', '"step": "base", "forged": true').replace('"step":"base"', '"step":"base","forged":true'));
+  const accepted = accept(project.root);
+  undoDocReviewAcceptance(project.root, { receiptId: accepted.receipt.id });
+  assert.deepEqual(entryOf(project.root), afterBase);
 });
 
 test("receipt files stay out of the project", () => {
