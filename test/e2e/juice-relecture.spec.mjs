@@ -40,6 +40,10 @@ const reviews = {
   Osier: { before: { "docs/plan.md": plan() }, after: { "docs/plan.md": plan(true) }, git: true },
   // Accepted in an old encoding, then written again in UTF-8 by an agent; no Git folder.
   Sorrel: { before: { "docs/menu.md": Buffer.from(MENU, "latin1") }, after: { "docs/menu.md": MENU } },
+  // Accepted and empty, then removed by an agent.
+  Fern: { before: { "docs/empty.md": "", "docs/plan.md": plan() }, after: { "docs/empty.md": null }, git: true },
+  // The same letters as before, but on the disk they are in an old encoding.
+  Tansy: { before: { "docs/menu.md": MENU }, after: { "docs/menu.md": Buffer.from(MENU, "latin1") } },
   Yarrow: { before: { "docs/plan.md": plan() }, after: { "docs/plan.md": plan().replace("1. Freeze", "10. Freeze") } },
 };
 let hub, R;
@@ -295,7 +299,7 @@ test("read only, code, checks, plain text, and a page that is reviewed elsewhere
   await expect(page.getByRole("link", { name: "Open it there" })).toHaveAttribute("href", /^(?!.*ui=juice).*page\.html/);
   await expect(act(page, "accept")).toHaveCount(0);
   await act(page, "next").click();
-  expect(await queued(page, R.Linden)).toEqual(["AGENTS.md", "docs/code.md", "docs/page.html", "scripts/hook.json"]);
+  await expect.poll(() => queued(page, R.Linden), { timeout: 30_000 }).toEqual(["AGENTS.md", "docs/code.md", "docs/page.html", "scripts/hook.json"]);
 });
 
 test("a removed file: its removal is accepted", async ({ page }) => {
@@ -305,6 +309,26 @@ test("a removed file: its removal is accepted", async ({ page }) => {
   await act(page, "accept").click();
   await expect.poll(() => queued(page, R.Poplar), { timeout: 30_000 }).toEqual(["docs/plan.md"]);
   expect(fs.existsSync(R.Poplar.full("docs/old.md"))).toBe(false);
+});
+
+test("a removed file that was empty: Reject brings it back, and says so", async ({ page }) => {
+  const file = "docs/empty.md", entry = R.Fern, sent = writes(page);
+  await review(page, entry, file);
+  await expect(page.locator(".removed-note")).toBeVisible();
+  await act(page, "reject").click();
+  await expect(status(page)).toHaveText("You rejected this file.", { timeout: 15_000 });
+  expect(entry.disk(file)).toBe("");
+  expect(sent.map((one) => one.name)).toEqual(["save-reviewed", "review-baseline", "review"]);
+  await expect.poll(() => queued(page, entry), { timeout: 30_000 }).toEqual([]);
+  await expect(page.locator("#reviewProse")).not.toContainText("removed");
+});
+
+test("a file in an old encoding on the disk: the reason is said, nothing is decided", async ({ page }) => {
+  const file = "docs/menu.md", entry = R.Tansy;
+  await page.goto(urlOf(entry, file));
+  await expect(page.locator(".missing-card")).toContainText("old encoding", { timeout: 30_000 });
+  await expect(act(page, "accept")).toHaveCount(0);
+  expect(fs.readFileSync(entry.full(file)).equals(Buffer.from(MENU, "latin1"))).toBe(true);
 });
 
 test("every « Enter review » leads here, and the ⋯ menu", async ({ page }) => {
@@ -372,7 +396,7 @@ test("Git holds another staged version: nothing is decided, the reason is said, 
     await page.reload();
     await expect(passages(page)).toHaveCount(2, { timeout: 30_000 });
     await expect(act(page, "accept")).toBeEnabled();
-    expect(await queued(page, entry)).toEqual([file]);
+    await expect.poll(() => queued(page, entry), { timeout: 30_000 }).toEqual([file]);
   }
   expect(sent.map((one) => one.name)).not.toContain("review");
   // Once Git holds the same version, the decision passes.
@@ -393,14 +417,22 @@ test("a merge conflict in Git is named, and decides nothing", async ({ page }) =
   await entry.put(file, plan(true));
   git(entry, "commit", "-am", "mine");
   expect(() => git(entry, "merge", "other")).toThrow();
-  const disk = entry.disk(file);
-  await review(page, entry, file);
-  await act(page, "accept").click();
-  await expect(REASON(page)).toContainText("This file has a merge conflict in Git.");
-  await expect(passages(page).first()).toBeVisible({ timeout: 15_000 });
+  const disk = entry.disk(file), sent = writes(page);
+  await page.goto(urlOf(entry, file));
+  await expect(status(page)).toHaveText("This file has a merge conflict in Git. Resolve it, then decide.", { timeout: 30_000 });
+  await expect(passages(page).first()).toBeVisible();
+  await page.waitForTimeout(400);
+  await expect(act(page, "accept")).toBeDisabled();
+  await expect(act(page, "reject")).toHaveCount(0);
+  await page.keyboard.press("a");
   expect(entry.disk(file)).toBe(disk);
+  // Resolved, then staged: the decision is open again.
+  await entry.put(file, plan(true));
+  git(entry, "add", file);
   await page.reload();
-  await expect(passages(page).first()).toBeVisible({ timeout: 30_000 });
+  await expect(act(page, "accept")).toBeEnabled({ timeout: 30_000 });
+  await expect(status(page)).not.toContainText("merge conflict");
+  expect(sent).toEqual([]);
 });
 
 test("an accepted text in an old encoding is never written back with lost letters", async ({ page }) => {

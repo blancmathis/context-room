@@ -101,6 +101,8 @@ function listOf(project) {
   }
   return asked;
 }
+/** Two answers about one file do not speak of the same version. */
+const unsteady = () => new Error('This file is being written, or its letters are in an old encoding. Try again in a moment, or save it in UTF-8.');
 async function read(i) {
   const q = '?path=' + encodeURIComponent(i.path), ask = path => api(path + q, { project: i.projectId }).catch(error => ({ error }));
   let text, base;
@@ -112,7 +114,7 @@ async function read(i) {
   if (error) return { error };
   if (text.dataUrl || typeof text.content !== 'string' && !away) return { other: true };
   const before = base.baseContent || '', after = away ? '' : text.content;
-  if (!away && text.contentHash && base.currentHash && text.contentHash !== base.currentHash) return { error: new Error('This file is being written. Try again in a moment.') };
+  if (!away && text.contentHash && base.currentHash && text.contentHash !== base.currentHash) return { error: unsteady() };
   let record = null, unsure = false;
   try { record = (await listOf(i.projectId)).find(entry => entry.path === i.path) || null; } catch { unsure = true; }
   // The list was read last: a version that is younger than the text on screen is not the one it would decide.
@@ -132,7 +134,7 @@ async function load() {
   if (mine !== turn || i !== item || busy) return;
   // The Hub does not answer for a moment: what is on screen stays.
   if (next.error && data && !data.error && !next.error.status) return;
-  receive(next.again ? { error: new Error('This file is being written. Try again in a moment.') } : next);
+  receive(next.again ? { error: unsteady() } : next);
   if (data.error || data.other) return;
   void checks(i, data);
   void ahead();
@@ -192,9 +194,11 @@ function receive(next) {
 
 // ---------- Deciding ----------
 const partsOf = () => flow.passages[item.id]?.decisions || {};
-const rejectKind = () => !data.changes && !data.away || data.locked || /U|AA|DD/.test(data.record?.gitStatus || '') || !data.compared ? '' : data.kind === 'added' ? 'new' : 'diff';
+/** Two versions fight in Git: the Hub takes no decision before one is chosen. */
+const clash = () => /U|AA|DD/.test(data?.record?.gitStatus || '');
+const rejectKind = () => !data.changes && !data.away || data.locked || clash() || !data.compared ? '' : data.kind === 'added' ? 'new' : 'diff';
 /** The text has been on screen for a moment: a second tap meant for the page before decides nothing here. */
-const ready = () => Boolean(item && data && !data.error && !data.other && !data.unsure && data.hash && !busy && !decided(item.id) && flow.results[item.id] !== 'saving' && drawn === item.id + '\n' + data.hash && performance.now() - shownAt > 300 && (data.compared || !data.changes));
+const ready = () => Boolean(item && data && !data.error && !data.other && !data.unsure && data.hash && !clash() && !busy && !decided(item.id) && flow.results[item.id] !== 'saving' && drawn === item.id + '\n' + data.hash && performance.now() - shownAt > 300 && (data.compared || !data.changes));
 async function decide(verdict, block = '') {
   if (!ready() || verdict === 'reject' && !rejectKind()) return;
   const i = item, d = data, earlier = { ...partsOf() }, all = buildExternalReviewBlocks(d.before, d.after, earlier).filter(b => b.kind === 'change'), decisions = { ...earlier };
@@ -209,7 +213,7 @@ async function decide(verdict, block = '') {
     drawBar();
     return;
   }
-  const merged = computeExternalReviewContent(blocks, d.before, d.after), choice = refused && refused === all.length ? 'rejected' : 'accepted', stays = d.away ? !refused : merged === d.after;
+  const merged = computeExternalReviewContent(blocks, d.before, d.after), back = d.away && (refused || verdict === 'reject'), choice = back && !all.length || refused && refused === all.length ? 'rejected' : 'accepted', stays = d.away ? !back : merged === d.after; // an empty file has no change to refuse, and comes back all the same
   if (d.kind === 'added' && refused && !merged) { removeNew(i, d); return; }
   if (stays && !d.away && all.length && !refused && !acceptKeepsDisk(d.before, d.after, decisions)) return;
   if (!stays && d.locked) { toast('Read-only file: rejecting a change needs write access.'); return; }
@@ -322,8 +326,9 @@ function status() {
   const id = item.id, bad = flow.failures.find(f => f.itemId === id) || flow.failures[0], who = bad && flow.items.find(i => i.id === bad.itemId);
   if (busy || flow.results[id] === 'saving') return { text: 'Saving…' };
   if (bad) return { bad: true, text: unsaved(who?.title || bad.path), why: bad.message, act: button('quiet-btn', 'retry', flow.stale ? 'Reload' : /newer version/.test(bad.message) ? 'Look again' : 'Retry', ' data-key="retry" data-id="' + esc(bad.itemId) + '"') };
-  if (flow.changed === id) return { text: 'Changed since this review started. You decide on the version shown.' };
   if (decided(id)) return { text: flow.choice[id] === 'elsewhere' ? flow.still === id ? 'Undone, but this version still counts as accepted.' : 'Nothing waits for review in this file.' : 'You ' + (flow.choice[id] === 'rejected' ? 'rejected' : 'accepted') + ' this file.' };
+  if (clash()) return { text: 'This file has a merge conflict in Git. Resolve it, then decide.' };
+  if (flow.changed === id) return { text: 'Changed since this review started. You decide on the version shown.' };
   return { text: flow.said || '' };
 }
 function drawBar() {
@@ -473,9 +478,9 @@ function draw() {
     return;
   }
   if (!data) { drawn = ''; frame(LOADING); drawBar(); settle(false); return; }
-  if (data.error) { drawn = ''; frame(card('This file could not be read', esc(data.error.status ? data.error.message : 'Context Room does not answer.'), button('btn-yellow', 'again', 'Try again') + link('btn-secondary', old, 'Open the classic page'), item.path)); drawBar(); settle(true); return; }
+  if (data.error) { drawn = ''; frame(card('This file could not be read', esc(data.error.name === 'TypeError' ? 'Context Room does not answer.' : data.error.message), button('btn-yellow', 'again', 'Try again') + link('btn-secondary', old, 'Open the classic page'), item.path)); drawBar(); settle(true); return; }
   about(item.projectId, item.path);
-  const now = item.id + '\n' + data.hash, first = drawn !== now, removed = data.away && !Object.values(partsOf()).includes('reject'), done = decided(item.id), whole = data.kind === 'added' && data.changes && !done;
+  const now = item.id + '\n' + data.hash, first = drawn !== now, done = decided(item.id), removed = data.away && !Object.values(partsOf()).includes('reject') && !(done && flow.choice[item.id] === 'rejected'), whole = data.kind === 'added' && data.changes && !done;
   // The title is written once: the one of the text, when it starts with a title.
   const head = MARKDOWN.test(item.path) && prose(data.after || data.before).outline[0], title = head?.level === 1 && head.text.length < 200 ? head.text : item.title;
   const page = $('[data-part="page"]', box);
