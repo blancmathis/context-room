@@ -38,6 +38,12 @@
 .is-touch .breadcrumb-link { display: inline-flex; align-items: center; min-width: 40px; min-height: 44px; }
 .finished-row .finished-result { min-width: 62px; text-align: right; }
 .finished-title { font-weight: 500; color: var(--ink-white); }
+.finished-row button.quiet-btn { margin-left: auto; }
+.is-proposal > .dep-notice { margin-bottom: 16px; }
+/* Several files, one decision */
+.pick-file { display: inline-grid; flex-shrink: 0; place-items: center; width: 28px; height: 28px; margin-left: -6px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.is-touch .pick-file { width: 44px; height: 44px; margin-left: -14px; }
+.is-touch .finished-row button.quiet-btn { min-height: 44px; }
 
 .is-touch .pos-btn { min-height: 44px; }
 @media (max-width: 820px) {

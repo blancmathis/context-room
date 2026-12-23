@@ -28,7 +28,7 @@ export const workspaceId = [new URLSearchParams(location.search).get('workspace'
 stored.set('context-room:workspace-id', workspaceId);
 export function place() {
   const q = new URLSearchParams(location.search);
-  return { project: q.get('project') || '', view: q.get('view') || (q.get('settings') ? 'settings' : 'hub'), file: q.get('file') || '', proposal: q.get('proposal') || '', settings: q.get('settings') || '', review: q.get('review') || '', agent: q.get('agent') || '', section: q.get('section') || '', skill: q.get('skill') || '' };
+  return { project: q.get('project') || '', view: q.get('view') || (q.get('settings') ? 'settings' : 'hub'), file: q.get('file') || '', proposal: q.get('proposal') || '', settings: q.get('settings') || '', review: q.get('review') || '', agent: q.get('agent') || '', section: q.get('section') || '', skill: q.get('skill') || '', repositoryId: q.get('repositoryId') || '', proposalHead: q.get('proposalHead') || '' };
 }
 function address(juice, next) {
   const q = new URLSearchParams(juice ? { ui: 'juice', hub: '1' } : { hub: '1' });
@@ -50,16 +50,17 @@ export const ASSET = /\.(?:png|jpe?g|gif|webp|avif|svg|pdf|docx|xlsx|pptx)$/i;
 export const docUrl = (project, file) => (NOTEBOOK.test(file) ? classic : href)({ project, view: 'file', file });
 /** `here`: any file, inside a series. */
 export const reviewUrl = (project, file, here) => here || !NOTEBOOK.test(file) ? href({ project, view: 'file', file, review: 1 }) : classic({ project, view: 'file', file });
-const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes', 'settings', 'agents'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'proposal' && url.searchParams.get('proposal')?.startsWith('local-') || url.searchParams.get('view') === 'file' && (url.searchParams.has('review') || !NOTEBOOK.test(url.searchParams.get('file') || '')));
+const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes', 'settings', 'agents'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'proposal' && url.searchParams.get('proposal') || url.searchParams.get('view') === 'file' && (url.searchParams.has('review') || !NOTEBOOK.test(url.searchParams.get('file') || '')));
 
 // ---------- API ----------
 const wait = ms => new Promise(done => setTimeout(done, ms));
 let hubProject = '';
-export async function api(path, { method = 'GET', body, project = '', signal, keepalive } = {}) {
+export async function api(path, { method = 'GET', body, project = '', room = '', signal, keepalive } = {}) {
   const read = method === 'GET';
   for (let tried = 1, busy = 1; ;) {
     const headers = {};
-    if (hubProject) headers['x-context-room-project'] = hubProject;
+    // `room`: the review of a team's proposal answers as a project of its own.
+    if (room || hubProject) headers['x-context-room-project'] = room || hubProject;
     if (project && !project.startsWith('shared:')) headers['x-context-room-target-project'] = project;
     if (!read) headers['x-context-room-owner-nonce'] = window.state.ownerMutationNonce;
     if (body) headers['content-type'] = 'application/json';
@@ -70,11 +71,11 @@ export async function api(path, { method = 'GET', body, project = '', signal, ke
       await wait(180 * tried++);
       continue;
     }
-    if (!hubProject) hubProject = response.headers.get('x-context-room-project') || '';
+    if (!hubProject && !room) hubProject = response.headers.get('x-context-room-project') || '';
     const answer = await response.json().catch(() => ({}));
     if (response.ok) return answer;
     if (answer.code === 'context_hub_registry_busy' && busy <= 4) { await wait(1000 * busy++); continue; }
-    if (/^context_room_project_(changed|identity_required)$/.test(answer.code) && read && tried < 3) { hubProject = ''; tried++; continue; }
+    if (/^context_room_project_(changed|identity_required)$/.test(answer.code) && read && !room && tried < 3) { hubProject = ''; tried++; continue; }
     throw Object.assign(new Error(answer.error || answer.message || 'Context Room answered ' + response.status + '.'), { status: response.status, code: answer.code || '', details: answer });
   }
 }
@@ -153,18 +154,18 @@ export function problemOf(project, tree = project) {
 /** What a row of the lists says: the folder is out of reach, or an update of the Shared project stopped halfway. */
 export const troubleOf = project => problemOf(project) || (contextHubProjectSharedRecovery(project) ? 'Recovery required' : '');
 export const isLocal = (project, tree) => Boolean(tree.root) && project.mode !== 'shared';
-/** A proposal of an agent of this device; the one of a team opens in the classic page. */
+/** A proposal of an agent of this device; the one of a team has its branch, its repository and its version in its address (proposalsOf). */
 export const proposalUrl = item => href({ view: 'proposal', project: item.projectId, proposal: item.proposalId });
 export const waitingIn = project => project.toReviewCount ?? project.localReviewCount;
 /** Pictures, PDFs and office files that wait in one folder: files of the review, not proposals. */
 export const assetsOf = id => (hub.value?.items || []).filter(item => isAsset(item) && item.projectId === id);
 export const isAsset = item => item.type === 'local-asset' && !NOTEBOOK.test(item.assetPath);
 export function proposalsOf(project) {
-  return (hub.value?.items || []).filter(item => item.type !== 'local' && !isAsset(item) && (item.projectKey ? item.projectKey === keyOf(project) : item.projectId === project.id))
+  return (hub.value?.items || []).filter(item => item.type !== 'local' && !isAsset(item) && (item.projectKeys?.length ? item.projectKeys.includes(keyOf(project)) : item.projectKey ? item.projectKey === keyOf(project) : item.projectId === project.id))
     .map(item => ({
       id: item.id, title: item.title || 'Proposal', files: item.fileCount ?? item.files?.length ?? 0, shared: !item.type.startsWith('local-'), notebook: item.type === 'local-asset',
       url: item.type === 'local-proposal' ? proposalUrl(item) : item.type === 'local-asset' ? classic({ project: item.projectId, view: 'file', file: item.assetPath })
-        : classic({ view: 'proposal', project: project.id, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
+        : href({ view: 'proposal', project: project.id, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
     }));
 }
 const INSTRUCTIONS = /^(?:AGENTS|CLAUDE|SKILL)(?:\.[\w-]+)*\.md$/i;

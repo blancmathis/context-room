@@ -10544,6 +10544,71 @@ export function readSharedDocumentAsset(root, rel) {
     afterBase64: current.state === "absent" ? null : current.bytes.toString("base64") };
 }
 
+/** The files of an open Shared review, with the exact human decision of each one. */
+export function readSharedReviewFiles(root) {
+  const review = readSharedReview(root), manifest = deriveSharedReviewManifest(root, review), state = readDocReviewState(root, { readOnly: true });
+  const decided = manifest.files.filter((filePath) => state.reviews?.[filePath]?.status === "verified");
+  const indexStates = decided.length ? gitIndexStatesForReviewPaths(root, decided) : new Map();
+  return {
+    review, accepted: review.accepted || null, rejected: review.rejected || null, acceptedChangesRemain: acceptedGitChangesRemain(root),
+    files: manifest.files.map((filePath) => {
+      const unit = manifest.units.get(filePath);
+      return { path: filePath, kind: sharedReviewChangeKind(unit), status: unit.status || "", fromPath: unit.fromPath || null, reviewKind: unit.reviewKind || "proposal-change", decision: sharedReviewFileDecision(root, unit, state, indexStates) };
+    }),
+  };
+}
+
+/** One file of an open Shared review: accepted main, the proposal, and what the human kept. Reading it changes nothing. */
+export function readSharedReviewFile(root, rel) {
+  const review = readSharedReview(root), manifest = deriveSharedReviewManifest(root, review), unit = manifest.units.get(rel);
+  if (!unit) throw sharedRequestError("This file is outside the exact proposal.", 404, "shared_context_review_path_invalid");
+  const source = unit.base.state === "absent" && unit.status === "R" && unit.fromBase ? unit.fromBase : unit.base;
+  const decision = sharedReviewFileDecision(root, unit, readDocReviewState(root, { readOnly: true }));
+  const current = decision ? readSharedWorkspaceResource(root, rel) : null, masked = isMaskedAgentConfig(rel);
+  const side = (resource) => (resource.state === "absent" ? null : { hash: resource.contentHash, mode: resource.mode || resource.resourceMode });
+  const base64 = (resource) => (resource.state === "absent" ? null : masked ? Buffer.from(maskAgentConfigSecrets(rel, resource.bytes.toString("utf8"))).toString("base64") : resource.bytes.toString("base64"));
+  return {
+    path: rel, kind: sharedReviewChangeKind(unit), status: unit.status || "", fromPath: unit.fromPath || null, reviewKind: unit.reviewKind || "proposal-change", masked,
+    expectedProposalHead: review.proposalHead, revision: review.proposalHead, before: side(source), after: side(unit.head),
+    beforeBase64: base64(source), afterBase64: base64(unit.head), decision: decision ? { status: decision } : null,
+    ...(decision === "accepted" && current.state === "present" ? { acceptedBase64: base64(current) } : {}),
+  };
+}
+
+/** A picture or a style that a page of the proposal shows, at the exact revision of one side. */
+export function readSharedReviewResource(root, rel, side) {
+  const review = readSharedReview(root), filePath = exactSharedReviewPath(rel);
+  if (!["before", "after"].includes(side)) throw sharedRequestError("Choose one side of the review.", 400, "review_side_invalid");
+  if (!(review.allowedPrefixes || []).some((prefix) => filePath === prefix || filePath.startsWith(prefix.endsWith("/") ? prefix : prefix + "/"))) throw sharedRequestError("This resource is outside the exact proposal.", 403, "asset_scope");
+  const resource = gitReviewResourceAtRevision(root, side === "before" ? review.baseRevision : review.proposalHead, filePath);
+  if (resource.state === "absent") throw sharedRequestError("This resource does not exist on that side.", 404, "asset_missing");
+  return resource.bytes;
+}
+
+const sharedReviewChangeKind = (unit) => (["A", "C"].includes(unit.status) ? "added" : unit.status === "D" ? "deleted" : "modified");
+
+/** "accepted", "rejected", or "" while the human has not decided this exact version. */
+function sharedReviewFileDecision(root, unit, state, indexStates = null) {
+  const entry = state.reviews?.[unit.path];
+  if (entry?.status !== "verified") return "";
+  if (!sharedReviewEntryMatchesSnapshot(entry, readSharedWorkspaceResource(root, unit.path), indexStates ? indexStates.get(unit.path) : gitIndexStateForReviewPath(root, unit.path))) return "";
+  const decision = entry.structuralReceipt?.decision;
+  // Saved in the document editor of the classic page: no receipt says how. The bytes do.
+  return decision ? decision + "ed" : unit.reviewKind !== "dependency-review" && workspaceResourceMatchesGit(readSharedWorkspaceResource(root, unit.path), unit.base) ? "rejected" : "accepted";
+}
+
+/** The text a human keeps of one proposed file: some changes refused, or words corrected. */
+function sharedTextCorrection(unit, bytes) {
+  const refuse = (message, code, status = 400) => { throw sharedRequestError(message, status, code, { path: unit.path }); };
+  if (unit.head.state !== "present" || unit.reviewKind === "dependency-review") refuse("Only a proposed text can be corrected.", "text_correction_scope");
+  if (/\.html?$/i.test(unit.path)) refuse("HTML is reviewed as a rendered page and edited by the agent.", "html_render_only");
+  if (isMaskedAgentConfig(unit.path)) refuse("This file holds masked values. Accept or reject it as a whole.", "text_correction_scope");
+  if (bytes.length > MAX_FILE_BYTES) refuse("Content is too large for the local context room", "text_correction_size", 413);
+  let text = "";
+  try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); new TextDecoder("utf-8", { fatal: true }).decode(unit.head.bytes); } catch { refuse("A text that is not UTF-8 is accepted or rejected as a whole.", "text_encoding_lost", 422); }
+  try { validateEditableContent(unit.path, text); } catch (error) { refuse(error.message, "text_correction_invalid"); }
+}
+
 function readSharedWorkspaceResource(root, relPath) {
   const filePath = exactSharedReviewPath(relPath);
   const absolute = path.join(path.resolve(root), ...filePath.split("/"));
@@ -10950,8 +11015,9 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
 
     const desiredMutations = new Map();
     if (correction !== undefined) {
-      if (decision !== "accept" || requestedPaths.length !== 1 || !isDocumentAssetPath(requestedPaths[0]) || typeof correction !== "string") throw sharedRequestError("A drawing correction must target exactly one accepted asset.", 400, "asset_correction_scope");
+      if (decision !== "accept" || requestedPaths.length !== 1 || typeof correction !== "string") throw sharedRequestError("A correction must target exactly one accepted file.", 400, "asset_correction_scope");
       const bytes = Buffer.from(correction, "base64");
+      if (!isDocumentAssetPath(requestedPaths[0])) sharedTextCorrection(prepared[0].unit, bytes);
       if (bytes.length > 20 * 1024 * 1024) throw sharedRequestError("Asset correction is too large.", 413, "asset_size");
       const source = prepared[0].unit.head;
       desiredMutations.set(requestedPaths[0], { ...source, state: "present", bytes, contentHash: createHash("sha256").update(bytes).digest("hex"), mode: source.state === "present" ? source.mode : "100644" });
@@ -26583,8 +26649,24 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     sendJson(res, 201, payload);
     return;
   }
+  if (req.method === "GET" && url.pathname.startsWith("/api/shared-context/review-file") && !hostedSharedProvider) {
+    if (!fs.existsSync(path.join(root, SHARED_REVIEW_CONFIG))) throw sharedRequestError("No Shared review is open in this project.", 409, "shared_review_not_open");
+    const rel = url.searchParams.get("path") || "";
+    if (url.pathname === "/api/shared-context/review-files") { sendJson(res, 200, readSharedReviewFiles(root)); return; }
+    if (url.pathname === "/api/shared-context/review-file") {
+      const review = readSharedReviewFile(root, rel);
+      const checks = /\.md$/i.test(rel) && review.after && !review.decision ? await documentChecksWithinGrace(documentChecksRun(root, { path: rel })) : { documentChecks: [] };
+      sendJson(res, 200, { ...review, ...checks });
+      return;
+    }
+    if (url.pathname === "/api/shared-context/review-file-resource") {
+      if (!/\.(?:png|jpe?g|webp|gif|avif|svg|css)$/i.test(rel)) throw sharedRequestError("This resource format is not rendered inline.", 400, "asset_format");
+      sendJson(res, 200, { mimeType: /\.css$/i.test(rel) ? "text/css" : projectVisualAssetMimeType(rel), data: readSharedReviewResource(root, rel, url.searchParams.get("side")).toString("base64") });
+      return;
+    }
+  }
   if (req.method === "POST" && url.pathname === "/api/shared-context/review-files") {
-    const body = await readJsonBody(req);
+    const body = await readJsonBody(req, { maxBytes: 30 * 1024 * 1024 });
     let result;
     try {
       result = writeSharedProposalFileBatchDecision(root, body, { expectedRootIdentity });

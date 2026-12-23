@@ -10538,10 +10538,18 @@ function refreshSharedDeliveryRefs(
   }
 }
 
+function workspaceEntryExists(root, filePath) {
+  return Boolean(fs.lstatSync(path.join(root, ...filePath.split("/")), { throwIfNoEntry: false }));
+}
+
 function reviewedAcceptanceState(reviewRoot, review, policy, requiredReviewFiles = review.proposalFiles || []) {
   const workspace = reviewWorkspaceChanges(reviewRoot, review.baseRevision);
   assertPathsInProposalScope(workspace.files, policy);
   const authorityFiles = new Set(review.proposalFiles || []);
+  // The exact proposal renames these files: the decision on the new path also covers the old one, only as removed.
+  for (const { status, fromPath, path: newPath } of gitNameStatusChanges(reviewRoot, review.baseRevision, review.proposalHead)) {
+    if (status === "R" && authorityFiles.has(newPath) && workspaceEntryExists(reviewRoot, newPath) && !workspaceEntryExists(reviewRoot, fromPath)) authorityFiles.add(fromPath);
+  }
   const unauthorizedFiles = workspace.files.filter((filePath) => !authorityFiles.has(filePath));
   if (unauthorizedFiles.length) {
     throw new Error(`Shared review workspace contains files outside its review authority: ${unauthorizedFiles.join(", ")}`);
