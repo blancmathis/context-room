@@ -283,6 +283,7 @@ let wanted = null, scrollTimer = 0;
 const keepScroll = () => { clearTimeout(scrollTimer); if (wanted === null) history.replaceState({ ...history.state, scroll: scroller().scrollTop, at: screen?.where?.() }, ''); };
 /** Called by a screen after it has drawn; `ready` once its data is there. */
 export function settle(ready) {
+  tell();
   if (wanted === null) return;
   if (!wanted || !screen?.back?.(history.state?.at)) scroller().scrollTop = wanted;
   if (ready || !wanted) wanted = null;
@@ -306,7 +307,17 @@ async function show() {
   emit();
   if (document.activeElement === document.body) $('#main').focus({ preventScroll: true });
   present();
+  tell();
 }
+/** The document on screen, for the conversation: null when there is none to talk about, undefined while it is read. */
+export const subject = () => screen?.subject?.();
+export const hubId = () => hubProject;
+/** The width of the text changes: the line being read stays where it is. */
+export function stay(work) { const at = screen?.where?.(); work(); if (at) screen?.back?.(at); }
+/** The conversation comes with the first document, after its text. */
+let talk = null, talker = null;
+export const talking = () => talk ||= import('./parler.js').then(module => talker = module).catch(error => { talk = null; throw error; });
+function tell() { const { view } = place(); if (view === 'file' || view === 'proposal') talking().then(module => module.sync(), () => {}); else talker?.sync(); }
 /** What the open screen shows in the sidebar instead of the projects. */
 export const screenSide = () => screen?.side?.();
 export const pressSide = button => screen?.press?.(button);

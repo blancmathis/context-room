@@ -160,6 +160,8 @@ function typed(mine) {
 // ---------- The editor in the page ----------
 export const isOpen = () => Boolean(job);
 export const text = () => job.source.value;
+/** What the disk has, and what is written here with the line ends of the file. */
+export const saved = () => ({ content: job.saved, hash: job.hash }), live = () => job.text;
 /** `host`: { project, file, name, box, scroller, render, redraw, done }. `start`: the text on screen, or a draft; `at`: the line to keep in place; `offset`: the caret. */
 export async function open(host, { text: content, saved = content, hash, sent = [], key = '' }, { at = null, offset = null } = {}) {
   if (job) return;
@@ -187,7 +189,7 @@ export async function open(host, { text: content, saved = content, hash, sent = 
     isMacPlatform: () => /Mac|iPhone|iPad/.test(navigator.platform), isDocLinkModifierEventActive: () => false, wireMarkdownEditorDocLinks: nothing,
     updateMarkdownEditorHighlight: () => { frame ||= requestAnimationFrame(() => { frame = 0; draw(); reveal(mine); }); },
     loadTextTools: () => import('/assets/ui/text-tools.mjs'), setStatus: toast, scheduleDocAutosave: () => typed(mine),
-    syncMarkdownEditorScroll: nothing, scheduleCodexReferenceActionUpdate: nothing, updateHeader: nothing, updatePreview: nothing, updateConflictCompareLive: nothing, scheduleConflictCheck: nothing, scheduleSessionStatePush: nothing,
+    syncMarkdownEditorScroll: nothing, scheduleCodexReferenceActionUpdate: () => dispatchEvent(new Event('juice-select')), updateHeader: nothing, updatePreview: nothing, updateConflictCompareLive: nothing, scheduleConflictCheck: nothing, scheduleSessionStatePush: nothing,
   });
   mine.core.wireRenderedMarkdownEditor();
   area.addEventListener('keydown', () => requestAnimationFrame(() => reveal(mine)));

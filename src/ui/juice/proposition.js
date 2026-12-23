@@ -3,7 +3,7 @@
  * Nothing is said to be decided before the server answers. */
 import { buildExternalReviewBlocks, reviewRiskSignals, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
 import { bytesOf, extensionOf, isDiagram, isOpaque, lineEndingOf, permissionsOf, pictureType, textOf } from '/assets/ui/proposal-media.mjs';
-import { $, act, classic, closeMenu, docUrl, emit, esc, follow, go, href, hub, nameOf, paint, place, plural, projectAt, settle, sheet, toast, when } from './socle.js';
+import { $, act, classic, closeMenu, docUrl, emit, esc, follow, go, href, hub, nameOf, paint, place, plural, projectAt, settle, sheet, talking, toast, when } from './socle.js';
 import { hide } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, pieces, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
@@ -645,9 +645,17 @@ function filesMenu(target) {
   openUnder(target, node, true);
 }
 /** A file that is not in the project yet has no page to discuss or to mark. */
+const inProject = () => known() && (data.kind === 'added' ? decided() === 'accepted' : !(data.kind === 'deleted' && decided() === 'accepted'));
+/** What the conversation is about: the file of the project, not the text that is proposed. */
+export function subject() {
+  if (!file || !data) return listError || listed && place().review === 'end' ? null : undefined;
+  if (!inProject() || data.media) return null;
+  const taken = decided() === 'accepted';
+  return { project: at.project, file, title: nameOf(file), kind: 'proposal', text: taken ? acceptedText() : data.before, hash: taken ? '' : data.got.before?.hash || '', prose: isPage(file) ? '' : '#reviewProse', waiting: false, review: '' };
+}
 function menu(target) {
-  const node = $('#moreMenu', box), result = decided(), there = known() && (data.kind === 'added' ? result === 'accepted' : !(data.kind === 'deleted' && result === 'accepted')), old = classic({ project: at.project, view: 'file', file }), item = (name, text) => button('menu-item', name, '<span>' + text + '</span>', ' role="menuitem"'), rule = '<div class="menu-divider"></div>';
-  node.innerHTML = (there ? link('menu-item', old, 'Discuss', ' role="menuitem"') + link('menu-item', old, 'Mark a passage', ' role="menuitem"') : '') + (correctable() ? item('correct', 'Correct the proposed text') : '') + (open() && corrected() && matchMedia('(max-width: 820px)').matches ? item('undocorrection', 'Undo correction') : '') + (there || correctable() ? rule : '') + item('why', 'Why review this file') + item('context', 'Context')
+  const node = $('#moreMenu', box), there = inProject(), talk = Boolean(subject()), item = (name, text) => button('menu-item', name, '<span>' + text + '</span>', ' role="menuitem"'), rule = '<div class="menu-divider"></div>';
+  node.innerHTML = (talk ? item('discuss', 'Discuss') : '') + (correctable() ? item('correct', 'Correct the proposed text') : '') + (open() && corrected() && matchMedia('(max-width: 820px)').matches ? item('undocorrection', 'Undo correction') : '') + (talk || correctable() ? rule : '') + item('why', 'Why review this file') + item('context', 'Context')
     + (sides && data.kind === 'modified' ? item('source', 'Changed lines') : '') + (there ? item('changes', 'Changes since last commit') + rule + item('delete', 'Delete…') : '');
   openUnder(target, node);
 }
@@ -677,6 +685,7 @@ function whole(verdict) {
 }
 const discard = target => { const n = Number(target.dataset.n), text = own.lost[file]?.[n]; if (text === undefined) return; drop(own, file, text); delete folded['lost' + n]; keep(); drawChecks(); };
 const ACTS = {
+  discuss: () => talking().then(talk => talk.talkAbout(), () => toast('Not loaded. Check the connection and try again.')),
   accept: () => whole('accept'), reject: () => whole('reject'), discard, later, passage, undocorrection: undoCorrection, retry, compare, files: filesMenu, more: menu,
   stop: () => end('stopped'), prev: () => around(-1), next: () => around(1), nextpassage: () => stepTo(1), pick: b => { const path = b.dataset.path; closeMenu({ focus: true }); if (path !== file) move(path); }, rejectall: rejectRest,
   again: () => { data = null; listError = null; if (!listed) { update(); void begin(); return; } draw(); void load(); }, fold: b => { const key = b.dataset.fold; folded[key] = !folded[key]; drawChecks(); },

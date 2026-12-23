@@ -374,8 +374,8 @@ test("every « Enter review » leads here, and the ⋯ menu", async ({ page }) =
     await expect(dialog(page)).toHaveCount(0);
   }
   await act(page, "more").click();
-  await expect(item("Discuss")).toHaveAttribute("href", /^(?!.*ui=juice)/);
-  await expect(item("Mark a passage")).toBeVisible();
+  await expect(item("Discuss")).toBeVisible();
+  await expect(item("Mark a passage")).toHaveCount(0);
   await expect(item("Delete…")).toBeVisible();
   await page.keyboard.press("Escape");
   await act(page, "stop").click();

@@ -2,7 +2,7 @@
  * The rules (passages, recomposition, sending, decision) are those of the classic page: /assets/ui/review-core.mjs.
  * A decision always speaks of the exact version on screen; the server stays the only judge. */
 import { acceptKeepsDisk, buildExternalReviewBlocks, createReviewSaves, reviewDecision, reviewRiskSignals, settleReviewFlow, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
-import { $, act, api, classic, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, nameOf, paint, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, toast, tools, when } from './socle.js';
+import { $, act, api, classic, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, nameOf, paint, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, talking, toast, tools, when } from './socle.js';
 import { gone, hide, isDone, queue, series } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
@@ -451,8 +451,8 @@ function drawEnd() {
 
 // ---------- The ⋯ menu ----------
 function menu(target) {
-  const old = classic({ project: item.projectId, view: 'file', file: item.path }), node = $('#moreMenu', box), entry = (act, text) => button('menu-item', act, '<span>' + text + '</span>', ' role="menuitem"'), line = '<div class="menu-divider"></div>', known = data && !data.error && !data.other;
-  node.innerHTML = link('menu-item', old, 'Discuss', ' role="menuitem"') + link('menu-item', old, 'Mark a passage', ' role="menuitem"') + line + entry('why', 'Why review this file') + entry('context', 'Context') + (known && !data.away ? (sides && data.changes ? entry('source', 'Changed lines') : '') + entry('changes', 'Changes since last commit') : '') + (known && !data.away && !data.locked ? line + entry('delete', 'Delete…') : '');
+  const node = $('#moreMenu', box), entry = (act, text) => button('menu-item', act, '<span>' + text + '</span>', ' role="menuitem"'), line = '<div class="menu-divider"></div>', known = data && !data.error && !data.other;
+  node.innerHTML = (subject() ? entry('discuss', 'Discuss') + line : '') + entry('why', 'Why review this file') + entry('context', 'Context') + (known && !data.away ? (sides && data.changes ? entry('source', 'Changed lines') : '') + entry('changes', 'Changes since last commit') : '') + (known && !data.away && !data.locked ? line + entry('delete', 'Delete…') : '');
   openUnder(target, node);
 }
 /** What the menu opens is in its own file. */
@@ -481,12 +481,24 @@ const around = dir => {
   if (i) open(i); else if (dir > 0 && flow.items.length > 1) end('finished');
 };
 const ACTS = {
+  discuss: () => talking().then(talk => talk.talkAbout(), () => toast('Not loaded. Check the connection and try again.')),
   accept: () => decide('accept'), reject: () => decide('reject'), later, passage: b => decide(b.dataset.verdict, b.dataset.block), undo,
   stop: () => end('stopped'), prev: () => around(-1), next: () => around(1), nextpassage: () => stepTo(1), retry: b => retry(b.dataset.id), again: () => { data = null; draw(); void load(); },
   fold: b => { folded[b.dataset.fold] = !folded[b.dataset.fold]; drawChecks(); }, more: b => menu(b), continue: () => { flow.paused = true; keep(); },
   why: () => extra('why'), context: () => extra('context'), changes: () => extra('changes'), delete: () => extra('erase'),
   side: b => { sides?.show(b.dataset.side); drawBar(); }, source: () => aside(box, () => sides?.source()),
 };
+
+/** What the conversation is about: the file as it is on the disk now. */
+export function subject() {
+  if (!item) return hub.value || shown === 'end' ? null : undefined;
+  if (!data) return undefined;
+  if (data.error || data.other || data.away || data.locked) return null;
+  const done = decided(item.id);
+  // A rejected file is back to its version from before: it is read again before anyone speaks of it.
+  if (done && flow.choice[item.id] === 'rejected' && data.changes) return null;
+  return { project: item.projectId, file: item.path, title: item.title, kind: 'review', text: data.after, hash: data.hash, prose: isPage(item.path) ? '' : '#reviewProse', waiting: !done && data.changes > 0, review: '' };
+}
 
 export function mount(target) {
   box = target;

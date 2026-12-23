@@ -3,7 +3,7 @@ import { createSketchSheet } from './assistant-observation.mjs';
 import { createLinkedRecordings } from './assistant-recordings.mjs';
 import { createRetainedHistory } from './assistant-legacy.mjs';
 import { createMacTasks } from './assistant-mac.mjs';
-export { documentDraftPreview } from './assistant-observation.mjs';
+export { documentDraftPreview, passageSnapshot } from './assistant-observation.mjs';
 export { initializeConversationInput, prepareVoiceAudio } from './assistant-engine.mjs';
 
 const element = (tag, text = '', className = '') => { const node = document.createElement(tag); node.textContent = text; node.className = className; return node; };

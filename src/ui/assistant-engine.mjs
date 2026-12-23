@@ -63,7 +63,7 @@ export function createConversation({ api, scopeKey, conversation, historyQuery, 
   const post = poster(api), clientId = crypto.randomUUID();
   let closed = false, current = conversation, pollBusy = false, lease = null, renewTimer = null, recording = null, speaker = null,
     audioContext = null, audioGeneration = 0, modelPending = false, catalogLoaded = false, fastDropped = false, sendRequest = null, sending = false, retainedRecording = null, recordingRequest = null, audioBusy = false, audioReading = false, changingConversation = false, draftWrites = Promise.resolve(), nativeRecordings = [], voice = null, voiceClosing = false, initializing = true, historyCursor = null, historyLoading = false,
-    recoverable = false, passage = null, catalog = [], historyItems = [], timer = null;
+    recoverable = false, passage = null, dictated = '', forDocument = false, catalog = [], historyItems = [], timer = null;
   const choice = { model: conversation.model, effort: conversation.effort, fast: false, offered: false, efforts: EFFORTS, note: '' };
   const fail = error => { if (!closed && error.name !== 'AbortError') view.tell('error', error.message || String(error), error); };
   const inform = text => view.tell('info', text);
@@ -71,12 +71,12 @@ export function createConversation({ api, scopeKey, conversation, historyQuery, 
   const render = () => view.render();
   const owned = () => ({ conversationId: current.id, clientId, epoch: lease?.epoch });
   function saveDraft() {
-    const id = current.id, draft = { text: field.value, sendRequest, recording: retainedRecording, ...(passage ? { passage } : {}) };
+    const id = current.id, draft = { text: field.value, sendRequest, recording: retainedRecording, ...(passage ? { passage } : {}), ...(dictated ? { dictated } : {}) };
     const write = () => writeDraft(scopeKey, id, draft);
     draftWrites = draftWrites.then(write, write); return draftWrites;
   }
   async function restoreDraft() {
-    const draft = await readDraft(scopeKey, current.id); field.value = draft.text || ''; sendRequest = draft.sendRequest || null; retainedRecording = draft.recording || null; passage = sendRequest ? sendRequest.passage || null : draft.passage || null;
+    const draft = await readDraft(scopeKey, current.id); field.value = draft.text || ''; sendRequest = draft.sendRequest || null; retainedRecording = draft.recording || null; passage = sendRequest ? sendRequest.passage || null : draft.passage || null; dictated = draft.dictated || ''; forDocument = Boolean(retainedRecording?.forDocument);
     if (sendRequest && current.messages.some(message => message.id === sendRequest.requestId)) { field.value = ''; sendRequest = passage = null; await saveDraft(); }
     view.dictation(retainedRecording ? 'Retry dictation' : 'Dictate'); await flushAudioReleases(); await refreshNativeRecordings();
   }
@@ -262,15 +262,16 @@ export function createConversation({ api, scopeKey, conversation, historyQuery, 
     }
   }
   function protectRetriedTranscript() {
-    if (retainedRecording?.transcriptDraft && field.value.trim() && field.value !== retainedRecording.transcriptDraft) {
+    if (!forDocument && retainedRecording?.transcriptDraft && field.value.trim() && field.value !== retainedRecording.transcriptDraft) {
       throw new Error('Your transcript draft has been edited. Keep it, or clear the composer before retrying the saved recording.');
     }
   }
-  async function toggleDictation() {
-    if (initializing || audioBusy || changingConversation || voice) return; audioBusy = true; render(); let generation = audioGeneration;
+  /** `document`: these words are for the document, never for the agent. They wait in `dictated`; the composer keeps its own text. */
+  async function toggleDictation({ document = false } = {}) {
+    if (initializing || audioBusy || changingConversation || voice) return; audioBusy = true; if (!recording && !retainedRecording) forDocument = document; render(); let generation = audioGeneration;
     try {
     if (recording) {
-      const capture = recording; recording = null; retainedRecording = await capture.finish(); await saveDraft(); view.dictation('Retry dictation');
+      const capture = recording; recording = null; retainedRecording = await capture.finish(); if (forDocument) retainedRecording.forDocument = true; await saveDraft(); view.dictation('Retry dictation');
       if (closed || generation !== audioGeneration) return;
       view.dictation('Transcribing…');
       view.audio('Microphone off · transcribing on the Mac…');
@@ -292,14 +293,15 @@ export function createConversation({ api, scopeKey, conversation, historyQuery, 
     protectRetriedTranscript();
     const completedRecording = retainedRecording;
     if (job.result.text) {
-      if (completedRecording.transcriptDraft === field.value) field.value = job.result.text;
+      if (forDocument) dictated += (dictated ? '\n' : '') + job.result.text;
+      else if (completedRecording.transcriptDraft === field.value) field.value = job.result.text;
       else field.value += (field.value.trim() ? '\n' : '') + job.result.text;
     }
     retainedRecording = null; recordingRequest = null; await saveDraft(); view.dictation('Dictate');
     await acknowledgeRecording({ scopeKey, conversationId: current.id }, completedRecording);
     await refreshNativeRecordings();
     await releaseAudio();
-    inform(job.result.silent ? 'No speech detected. Nothing was sent.' : 'Dictation added to your draft. Read it before sending.'); view.focus();
+    inform(job.result.silent ? 'No speech detected. Nothing was sent.' : forDocument ? '' : 'Dictation added to your draft. Read it before sending.'); if (!forDocument) view.focus();
     } catch (error) { view.dictation(retainedRecording ? 'Retry dictation' : 'Dictate'); if (error.audioStatus === 'failed' || error.audioStatus === 'cancelled') recordingRequest = null; throw error; }
     finally { audioBusy = false; render(); }
   }
@@ -435,6 +437,7 @@ export function createConversation({ api, scopeKey, conversation, historyQuery, 
     get voice() { return voice; }, get voiceClosing() { return voiceClosing; }, get changingConversation() { return changingConversation; }, get historyLoading() { return historyLoading; },
     get historyItems() { return historyItems; }, get historyMore() { return Boolean(historyCursor); }, get catalog() { return catalog; }, get catalogLoaded() { return catalogLoaded; },
     get passage() { return passage; }, set passage(value) { passage = value; run(saveDraft()); render(); },
+    get dictated() { return dictated; }, set dictated(value) { dictated = value; run(saveDraft()); }, get forDocument() { return forDocument; },
     get busy() { return activeStatuses.has(current.operation?.status); }, get uncertain() { return current.operation?.status === 'uncertain'; },
     typed() { run(saveDraft()); render(); },
     idle: () => !activeStatuses.has(current.operation?.status) && !field.value.trim() && !sendRequest && !sending && !retainedRecording && !recording && !audioBusy && !audioReading && !voice,

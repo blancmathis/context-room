@@ -1,0 +1,73 @@
+/* Juice — what leads to the conversation: the place of the panel, the « Conversation » pill, the bar over a selection, dictation and marking.
+ * The panel itself is in conversation.css. `.talk`: its pieces have the same buttons on every screen. */
+:root { --bg-mark: rgba(126, 152, 180, 0.22); --stroke-mark: rgba(138, 166, 196, 0.72); }
+[data-theme="light"] { --bg-mark: rgba(92, 126, 162, 0.18); --stroke-mark: rgba(82, 114, 148, 0.65); }
+
+/* Place */
+.app > .main { position: relative; }
+.talk[hidden], .talk [hidden], #talkPill[hidden] { display: none; }
+.has-talk > .right-panel:not(.is-open) { display: none; }
+@media (min-width: 1121px) {
+  .has-talk > .right-panel.is-open { position: fixed; top: 0; right: 400px; bottom: 0; background: var(--bg-sidebar); box-shadow: -16px 0 40px rgba(0, 0, 0, 0.35); }
+}
+@media (min-width: 1121px) and (max-width: 1200px) { .has-talk > .right-panel.is-open { right: 370px; } }
+
+/* Buttons */
+.talk button { font-family: inherit; cursor: pointer; }
+.talk button:disabled { opacity: 0.45; cursor: default; }
+.talk .btn-secondary { display: inline-flex; align-items: center; justify-content: center; height: 30px; padding: 0 12px; border: 1px solid var(--line-rule); border-radius: var(--radius-btn); background: var(--bg-row); color: var(--ink-primary); font-size: 12px; font-weight: 500; white-space: nowrap; flex-shrink: 0; }
+.talk .btn-secondary:hover:not(:disabled) { background: var(--bg-hover); }
+.talk .btn-yellow { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 14px; border-radius: var(--radius-pill); background: var(--state-yellow); color: var(--ink-dark); font-size: 12px; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
+.talk .btn-yellow:hover:not(:disabled) { background: var(--state-yellow-hover); }
+.talk .quiet-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; color: var(--ink-secondary); font-size: 12px; white-space: nowrap; flex-shrink: 0; }
+.talk .quiet-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--ink-white); }
+.talk .quiet-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; color: var(--ink-secondary); font-size: 15px; flex-shrink: 0; }
+.talk .quiet-icon-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--ink-white); }
+
+/* The pill of a closed conversation */
+#talkPill { position: absolute; right: 24px; bottom: 20px; z-index: 20; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border: 1px solid var(--line-panel); border-radius: var(--radius-pill); background: var(--bg-popover); color: var(--ink-primary); font-size: 12px; font-weight: 500; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28); }
+#talkPill:hover { background: var(--bg-hover); color: var(--ink-white); }
+#talkPill .pending-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--state-yellow); }
+.is-touch #talkPill { height: 44px; padding: 0 18px; font-size: 13px; }
+/* Beside « On this page », not over its « Edit document » button. */
+@media (min-width: 1121px) { #talkPill[data-on="doc"] { right: 252px; } }
+@media (max-width: 820px) {
+  #talkPill { right: 16px; bottom: 16px; }
+  #talkPill:is([data-on="review"], [data-on="proposal"]) { bottom: 84px; }
+}
+
+/* The bar over a selection */
+.selection-bar { position: fixed; z-index: 70; display: inline-flex; align-items: center; gap: 2px; padding: 4px; background: var(--bg-popover); border: 1px solid var(--line-panel); border-radius: var(--radius-btn); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35); }
+.sel-sep { width: 1px; height: 16px; margin: 0 2px; background: var(--line-divider); }
+.selection-bar .kbd { background: var(--bg-screen); }
+.is-touch .selection-bar button { min-height: 44px; padding: 0 14px; }
+.is-touch .selection-bar .kbd { display: none; }
+
+/* Words for the document */
+.dictate-bar-wrap { position: absolute; left: 24px; right: 24px; bottom: 20px; z-index: 25; display: flex; justify-content: center; pointer-events: none; }
+.dictate-bar { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 640px; padding: 12px 14px; pointer-events: auto; background: var(--bg-popover); border: 1px solid var(--line-panel); border-radius: var(--radius-panel); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35); }
+.dictate-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+.dictate-row > span { display: inline-flex; align-items: center; gap: 10px; min-width: 0; font-variant-numeric: tabular-nums; }
+.dictate-row.is-end { justify-content: flex-end; gap: 6px; }
+.level-meter { display: inline-flex; align-items: center; gap: 3px; height: 14px; }
+.level-bar { width: 3px; border-radius: 2px; background: var(--ink-secondary); }
+.dictate-textarea { width: 100%; min-height: 62px; padding: 9px 11px; background: var(--bg-search); border: 1px solid var(--line-rule); border-radius: var(--radius-btn); color: var(--ink-white); font: inherit; font-size: 13px; line-height: 1.5; resize: none; }
+.dictate-textarea:focus { outline: none; border-color: var(--line-panel); }
+.prose .is-highlighted { background: var(--bg-mark); border-radius: 4px; }
+
+/* Marking a passage */
+.is-mark-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; height: 48px; padding: 0 20px; background: var(--bg-row); border-bottom: 1px solid var(--line-divider); }
+.mark-bar-text { min-width: 0; overflow: hidden; color: var(--ink-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.mark-bar-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.prose.is-marking { position: relative; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.mark-svg { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.mark-svg path { fill: none; stroke: var(--stroke-mark); stroke-width: 18; stroke-linecap: round; stroke-linejoin: round; opacity: 0.38; }
+
+@media (max-width: 820px) {
+  .is-mark-bar { padding: 0 14px; }
+  .talk :is(.quiet-btn, .btn-secondary, .btn-yellow, .quiet-icon-btn) { min-height: 44px; }
+  .talk .quiet-icon-btn { width: 44px; }
+}
+.is-touch .talk :is(.quiet-btn, .btn-secondary, .btn-yellow, .quiet-icon-btn) { min-height: 44px; }
+.is-touch .talk .quiet-icon-btn { width: 44px; }
+.is-touch .is-mark-bar { height: 56px; }
