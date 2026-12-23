@@ -25,6 +25,8 @@ export function refreshPreview(content, annotations = false) {
 
 const revealers = new WeakMap();
 const readingLists = new WeakMap();
+/** A press on something of the page shows this hidden node. */
+export const opens = (node) => revealers.has(node);
 
 export function reveal(target) {
   for (let node = target; node; node = node.parentElement) {

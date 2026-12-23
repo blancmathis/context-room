@@ -14,7 +14,7 @@ function htmlPreviewDocument(source, look) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(String(source || ""), "text/html");
   const scripts = [...doc.querySelectorAll("script")].map((script) => (script.getAttribute("src") || "").split(/[/?#]/).filter(Boolean).pop() || "an inline script");
-  doc.querySelectorAll("script, iframe, frame, object, embed, base").forEach((element) => element.remove());
+  doc.querySelectorAll("script, iframe, frame, object, embed, base, link:not([rel~=stylesheet i])").forEach((element) => element.remove());
   const shown = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, { acceptNode: (node) => node.data.trim() && !node.parentElement.closest("style, noscript, template") ? 1 : 3 }).nextNode();
   if (scripts.length && !shown && !doc.body.querySelector("img, svg, picture, video, canvas")) {
     const note = doc.createElement("p");
@@ -29,7 +29,7 @@ function htmlPreviewDocument(source, look) {
       const value = attribute.value.trim();
       if (name.startsWith("on") || name === "xlink:href" || name === "action" || name === "formaction") {
         element.removeAttribute(attribute.name);
-      } else if (name === "href" && !/^(?:(?:cr:\/\/|\.{0,2}\/|[A-Za-z0-9_.-])[A-Za-z0-9_./@~-]*)?(?:#[^\s]*)?$/i.test(value)) {
+      } else if (name === "href" && !/^(?!\/\/)(?:(?:cr:\/\/|\.{0,2}\/|[A-Za-z0-9_.-])[A-Za-z0-9_./@~-]*)?(?:#[^\s]*)?$/i.test(value)) {
         element.removeAttribute(attribute.name);
       } else if (name === "data-cr-document" && !/^[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?)+$/i.test(value)) {
         element.removeAttribute(attribute.name);
@@ -106,7 +106,7 @@ function wireHtmlFrame(frame, { path, ready, moved, openId, openPath }) {
     ready(frameDocument);
     for (const type of ["pointerdown", "keydown", "wheel"]) frameDocument.addEventListener(type, moved, { passive: true });
     frameDocument.addEventListener("click", (event) => {
-      const anchor = event.target?.closest?.("a[href], [data-cr-document]");
+      const anchor = event.target?.closest?.("a[href], area[href], [data-cr-document]");
       if (!anchor) return;
       event.preventDefault();
       const explicitId = anchor.getAttribute("data-cr-document");

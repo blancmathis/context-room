@@ -36,7 +36,27 @@ function makeFixtureTreeRemovable(root) {
   try { fs.chmodSync(root, 0o700); } catch {}
 }
 
+// Every folder of this run goes under one folder, removed at the end: the workers inherit TMPDIR.
+// A run that was killed leaves its folder; the next run removes it after a day.
+const RUN_PREFIX = "cr-e2e-";
+function temporaryFolderOfThisRun() {
+  const parent = os.tmpdir();
+  for (const name of fs.readdirSync(parent)) {
+    if (!name.startsWith(RUN_PREFIX)) continue;
+    const old = path.join(parent, name);
+    try {
+      const stats = fs.lstatSync(old);
+      if (!stats.isDirectory() || stats.uid !== process.getuid?.() || Date.now() - stats.mtimeMs < 86_400_000) continue;
+      makeFixtureTreeRemovable(old);
+      fs.rmSync(old, { recursive: true, force: true });
+    } catch { /* the next run tries again */ }
+  }
+  return fs.mkdtempSync(path.join(parent, RUN_PREFIX));
+}
+
 export default async function globalSetup() {
+  const run = temporaryFolderOfThisRun();
+  process.env.TMPDIR = run;
   const originalHome = process.env.HOME || os.homedir();
   process.env.PLAYWRIGHT_BROWSERS_PATH ||= process.platform === "darwin"
     ? path.join(originalHome, "Library", "Caches", "ms-playwright")
@@ -159,10 +179,10 @@ export default async function globalSetup() {
       server.closeAllConnections?.();
     });
     await waitForShutdown();
-    try { execFileSync("chmod", ["-R", "u+w", base], { stdio: "ignore" }); } catch {}
+    try { execFileSync("chmod", ["-R", "u+w", run], { stdio: "ignore" }); } catch {}
     const removeFixture = () => {
-      makeFixtureTreeRemovable(base);
-      fs.rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+      makeFixtureTreeRemovable(run);
+      fs.rmSync(run, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
     };
     try {
       removeFixture();

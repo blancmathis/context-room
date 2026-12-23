@@ -274,6 +274,20 @@ test("evidence changed outside Context Room is never restored", () => {
   assert.deepEqual(entryOf(project.root), afterBase);
 });
 
+test("the evidence of a decision that never came leaves after the time of Undo", () => {
+  const project = changedProject("undo-left-behind");
+  base(project.root);
+  const all = path.join(process.env.CONTEXT_ROOM_HUB_HOME, "review-authority", "review-receipts");
+  const kept = fs.readdirSync(all, { recursive: true }).map((name) => path.join(all, String(name)))
+    .find((file) => /p-[a-f0-9]{32}\.json$/.test(file) && fs.readFileSync(file, "utf8").includes(JSON.stringify(fs.realpathSync(project.root))));
+  const [old, recent, stranger] = ["p-" + "a".repeat(32) + ".bin", "p-" + "b".repeat(32) + ".json", "p-old.json"].map((name) => path.join(path.dirname(kept), name));
+  for (const file of [old, recent, stranger]) fs.copyFileSync(kept, file);
+  const before = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
+  for (const file of [old, stranger]) fs.utimesSync(file, before, before);
+  accept(project.root);
+  assert.deepEqual([old, recent, stranger].map((file) => fs.existsSync(file)), [false, true, true]);
+});
+
 test("receipt files stay out of the project", () => {
   const root = makeProject("undo-private");
   accept(root);

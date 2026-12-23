@@ -4,7 +4,7 @@
  * what is seen: the rest of the file (script, style, attribute, comment, spaces) is compared here and always named. */
 import contextRoomVisualDocumentStyles, { inlineLinkedStyles } from '/assets/ui/visual-document-styles.mjs';
 import { htmlAnchorTarget, htmlPreviewDocument, htmlPreviewFrame, normalizedDocumentLinkPath, showHtmlTarget, wireHtmlFrame } from '/assets/ui/html-preview.mjs';
-import { mount as wireInteractions, reveal } from '/assets/ui/html-interactions.mjs';
+import { mount as wireInteractions, opens, reveal } from '/assets/ui/html-interactions.mjs';
 import { LABEL, diffBlocks, drawFrames, extractBlocks, goTo, markAfter, placeOf, stepTo, toggleOld } from '/assets/ui/html-review.mjs';
 import { buildExternalReviewBlocks } from '/assets/ui/review-core.mjs';
 import { act, api, closeMenu, docUrl, esc, go, plural, toast } from './socle.js';
@@ -15,11 +15,16 @@ const parse = text => new DOMParser().parseFromString(text, 'text/html');
 
 // ---------- What a frame cannot show ----------
 /** In the order of what matters most. */
-const NOUNS = { script: 'script', embed: 'embedded frame', hidden: 'hidden block', setting: 'page setting', link: 'link', media: 'image', style: 'style', attribute: 'attribute', title: 'page title', comment: 'comment', text: 'unmarked text', tag: 'structure change', space: 'space change' };
+const NOUNS = { script: 'script', embed: 'embedded frame', hidden: 'hidden block', unseen: 'hidden text', setting: 'page setting', link: 'link', media: 'image', style: 'style', attribute: 'attribute', title: 'page title', comment: 'comment', text: 'unmarked text', tag: 'structure change', space: 'space change' };
 const LOUD = new Set(['script', 'embed', 'hidden', 'comment']), CUT = 'script, iframe, frame, object, embed, base, meta[http-equiv=refresh i]';
-/** Every piece of a page that is not a block: { kind, text, el }. It is read before anything is taken out. */
+/** An address outside the project, where an attribute goes and in a style; and a sentence in an attribute. */
+const GOES = /^(?:(?:xlink:)?href|src|srcset|poster|action|formaction|data|ping|background|cite)$/i, CALLS = /["'(]\s*(?:(?:https?|wss?|ftp|file):|[\\/]{2})/i, TALK = /(?:\p{L}{2,}[^\p{L}]+){5}\p{L}{2}/u;
+const bare = text => text.replace(/data:(?:image|font|audio|video)\/[^\s"'()<>]*|https?:\/\/www\.w3\.org\/[^\s"'()<>]*/gi, '');
+const far = value => bare(value).replace(/[\0-\x08\x0e-\x1f]/g, '').split(/[,\s]+/).some(part => /^(?!cr:)(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/i.test(part));
+/** Every piece of a page that is not a block: { kind, text, el, loud }. It is read before anything is taken out. `loud`: it is
+ * named even in a new page or a new block, where all the rest is simply new. */
 function pieces(doc) {
-  const out = [], add = (kind, text, el) => out.push({ kind, text, el });
+  const out = [], add = (kind, text, el, loud) => out.push({ kind, text, el, loud: loud || LOUD.has(kind) });
   const walk = node => {
     for (const one of node.childNodes) {
       if (one.nodeType === 3) add(one.data.trim() ? 'text' : 'space', one.data, node);
@@ -28,10 +33,13 @@ function pieces(doc) {
       if (one.nodeType !== 1) continue;
       const tag = one.localName, head = one.parentNode === doc.head;
       const whole = tag === 'script' ? 'script' : /^(?:iframe|frame|object|embed)$/.test(tag) ? 'embed' : tag === 'style' || tag === 'link' && /stylesheet/i.test(one.rel) ? 'style' : /^(?:link|meta|base)$/.test(tag) ? 'setting' : tag === 'title' && head ? 'title' : /^(?:template|noscript)$/.test(tag) ? 'hidden' : '';
-      if (whole) { add(whole, one.outerHTML, node); continue; }
+      if (whole) { add(whole, one.outerHTML, node, tag === 'base' || (tag === 'meta' ? /^refresh$/i.test(one.httpEquiv) : tag !== 'title' && CALLS.test(bare(one.outerHTML)))); continue; }
       const page = /^(?:html|head|body)$/.test(tag);
       if (!page) add('tag', '<' + tag + '>', one);
-      for (const { name, value } of one.attributes) add(/^on/i.test(name) ? 'script' : page ? 'setting' : /^(?:style|class)$/.test(name) ? 'style' : /href$/.test(name) ? 'link' : /^(?:src|srcset|poster)$/.test(name) ? 'media' : 'attribute', '<' + tag + ' ' + name + '="' + value + '">', one);
+      for (const { name, value } of one.attributes) {
+        const kind = /^on/i.test(name) ? 'script' : page ? 'setting' : /^(?:style|class)$/.test(name) ? 'style' : /href$/.test(name) ? 'link' : /^(?:src|srcset|poster)$/.test(name) ? 'media' : 'attribute';
+        add(kind, '<' + tag + ' ' + name + '="' + value + '">', one, GOES.test(name) ? far(value) : /(?:url|image-set)\(/i.test(value) && CALLS.test(bare(value)) || kind === 'attribute' && TALK.test(value));
+      }
       walk(one);
       if (!page) add('tag', '</' + tag + '>', one);
     }
@@ -39,7 +47,23 @@ function pieces(doc) {
   walk(doc);
   return out;
 }
-/** The rows { kind, old, now } of what changed outside the marks, and the marks: { ops, units, rows }. */
+const byKind = (x, y) => Object.keys(NOUNS).indexOf(x.kind) - Object.keys(NOUNS).indexOf(y.kind);
+/** Adds to `rows` what two lists of pieces have not in common: { kind, old, now }. True: something changed. */
+function differ(was, is, rows, order = true) {
+  const counts = new Map(), key = p => p.kind + '\0' + p.text, from = rows.length;
+  for (const p of was) counts.set(key(p), (counts.get(key(p)) || 0) + 1);
+  const extra = is.filter(p => { const n = counts.get(key(p)); if (n) counts.set(key(p), n - 1); return !n; });
+  const lost = was.toReversed().filter(p => { const n = counts.get(key(p)); if (n) counts.set(key(p), n - 1); return n; }).reverse();
+  for (const kind of Object.keys(NOUNS)) {
+    const one = lost.filter(p => p.kind === kind), two = extra.filter(p => p.kind === kind);
+    for (let i = 0; i < Math.max(one.length, two.length); i++) rows.push({ kind, old: one[i]?.text || '', now: two[i]?.text || '' });
+  }
+  // The same pieces in another order.
+  const at = order && rows.length === from ? was.findIndex((p, i) => key(p) !== key(is[i])) : -1;
+  if (at >= 0) { const kind = was[at].kind === 'mark' ? is[at].kind : was[at].kind; rows.push({ kind: NOUNS[kind] ? kind : 'tag', old: was[at].text, now: is[at].text }); }
+  return rows.length > from;
+}
+/** The rows of what changed outside the marks, and the marks: { ops, units, rows }. */
 function compare(before, after, drawn) {
   const sides = [before, after].map((text, n) => {
     const doc = parse(text), all = pieces(doc);
@@ -57,26 +81,11 @@ function compare(before, after, drawn) {
   });
   const [a, b] = sides, { ops, units } = diffBlocks(a.blocks, b.blocks), rows = [];
   const row = (kind, old, now) => rows.push({ kind, old, now });
-  const differ = (was, is) => {
-    const counts = new Map(), key = p => p.kind + '\0' + p.text, from = rows.length;
-    for (const p of was) counts.set(key(p), (counts.get(key(p)) || 0) + 1);
-    const extra = is.filter(p => { const n = counts.get(key(p)); if (n) counts.set(key(p), n - 1); return !n; });
-    const lost = was.toReversed().filter(p => { const n = counts.get(key(p)); if (n) counts.set(key(p), n - 1); return n; }).reverse();
-    for (const kind of Object.keys(NOUNS)) {
-      const one = lost.filter(p => p.kind === kind), two = extra.filter(p => p.kind === kind);
-      for (let i = 0; i < Math.max(one.length, two.length); i++) row(kind, one[i]?.text || '', two[i]?.text || '');
-    }
-    // The same pieces in another order.
-    const at = rows.length === from ? was.findIndex((p, i) => key(p) !== key(is[i])) : -1;
-    if (at >= 0) { const kind = was[at].kind === 'mark' ? is[at].kind : was[at].kind; row(NOUNS[kind] ? kind : 'tag', was[at].text, is[at].text); }
-    return rows.length > from;
-  };
-  const only = (list, kinds) => list.filter(p => kinds(p.kind)), loud = kind => LOUD.has(kind);
   ops.forEach(op => {
     const was = a.inside[op.a] || [], is = b.inside[op.b] || [];
-    if (op.type !== 'same' && op.type !== 'changed') { differ(only(was, loud), only(is, loud)); return; }
-    const same = op.type === 'same', kinds = same ? kind => kind !== 'text' && kind !== 'space' : kind => !/^(?:text|space|tag)$/.test(kind);
-    const found = differ(only(was, kinds), only(is, kinds));
+    if (op.type !== 'same' && op.type !== 'changed') { differ(was.filter(p => LOUD.has(p.kind)), is.filter(p => p.loud), rows); return; }
+    const same = op.type === 'same', named = p => !(same ? /^(?:text|space)$/ : /^(?:text|space|tag)$/).test(p.kind);
+    const found = differ(was.filter(named), is.filter(named), rows);
     if (!same) return;
     const one = a.blocks[op.a].el, two = b.blocks[op.b].el;
     if (a.known && b.known && one.textContent !== two.textContent) row('space', one.textContent, two.textContent);
@@ -86,9 +95,9 @@ function compare(before, after, drawn) {
   const streams = [[a, 'a'], [b, 'b']].map(([side, name]) => {
     const paired = new Map(ops.flatMap((op, i) => 'a' in op && 'b' in op ? [[op[name], i]] : [])), kept = new Set(), near = new Set();
     side.blocks.forEach(({ el }, i) => { for (let up = el.parentNode; up?.nodeType === 1; up = up.parentNode) (paired.has(i) ? kept : near).add(up); });
-    return side.outside.flatMap(p => p.kind === 'mark' ? [{ kind: 'mark', text: paired.has(p.block) ? '#' + paired.get(p.block) : '!' }] : side.known && near.has(p.el) && !kept.has(p.el) && !LOUD.has(p.kind) ? p.kind === 'space' ? [] : [{ kind: 'mark', text: '!' }] : [p]);
+    return side.outside.flatMap(p => p.kind === 'mark' ? [{ kind: 'mark', text: paired.has(p.block) ? '#' + paired.get(p.block) : '!' }] : side.known && near.has(p.el) && !kept.has(p.el) && !p.loud ? p.kind === 'space' ? [] : [{ kind: 'mark', text: '!' }] : [p]);
   });
-  differ(...streams.map(list => list.filter(p => p.kind !== 'space' && p.text !== '!')));
+  differ(...streams.map(list => list.filter(p => p.kind !== 'space' && p.text !== '!')), rows);
   const [gapsA, gapsB] = streams.map(list => {
     const gaps = new Map();
     let last = '^', blank = '';
@@ -101,7 +110,7 @@ function compare(before, after, drawn) {
   });
   for (const [key, was] of gapsA) if (gapsB.has(key) && gapsB.get(key) !== was) row('space', was, gapsB.get(key));
   if (before.includes('\r') !== after.includes('\r')) row('space', before.includes('\r') ? '\r\n' : '\n', after.includes('\r') ? '\r\n' : '\n');
-  return { ops, units, rows: rows.sort((x, y) => Object.keys(NOUNS).indexOf(x.kind) - Object.keys(NOUNS).indexOf(y.kind)) };
+  return { ops, units, rows };
 }
 const capital = text => text[0].toUpperCase() + text.slice(1);
 /** Two texts, cut around the place where they differ. */
@@ -111,7 +120,104 @@ function around(old, now, room = 30, most = 160) {
   from = Math.max(0, from - room);
   return [old, now].map(text => text && (from ? '…' : '') + text.slice(from, from + most) + (text.length > from + most ? '…' : ''));
 }
+/** A long line: from the first to the last place where it differs, and never cut in silence. */
+function part(text, other = '') {
+  if (text.length <= 400) return text;
+  const most = Math.min(text.length, other.length);
+  let from = 0, to = 0;
+  while (from < most && text[from] === other[from]) from++;
+  while (to < most - from && text.at(-1 - to) === other.at(-1 - to)) to++;
+  from = Math.max(0, from - 80);
+  const end = text.length - to + 80;
+  return (from ? '…' : '') + capped(text.slice(from, end), 4000) + (end < text.length ? '…' : '');
+}
+const capped = (text, most) => text.length > most ? text.slice(0, most) + '… (' + (text.length - most) + ' more characters)' : text;
+/** A page written on a few long lines, cut at its tags and at the end of its sentences. */
+const spread = text => text.replace(/>(?=[^\n])/g, '>\n').replace(/([^\n])</g, '$1\n<').replace(/[.;!?}] (?=[^\n])/g, '$&\n');
+const changedLines = (before, after) => buildExternalReviewBlocks(before, after).filter(block => block.kind === 'change').map(block => ['del', 'add'].map(type => block.rows.filter(row => row.type === type).map(row => row.line)));
+/** The same for thousands of lines: after a difference, up to the nearest place where two lines in a row are the same again. */
+function manyLines(a, b) {
+  const out = [];
+  for (let i = 0, j = 0; i < a.length || j < b.length;) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    let x = a.length - i, y = b.length - j;
+    seek: for (let far = 1; far < Math.min(x + y, 600); far++) for (let n = 0; n <= far; n++) if (i + n < a.length && a[i + n] === b[j + far - n] && a[i + n + 1] === b[j + far - n + 1]) { x = n; y = far - n; break seek; }
+    out.push([a.slice(i, i += x), b.slice(j, j += y)]);
+  }
+  return out;
+}
+const signed = changes => changes.flatMap(([one, two]) => [...one.map((text, i) => ({ sign: '− ', kind: 'is-del', text, other: two[i] })), ...two.map((text, i) => ({ sign: '+ ', kind: 'is-add', text, other: one[i] }))]);
 const blanks = text => text.replace(/\r/g, '␍').replace(/ /g, '·').replace(/\t/g, '→').replace(/\n/g, '↵').replaceAll('\0', ' ');
+
+// ---------- What the page hides ----------
+const pen = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true }), inks = new Map();
+/** A colour as the browser draws it: [red, green, blue, alpha], each up to 255. */
+function rgba(ink) {
+  if (!inks.has(ink)) {
+    pen.clearRect(0, 0, 1, 1);
+    pen.fillStyle = '#0000'; pen.fillStyle = ink;
+    pen.fillRect(0, 0, 1, 1);
+    inks.set(ink, [...pen.getImageData(0, 0, 1, 1).data]);
+  }
+  return inks.get(ink);
+}
+/** Of a box, what is in the room is nothing, or less than its `share`. */
+function thin(box, room, share = 0) {
+  const wide = Math.min(box.right, room[2]) - Math.max(box.left, room[0]), high = Math.min(box.bottom, room[3]) - Math.max(box.top, room[1]);
+  return wide < 1.5 || high < 2 || wide * high < share * box.width * box.height;
+}
+/** The texts that nobody sees when the page opens: { kind, text, r }, `r` the change (`rows`: block → change) that holds them.
+ * Not displayed, transparent, of the colour of its background, cut, too small, out of the page. What is one click away (a closed
+ * detail, another tab) or comes with an animation is read as it will be. A text over another box can be named too: better than not at all. */
+function unseen(doc, rows, paper, skip) {
+  const win = doc.defaultView, { scrollX, scrollY, innerWidth, innerHeight } = win, all = selector => [...doc.querySelectorAll(selector)], undo = [], known = new Map(), found = new Map(), range = doc.createRange();
+  const seen = el => !el || el.checkVisibility?.({ visibilityProperty: true, checkVisibilityCSS: true }) !== false;
+  for (const el of all('details[name]')) { const name = el.getAttribute('name'); el.removeAttribute('name'); undo.push(() => el.setAttribute('name', name)); }
+  // The outer ones come first: a detail in a tab, a tab in a detail.
+  for (const el of all('details:not([open]), [hidden]')) {
+    if (el.hidden && opens(el) && seen(doc.getElementById(el.getAttribute('aria-labelledby')))) { el.hidden = false; undo.push(() => { el.hidden = true; }); }
+    if (el.localName !== 'details' || el.open) continue;
+    const head = el.querySelector(':scope > summary');
+    if (!head || head.textContent.trim() && seen(head)) { el.open = true; undo.push(() => { el.open = false; }); }
+  }
+  for (const one of doc.getAnimations?.() || []) if (one.playState === 'running' && one.effect?.getComputedTiming().endTime < 10_000) { const at = one.currentTime; one.finish(); undo.push(() => { one.currentTime = at; one.play(); }); }
+  /** What an element gives to the texts inside it: how opaque they are, the colour behind them, the room where they can show. */
+  const of = el => {
+    if (!el) return { ink: 1, back: paper, room: [-scrollX, -scrollY, innerWidth - scrollX + 3000, 1e9] };
+    if (known.has(el)) return known.get(el);
+    const up = of(el.parentElement), it = { ...up }, look = win.getComputedStyle(el), fill = rgba(look.backgroundColor), page = el === doc.body || el === doc.documentElement;
+    known.set(el, it);
+    it.ink *= look.opacity;
+    if (/^rect\((\S+), \1, \1, \1\)/.test(look.clip) || /^(?:inset\((?:[5-9]\d|100)%|circle\(0)/.test(look.clipPath) || /opacity\(0(?:\.0\d*)?\)/.test(look.filter)) it.ink = 0;
+    if (look.backgroundImage !== 'none') it.back = null;
+    else if (fill[3] > 250) it.back = fill;
+    else if (fill[3] && up.back) it.back = up.back.map((v, i) => v + (fill[i] - v) * fill[3] / 255);
+    if (/text/.test(look.webkitBackgroundClip || look.backgroundClip)) it.painted = true;
+    const ways = [look.overflowX, look.overflowY];
+    if (ways.some(way => way !== 'visible')) {
+      const box = page ? { left: -scrollX, top: -scrollY, right: innerWidth - scrollX, bottom: innerHeight - scrollY } : el.getBoundingClientRect();
+      if (!page && thin(box, up.room)) it.ink = 0;
+      const from = [box.left, box.top], to = [box.right, box.bottom], cut = (i, end) => /auto|scroll/.test(ways[i]) ? end * 1e9 : ways[i] === 'visible' ? up.room[end < 0 ? i : i + 2] : end < 0 ? Math.max(up.room[i], from[i]) : Math.min(up.room[i + 2], to[i]);
+      it.room = [cut(0, -1), cut(1, -1), cut(0, 1), cut(1, 1)];
+    }
+    return it;
+  };
+  for (const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT); walk.nextNode();) {
+    const node = walk.currentNode, el = node.parentElement;
+    if (!/[^\s\u00ad\u200b-\u200f\u2060\ufeff]/.test(node.data) || el.closest('style, script, noscript') || skip(el)) continue;
+    const it = of(el), look = win.getComputedStyle(el), field = el.closest('select, textarea, text'), drawn = el.closest('svg') && !el.closest('foreignObject'), ink = drawn ? look.fill : look.webkitTextFillColor || look.color, tone = rgba(ink), force = it.ink * tone[3] / 255;
+    if (!field) range.selectNodeContents(node);
+    const faint = force < 0.06 || !drawn && it.back && Math.max(...[0, 1, 2].map(i => Math.abs(tone[i] - it.back[i]))) * force < 20;
+    if (it.ink >= 0.06 && seen(field || el) && !thin((field || range).getBoundingClientRect(), it.room, 0.5) && (!faint || it.painted || /^url/.test(ink))) continue;
+    let block = el;
+    while (block && !rows.has(block)) block = block.parentElement;
+    const one = found.get(block || el) || { kind: 'unseen', text: '', r: rows.get(block) };
+    one.text = (one.text + ' ' + node.data).replace(/\s+/g, ' ').trim();
+    found.set(block || el, one);
+  }
+  undo.reverse().forEach(back => back());
+  return [...found.values()];
+}
 
 // ---------- The two versions ----------
 /** For each page, while the app is open: the side, the change and the place that were on screen. */
@@ -133,14 +239,14 @@ const frameCss = colour => {
 /** `shown`: the version to decide is on screen. `changed`: what the bar or the notice says is not the same any more. */
 export function openReview(host, { id, file, d, staged, key, shown, changed }) {
   const { away, after } = d, added = d.kind === 'added' && d.changes, before = d.compared ? d.before : after;
-  const single = away || added || before === after, sig = key;
+  const single = away || added || before === after, fresh = added || !d.compared && d.changes, sig = key;
   let pref = prefs.get(id + '\n' + file);
   if (pref?.sig !== sig) prefs.set(id + '\n' + file, pref = { sig, mode: pref?.mode || 'after', cur: -1, open: [], place: null });
   host.innerHTML = '<div class="page-sides">' + (single ? ['after'] : ['before', 'after']).map(name => '<section class="page-side" data-version="' + name + '" aria-label="' + (name === 'before' || away ? 'Accepted' : 'Proposed') + ' version"><div class="sbs-head">' + (name === 'before' ? 'Accepted' : 'Proposed') + '</div><div class="page-stage"></div></section>').join('') + '</div>';
   const box = host.firstChild, part = name => box.querySelector('[data-version="' + name + '"]');
   const make = (name, source) => ({ name, source, node: part(name), stage: part(name).lastChild, drawn: '', frame: null, doc: null, opening: {} });
   const now = make('after', away ? before : after), old = single ? null : make('before', before), both = old ? [old, now] : [now];
-  let gone = false, theme = '', told = false, leader = null, freed = 0, flash = 0, painted = null, hidden = '', visible = new Set();
+  let gone = false, theme = '', told = false, leader = null, freed = 0, flash = 0, painted = null, hidden = '', dark = '', visible = new Set();
   const colour = name => getComputedStyle(host).getPropertyValue(name).trim();
   const mode = () => single || pref.mode === 'both' && !wide.matches ? 'after' : pref.mode, front = () => mode() === 'before' ? old : now;
 
@@ -191,22 +297,28 @@ export function openReview(host, { id, file, d, staged, key, shown, changed }) {
   function ready(side, doc) {
     if (gone) return;
     side.doc = doc;
+    const blocks = extractBlocks(doc), rows = new Map(view.ops.flatMap((op, i) => { const el = blocks[side === old ? op.a : op.b]?.el; return el ? [[el, i]] : []; }));
     wireInteractions(doc, [id, file], () => drawFrames(view), { fold, say: toast, read: side.opening, hash: side.source });
     doc.addEventListener('keydown', forward);
     if (side === now) {
       view.main = side.frame; view.layer = null; view.css = frameCss(colour); painted = null;
       markAfter(view, doc);
       if (view.layer) for (const name of ['display:block', 'visibility:visible', 'opacity:1']) view.layer.style.setProperty(...name.split(':'), 'important');
-      for (const u of [...pref.open]) toggleOld(view, u);
-    } else {
-      const rows = new Map(view.ops.map((op, i) => [op.a, i]));
-      extractBlocks(doc).forEach((block, i) => { if (rows.has(i)) block.el.dataset.crR = rows.get(i); });
+    } else for (const [el, i] of rows) el.dataset.crR = i;
+    const marks = side === now ? [view.layer, ...view.units.flatMap(unit => unit.kind === 'removed' ? unit.els || [] : [])] : [];
+    side.dark = away ? [] : unseen(doc, rows, rgba(colour('--bg-canvas')), el => marks.some(mark => mark?.contains(el)));
+    if (side === now) for (const u of [...pref.open]) toggleOld(view, u);
+    else {
       // An earlier version that is open was a copy of the page before its pictures came.
       if (now.doc) for (const u of [...pref.open]) { toggleOld(view, u); toggleOld(view, u); }
     }
     goTo(side.frame, pref.place);
     doc.addEventListener('scroll', () => follow(side), { passive: true });
-    if (side === front() && !told) { told = true; shown(); }
+    // The notice says what each version hides: the page is ready to be decided once both are there.
+    if (!both.every(one => one.doc)) return;
+    const now1 = both.map(one => one.dark.map(p => p.text).join('\0')).join('\n'), other = now1 !== dark;
+    dark = now1;
+    if (!told) { told = true; shown(); } else if (other) changed();
   }
   /** The place is the one of the version that is read; side by side, the other goes with it. */
   function follow(side) {
@@ -271,8 +383,8 @@ export function openReview(host, { id, file, d, staged, key, shown, changed }) {
   let rows = [];
   if (single) {
     view.ops = extractBlocks(parse(texts[0])).map((_, i) => ({ type: 'same', a: i, b: i }));
-    // A new page: what runs or hides in it is named before it is accepted.
-    if (added) rows = pieces(parse(after)).filter(p => LOUD.has(p.kind)).map(p => ({ kind: p.kind, old: '', now: p.text }));
+    // A new page: what runs, hides or goes outside in it is named before it is accepted.
+    if (fresh) rows = pieces(parse(after)).filter(p => p.loud).map(p => ({ kind: p.kind, old: '', now: p.text }));
   } else {
     const found = compare(before, after, texts);
     Object.assign(view, { ops: found.ops, units: found.units, total: found.units.length });
@@ -287,8 +399,8 @@ export function openReview(host, { id, file, d, staged, key, shown, changed }) {
   addEventListener('keydown', scroll);
   function resized() { apply(); changed(); }
 
-  const counts = Object.keys(NOUNS).map(kind => [kind, rows.filter(r => r.kind === kind).length]).filter(([, n]) => n);
-  const names = counts.map(([kind]) => kind === 'tag' ? 'structure' : kind === 'space' ? 'spaces' : NOUNS[kind]);
+  const count = list => Object.keys(NOUNS).map(kind => [kind, list.filter(r => r.kind === kind).length]).filter(([, n]) => n);
+  const names = count(rows).map(([kind]) => kind === 'tag' ? 'structure' : kind === 'space' ? 'spaces' : NOUNS[kind]);
   const word = view.total ? plural(view.total, 'change') : single ? '' : !names.length ? 'Source changed' : names.join() === 'spaces' ? 'Only spaces changed' : capital(names.length > 2 ? names.slice(0, 2).join(', ') + ' and more changed' : names.join(' and ') + ' changed');
   const notes = [away && 'This page is removed from the folder. This was its accepted version.', added && 'This page is new.', d.locked && 'Read only.', staged && 'Reject is not possible here: this change is staged in Git. Unstage it, then come back.', !d.compared && d.changes && 'The accepted version is not available: nothing can be compared.'].filter(Boolean).join(' ');
   return {
@@ -298,25 +410,25 @@ export function openReview(host, { id, file, d, staged, key, shown, changed }) {
     get at() { return pref.cur; }, get side() { return mode(); }, step, show: side,
     /** What is not visible on the page: { title, summary, rows }, or nothing. */
     notice() {
-      const lost = hidden ? hidden.split(',').map(u => view.units[u]) : [];
-      if (!rows.length && !lost.length && (view.total || single)) return null;
+      const lost = hidden ? hidden.split(',').map(u => view.units[u]) : [], whole = new Set(lost.flatMap(unit => unit.ops)), all = [...rows];
+      // What one version hides and not the other. A change that is not visible is already there with its whole text.
+      if (!single || fresh) differ(...[old, now].map(one => (one?.dark || []).filter(p => !whole.has(p.r))), all, false);
+      if (!all.length && !lost.length && (view.total || single)) return null;
+      const blocks = lost.length ? [view.oldSrc, now.drawn].map(text => extractBlocks(parse(text))) : [];
       const line = (name, texts) => '<div class="check-item-row"><span>' + name + '</span>' + texts.filter(([, text]) => text).map(([sign, text]) => '<span class="check-code ' + (sign === '−' ? 'is-minus' : 'is-plus') + '">' + sign + ' ' + esc(text) + '</span>').join('') + '</div>';
       const list = [
-        ...lost.map(unit => { const op = view.ops[unit.ops[0]], el = 'b' in op ? extractBlocks(parse(now.drawn))[op.b]?.el : extractBlocks(parse(view.oldSrc))[op.a]?.el; return line(LABEL[unit.kind] + ', not visible now', [['b' in op ? '+' : '−', (el?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160)]]); }),
-        ...rows.map(({ kind, old: was, now: is }) => { const [one, two] = around(was, is).map(text => kind === 'space' ? blanks(text) : text); return line(capital(NOUNS[kind]), [['−', one], ['+', two]]); }),
+        ...lost.map(unit => {
+          const ops = unit.ops.map(i => view.ops[i]), text = (list, side, at) => capped(list.map(op => blocks[side][op[at]]?.el.textContent.replace(/\s+/g, ' ').trim() || '').join(' '), 400);
+          return line(LABEL[unit.kind] + ', not visible now', [['−', text(ops.filter(op => !('b' in op)), 0, 'a')], ['+', text(ops.filter(op => 'b' in op), 1, 'b')]]);
+        }),
+        ...all.sort(byKind).map(({ kind, old: was, now: is }) => { const [one, two] = around(was, is).map(text => kind === 'space' ? blanks(text) : text); return line(capital(NOUNS[kind]), [['−', one], ['+', two]]); }),
       ];
-      return { title: added ? 'In the source of this page' : 'Changes in the source', summary: [lost.length && plural(lost.length, 'change') + ' not visible on the page', ...counts.map(([kind, n]) => plural(n, NOUNS[kind])), !rows.length && !view.total && 'writing of the file'].filter(Boolean).join(' · '), rows: list.slice(0, 12).join('') + (list.length > 12 ? '<div class="check-item-row"><span class="check-line-num">' + (list.length - 12) + ' more in the changed lines</span></div>' : '') };
+      return { title: added ? 'In the source of this page' : 'Changes in the source', summary: [lost.length && plural(lost.length, 'change') + ' not visible on the page', ...count(all).map(([kind, n]) => plural(n, NOUNS[kind])), !all.length && !view.total && 'writing of the file'].filter(Boolean).join(' · '), rows: list.slice(0, 12).join('') + (list.length > 12 ? '<div class="check-item-row"><span class="check-line-num">' + (list.length - 12) + ' more in the changed lines</span></div>' : '') };
     },
     source() {
-      const lines = [];
-      for (const block of buildExternalReviewBlocks(before, after)) {
-        if (block.kind !== 'change') continue;
-        const of = type => block.rows.filter(row => row.type === type).map(row => row.line), one = of('del'), two = of('add');
-        const cut = (text, other) => text.length > 400 ? around(text, other ?? '', 80, 400)[0] : text;
-        one.forEach((text, i) => lines.push(['is-del', '− ' + cut(text, two[i])]));
-        two.forEach((text, i) => lines.push(['is-add', '+ ' + cut(text, one[i])]));
-      }
-      void act('ask', { title: 'Changed lines', cancel: 'Close', large: true, html: '<div class="commit-lines" tabindex="0" role="region" aria-label="Changed lines">' + (lines.slice(0, 400).map(([kind, text]) => '<div class="commit-line ' + kind + '">' + esc(text) + '</div>').join('') || '<p class="diff-note">Only the ends of the lines change.</p>') + (lines.length > 400 ? '<p class="diff-note">The first 400 lines are shown, of ' + lines.length + '.</p>' : '') + '</div>' });
+      let lines = signed(changedLines(before, after));
+      if (lines.some(one => one.text.length > 400)) { const short = signed(manyLines(...[before, after].map(text => spread(text).split('\n')))); if (short.length) lines = short; }
+      void act('ask', { title: 'Changed lines', cancel: 'Close', large: true, html: '<div class="commit-lines" tabindex="0" role="region" aria-label="Changed lines">' + (lines.slice(0, 400).map(one => '<div class="commit-line ' + one.kind + '">' + esc(one.sign + part(one.text, one.other)) + '</div>').join('') || '<p class="diff-note">Only the ends of the lines change.</p>') + (lines.length > 400 ? '<p class="diff-note">The first 400 lines are shown, of ' + lines.length + '.</p>' : '') + '</div>' });
     },
     close() {
       gone = true;

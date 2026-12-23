@@ -8334,7 +8334,7 @@ test("HTML files open as sandboxed visual previews without source editing", () =
 
   assert.match(html, /function isHtmlDocumentPath\(filePath\)/);
   assert.match(html, /function sanitizedHtmlPreviewDocument\(source\)/);
-  assert.match(html, /doc\.querySelectorAll\("script, iframe, frame, object, embed, base"\)/);
+  assert.match(html, /doc\.querySelectorAll\("script, iframe, frame, object, embed, base, link:not\(\[rel~=stylesheet i\]\)"\)/);
   assert.match(html, /Content-Security-Policy/);
   assert.match(html, /default-src 'none'; script-src 'none'; style-src 'unsafe-inline'/);
   assert.match(html, /function contextRoomVisualDocumentStyles\(\)/);

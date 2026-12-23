@@ -9755,6 +9755,10 @@ function commitDocReviewReceiptUnderLock(root, receipt) {
       store.remove(`r-${entry.id}.json`);
       if (entry.blob && !liveBlobs.has(entry.blob)) store.remove(entry.blob);
     }
+    // The evidence kept for a decision that never came.
+    for (const name of fs.readdirSync(store.base)) {
+      if (/^p-[a-f0-9]{32}\.(?:json|bin)$/.test(name) && Date.now() - store.mtimeMs(name) > REVIEW_UNDO_WINDOW_MS) store.remove(name);
+    }
   } catch {}
   return record;
 }

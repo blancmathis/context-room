@@ -122,9 +122,12 @@ function jobs(argv = process.argv.slice(2)) {
   return loads[index - 1].jobs;
 }
 
+// Short on purpose: macOS refuses a socket path of more than 104 characters.
+const TEMPORARY_PREFIX = "crt-";
+
 function removeTemporaryTestTree(root) {
   const resolved = path.resolve(root);
-  if (path.dirname(resolved) !== path.resolve(tmpdir()) || !path.basename(resolved).startsWith("context-room-test-")) {
+  if (path.dirname(resolved) !== path.resolve(tmpdir()) || !path.basename(resolved).startsWith(TEMPORARY_PREFIX)) {
     throw new Error(`Refusing to remove an unexpected test directory: ${resolved}`);
   }
   const makeWritable = (target) => {
@@ -138,16 +141,22 @@ function removeTemporaryTestTree(root) {
     }
   };
   makeWritable(resolved);
-  fs.rmSync(resolved, { recursive: true, force: true });
+  fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 }
 
 function runJob(job) {
   return new Promise((resolve) => {
     const startedAt = Date.now();
-    const hubHome = fs.mkdtempSync(path.join(tmpdir(), "context-room-test-hub-"));
-    const sharedHome = fs.mkdtempSync(path.join(tmpdir(), "context-room-test-shared-"));
+    // One folder per job holds everything its tests create, and goes away with the job: a full run leaves
+    // hundreds of folders otherwise, until the disk is full.
+    const temporary = fs.mkdtempSync(path.join(tmpdir(), TEMPORARY_PREFIX));
+    const hubHome = path.join(temporary, "hub");
+    const sharedHome = path.join(temporary, "shared");
+    fs.mkdirSync(hubHome, { mode: 0o700 });
+    fs.mkdirSync(sharedHome, { mode: 0o700 });
     const environment = {
         ...process.env,
+        TMPDIR: temporary,
         CONTEXT_ROOM_HUB_HOME: hubHome,
         CONTEXT_ROOM_SHARED_HOME: sharedHome,
         GIT_AUTHOR_NAME: "Context Room Test",
@@ -163,7 +172,7 @@ function runJob(job) {
     // Production still refuses incomplete visibility; no guard is substituted.
     const isolated = process.platform === 'linux' && process.env.CI
       && process.env.CONTEXT_ROOM_TEST_PID_NAMESPACE === '1' && job.label === 'test/lisiere_cutover.test.mjs';
-    const forwarded = ['PATH', 'CI', 'CONTEXT_ROOM_HUB_HOME', 'CONTEXT_ROOM_SHARED_HOME',
+    const forwarded = ['PATH', 'CI', 'TMPDIR', 'CONTEXT_ROOM_HUB_HOME', 'CONTEXT_ROOM_SHARED_HOME',
       'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'GIT_TERMINAL_PROMPT', 'GCM_INTERACTIVE'];
     const argumentsForJob = isolated ? ['-n', 'unshare', '--pid', '--fork', '--mount-proc', '--kill-child=TERM',
       'runuser', '-u', userInfo().username, '--', 'env',
@@ -190,8 +199,9 @@ function runJob(job) {
     timeout.unref();
     child.once("exit", (code, signal) => {
       clearTimeout(timeout);
-      removeTemporaryTestTree(hubHome);
-      removeTemporaryTestTree(sharedHome);
+      // What a test leaves locked is told, and never turns a green job red.
+      try { removeTemporaryTestTree(temporary); }
+      catch (error) { process.stderr.write(`temporary folder kept: ${temporary} (${error.code || error.message})\n`); }
       resolve({
         ...job,
         code: timedOut ? 124 : (code ?? 1),
