@@ -6,12 +6,14 @@ import { $, act, api, classic, closeMenu, docUrl, emit, esc, follow, go, href, h
 import { gone, isDone, queue, series } from './revue.js';
 import { about, dress, engine, prose, reach } from './texte.js';
 
-const MARKDOWN = /\.(?:md|markdown)$/i, HERE = 'The file stays in the review queue.';
+const MARKDOWN = /\.(?:md|markdown)$/i, isPage = path => /\.html?$/i.test(path), HERE = 'The file stays in the review queue.';
 const link = (kind, url, text, more = '') => '<a class="' + kind + '" href="' + esc(url) + '"' + more + '>' + text + '</a>';
 const button = (kind, act, text, more = '') => '<button type="button" class="' + kind + '" data-act="' + act + '"' + more + '>' + text + '</button>';
 const LOADING = '<div class="opening" role="status"><span class="spinner"></span><span>Opening file…</span></div>' + [52, 94, 88, 76, 90, 82, 64].map(w => '<div class="skeleton-bar" style="width:' + w + '%"></div>').join('');
 
 let box = null, flow = null, item = null, data = null, shown = '', drawn = '', turn = 0, spot = null;
+/** The page on screen, when the file is one (relecture-html.js). */
+let sides = null, views = 0;
 let busy = '', step = -1, folded = {}, shownAt = 0, shownTimer = 0, leaving = false;
 /** Files already read, by id: the next one opens at once, then is read again. */
 const files = new Map(), kept = new Map();
@@ -58,6 +60,7 @@ const EMPTY = () => ({ results: {}, choice: {}, hashes: {}, passages: {}, seen: 
 const saves = createReviewSaves({
   async api(path, { targetProjectId, method, body, keepalive } = {}) {
     const answer = await api(path, { method, body, keepalive, project: targetProjectId });
+    if (path === '/api/docqa/review' && JSON.parse(body).status === 'needs_changes' && !answer.rejected) throw new Error('The accepted page was not put back.');
     if (path === '/api/docqa/review' && flow) {
       const mine = flow.items.find(i => i.projectId === targetProjectId && i.path === JSON.parse(body).path);
       if (mine && answer.receipt) flow.receipts[mine.id] = answer.receipt;
@@ -186,7 +189,9 @@ function receive(next) {
 
 // ---------- Deciding ----------
 const partsOf = () => flow.passages[item.id]?.decisions || {};
-const rejectKind = () => !data.changes && !data.away || data.locked || /U|AA|DD/.test(data.record?.gitStatus || '') || !data.compared ? '' : data.kind === 'added' ? 'new' : 'diff';
+/** The server puts a page back as a whole, but not one whose next commit is prepared in Git. */
+const staged = () => isPage(item.path) && data.kind !== 'added' && /^[^ ?]/.test(data.record?.gitStatus || '');
+const rejectKind = () => !data.changes && !data.away || data.locked || /U|AA|DD/.test(data.record?.gitStatus || '') || !data.compared || staged() ? '' : data.kind === 'added' ? 'new' : 'diff';
 /** The text has been on screen for a moment: a second tap meant for the page before decides nothing here. */
 const ready = () => Boolean(item && data && !data.error && !data.other && !data.unsure && data.hash && !busy && !decided(item.id) && flow.results[item.id] !== 'saving' && drawn === item.id + '\n' + data.hash && performance.now() - shownAt > 300 && (data.compared || !data.changes));
 async function decide(verdict, block = '') {
@@ -205,6 +210,15 @@ async function decide(verdict, block = '') {
   }
   const merged = computeExternalReviewContent(blocks, d.before, d.after), choice = refused && refused === all.length ? 'rejected' : 'accepted', stays = d.away ? !refused : merged === d.after;
   if (d.kind === 'added' && refused && !merged) { removeNew(i, d); return; }
+  if (refused && isPage(i.path)) {
+    // A page is never written from here: the server brings its accepted bytes back, or nothing.
+    flow.choice[i.id] = 'rejected'; flow.hashes[i.id] = d.base; flow.changed = '';
+    flow.failures = flow.failures.filter(f => f.itemId !== i.id);
+    files.delete(i.id);
+    send(i, reviewDecision({ itemId: i.id, projectId: i.projectId, path: i.path, status: 'needs_changes', flowStartedAt: flow.startedAt, baseline: false, expectedContentHash: d.hash, review: d.record }));
+    moved(i, 'Rejected ' + i.title + '.');
+    return;
+  }
   if (stays && !d.away && all.length && !refused && !acceptKeepsDisk(d.before, d.after, decisions)) return;
   if (!stays && d.locked) { toast('Read-only file: rejecting a change needs write access.'); return; }
   note(decisions);
@@ -324,17 +338,19 @@ function drawBar() {
   clearTimeout(shownTimer);
   if (data && !busy && performance.now() - shownAt <= 300) shownTimer = setTimeout(drawBar, 310 - (performance.now() - shownAt));
   const many = flow.items.length > 1, n = flow.items.indexOf(item), done = decided(item.id), able = ready(), kind = data && !data.error && !data.other ? rejectKind() : '', left = done ? [] : pending(), say = status(), off = able ? '' : ' disabled';
-  const known = data && !data.error && !data.other, words = !known ? '' : done ? '' : !data.changes ? data.away ? 'This file is removed' : 'No change in the text' : data.kind === 'added' ? 'New file' : data.away ? 'This file is removed' : left.length ? plural(left.length, 'change') + ' left' : 'All changes decided';
+  const known = data && !data.error && !data.other, words = !known ? '' : done ? '' : !data.changes ? data.away ? 'This file is removed' : 'No change in the text' : data.kind === 'added' ? 'New file' : data.away ? 'This file is removed' : isPage(item.path) ? sides?.words || '' : left.length ? plural(left.length, 'change') + ' left' : 'All changes decided';
   const nav = many ? button('quiet-icon-btn', 'stop', '×', ' data-key="stop" aria-label="Stop this review" title="Stop this review. Your decisions are kept."') + button('quiet-icon-btn', 'prev', '‹', ' data-key="prev" aria-label="Previous file" title="Previous file (←)"' + (n ? '' : ' disabled')) : '';
   const next = many ? button('quiet-icon-btn', 'next', '›', ' data-key="next" aria-label="Next file" title="Next file (→)"') : '', where = 'File ' + (n + 1) + ' of ' + flow.items.length;
-  const steps = left.length && data.kind !== 'added' && !data.away;
+  const html = known && isPage(item.path), some = html ? !done && sides?.total || 0 : left.length, nth = html ? sides?.at ?? -1 : step, steps = some && data.kind !== 'added' && !data.away;
+  const pos = '<span class="step-pos">' + (nth < 0 ? 1 : nth + 1) + ' of ' + some + '</span>';
+  const sideButtons = low => sides?.buttons(low) || '';
   const note = '<span class="review-status' + (say.bad ? ' is-error' : '') + '" role="status" title="' + esc([say.text, say.why].filter(Boolean).join(' · ')) + '">' + esc(say.text) + '</span>' + (say.act || '');
   paint($('[data-part="bar"]', box), '<div class="app-line is-review"><nav class="breadcrumb" id="breadcrumbNav" aria-label="Review">' + nav + (many ? '<span class="review-pos">' + where + '</span>' + next + '<span class="review-sep"></span>' : '')
     + (steps ? button('quiet-btn change-count', 'nextpassage', words + ' ↓', ' data-step="1" data-key="count" title="Go to the next change"') : words ? '<span class="change-count">' + words + '</span>' : '')
-    + (steps && left.length > 1 ? '<span class="change-stepper">' + '<button type="button" class="quiet-icon-btn" data-step="-1" data-key="up" aria-label="Previous change" title="Previous change (↑)">↑</button><span class="step-pos">' + (step < 0 ? 1 : step + 1) + ' of ' + left.length + '</span><button type="button" class="quiet-icon-btn" data-step="1" data-key="down" aria-label="Next change" title="Next change (↓)">↓</button></span>' : '')
-    + note + '</nav><div class="app-controls">' + controls(done, kind, off, known)
+    + (steps && some > 1 ? '<span class="change-stepper">' + '<button type="button" class="quiet-icon-btn" data-step="-1" data-key="up" aria-label="Previous change" title="Previous change (↑)">↑</button>' + pos + '<button type="button" class="quiet-icon-btn" data-step="1" data-key="down" aria-label="Next change" title="Next change (↓)">↓</button></span>' : '')
+    + sideButtons('') + note + '</nav><div class="app-controls">' + controls(done, kind, off, known)
     + button('quiet-icon-btn', 'more', '⋯', ' id="moreBtn" data-key="more" aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div>' + (many ? '<span class="review-progress"><span style="width:' + Math.round((n + 1) / flow.items.length * 100) + '%"></span></span>' : '') + '</div>');
-  paint($('[data-part="strip"]', box), !many && !say.text ? '' : '<div class="mobile-progress-strip"><div class="mobile-progress-meta">' + nav + (many ? '<span class="review-pos">' + where + '</span>' + next : '') + note + '</div>' + (many ? '<div class="progress-track"><div style="width:' + Math.round((n + 1) / flow.items.length * 100) + '%"></div></div>' : '') + '</div>');
+  paint($('[data-part="strip"]', box), (!many && !say.text ? '' : '<div class="mobile-progress-strip"><div class="mobile-progress-meta">' + nav + (many ? '<span class="review-pos">' + where + '</span>' + next : '') + note + '</div>' + (many ? '<div class="progress-track"><div style="width:' + Math.round((n + 1) / flow.items.length * 100) + '%"></div></div>' : '') + '</div>') + (html ? '<div class="page-tools">' + (sideButtons('m') || '<span>' + words + '</span>') + '<span class="spacer"></span>' + (steps ? (some > 1 ? button('quiet-icon-btn', 'nextpassage', '↑', ' data-step="-1" data-key="m-up" aria-label="Previous change"') + pos : '') + button('quiet-btn', 'nextpassage', 'Next ↓', ' data-step="1" data-key="m-down" aria-label="Next change"') : '') + button('quiet-icon-btn', 'more', '⋯', ' data-key="m-more" aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div>' : ''));
   const low = done ? doneControls('btn-card-quiet', true) : known ? '<button type="button" class="btn-accept-main" data-act="accept" data-key="m-accept"' + off + '>Accept file</button>' + (kind ? '<button type="button" class="btn-card-quiet" data-act="reject" data-key="m-reject"' + off + '>Reject file</button>' : '') + '<button type="button" class="btn-card-quiet" data-act="later" data-key="m-later">Later</button>' : '';
   paint($('[data-part="low"]', box), low ? '<div class="mobile-decision-bar"><div class="mobile-decision-grid' + (kind && !done ? '' : ' is-two') + '">' + low + '</div></div>' : '');
   const jump = $('#jumpFirstChangeBtn', box);
@@ -447,13 +463,15 @@ function drawChecks() {
   const signals = data.signals, list = data.checks.filter(c => /^(?:dead_link|duplicate_doc|duplicate_partial|checks_unavailable)$/.test(c?.type)), dead = list.filter(c => c.type === 'dead_link').length, has = type => list.some(c => c.type === type);
   const cut = text => text.length > 120 ? text.slice(0, 119) + '…' : text, more = n => n > 8 ? '<div class="check-item-row"><span class="check-line-num">' + (n - 8) + ' more</span></div>' : '';
   const deps = (data.record?.dependencyChanges || []).map(d => d.documentId || d.path || '').filter(Boolean);
-  paint(part, decided(item.id) ? '' : (data.record?.reviewReason === 'dependency-changed' || deps.length ? '<div class="dep-notice">A document it depends on changed' + (deps.length ? ' · <strong>' + esc(deps.map(d => nameOf(d)).join(', ')) + '</strong>' : '') + (data.changes ? '' : '<div class="dep-notice-sub">No change in the text.</div>') + '</div>' : '')
+  const seen = sides?.notice();
+  paint(part, decided(item.id) ? '' : (sides?.said || '') + (seen ? banner('unseen', seen.title, seen.summary, seen.rows, data.changes ? button('quiet-btn', 'source', 'Show the changed lines', ' data-key="source"') : '') : '') + (data.record?.reviewReason === 'dependency-changed' || deps.length ? '<div class="dep-notice">A document it depends on changed' + (deps.length ? ' · <strong>' + esc(deps.map(d => nameOf(d)).join(', ')) + '</strong>' : '') + (data.changes ? '' : '<div class="dep-notice-sub">No change in the text.</div>') + '</div>' : '')
     + (signals.length ? banner('risk', 'Check before accepting', Object.keys(NOUNS).map(kind => { const n = signals.filter(s => s.kind === kind).length; return n ? plural(n, NOUNS[kind][0]) : ''; }).filter(Boolean).join(' · '), signals.slice(0, 8).map(s => '<div class="check-item-row"><span>' + NOUNS[s.kind][1] + '</span><span class="check-code">' + esc(cut(s.label)) + '</span><span class="check-line-num">line ' + s.lines.slice(0, 3).join(', ') + (s.lines.length > 3 ? '…' : '') + '</span></div>').join('') + more(signals.length)) : '')
     + (list.length ? banner('docs', 'Documentation checks', [dead ? plural(dead, 'new dead link') : '', has('duplicate_doc') ? 'likely duplicate' : '', has('duplicate_partial') ? 'duplicate check partial' : '', has('checks_unavailable') ? 'unavailable' : ''].filter(Boolean).join(' · '), list.slice(0, 8).map(c => '<div class="check-item-row">' + (c.type === 'dead_link' ? '<span class="check-line-num">Line ' + Number(c.line) + '</span>' : '') + '<span>' + esc(c.message) + '</span></div>').join('') + more(list.length), '<div class="check-dead-link">You can still accept.</div>') : ''));
 }
 
 // ---------- The page ----------
-const frame = html => paint($('[data-part="page"]', box), html);
+const shut = () => { views++; sides?.close(); sides = null; };
+const frame = html => { shut(); paint($('[data-part="page"]', box), html); };
 const card = (title, text, actions, path = '') => '<div class="missing-card"><h1>' + title + '</h1><p>' + text + '</p>' + (path ? '<div class="missing-path">' + esc(path).replaceAll('/', '/<wbr>') + '</div>' : '') + '<div class="missing-actions">' + actions + '</div></div>';
 function draw() {
   if (!box || !item) return;
@@ -461,13 +479,14 @@ function draw() {
   document.title = item.title + ' — Review — ' + item.projectTitle + ' — Context Room';
   if (other) {
     data = { other: true }; drawn = '';
-    frame(card('This file is reviewed in the classic page', 'Pages, images, PDFs and notebooks are not reviewed here yet. Nothing is decided on this screen.', link('btn-yellow', old, 'Open it there') + (flow.items.length > 1 ? button('btn-secondary', 'next', 'Next file ›') : ''), item.path));
+    frame(card('This file is reviewed in the classic page', 'Images, PDFs and notebooks are not reviewed here yet. Nothing is decided on this screen.', link('btn-yellow', old, 'Open it there') + (flow.items.length > 1 ? button('btn-secondary', 'next', 'Next file ›') : ''), item.path));
     drawBar(); settle(true);
     return;
   }
   if (!data) { drawn = ''; frame(LOADING); drawBar(); settle(false); return; }
   if (data.error) { drawn = ''; frame(card('This file could not be read', esc(data.error.status ? data.error.message : 'Context Room does not answer.'), button('btn-yellow', 'again', 'Try again') + link('btn-secondary', old, 'Open the classic page'), item.path)); drawBar(); settle(true); return; }
   about(item.projectId, item.path);
+  if (isPage(item.path)) { void drawPage(); return; }
   const now = item.id + '\n' + data.hash, first = drawn !== now, removed = data.away && !Object.values(partsOf()).includes('reject'), done = decided(item.id), whole = data.kind === 'added' && data.changes && !done;
   // The title is written once: the one of the text, when it starts with a title.
   const head = MARKDOWN.test(item.path) && prose(data.after || data.before).outline[0], title = head?.level === 1 && head.text.length < 200 ? head.text : item.title;
@@ -491,6 +510,27 @@ function draw() {
   settle(true);
 }
 
+/** An HTML page shows as a page, in a closed frame. It can be decided once that frame is on screen. */
+async function drawPage() {
+  const i = item, d = data, key = [i.id, d.hash, d.base, d.before.length, d.changes].join('\n'), page = $('[data-part="page"]', box);
+  if (d.away && decided(i.id)) { frame('<p class="doc-empty">This file is removed. Its removal is accepted.</p>'); drawBar(); settle(true); return; }
+  if (sides?.key === key) { drawChecks(); drawBar(); settle(true); return; }
+  frame('<!--' + drawn.length + shownAt + '-->');
+  drawn = '';
+  page.innerHTML = '<div class="page-review"><div data-part="checks"></div><div class="page-host"></div></div>';
+  const mine = views;
+  drawChecks(); drawBar();
+  let made;
+  try { [made] = await Promise.all([import('./relecture-html.js'), sheet('relecture-html')]); } catch { /* said below */ }
+  if (!box || mine !== views) return;
+  if (!made) { frame(card('This page could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), i.path)); settle(true); return; }
+  sides = made.openReview($('.page-host', page), { id: i.projectId, file: i.path, d, staged: d.changes && staged(), key,
+    shown() { if (mine !== views) return; shownAt = performance.now(); drawn = i.id + '\n' + d.hash; drawChecks(); drawBar(); settle(true); }, changed() { if (mine === views) { drawChecks(); drawBar(); } } });
+  // Nothing to see on the page: what changed is open at once.
+  folded.unseen = sides.total > 0;
+  drawChecks(); drawBar();
+}
+
 // ---------- The end of the series ----------
 function drawEnd() {
   item = null; data = null; shown = 'end'; drawn = '';
@@ -509,57 +549,33 @@ function drawEnd() {
 }
 
 // ---------- The ⋯ menu ----------
-const WHY = {
-  provider: ['Provider', 'This file sets how the agent runs.', 'Accepting marks this configuration as reviewed.'], memory: ['Memory', 'Agents may recall this in later sessions.', 'Accepting marks this memory as checked.'],
-  instructions: ['Instructions and hooks', 'Agents load this when a session starts.', 'Accepting marks this version as the instructions you approved.'], docs: ['Docs', 'Agents read this doc when a task needs it.', 'Accepting lets Context Room serve this version to agents.'],
-};
-function whyOf(path) {
-  const p = path.toLowerCase();
-  return WHY[/(^|\/)(\.claude\/settings[^/]*\.json|\.codex\/config\.toml|\.mcp\.json|opencode\.jsonc?|\.cursor\/mcp\.json)$/.test(p) ? 'provider' : /(^|\/)(memory\.md|claude\.local\.md)$|(^|\/)memory\//.test(p) ? 'memory'
-    : data?.startup?.kind || /(^|\/)(agents|claude|gemini)\.md$|(^|\/)skills\/|(^|\/)\.claude\/(rules|hooks|commands|agents)\//.test(p) ? 'instructions' : 'docs'];
-}
 function menu(target) {
   const old = classic({ project: item.projectId, view: 'file', file: item.path }), node = $('#moreMenu', box), entry = (act, text) => button('menu-item', act, '<span>' + text + '</span>', ' role="menuitem"'), line = '<div class="menu-divider"></div>', known = data && !data.error && !data.other;
-  node.innerHTML = link('menu-item', old, 'Discuss', ' role="menuitem"') + link('menu-item', old, 'Mark a passage', ' role="menuitem"') + line + entry('why', 'Why review this file') + entry('context', 'Context') + (known && !data.away ? entry('changes', 'Changes since last commit') : '') + (known && !data.away && !data.locked ? line + entry('delete', 'Delete…') : '');
+  node.innerHTML = link('menu-item', old, 'Discuss', ' role="menuitem"') + link('menu-item', old, 'Mark a passage', ' role="menuitem"') + line + entry('why', 'Why review this file') + entry('context', 'Context') + (known && !data.away ? (sides && data.changes ? entry('source', 'Changed lines') : '') + entry('changes', 'Changes since last commit') : '') + (known && !data.away && !data.locked ? line + entry('delete', 'Delete…') : '');
   openMenu(target, node);
   const spot = target.getBoundingClientRect();
   node.style.left = Math.max(8, Math.min(spot.right, innerWidth - 8) - node.offsetWidth) + 'px';
   node.style.top = Math.max(8, Math.min(spot.bottom + 6, innerHeight - node.offsetHeight - 8)) + 'px';
 }
 const moreButton = () => [...box.querySelectorAll('[data-act="more"]')].find(b => b.offsetParent);
-const facts = rows => '<div class="review-facts">' + rows.filter(([, value]) => value).map(([name, value]) => '<div><span>' + name + '</span><span>' + value + '</span></div>').join('') + '</div>';
-async function context(i, d) {
-  let more = null;
-  try { more = await api('/api/context-hub/document-inspect?' + new URLSearchParams({ path: i.path, projectId: i.projectId, locationId: i.projectId }), { project: i.projectId }); } catch { /* the rest is shown */ }
-  const nodes = more?.connections?.nodes || [], me = nodes.find(n => n.path === i.path), near = me ? nodes.filter(n => n.path && n !== me && more.connections.edges.some(e => e.from === me.id && e.to === n.id || e.to === me.id && e.from === n.id)) : [];
-  void act('ask', { title: 'Context', cancel: 'Close', html: facts([
-    ['Project', esc(i.projectTitle)], ['File', '<code>' + esc(i.path).replaceAll('/', '/<wbr>') + '</code>'], ['Type', whyOf(i.path)[0]],
-    ['Accepted version', d?.record?.review?.reviewedAt ? 'Accepted ' + esc(when(d.record.review.reviewedAt)) : d?.kind === 'added' ? 'None: nobody has accepted this file' : ''],
-    ['Depends on', Object.keys(d?.record?.dependencyVersions || {}).map(name => esc(nameOf(name))).join(', ')], ['Linked with', near.slice(0, 8).map(n => link('', docUrl(i.projectId, n.path), esc(n.label || nameOf(n.path)))).join(', ')],
-  ]) });
-}
-async function changes(i, d) {
-  let diff;
-  try { diff = d.diff || (d.diff = await api('/api/file/diff?path=' + encodeURIComponent(i.path), { project: i.projectId })); } catch (error) { toast('Not available now. ' + error.message); return; }
-  const lines = (diff.patch || '').split('\n'), from = lines.findIndex(line => line.startsWith('@@')), marks = from < 0 ? [] : lines.slice(from).filter(line => /^[+-]/.test(line) && line.length > 1);
-  void act('ask', { title: 'Changes since last commit', cancel: 'Close', large: true, text: marks.length ? '+' + diff.additions + ' −' + diff.deletions : diff.available === false || !diff.patch && diff.reason ? 'This project has no commit to compare with.' : 'No change since the last commit.',
-    html: '<div class="commit-lines" tabindex="0" role="region" aria-label="Changed lines">' + marks.slice(0, 400).map(line => '<div class="commit-line ' + (line[0] === '+' ? 'is-add' : 'is-del') + '">' + (line[0] === '+' ? '+ ' : '− ') + esc(line.slice(1)) + '</div>').join('') + (marks.length > 400 ? '<p class="diff-note">The first 400 lines are shown.</p>' : '') + '</div>' });
-}
-async function erase(i) {
-  let pen;
-  try { [pen] = await Promise.all([import('./edition.js'), sheet('edition')]); } catch { toast('Not loaded. Check the connection and try again.'); return; }
-  await pen.remove({ project: i.projectId, file: i.path, done() {
-    files.delete(i.id);
-    if (flow.items.length < 2) { go(href({ project: i.projectId }), { replace: true }); return; }
-    const next = flow.items[flow.items.indexOf(i) + 1];
-    flow.items = flow.items.filter(o => o !== i); flow.total--; flow.said = 'Deleted ' + i.title + '.';
-    keep();
-    if (next) go(urlOf(next), { replace: true }); else end('finished');
-  } });
+/** What the menu opens is in its own file. */
+const extra = name => aside(async () => {
+  const i = item, d = data;
+  try { await (await import('./relecture-menu.js'))[name](i, d, () => dropped(i)); } catch { toast('Not loaded. Check the connection and try again.'); }
+});
+/** Deleted from the menu. */
+function dropped(i) {
+  files.delete(i.id);
+  if (flow.items.length < 2) { go(href({ project: i.projectId }), { replace: true }); return; }
+  const next = flow.items[flow.items.indexOf(i) + 1];
+  flow.items = flow.items.filter(o => o !== i); flow.total--; flow.said = 'Deleted ' + i.title + '.';
+  keep();
+  if (next) go(urlOf(next), { replace: true }); else end('finished');
 }
 
 // ---------- Gestures ----------
 function stepTo(dir) {
+  if (sides) { sides.step(dir); drawBar(); return; }
   const all = [...box.querySelectorAll('.diff-passage')];
   if (!all.length) return;
   step = step < 0 ? dir > 0 ? 0 : all.length - 1 : (step + dir + all.length) % all.length;
@@ -577,8 +593,8 @@ const ACTS = {
   accept: () => decide('accept'), reject: () => decide('reject'), later, passage: b => decide(b.dataset.verdict, b.dataset.block), undo,
   stop: () => end('stopped'), prev: () => around(-1), next: () => around(1), nextpassage: () => stepTo(1), retry: b => retry(b.dataset.id), again: () => { data = null; draw(); void load(); },
   fold: b => { folded[b.dataset.fold] = !folded[b.dataset.fold]; drawChecks(); }, more: b => menu(b), continue: () => { flow.paused = true; keep(); },
-  why: () => { const [name, reads, effect] = whyOf(item.path); aside(() => act('ask', { title: 'Why review this file', cancel: 'Close', text: [name + ' — ' + reads, effect, 'An agent never decides a review.'] })); },
-  context: () => aside(() => context(item, data)), changes: () => aside(() => changes(item, data)), delete: () => aside(() => erase(item)),
+  why: () => extra('why'), context: () => extra('context'), changes: () => extra('changes'), delete: () => extra('erase'),
+  side: b => { sides?.show(b.dataset.side); drawBar(); }, source: () => aside(() => sides?.source()),
 };
 /** From the menu to a window: the focus comes back to ⋯. */
 function aside(work) { closeMenu(); moreButton()?.focus({ preventScroll: true }); void work(); }
@@ -592,12 +608,18 @@ function onClick(event) {
   if (target.dataset.step) stepTo(Number(target.dataset.step)); else void ACTS[target.dataset.act]?.(target);
 }
 const typing = node => Boolean(node?.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(node?.tagName || ''));
-const KEYS = { a: 'accept', r: 'reject', l: 'later', p: 'prev' };
+const KEYS = { a: 'accept', r: 'reject', l: 'later', p: 'prev', b: 'side', n: 'step' };
 function onKey(event) {
   // A key that is held is one gesture: the next page is not decided by it.
   if (event.repeat && (event.key === 'Enter' || event.key === ' ') && box?.contains(event.target) && event.target.closest('button, a')) { event.preventDefault(); return; }
   const name = KEYS[event.key.toLowerCase()];
   if (!name || !item || event.repeat || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.composedPath()[0]) || menuOpen() || $('.app').inert || $('.modal-backdrop.is-open, dialog[open]') || $('#goto').contains(event.composedPath()[0])) return;
+  if (name === 'side' || name === 'step') {
+    if (!sides) return;
+    event.preventDefault();
+    if (name === 'step') stepTo(event.shiftKey ? -1 : 1); else { sides.show(sides.side === 'before' ? 'after' : 'before'); drawBar(); }
+    return;
+  }
   const target = $('.app-line [data-act="' + name + '"]', box);
   if (!target || target.disabled) return;
   event.preventDefault();
@@ -617,6 +639,7 @@ export function unmount() {
   clearTimeout(shownTimer);
   turn++;
   if (flow) { flow.paused = true; flow.said = ''; keep(); }
+  shut();
   box = null; item = null; data = null; files.clear();
 }
 export function update() {
@@ -632,7 +655,7 @@ export function update() {
   const key = tree + '\n' + now.file, before = flow, one = enter(tree, now.file);
   if (key === shown && item && before === flow) { item = one; drawBar(); return; }
   if (key === shown && item) { item = one; data = null; }
-  shown = key; item = one; step = -1; folded = {}; busy = '';
+  shown = key; item = one; step = -1; folded = isPage(now.file) ? { unseen: 1, risk: 1, docs: 1 } : {}; busy = '';
   if (!leaving) flow.said = '';
   leaving = false; flow.ended = '';
   data = null;

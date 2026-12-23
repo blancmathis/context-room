@@ -450,12 +450,15 @@ export function inlineLinkedStyles(doc, filePath = state.selected, page = classi
   /** What the file holds; empty while it is read for the first time, and when it cannot be read. */
   const held = (path) => {
     const key = project + "\0" + path, known = linked.get(key), was = known?.value || "";
-    if (!known || Date.now() - known.at > 30_000) {
-      linked.set(key, { at: Date.now(), value: was });
-      reads.push(page.read(new URLSearchParams({ path, ...(FONT.test(path) && { font: 1 }) }), project).then((file) => file?.dataUrl || file?.content || "", () => "").then((value) => {
+    // Another drawing reads this file now (the other version, or a page that was just left): it is waited for too.
+    if (known?.reading) reads.push(known.reading);
+    else if (!known || Date.now() - known.at > 30_000) {
+      const reading = page.read(new URLSearchParams({ path, ...(FONT.test(path) && { font: 1 }) }), project).then((file) => file?.dataUrl || file?.content || "", () => "").then((value) => {
         linked.set(key, { at: Date.now(), value });
         return value !== was;
-      }));
+      });
+      linked.set(key, { at: Date.now(), value: was, reading });
+      reads.push(reading);
     }
     return was;
   };

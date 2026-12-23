@@ -43,8 +43,8 @@ export const classic = (next = {}) => address(false, next);
 /** Texts, HTML pages, images and PDFs open in this page; any other file opens in the classic one. */
 const READS = /\.(?:md|markdown|html?|png|jpe?g|gif|webp|avif|svg|pdf)$/i;
 export const docUrl = (project, file) => (READS.test(file) ? href : classic)({ project, view: 'file', file });
-/** « Enter review »: texts are reviewed here (`here`: any file, inside a series); pages, images, PDFs, notebooks and archives in the classic page. */
-const ELSEWHERE = /\.(?:html?|png|jpe?g|gif|webp|avif|svg|pdf|ipynb|crnb|excalidraw|docx?|xlsx?|pptx?|zip|gz|mp[34]|mov|wav|woff2?|ttf|ico)$/i;
+/** « Enter review »: texts and pages are reviewed here (`here`: any file, inside a series); images, PDFs, notebooks and archives in the classic page. */
+const ELSEWHERE = /\.(?:png|jpe?g|gif|webp|avif|svg|pdf|ipynb|crnb|excalidraw|docx?|xlsx?|pptx?|zip|gz|mp[34]|mov|wav|woff2?|ttf|ico)$/i;
 export const reviewUrl = (project, file, here) => here || !ELSEWHERE.test(file) ? href({ project, view: 'file', file, review: 1 }) : classic({ project, view: 'file', file });
 const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes', 'settings'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'file' && (url.searchParams.has('review') || READS.test(url.searchParams.get('file') || '')));
 

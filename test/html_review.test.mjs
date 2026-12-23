@@ -96,3 +96,22 @@ test('the module is served and loaded on demand from the main script', () => {
   // The module uses the app's own helpers (globals of its classic script).
   for (const name of ['externalReviewBaseContent', 'sanitizedHtmlPreviewDocument', 'wireHtmlPreviewNavigation']) assert.match(app, new RegExp('\\nfunction ' + name + '\\('));
 });
+
+test("two versions of one page drawn at once both get their picture", async () => {
+  const { inlineLinkedStyles } = await import("../src/ui/visual-document-styles.mjs");
+  let answer, reads = 0;
+  const file = new Promise((resolve) => { answer = resolve; }), drawn = [];
+  const draw = (name) => {
+    const image = { dataset: { crSrc: "one.png" }, src: "", removeAttribute() {} };
+    inlineLinkedStyles({ querySelectorAll: (selector) => selector.startsWith("img") ? [image] : [] }, "docs/page.html", {
+      hosted: false, project: "twice", resolve: (from, to) => "docs/" + to, read: () => { reads += 1; return file; }, shows: () => true, redraw: () => draw(name),
+    });
+    drawn.push([name, image.src]);
+  };
+  draw("before"); draw("after");
+  assert.deepEqual(drawn.splice(0), [["before", "data:,"], ["after", "data:,"]]);
+  answer({ dataUrl: "data:image/png;base64,AA" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(drawn, [["before", "data:image/png;base64,AA"], ["after", "data:image/png;base64,AA"]]);
+  assert.equal(reads, 1);
+});

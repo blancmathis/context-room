@@ -1,5 +1,6 @@
 // Visual review of a changed HTML page (T-html-diff), loaded on demand. Block diff of the accepted and new
 // pages; a tap on a frame shows the earlier version in place. « Rewritten »: a section with MIN+ blocks, SHARE+ changed.
+// The new page (juice/relecture-html.js) has its own bar and frames; its view adds css, tag(unit, u) and paint(boxes).
 export const REWRITE_MIN_BLOCKS = 3, REWRITE_SHARE = 0.6;
 
 const BLOCK = /^(H[1-6]|P|UL|OL|DL|TABLE|PRE|BLOCKQUOTE|FIGURE|IMG|SVG|HR|VIDEO|CANVAS|PICTURE|FORM|DETAILS)$/;
@@ -13,7 +14,7 @@ export function extractBlocks(doc) {
   const walk = (parent) => {
     for (const el of parent.children) {
       const t = el.tagName.toUpperCase();
-      if (SKIP.test(t)) continue;
+      if (SKIP.test(t) || el.hasAttribute("data-cr-blank")) continue;
       if (/^H[1-3]$/.test(t)) sec += 1;
       const text = [...el.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim());
       if (BLOCK.test(t) || text || !el.querySelector(INNER)) {
@@ -107,7 +108,7 @@ function groupUnits(ops, a, b) {
   return units;
 }
 
-const LABEL = { added: "Added", changed: "Changed", rewritten: "Rewritten", removed: "Removed" };
+export const LABEL = { added: "Added", changed: "Changed", rewritten: "Rewritten", removed: "Removed" };
 const FRAME_CSS = "[data-cr-hide]{display:none!important}.cr-gone{margin:12px 0;padding:8px 12px;border-top:3px dotted #333;font:600 14px/1.4 system-ui,sans-serif;color:#222;background:#eee;cursor:pointer}"
   + ".cr-was{outline:2px dashed #555;outline-offset:2px}.cr-layer{position:absolute;top:0;left:0;width:100px;height:0;pointer-events:none;z-index:2147483647}"
   + ".cr-box{position:absolute;box-sizing:border-box;border:3px solid #222;border-radius:4px}.cr-box.added{border-style:double;border-width:5px}.cr-box.rewritten{border-width:4px}.cr-box.cur{box-shadow:0 0 0 4px rgba(0,0,0,.25)}"
@@ -132,7 +133,7 @@ function frameTag(cls, title, src) {
   return f;
 }
 
-function addStyle(doc, css) {
+export function addStyle(doc, css) {
   const s = doc.createElement("style");
   s.textContent = css;
   doc.head.append(s);
@@ -172,7 +173,7 @@ export function mount(root, change) {
   box.append(main);
   const old = single ? null : frameTag("crh-old", label("before"), oldSrc);
   if (old) box.append(old);
-  const view = { root, main, old, units, ops: diff.ops, pref, total };
+  const view = { root, main, old, oldSrc, units, ops: diff.ops, pref, total };
   active = view;
   // Apply zoom and panel visibility before restoring the reading position. Neither changes the block list.
   wireHtmlPreviewNavigation(() => drawFrames(view));
@@ -213,18 +214,17 @@ export function mount(root, change) {
 }
 
 // Every shown block gets its row (data-cr-r) so Before | After keeps the place.
-function markAfter(view, doc) {
+export function markAfter(view, doc) {
   const blocks = extractBlocks(doc), { ops, units } = view, at = (op) => blocks[op.b]?.el;
   ops.forEach((op, i) => { if (at(op)) at(op).dataset.crR = i; });
   if (!view.total) return;
-  addStyle(doc, FRAME_CSS);
-  const oldBlocks = extractBlocks(new DOMParser().parseFromString(view.old.srcdoc, "text/html"));
+  addStyle(doc, FRAME_CSS + (view.css || ""));
   const layer = doc.createElement("div");
   layer.className = "cr-layer";
   doc.documentElement.append(layer);
   units.forEach((unit, u) => {
     unit.els = [];
-    unit.old = [];
+    unit.shown = null;
     for (const x of unit.ops) {
       // The live page can differ from the parsed copy: skip a miss.
       const op = ops[x], el = at(op);
@@ -242,7 +242,6 @@ function markAfter(view, doc) {
         else doc.body.append(line);
         unit.els.push(line);
       }
-      if ("a" in op && oldBlocks[op.a]) unit.old.push(oldBlocks[op.a].el);
     }
   });
   view.doc = doc;
@@ -258,7 +257,16 @@ function markAfter(view, doc) {
   redraw();
 }
 
-function toggleOld(view, u) {
+// The earlier blocks of a unit. The accepted page can be written again: its pictures arrive after its text.
+function earlier(view, unit) {
+  if (view.read !== view.oldSrc) {
+    view.read = view.oldSrc;
+    view.blocks = extractBlocks(new DOMParser().parseFromString(view.oldSrc, "text/html"));
+  }
+  return unit.ops.flatMap((x) => view.blocks[view.ops[x].a]?.el || []);
+}
+
+export function toggleOld(view, u) {
   const unit = view.units[u], doc = view.doc;
   if (!unit?.els?.length) return;
   if (unit.shown) {
@@ -266,7 +274,7 @@ function toggleOld(view, u) {
     unit.els.forEach((el) => delete el.dataset.crHide);
     unit.shown = null;
   } else {
-    unit.shown = unit.old.map((el) => {
+    unit.shown = earlier(view, unit).map((el) => {
       const copy = doc.importNode(el, true);
       copy.classList.add("cr-was");
       copy.dataset.crU = u;
@@ -286,7 +294,7 @@ function toggleOld(view, u) {
   drawFrames(view);
 }
 
-function drawFrames(view) {
+export function drawFrames(view) {
   const { layer, units } = view;
   if (!layer?.isConnected) return;
   const base = layer.getBoundingClientRect(), scale = base.width / 100 || 1;
@@ -302,9 +310,10 @@ function drawFrames(view) {
     if (top === Infinity) return;
     const pad = 6, k = (v) => Math.round(v / scale);
     const word = unit.shown ? "Before" : LABEL[unit.kind];
-    html.push('<div class="cr-box ' + unit.kind + (u === view.pref.cur ? " cur" : "") + '" style="top:' + k(top - base.top - pad) + "px;left:" + k(left - base.left - pad) + "px;width:" + k(right - left + 2 * pad) + "px;height:" + k(bottom - top + 2 * pad) + 'px"><span class="cr-tag">' + word + (unit.shown ? "" : " · tap for before") + "</span></div>");
+    html.push('<div class="cr-box ' + unit.kind + (unit.shown ? " was" : "") + (u === view.pref.cur ? " cur" : "") + '" style="top:' + k(top - base.top - pad) + "px;left:" + k(left - base.left - pad) + "px;width:" + k(right - left + 2 * pad) + "px;height:" + k(bottom - top + 2 * pad) + 'px">' + (view.tag ? view.tag(unit, u) : '<span class="cr-tag">' + word + (unit.shown ? "" : " · tap for before") + "</span>") + "</div>");
   });
-  layer.innerHTML = html.join("");
+  if (view.paint) view.paint(html);
+  else layer.innerHTML = html.join("");
 }
 
 function showCount(view) {
@@ -315,12 +324,16 @@ function showCount(view) {
 function step(view, delta) {
   if (!view.total) return;
   if (view.pref.mode === "before") setMode(view, "after");
+  stepTo(view, delta, htmlInteractions.reveal);
+  showCount(view);
+}
+
+export function stepTo(view, delta, reveal) {
   const cur = view.pref.cur;
   view.pref.cur = cur < 0 ? (delta > 0 ? 0 : view.total - 1) : (cur + delta + view.total) % view.total;
-  showCount(view);
   const unit = view.units[view.pref.cur], win = view.main.contentWindow;
   const el = (unit?.shown || unit?.els || [])[0];
-  htmlInteractions.reveal(el);
+  reveal(el);
   drawFrames(view);
   if (el && win) win.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + win.scrollY - 64) });
 }
@@ -343,12 +356,12 @@ function applyMode(view) {
 }
 
 // The first row on screen and its offset from the top of the frame.
-function placeOf(doc) {
+export function placeOf(doc) {
   const top = [...doc.querySelectorAll("[data-cr-r]")].find((el) => el.getBoundingClientRect().bottom > 0);
   return top ? { r: Number(top.dataset.crR), off: top.getBoundingClientRect().top } : null;
 }
 
-function goTo(frame, place) {
+export function goTo(frame, place) {
   const doc = frame.contentDocument, rows = place && doc ? [...doc.querySelectorAll("[data-cr-r]")] : [];
   const target = rows.findLast((el) => Number(el.dataset.crR) <= place.r && el.getClientRects().length) || rows[0];
   if (target) frame.contentWindow.scrollBy(0, target.getBoundingClientRect().top - place.off);
