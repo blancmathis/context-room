@@ -1,7 +1,7 @@
 /** Juice — reading screen: one Markdown document, its outline, its context, find in page and the ⋯ menu.
  * Writing, Delete and Revert live in edition.js, loaded on the first use. Discuss, Enter review and the graph open the classic page at the same file.
  * An HTML page, an image or a PDF fills this same screen: its surface is in page-html.js, loaded with the first one. Its text is edited in the classic page. */
-import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, go, href, hub, isLocal, menuOpen, openMenu, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, toast, when } from './socle.js';
+import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, openMenu, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, toast, when } from './socle.js';
 import { about, dress, engine, IMAGE, isTwin, leaf, prose, reach } from './texte.js';
 
 const SIZES = [17, 18, 20, 22, 24, 26];
@@ -122,6 +122,11 @@ async function load() {
   if (page && !page.text.error && text.error && !text.error.status) return;
   page = { text, review };
   draw();
+  // A document that was just created here opens ready to write.
+  if (fresh.id === id && fresh.file === file) {
+    fresh.id = '';
+    if (!text.error && text.contentHash === fresh.hash) void edit({ draft: { text: text.content, hash: text.contentHash } });
+  }
   void recover(mine, text);
   // What follows can be slow: the text never waits for it.
   const later = (promise, keep) => promise.then(value => { if (mine === reads) { keep(value); draw(); } });

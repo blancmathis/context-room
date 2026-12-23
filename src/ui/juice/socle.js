@@ -1,6 +1,7 @@
 /** Juice — base of the new page: addresses, API, data, live events, keyboard, menus, theme and touch.
  * Every screen is a module with mount(box), update(), unmount(), and optional find() and escape(). */
 import { documentLabel, folderLabel } from '/assets/document-library.mjs';
+import { contextHubProjectSharedRecovery } from '/assets/ui/create.mjs';
 
 const root = document.documentElement;
 export const $ = (selector, box = document) => box.querySelector(selector);
@@ -146,6 +147,8 @@ export function problemOf(project, tree = project) {
   const why = tree.unavailableReason || 'Not available';
   return why === 'folder missing' || why.includes('(not reachable)') ? 'Folder not found' : why[0].toUpperCase() + why.slice(1);
 }
+/** What a row of the lists says: the folder is out of reach, or an update of the Shared project stopped halfway. */
+export const troubleOf = project => problemOf(project) || (contextHubProjectSharedRecovery(project) ? 'Recovery required' : '');
 export const isLocal = (project, tree) => Boolean(tree.root) && project.mode !== 'shared';
 export const waitingIn = project => project.toReviewCount ?? project.localReviewCount;
 export function proposalsOf(project) {
@@ -176,6 +179,10 @@ export function docList({ project, tree }) {
   for (const doc of list) if (seen.get(doc.folder + '\n' + doc.title) > 1) doc.title += ' · ' + leaf(doc.path);
   return list;
 }
+/** Folders on the disk, one level at a time. */
+export const foldersIn = async (id, path = '') => ((await api('/api/context-hub/project-explorer?' + new URLSearchParams({ projectId: id, path }))).entries || []).filter(entry => entry.type === 'directory').map(entry => entry.path);
+/** The document that was just created here: the reader opens it ready to write, once. */
+export const fresh = { id: '', file: '', hash: '' };
 /** Folders by name, the files at the top of the project last. */
 export function byFolder(list) {
   const groups = new Map();

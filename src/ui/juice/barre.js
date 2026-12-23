@@ -1,5 +1,5 @@
 /** Juice — left sidebar: every project at home, the documents of one project inside it. */
-import { $, api, byFolder, classic, closeMenu, docList, docsOf, docUrl, emit, esc, href, hub, isLocal, leaveSettings, onData, openGoto, openMenu, paint, place, plural, pressSide, problemOf, projectAt, projects, proposalsOf, remember, screenSide, shadow, waitingIn } from './socle.js';
+import { $, act, api, byFolder, closeMenu, docList, docsOf, docUrl, emit, esc, href, hub, isLocal, leaveSettings, onData, openGoto, openMenu, paint, place, plural, pressSide, problemOf, projectAt, projects, proposalsOf, remember, screenSide, shadow, troubleOf, waitingIn } from './socle.js';
 
 const LOGO = '<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="16" height="32" rx="4" fill="#e8ed7c"/><rect x="13" width="3" height="32" fill="#e8ed7c"/><rect x="16" width="16" height="32" rx="4" fill="#f7cf26"/><rect x="16" width="3" height="32" fill="#f7cf26"/><polyline points="11,11 6,16 11,21" fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="21,11 26,16 21,21" fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const CHEVRON = '<span class="tree-chevron" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3,4.5 6,7.5 9,4.5"/></svg></span>';
@@ -57,7 +57,7 @@ function home() {
   const first = list.find(p => isLocal(p, p) && !problemOf(p)), global = first ? agentRows(first.id, 'global') : '';
   return (global ? '<div class="sidebar-label"><span>Agents</span><span>Global</span></div><ul class="agents-list">' + global + '</ul>' : '')
     + '<div class="sidebar-label"><span>Projects</span><span>' + list.length + '</span></div><ul class="project-list">' + list.map(p => {
-      const wrong = problemOf(p), n = waitingIn(p);
+      const wrong = troubleOf(p), n = waitingIn(p);
       return '<li><a class="project-row' + (n ? ' has-pending' : '') + (wrong ? ' is-dimmed' : '') + '" href="' + esc(href({ project: p.id })) + '"><span class="project-square"></span><span class="project-main"><span class="project-name-line"><span class="project-name">' + esc(p.title) + '</span>'
         + (p.shared || p.mode === 'shared' ? '<span class="project-shared">Shared</span>' : '') + '</span>' + (wrong ? '<span class="project-problem">' + esc(wrong) + '</span>' : '') + '</span>'
         + (n ? '<span class="project-pending-pill" aria-label="' + n + ' to review">' + n + '</span>' : p.available && p.localReviewCount === null && !p.localReviewError ? '<span class="project-checking">Checking…</span>' : '') + '</a></li>';
@@ -105,7 +105,7 @@ export function mount(aside) {
   wrap.className = 'wrap';
   wrap.innerHTML = '<div class="sidebar-top"><a class="brand" href="' + esc(href()) + '" aria-label="Context Room Home">' + LOGO + '<span class="brand-name">Context Room</span></a><button type="button" class="icon-btn cr-search" aria-label="Go to (⌘K)" title="Go to (⌘K)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg></button></div>'
     + '<div class="sidebar-head" hidden></div><nav class="sidebar-scroll" aria-label="Projects and documents"></nav>'
-    + '<div class="sidebar-footer"><div class="menu-popover align-top" role="menu"><a class="menu-item" role="menuitem" href="' + esc(classic()) + '">Add a project…</a><a class="menu-item" role="menuitem" href="' + esc(classic()) + '">New shared project</a><a class="menu-item" role="menuitem" href="' + esc(classic()) + '">Import from Codex</a></div>'
+    + '<div class="sidebar-footer"><div class="menu-popover align-top" role="menu"><button type="button" class="menu-item" role="menuitem" data-create="project">Add a project…</button><button type="button" class="menu-item" role="menuitem" data-create="shared">New shared project</button><button type="button" class="menu-item" role="menuitem" data-create="codex">Import from Codex</button></div>'
     + '<button type="button" class="add-project-btn" aria-haspopup="menu" aria-expanded="false"><span class="add-square" aria-hidden="true">+</span><span>Add project</span></button>'
     + '<div class="user-row"><span class="device-line">On this device</span><a class="icon-btn cr-gear" href="' + esc(href({ view: 'settings' })) + '" aria-label="Settings" title="Settings"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1l2.1-2.1M17 7l2.1-2.1"/></svg></a></div></div>';
   box.append(wrap);
@@ -113,9 +113,10 @@ export function mount(aside) {
   wrap.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button) { if (event.target.closest('.menu-item')) closeMenu(); return; }
-    const { fold, more } = button.dataset;
+    const { fold, more, create } = button.dataset;
     if (button.matches('.cr-search')) openGoto();
     else if (button.matches('.add-project-btn')) openMenu(button, $('.menu-popover', wrap));
+    else if (create) { closeMenu({ focus: true }); void act('create', create); }
     else if (fold) { folded.delete(fold) || folded.add(fold); remember('side-folded', [...folded]); draw(); }
     else if (more) { opened.delete(more) || opened.add(more); draw(); }
     else if (button.matches('[data-leave]')) leaveSettings();
