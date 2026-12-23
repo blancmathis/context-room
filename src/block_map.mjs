@@ -43,7 +43,8 @@ export function markdownBlocks(text = "") {
 // found again in the same file is unchanged; found in another file, it moved unchanged.
 // What is left is removed (before only) or new or rewritten (after only). A matching
 // fingerprint explains a move; it accepts nothing.
-export function proposalBlockMap(files = []) {
+// `texts`: each move also carries its blocks, with their line in the two files (the review screen shows them).
+export function proposalBlockMap(files = [], { texts = false } = {}) {
   const compared = files.filter((file) => TEXT_PATH.test(file.path)
     && !String(file.before ?? "").includes("\0") && !String(file.after ?? "").includes("\0"));
   const remaining = new Map();
@@ -69,7 +70,7 @@ export function proposalBlockMap(files = []) {
     result.after.forEach((block, index) => {
       if (matched.has(`${result.path}\0${index}`)) return;
       const source = (remaining.get(block.fingerprint) || []).shift();
-      if (source) result.movedFrom.set(source.path, (result.movedFrom.get(source.path) || 0) + 1);
+      if (source) result.movedFrom.set(source.path, [...(result.movedFrom.get(source.path) || []), { line: block.line, fromLine: source.line, text: block.text }]);
       else result.added.push({ line: block.line, text: block.text });
     });
   }
@@ -80,7 +81,7 @@ export function proposalBlockMap(files = []) {
   const output = results.map(({ after, movedFrom, ...result }) => ({
     ...result,
     removed: result.removed.sort((left, right) => left.line - right.line),
-    moved: [...movedFrom].map(([from, blocks]) => ({ from, blocks })).sort((left, right) => left.from.localeCompare(right.from)),
+    moved: [...movedFrom].map(([from, parts]) => ({ from, blocks: parts.length, ...(texts ? { parts } : {}) })).sort((left, right) => left.from.localeCompare(right.from)),
   }));
   const sum = (pick) => output.reduce((total, result) => total + pick(result), 0);
   return {

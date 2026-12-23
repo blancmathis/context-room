@@ -420,11 +420,11 @@ export function readLocalProposalFile(projectRoot, id, rel) {
 }
 
 /** Block fingerprints of every submitted text change, compared across files. Read-only. */
-export function readLocalProposalBlockMap(projectRoot, id) {
+export function readLocalProposalBlockMap(projectRoot, id, options) {
   const ctx = context(projectRoot), proposal = readProposal(ctx, id);
   const text = (side) => side ? readBlob(ctx, side.hash).toString("utf8") : null;
   return { proposalId: id, revision: proposal.submittedRevision,
-    ...proposalBlockMap(changesFor(proposal).map((change) => ({ path: change.path, kind: change.kind, before: text(change.before), after: text(change.after) }))) };
+    ...proposalBlockMap(changesFor(proposal).map((change) => ({ path: change.path, kind: change.kind, before: text(change.before), after: text(change.after) })), options) };
 }
 
 export function readLocalProposalResource(projectRoot, id, rel, { side = "after", expectedRevision } = {}) {

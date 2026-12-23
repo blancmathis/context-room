@@ -1,21 +1,18 @@
 /** Juice — review of a changed document: the whole text with its changed passages, one thin bar, then the end of the series.
  * The rules (passages, recomposition, sending, decision) are those of the classic page: /assets/ui/review-core.mjs.
  * A decision always speaks of the exact version on screen; the server stays the only judge. */
-import { acceptKeepsDisk, buildExternalReviewBlocks, computeExternalReviewContent, createReviewSaves, externalReviewIntralineRows, externalReviewRowsForDecision, reviewDecision, reviewRiskSignals, settleReviewFlow, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
-import { $, act, api, classic, closeMenu, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, menuOpen, nameOf, openMenu, paint, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, toast, tools, when } from './socle.js';
+import { acceptKeepsDisk, buildExternalReviewBlocks, createReviewSaves, reviewDecision, reviewRiskSignals, settleReviewFlow, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
+import { $, act, api, classic, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, nameOf, paint, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, toast, tools, when } from './socle.js';
 import { gone, hide, isDone, queue, series } from './revue.js';
-import { about, dress, engine, prose, reach } from './texte.js';
+import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, openUnder, replace, risks, stepIn, verdictOf, words } from './passages.js';
+import { about, dress, prose, reach } from './texte.js';
 
-const MARKDOWN = /\.(?:md|markdown)$/i, isPage = path => /\.html?$/i.test(path), HERE = 'The file stays in the review queue.';
+const HERE = 'The file stays in the review queue.';
 /** What the server refused with its own reason: the person reads it, the bar has no room for it. */
 const NOTHING = /Nothing was changed/, unsaved = (title, why = '') => 'Not saved · ' + title + '. ' + (NOTHING.test(why) ? why : 'It stays in the review queue.');
-const link = (kind, url, text, more = '') => '<a class="' + kind + '" href="' + esc(url) + '"' + more + '>' + text + '</a>';
-const button = (kind, act, text, more = '') => '<button type="button" class="' + kind + '" data-act="' + act + '"' + more + '>' + text + '</button>';
-const LOADING = '<div class="opening" role="status"><span class="spinner"></span><span>Opening file…</span></div>' + [52, 94, 88, 76, 90, 82, 64].map(w => '<div class="skeleton-bar" style="width:' + w + '%"></div>').join('');
-
 let box = null, flow = null, item = null, data = null, shown = '', drawn = '', turn = 0, spot = null;
 /** The page on screen, when the file is one (relecture-html.js). */
-let sides = null, views = 0;
+let sides = null, views = 0, deaf = null;
 let busy = '', step = -1, folded = {}, shownAt = 0, shownTimer = 0, leaving = false;
 /** Files already read, by id: the next one opens at once, then is read again. */
 const files = new Map(), kept = new Map();
@@ -149,13 +146,10 @@ async function ahead() {
   const answer = await read(next);
   if (!answer.error && !answer.again && !answer.other) files.set(next.id, answer);
 }
-async function checks(i, mine, retried = false) {
+async function checks(i, mine) {
   if (!mine.checking) return;
   mine.checking = false;
-  let answer;
-  try { answer = await api('/api/docqa/document-checks?path=' + encodeURIComponent(i.path), { project: i.projectId }); } catch { return; }
-  if (answer.documentChecksSuperseded && !retried) { mine.checking = true; return checks(i, mine, true); }
-  mine.checks = answer.documentChecksSuperseded ? [{ type: 'checks_unavailable', message: 'Documentation checks were skipped: another file was checked first. Open the file again to retry.' }] : answer.documentChecks || [];
+  try { mine.checks = await lateChecks(() => api('/api/docqa/document-checks?path=' + encodeURIComponent(i.path), { project: i.projectId })); } catch { return; }
   if (mine === data && box) drawChecks();
 }
 const same = (a, b) => a && b && !a.error && !b.error && a.hash === b.hash && a.before === b.before && a.after === b.after && a.locked === b.locked && a.away === b.away;
@@ -206,19 +200,17 @@ const rejectKind = () => !data.changes && !data.away || data.locked || clash() |
 const ready = () => Boolean(item && data && !data.error && !data.other && !data.unsure && data.hash && !clash() && !busy && !decided(item.id) && flow.results[item.id] !== 'saving' && drawn === item.id + '\n' + data.hash && performance.now() - shownAt > 300 && (data.compared || !data.changes));
 async function decide(verdict, block = '') {
   if (!ready() || verdict === 'reject' && !rejectKind()) return;
-  const i = item, d = data, earlier = { ...partsOf() }, all = buildExternalReviewBlocks(d.before, d.after, earlier).filter(b => b.kind === 'change'), decisions = { ...earlier };
-  for (const b of all) if (block ? b.id === block && !b.decision : verdict === 'reject' || !b.decision) decisions[b.id] = verdict;
-  const blocks = buildExternalReviewBlocks(d.before, d.after, decisions), sum = summarizeExternalReviewBlocks(blocks), refused = blocks.filter(b => b.decision === 'reject').length;
+  const i = item, d = data, earlier = { ...partsOf() }, { all, decisions, blocks, pending, refused, merged } = verdictOf(d.before, d.after, earlier, verdict, block);
   const note = value => { if (Object.keys(value).length) flow.passages[i.id] = { hash: d.hash, base: d.base, decisions: value }; else delete flow.passages[i.id]; keep(); };
-  if (block && sum.pending) {
+  if (block && pending) {
     note(decisions);
     flow.said = 'Change ' + verdict + 'ed.';
-    replace(blocks.find(b => b.id === block));
-    step = Math.min(step, sum.pending - 1);
+    replace(box, blocks.find(b => b.id === block), places);
+    step = Math.min(step, pending - 1);
     drawBar();
     return;
   }
-  const merged = computeExternalReviewContent(blocks, d.before, d.after), back = d.away && (refused || verdict === 'reject'), choice = back && !all.length || refused && refused === all.length ? 'rejected' : 'accepted', stays = d.away ? !back : merged === d.after; // an empty file has no change to refuse, and comes back all the same
+  const back = d.away && (refused || verdict === 'reject'), choice = back && !all.length || refused && refused === all.length ? 'rejected' : 'accepted', stays = d.away ? !back : merged === d.after; // an empty file has no change to refuse, and comes back all the same
   if (d.kind === 'added' && refused && !merged) { removeNew(i, d); return; }
   if ((refused || back) && isPage(i.path)) {
     // A page is never written from here: the server brings its accepted bytes back, or nothing.
@@ -352,139 +344,36 @@ function drawBar() {
   const many = flow.items.length > 1, n = flow.items.indexOf(item), done = decided(item.id), able = ready(), kind = data && !data.error && !data.other ? rejectKind() : '', left = done ? [] : pending(), say = status(), off = able ? '' : ' disabled';
   const known = data && !data.error && !data.other, words = !known ? '' : done ? '' : !data.changes ? data.away ? 'This file is removed' : 'No change in the text' : data.kind === 'added' ? 'New file' : data.away ? 'This file is removed' : isPage(item.path) ? sides?.words || '' : left.length ? plural(left.length, 'change') + ' left' : 'All changes decided';
   const nav = many ? button('quiet-icon-btn', 'stop', '×', ' data-key="stop" aria-label="Stop this review" title="Stop this review. Your decisions are kept."') + button('quiet-icon-btn', 'prev', '‹', ' data-key="prev" aria-label="Previous file" title="Previous file (←)"' + (n ? '' : ' disabled')) : '';
-  const next = many ? button('quiet-icon-btn', 'next', '›', ' data-key="next" aria-label="Next file" title="Next file (→)"') : '', where = 'File ' + (n + 1) + ' of ' + flow.items.length;
+  const where = many ? '<span class="review-pos">File ' + (n + 1) + ' of ' + flow.items.length + '</span>' + button('quiet-icon-btn', 'next', '›', ' data-key="next" aria-label="Next file" title="Next file (→)"') : '';
   const html = known && isPage(item.path), some = html ? !done && sides?.total || 0 : left.length, nth = html ? sides?.at ?? -1 : step, steps = some && data.kind !== 'added' && !data.away;
-  const pos = '<span class="step-pos">' + (nth < 0 ? 1 : nth + 1) + ' of ' + some + '</span>';
-  const sideButtons = low => sides?.buttons(low) || '';
-  const note = '<span class="review-status' + (say.bad ? ' is-error' : '') + '" role="status" title="' + esc([say.text, say.why].filter(Boolean).join(' · ')) + '">' + esc(say.text) + '</span>' + (say.act || '');
-  paint($('[data-part="bar"]', box), '<div class="app-line is-review"><nav class="breadcrumb" id="breadcrumbNav" aria-label="Review">' + nav + (many ? '<span class="review-pos">' + where + '</span>' + next + '<span class="review-sep"></span>' : '')
-    + (steps ? button('quiet-btn change-count', 'nextpassage', words + ' ↓', ' data-step="1" data-key="count" title="Go to the next change"') : words ? '<span class="change-count">' + words + '</span>' : '')
-    + (steps && some > 1 ? '<span class="change-stepper">' + '<button type="button" class="quiet-icon-btn" data-step="-1" data-key="up" aria-label="Previous change" title="Previous change (↑)">↑</button>' + pos + '<button type="button" class="quiet-icon-btn" data-step="1" data-key="down" aria-label="Next change" title="Next change (↓)">↓</button></span>' : '')
-    + sideButtons('') + note + '</nav><div class="app-controls">' + controls(done, kind, off, known)
-    + button('quiet-icon-btn', 'more', '⋯', ' id="moreBtn" data-key="more" aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div>' + (many ? '<span class="review-progress"><span style="width:' + Math.round((n + 1) / flow.items.length * 100) + '%"></span></span>' : '') + '</div>');
-  paint($('[data-part="strip"]', box), (!many && !say.text ? '' : '<div class="mobile-progress-strip"><div class="mobile-progress-meta">' + nav + (many ? '<span class="review-pos">' + where + '</span>' + next : '') + note + '</div>' + (many ? '<div class="progress-track"><div style="width:' + Math.round((n + 1) / flow.items.length * 100) + '%"></div></div>' : '') + '</div>') + (html ? '<div class="page-tools">' + (sideButtons('m') || '<span>' + words + '</span>') + '<span class="spacer"></span>' + (steps ? (some > 1 ? button('quiet-icon-btn', 'nextpassage', '↑', ' data-step="-1" data-key="m-up" aria-label="Previous change"') + pos : '') + button('quiet-btn', 'nextpassage', 'Next ↓', ' data-step="1" data-key="m-down" aria-label="Next change"') : '') + button('quiet-icon-btn', 'more', '⋯', ' data-key="m-more" aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div>' : ''));
   const low = done ? doneControls('btn-card-quiet', true) : known ? '<button type="button" class="btn-accept-main" data-act="accept" data-key="m-accept"' + off + '>Accept file</button>' + (kind ? '<button type="button" class="btn-card-quiet" data-act="reject" data-key="m-reject"' + off + '>Reject file</button>' : '') + '<button type="button" class="btn-card-quiet" data-act="later" data-key="m-later">Later</button>' : '';
-  paint($('[data-part="low"]', box), low ? '<div class="mobile-decision-bar"><div class="mobile-decision-grid' + (kind && !done ? '' : ' is-two') + '">' + low + '</div></div>' : '');
-  const jump = $('#jumpFirstChangeBtn', box);
-  if (jump) { jump.textContent = words; jump.hidden = !steps; }
-  for (const b of box.querySelectorAll('.passage-btn')) b.disabled = !able;
+  line(box, { nav, where, share: Math.round((n + 1) / flow.items.length * 100), words, steps, some, nth, sides: low => sides?.buttons(low) || '', page: html, say, controls: controls(done, kind, off, known), low, two: done || !kind, able });
 }
 const doneControls = (kind, low = false) => (flow.receipts[item.id] && flow.choice[item.id] === 'accepted' ? button(kind, 'undo', 'Undo', ' data-key="undo' + low + '" title="The file goes back to review"') : '') + (flow.items.length > 1 ? button(low ? 'btn-accept-main' : 'btn-accept-main', 'next', 'Next file', ' data-key="go' + low + '"') : link(kind, data?.away || flow.hashes[item.id] === '' ? href({ project: item.projectId }) : docUrl(item.projectId, item.path), data?.away || flow.hashes[item.id] === '' ? 'Back to ' + esc(item.projectTitle) : 'Open document'));
 const controls = (done, kind, off, known) => done ? doneControls('quiet-btn') : !known ? '' : button('quiet-btn', 'later', 'Later <span class="kbd-line">L</span>', ' id="laterFileBtn" data-key="later" title="Decide later. ' + HERE + '"')
   + (kind ? button('quiet-btn', 'reject', 'Reject file <span class="kbd-line">R</span>', ' id="rejectFileBtn" data-key="reject" title="' + (kind === 'new' ? 'Removes this new file, after a confirmation.' : 'Brings the whole file back to its accepted text.') + '"' + off) : '')
   + button('btn-accept-main', 'accept', 'Accept file <span class="key-cap">A</span>', ' id="acceptFileBtn" data-key="accept" title="' + (data.changes ? 'Accepts every change that is not decided yet.' : 'This text is still right.') + '"' + off);
 
-// ---------- The text: what does not change is drawn as in the reading screen, each change in its two versions ----------
-/** Where a line stands: in the text, in a block of code, or in the header of the file. */
-function scanner(text) {
-  const plain = !MARKDOWN.test(item.path) || text.length > 600_000, lines = text.split('\n'), front = plain ? -1 : engine.markdownFrontmatterEnd(lines);
-  let n = 0, fence = '';
-  return { get at() { return n; }, get kind() { return plain ? 'code' : n && n <= front ? 'front' : fence ? 'code' : 'text'; }, plain, front, take(line) {
-    n++;
-    if (plain || n <= front + 1) return;
-    const mark = line.match(/^\s*(`{3}|~~~)/)?.[1];
-    if (mark) fence = fence ? '' : mark;
-  } };
-}
-const OPTIONS = { renderMermaid: true, semantic: true, interactiveLinks: true, reader: true, figureLines: true };
-const mono = lines => '<pre class="plain-text">' + esc(lines.join('\n')) + '</pre>';
-/** Lines without a change. A part that starts inside a block of code stays code. */
-function calm(lines, scan) {
-  let html = '', part = [], from = scan.at;
-  const kind = scan.kind, close = () => { if (part.length) html += scan.plain || kindNow !== 'text' ? mono(part) : '<div class="calm-text">' + engine.renderMarkdownLines(part.join('\n'), { ...OPTIONS, lineOffset: from }) + '</div>'; part = []; from = scan.at; };
-  // The header is one piece when no change cuts it.
-  let kindNow = kind === 'text' && !scan.at && scan.front > 0 && lines.length <= scan.front ? 'front' : kind;
-  for (const line of lines) {
-    part.push(line);
-    scan.take(line);
-    if (kindNow !== 'text' && scan.kind === 'text' && !scan.plain) { if (kindNow === 'code') part.pop(); close(); kindNow = 'text'; }
-  }
-  // The sign that opens a block of code says nothing when its first line is a change.
-  if (kindNow === 'text' && FENCE.test(part.at(-1)) && scan.kind === 'code') part.pop();
-  close();
-  return html;
-}
-/** One version of a passage. Every sign of the file shows here: nothing is accepted without having been on screen. */
-function version(rows, sign, marks, scan, label) {
-  const lines = rows.filter(({ row }) => row.type === sign), text = scan.kind === 'text', cls = sign === 'del' ? 'diff-del' : 'diff-add', wrap = html => '<span class="' + cls + '">' + html + '</span>';
-  const blank = lines.every(({ row }) => !row.line.trim());
-  const body = blank ? '<div class="diff-note">' + (lines.length === 1 ? 'Empty line' : lines.length + ' empty lines') + '</div>' : lines.map(({ row, index }) => {
-    const mark = marks.get(index)?.html, code = !text || FENCE.test(row.line) || scan.kind !== 'text';
-    scan.take(row.line);
-    if (!row.line.trim()) return '<div class="diff-line is-blank"></div>';
-    if (code) return '<div class="diff-line is-code">' + (mark || wrap(esc(row.line))) + '</div>';
-    const [, before, words] = row.line.match(/^(\s*(?:#{1,6}\s+|>+\s?|(?:[-*+]|\d+[.)])\s+)?)([\s\S]*)$/), head = before.match(/#+/)?.[0].length || 0;
-    return '<div class="diff-line' + (head ? ' is-head' : '') + '">' + (before ? '<span class="diff-sign">' + esc(before.replace(/[-*+](?=\s+$)/, '•')) + '</span>' : '') + (mark || wrap(inline(words))) + '</div>';
-  }).join('');
-  if (blank) for (const { row } of lines) scan.take(row.line);
-  return '<div class="diff-box ' + (sign === 'del' ? 'is-accepted' : 'is-proposed') + '"><div class="diff-box-label">' + label + '</div>' + body + '</div>';
-}
-const inline = text => engine.renderMarkdownInline(text, { interactiveLinks: true });
-function passage(block, old, now) {
-  const rows = block.rows.map((row, index) => ({ row, index })), dels = rows.some(r => r.row.type === 'del'), adds = rows.some(r => r.row.type === 'add'), text = old.kind === 'text' && now.kind === 'text';
-  const marks = externalReviewIntralineRows(block.rows, text ? inline : esc, false), trim = type => block.rows.filter(r => r.type === type).map(r => r.line.replace(/\s+/g, ' ').trim()).join('\n');
-  const spaces = dels && adds && trim('del') === trim('add') ? '<div class="diff-note">Only spaces change here.</div>' : '';
-  const acts = '<div class="diff-passage-actions">' + [['accept', 'Accept'], ...(rejectKind() === 'diff' ? [['reject', 'Reject']] : [])].map(([verdict, name]) => button('passage-btn', 'passage', name, ' data-verdict="' + verdict + '" data-block="' + block.id + '" aria-label="' + name + ' this change"')).join('') + '</div>';
-  return '<div class="diff-passage" data-passage="' + block.id + '" role="group" aria-label="Change"><div class="diff-grid' + (dels && adds ? '' : ' is-single') + '">'
-    + (dels ? version(rows, 'del', marks, old, adds ? 'Accepted' : 'Accepted · Removed') : '') + (adds ? version(rows, 'add', marks, now, dels ? 'Proposed' : 'Proposed · Added') : '') + '</div>' + spaces + acts + '</div>';
-}
-/** A passage that was decided: the text it leaves, without a frame. */
-const settled = (block, scan) => '<div class="passage-done" data-passage="' + block.id + '" tabindex="-1">' + calm(externalReviewRowsForDecision(block).map(row => row.line), scan) + '</div>';
-let scans = new Map();
-function words() {
-  const blocks = buildExternalReviewBlocks(data.before, data.after, partsOf()), old = scanner(data.before), now = scanner(data.after), copy = scan => { const twin = { at: scan.at, kind: scan.kind, plain: scan.plain, front: scan.front }; return twin; };
-  scans = new Map();
-  return blocks.map(block => {
-    const lines = type => block.rows.filter(row => row.type === type).map(row => row.line);
-    if (block.kind === 'context') { const html = calm(block.rows.map(row => row.line), now); block.rows.forEach(row => old.take(row.line)); return html; }
-    const state = copy(now);
-    scans.set(block.id, state);
-    if (!block.decision) return passage(block, old, now);
-    const html = settled(block, still(state));
-    lines('del').forEach(line => old.take(line)); lines('add').forEach(line => now.take(line));
-    return html;
-  }).join('');
-}
-/** The place of a passage, to draw it again alone. */
-function still(state) {
-  let fence = state.kind === 'code' ? 'code' : '', n = state.at;
-  return { get at() { return n; }, get kind() { return state.plain ? 'code' : n && n <= state.front ? 'front' : fence ? 'code' : 'text'; }, plain: state.plain, front: state.front, take(line) { n++; if (!state.plain && n > state.front + 1 && FENCE.test(line)) fence = fence ? '' : 'code'; } };
-}
-function replace(block) {
-  const node = $('[data-passage="' + block.id + '"]', box), held = node.contains(document.activeElement), next = [...box.querySelectorAll('.diff-passage')].find(n => n !== node && node.compareDocumentPosition(n) & 4) || $('.diff-passage:not([data-passage="' + block.id + '"])', box);
-  const holder = document.createElement('div');
-  holder.innerHTML = settled(block, still(scans.get(block.id)));
-  const made = holder.firstChild;
-  node.replaceWith(made);
-  dress(made, '');
-  reach(made);
-  // The keyboard goes on with the next change; the page does not move.
-  if (held) ($('[data-act="passage"]', next || made) || made).focus({ preventScroll: true });
-}
-
-const FENCE = /^\s*(?:`{3}|~~~)/;
-const NOUNS = { invisible: ['invisible character', 'Invisible character'], command: ['new shell command', 'Shell command'], env: ['new environment variable', 'Environment variable'], url: ['new URL', 'URL'] };
-function banner(key, title, summary, rows, foot = '') {
-  const open = !folded[key];
-  return '<div class="check-banner"><button type="button" class="check-toggle" data-act="fold" data-fold="' + key + '" data-key="fold-' + key + '" aria-expanded="' + open + '"><span class="chev" aria-hidden="true">▸</span><span><strong>' + title + '</strong> · ' + esc(summary) + '</span></button>' + (open ? '<div class="check-body">' + rows + '</div>' + foot : '') + '</div>';
+/** Where each change stands in the text on screen (passages.js draws it). */
+let places = new Map();
+function changed() {
+  const verdicts = [['accept', 'Accept'], ...(rejectKind() === 'diff' ? [['reject', 'Reject']] : [])], made = words({ before: data.before, after: data.after, decisions: partsOf(), path: item.path }, () => ({ verdicts }));
+  places = made.places;
+  return made.html;
 }
 function drawChecks() {
   const part = $('[data-part="checks"]', box);
   if (!part) return;
   data.signals ||= data.away || decided(item.id) ? [] : reviewRiskSignals(data.before, data.after);
-  const signals = data.signals, list = data.checks.filter(c => /^(?:dead_link|duplicate_doc|duplicate_partial|checks_unavailable)$/.test(c?.type)), dead = list.filter(c => c.type === 'dead_link').length, has = type => list.some(c => c.type === type);
-  const cut = text => text.length > 120 ? text.slice(0, 119) + '…' : text, more = n => n > 8 ? '<div class="check-item-row"><span class="check-line-num">' + (n - 8) + ' more</span></div>' : '';
   const deps = (data.record?.dependencyChanges || []).map(d => d.documentId || d.path || '').filter(Boolean);
   const seen = sides?.notice();
-  paint(part, decided(item.id) ? '' : (sides?.said || '') + (seen ? banner('unseen', seen.title, seen.summary, seen.rows, data.changes ? button('quiet-btn', 'source', 'Show the changed lines', ' data-key="source"') : '') : '') + (data.record?.reviewReason === 'dependency-changed' || deps.length ? '<div class="dep-notice">A document it depends on changed' + (deps.length ? ' · <strong>' + esc(deps.map(d => nameOf(d)).join(', ')) + '</strong>' : '') + (data.changes ? '' : '<div class="dep-notice-sub">No change in the text.</div>') + '</div>' : '')
-    + (signals.length ? banner('risk', 'Check before accepting', Object.keys(NOUNS).map(kind => { const n = signals.filter(s => s.kind === kind).length; return n ? plural(n, NOUNS[kind][0]) : ''; }).filter(Boolean).join(' · '), signals.slice(0, 8).map(s => '<div class="check-item-row"><span>' + NOUNS[s.kind][1] + '</span><span class="check-code">' + esc(cut(s.label)) + '</span><span class="check-line-num">line ' + s.lines.slice(0, 3).join(', ') + (s.lines.length > 3 ? '…' : '') + '</span></div>').join('') + more(signals.length)) : '')
-    + (list.length ? banner('docs', 'Documentation checks', [dead ? plural(dead, 'new dead link') : '', has('duplicate_doc') ? 'likely duplicate' : '', has('duplicate_partial') ? 'duplicate check partial' : '', has('checks_unavailable') ? 'unavailable' : ''].filter(Boolean).join(' · '), list.slice(0, 8).map(c => '<div class="check-item-row">' + (c.type === 'dead_link' ? '<span class="check-line-num">Line ' + Number(c.line) + '</span>' : '') + '<span>' + esc(c.message) + '</span></div>').join('') + more(list.length), '<div class="check-dead-link">You can still accept.</div>') : ''));
+  paint(part, decided(item.id) ? '' : (sides?.said || '') + (seen ? banner('unseen', seen.title, seen.summary, seen.rows, data.changes ? button('quiet-btn', 'source', 'Show the changed lines', ' data-key="source"') : '', !folded.unseen) : '') + (data.record?.reviewReason === 'dependency-changed' || deps.length ? '<div class="dep-notice">A document it depends on changed' + (deps.length ? ' · <strong>' + esc(deps.map(d => nameOf(d)).join(', ')) + '</strong>' : '') + (data.changes ? '' : '<div class="dep-notice-sub">No change in the text.</div>') + '</div>' : '')
+    + risks(data.signals, folded) + docChecks(data.checks, folded));
 }
 
 // ---------- The page ----------
 const shut = () => { views++; sides?.close(); sides = null; };
 const frame = html => { shut(); paint($('[data-part="page"]', box), html); };
-const card = (title, text, actions, path = '') => '<div class="missing-card"><h1>' + title + '</h1><p>' + text + '</p>' + (path ? '<div class="missing-path">' + esc(path).replaceAll('/', '/<wbr>') + '</div>' : '') + '<div class="missing-actions">' + actions + '</div></div>';
 function draw() {
   if (!box || !item) return;
   const old = classic({ project: item.projectId, view: 'file', file: item.path }), other = reviewUrl(item.projectId, item.path) !== urlOf(item) || data?.other;
@@ -507,7 +396,7 @@ function draw() {
   if (whole || !data.changes && !data.away) body = prose(data.after).html || '<p class="doc-empty">This document is empty.</p>';
   else if (removed && done) body = '<p class="doc-empty">This file is removed. Its removal is accepted.</p>';
   else if (data.away) body = prose(data.before).html;
-  else body = words();
+  else body = changed();
   const more = button('quiet-icon-btn md-mobile-more', 'more', '⋯', ' aria-label="More options" aria-haspopup="menu" aria-expanded="false"');
   frame('<!--' + drawn.length + shownAt + '-->');
   page.innerHTML = '<article class="md-doc"><h1 class="md-h1">' + esc(title) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(item.path).replaceAll('/', '/<wbr>') + '</span>' + (data.changes || data.away || data.locked ? '<span class="md-dot">·</span>' : '') + '<button type="button" class="md-changes-link" id="jumpFirstChangeBtn" data-act="nextpassage" hidden></button>'
@@ -564,14 +453,10 @@ function drawEnd() {
 function menu(target) {
   const old = classic({ project: item.projectId, view: 'file', file: item.path }), node = $('#moreMenu', box), entry = (act, text) => button('menu-item', act, '<span>' + text + '</span>', ' role="menuitem"'), line = '<div class="menu-divider"></div>', known = data && !data.error && !data.other;
   node.innerHTML = link('menu-item', old, 'Discuss', ' role="menuitem"') + link('menu-item', old, 'Mark a passage', ' role="menuitem"') + line + entry('why', 'Why review this file') + entry('context', 'Context') + (known && !data.away ? (sides && data.changes ? entry('source', 'Changed lines') : '') + entry('changes', 'Changes since last commit') : '') + (known && !data.away && !data.locked ? line + entry('delete', 'Delete…') : '');
-  openMenu(target, node);
-  const spot = target.getBoundingClientRect();
-  node.style.left = Math.max(8, Math.min(spot.right, innerWidth - 8) - node.offsetWidth) + 'px';
-  node.style.top = Math.max(8, Math.min(spot.bottom + 6, innerHeight - node.offsetHeight - 8)) + 'px';
+  openUnder(target, node);
 }
-const moreButton = () => [...box.querySelectorAll('[data-act="more"]')].find(b => b.offsetParent);
 /** What the menu opens is in its own file. */
-const extra = name => aside(async () => {
+const extra = name => aside(box, async () => {
   const i = item, d = data;
   try { await (await import('./relecture-menu.js'))[name](i, d, () => dropped(i)); } catch { toast('Not loaded. Check the connection and try again.'); }
 });
@@ -588,14 +473,8 @@ function dropped(i) {
 // ---------- Gestures ----------
 function stepTo(dir) {
   if (sides) { sides.step(dir); drawBar(); return; }
-  const all = [...box.querySelectorAll('.diff-passage')];
-  if (!all.length) return;
-  step = step < 0 ? dir > 0 ? 0 : all.length - 1 : (step + dir + all.length) % all.length;
-  const node = all[step], calmly = matchMedia('(prefers-reduced-motion: reduce)').matches || all.length > 40 ? 'auto' : 'smooth';
+  step = stepIn(box, step, dir);
   drawBar();
-  node.scrollIntoView({ behavior: calmly, block: node.offsetHeight > innerHeight * 0.7 ? 'start' : 'center' });
-  node.classList.add('is-flash');
-  setTimeout(() => node.classList.remove('is-flash'), 900);
 }
 const around = dir => {
   const i = flow.items[flow.items.indexOf(item) + dir];
@@ -606,48 +485,18 @@ const ACTS = {
   stop: () => end('stopped'), prev: () => around(-1), next: () => around(1), nextpassage: () => stepTo(1), retry: b => retry(b.dataset.id), again: () => { data = null; draw(); void load(); },
   fold: b => { folded[b.dataset.fold] = !folded[b.dataset.fold]; drawChecks(); }, more: b => menu(b), continue: () => { flow.paused = true; keep(); },
   why: () => extra('why'), context: () => extra('context'), changes: () => extra('changes'), delete: () => extra('erase'),
-  side: b => { sides?.show(b.dataset.side); drawBar(); }, source: () => aside(() => sides?.source()),
+  side: b => { sides?.show(b.dataset.side); drawBar(); }, source: () => aside(box, () => sides?.source()),
 };
-/** From the menu to a window: the focus comes back to ⋯. */
-function aside(work) { closeMenu(); moreButton()?.focus({ preventScroll: true }); void work(); }
-function onClick(event) {
-  const view = event.target.closest('.mermaid-view-modes button');
-  if (view) { const figure = view.closest('[data-mermaid-document]'); figure.dataset.viewMode = view.dataset.mermaidMode || view.dataset.viewMode || view.textContent.trim().toLowerCase(); for (const b of figure.querySelectorAll('.mermaid-view-modes button')) b.classList.toggle('active', b === view); return; }
-  const target = event.target.closest('[data-act], [data-step]');
-  if (!target || !box.contains(target)) return;
-  // The second tap of a double tap was meant for the page before.
-  if (event.detail > 1 && /^(?:accept|reject|later|passage|next)$/.test(target.dataset.act || '')) return;
-  if (target.dataset.step) stepTo(Number(target.dataset.step)); else void ACTS[target.dataset.act]?.(target);
-}
-const typing = node => Boolean(node?.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(node?.tagName || ''));
-const KEYS = { a: 'accept', r: 'reject', l: 'later', p: 'prev', b: 'side', n: 'step' };
-function onKey(event) {
-  // A key that is held is one gesture: the next page is not decided by it.
-  if (event.repeat && (event.key === 'Enter' || event.key === ' ') && box?.contains(event.target) && event.target.closest('button, a')) { event.preventDefault(); return; }
-  const name = KEYS[event.key.toLowerCase()];
-  if (!name || !item || event.repeat || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.composedPath()[0]) || menuOpen() || $('.app').inert || $('.modal-backdrop.is-open, dialog[open]') || $('#goto').contains(event.composedPath()[0])) return;
-  if (name === 'side' || name === 'step') {
-    if (!sides) return;
-    event.preventDefault();
-    if (name === 'step') stepTo(event.shiftKey ? -1 : 1); else { sides.show(sides.side === 'before' ? 'after' : 'before'); drawBar(); }
-    return;
-  }
-  const target = $('.app-line [data-act="' + name + '"]', box);
-  if (!target || target.disabled) return;
-  event.preventDefault();
-  void ACTS[name](target);
-}
 
 export function mount(target) {
   box = target;
-  box.innerHTML = '<div class="is-review-screen"><div data-part="bar"></div><div data-part="strip"></div><div data-part="page"></div><div data-part="low"></div></div><div class="menu-popover is-fixed" id="moreMenu" role="menu" aria-label="Document options"></div>';
+  box.innerHTML = PARTS;
   shown = ''; item = null; data = null;
   flow ||= series.read();
-  box.addEventListener('click', onClick);
-  addEventListener('keydown', onKey);
+  deaf = gestures(box, { acts: ACTS, step: stepTo, flip() { if (!sides) return false; sides.show(sides.side === 'before' ? 'after' : 'before'); drawBar(); return true; } });
 }
 export function unmount() {
-  removeEventListener('keydown', onKey);
+  deaf();
   clearTimeout(shownTimer);
   turn++;
   if (flow) { flow.paused = true; flow.said = ''; keep(); }

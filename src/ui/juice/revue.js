@@ -1,5 +1,5 @@
 /** Juice — what waits for review: one model, drawn by the start page and by the full list. */
-import { api, classic, emit, esc, folderOf, hub, keyOf, nameOf, plural, projects, proposalsOf, remember, reviewUrl } from './socle.js';
+import { api, classic, emit, esc, folderOf, hub, keyOf, nameOf, plural, projects, proposalUrl, proposalsOf, remember, reviewUrl } from './socle.js';
 
 /** Decided a moment ago (id → version): hidden until the Hub says the same. */
 export const gone = new Map();
@@ -79,7 +79,7 @@ export function queue() {
     add({
       id: item.id, token: item.revisionToken || item.head || '', kind: 'proposal', shared, project: key, projectName, tree: project?.id || item.projectId || '', title: item.title || 'Proposal', files, from: shared ? 'Shared' : 'From an agent',
       stuck: item.reviewStatus === 'needs_changes', flag: item.reviewStatus === 'needs_changes' ? 'Changes requested' : '', left: settled ? Math.max(0, files - settled) : 0, begun: settled > 0 || item.reviewStatus === 'in_review',
-      url: seen?.url || classic(shared ? { view: 'proposal', project: item.projectId, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head } : { project: item.projectId }),
+      url: !shared ? proposalUrl(item) : seen?.url || classic({ view: 'proposal', project: item.projectId, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
     }, project, item.updatedAt);
   }
   for (const id of gone.keys()) if (!here.has(id)) gone.delete(id);

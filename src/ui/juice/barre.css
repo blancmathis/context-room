@@ -80,6 +80,8 @@ ul { list-style: none; }
 .tree-doc-btn.is-active { background: var(--bg-selected); color: var(--ink-white); font-weight: 500; opacity: 1; }
 .is-yes { color: var(--ink-secondary); }
 .is-no { color: var(--ink-muted); }
+.tree-side.is-accepted { color: var(--state-green); }
+.tree-side.is-rejected { color: var(--state-red); }
 .tree-pair { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .bones { padding: 6px 8px; }
 .bones i { display: block; height: 10px; margin: 0 0 18px; border-radius: 4px; background: var(--bg-skeleton); }

@@ -1,26 +1,10 @@
+import { bytesOf, canDraw, drawOnPicture, drawingPath, extensionOf, isDiagram, isOpaque, lineEndingOf, mountPdf, notebookDrawing, permissionsOf, pictureType, renderDiagram, textOf } from '/assets/ui/proposal-media.mjs';
+
 function element(tag, text = "", className = "") {
   const node = document.createElement(tag);
   node.textContent = text;
   if (className) node.className = className;
   return node;
-}
-
-const bytesOf = (base64) => base64 === null ? null : Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-const textOf = (bytes) => bytes ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) : "";
-let rendererPromise;
-async function renderDiagram(source, holder) {
-  const renderId = holder.dataset.renderId = crypto.randomUUID();
-  try {
-    rendererPromise ||= window.mermaid ? Promise.resolve(window.mermaid) : new Promise((resolve, reject) => {
-      const script = document.createElement("script"); script.src = "/vendor/mermaid.min.js";
-      script.onload = () => resolve(window.mermaid); script.onerror = () => reject(new Error("Diagram renderer unavailable.")); document.head.append(script);
-    });
-    const renderer = await rendererPromise;
-    if (/%%\{|\bclick\s|<\/?[a-z]|(?:https?|javascript|file):/i.test(source)) throw new Error("Remove executable directives or external links to preview this diagram.");
-    renderer.initialize({ startOnLoad: false, securityLevel: "strict", htmlLabels: false, suppressErrorRendering: true });
-    const { svg } = await renderer.render(`proposal-diagram-${crypto.randomUUID()}`, source);
-    if (holder.dataset.renderId === renderId) holder.innerHTML = svg;
-  } catch (error) { if (holder.dataset.renderId === renderId) holder.textContent = error.message; }
 }
 
 export async function openLocalProposalReview({ item, api, scopeKey, onChange }) {
@@ -119,7 +103,7 @@ export async function openLocalProposalReview({ item, api, scopeKey, onChange })
     const section = element("section");
     section.append(element("h3", label));
     if (bytes === null) { section.append(element("p", label === "Accepted" ? "New document" : label === "Current project file" ? "No file in the project" : "Document removed")); return section; }
-    const extension = file.path.split(".").pop().toLowerCase();
+    const extension = extensionOf(file.path);
     if (["html", "htm"].includes(extension)) {
       const frame = element("iframe");
       frame.title = `${label}: ${file.path}`;
@@ -156,53 +140,21 @@ export async function openLocalProposalReview({ item, api, scopeKey, onChange })
           onCorrection: contentBase64 => { notebookCorrection = contentBase64; dialog.dispatchEvent(new Event("correction")); },
         });
       }).catch(error => { status.textContent = "Notebook rendering failed: " + error.message; });
-    } else if (["png", "jpg", "jpeg", "gif", "webp", "avif", "svg"].includes(extension)) {
+    } else if (pictureType(extension)) {
       const image = element("img");
       image.alt = `${label}: ${file.path}`;
-      const type = extension === "svg" ? "image/svg+xml" : extension === "jpg" ? "image/jpeg" : `image/${extension}`;
+      const type = pictureType(extension);
       image.src = URL.createObjectURL(new Blob([bytes], { type }));
       objectUrls.push(image.src);
       section.append(image);
-      if (editable && ["png", "jpg", "jpeg", "webp"].includes(extension)) {
+      if (editable && canDraw(extension)) {
         const draw = element("button", "Draw on image", "quiet-button"); draw.type = "button";
         section.append(draw);
         draw.addEventListener("click", async () => {
           try {
-            await image.decode();
-            if (image.naturalWidth * image.naturalHeight > 16_000_000) throw new Error("This image exceeds the integrated drawing size limit. Its original resolution is preserved.");
-            const canvas = element("canvas"); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
-            canvas.style.cssText = "max-width:100%;max-height:55dvh;touch-action:none;object-fit:contain";
-            canvas.setAttribute("aria-label", `Drawing: ${file.path}`);
-            const context = canvas.getContext("2d"); context.drawImage(image, 0, 0);
-            const color = element("input"); color.type = "color"; color.value = "#e64545"; color.setAttribute("aria-label", "Ink color");
-            const width = element("input"); width.type = "range"; width.min = "1"; width.max = "40"; width.value = "4"; width.setAttribute("aria-label", "Ink width");
-            const strokes = [], redoStrokes = [];
-            const undoStroke = element("button", "Undo stroke"), redoStroke = element("button", "Redo stroke");
-            undoStroke.type = redoStroke.type = "button";
-            const redraw = () => {
-              context.clearRect(0, 0, canvas.width, canvas.height); context.drawImage(image, 0, 0);
-              for (const stroke of strokes) {
-                context.beginPath(); context.moveTo(...stroke.points[0]); context.strokeStyle = stroke.color; context.lineWidth = stroke.width; context.lineCap = "round"; context.lineJoin = "round";
-                for (const point of stroke.points.slice(1)) context.lineTo(...point);
-                context.stroke();
-              }
-              drawing.dirty = strokes.length > 0; undoStroke.disabled = !strokes.length; redoStroke.disabled = !redoStrokes.length;
-              dialog.dispatchEvent(new Event("correction"));
-            };
-            drawing = { canvas, context, image, dirty: false, type, undo: () => { strokes.length = 0; redoStrokes.length = 0; redraw(); } };
-            let pointer = null;
-            const point = (event) => { const box = canvas.getBoundingClientRect(); return [(event.clientX - box.left) * canvas.width / box.width, (event.clientY - box.top) * canvas.height / box.height]; };
-            canvas.addEventListener("pointerdown", (event) => {
-              if (busy || pointer !== null) return; pointer = event.pointerId; canvas.setPointerCapture(pointer); redoStrokes.length = 0;
-              const at = point(event); strokes.push({ color: color.value, width: Number(width.value), points: [at, [at[0] + 0.01, at[1] + 0.01]] }); redraw();
-            });
-            canvas.addEventListener("pointermove", (event) => { if (pointer !== event.pointerId || busy) return; strokes.at(-1).points.push(point(event)); redraw(); });
-            const release = (event) => { if (pointer === event.pointerId) pointer = null; };
-            canvas.addEventListener("pointerup", release); canvas.addEventListener("pointercancel", release);
-            undoStroke.addEventListener("click", () => { if (!busy && strokes.length) { redoStrokes.push(strokes.pop()); redraw(); } });
-            redoStroke.addEventListener("click", () => { if (!busy && redoStrokes.length) { strokes.push(redoStrokes.pop()); redraw(); } });
-            section.append(undoStroke, redoStroke); redraw();
-            image.hidden = true; draw.remove(); section.append(color, width, canvas); dialog.dispatchEvent(new Event("correction"));
+            // The drawing says at once that it is clean, before it is known here.
+            drawing = await drawOnPicture(image, { path: file.path, type, busy: () => busy, changed: () => dialog.dispatchEvent(new Event("correction")) });
+            image.hidden = true; draw.remove(); section.append(...drawing.tools); dialog.dispatchEvent(new Event("correction"));
           } catch (error) { status.textContent = error.message; }
         });
       }
@@ -211,27 +163,22 @@ export async function openLocalProposalReview({ item, api, scopeKey, onChange })
       const host = element("div", "", "local-proposal-pdf");
       host.style.cssText = "min-height:60dvh;display:grid";
       section.append(host);
-      let binary = "";
-      for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-      const asset = { dataUrl: "data:application/pdf;base64," + btoa(binary), mimeType: "application/pdf", bytes: bytes.length, contentHash: `${label}:${file.revision || ""}:${file.path}` };
-      const memory = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-      import("/assets/ui/document-viewer.mjs").then(({ mountDocumentViewer }) => {
-        if (!section.isConnected) return;
-        viewers.push(mountDocumentViewer(host, { asset, path: file.path, projectId: item.projectId || "", storage: memory }));
-      }).catch(() => { host.replaceChildren(element("p", `${bytes.length.toLocaleString()} bytes. The PDF reader is unavailable here.`)); });
-    } else if (bytes.includes(0) || ["doc", "docx", "xlsx", "pptx", "zip"].includes(extension)) {
+      mountPdf(host, bytes, { label, path: file.path, revision: file.revision, projectId: item.projectId, here: () => section.isConnected })
+        .then((viewer) => { if (viewer) viewers.push(viewer); })
+        .catch(() => { host.replaceChildren(element("p", `${bytes.length.toLocaleString()} bytes. The PDF reader is unavailable here.`)); });
+    } else if (isOpaque(extension, bytes)) {
       section.append(element("p", `${bytes.length.toLocaleString()} bytes. Integrated preview is not available for this format yet.`));
     } else if (editable) {
       editor = element("textarea");
       const original = textOf(bytes);
-      lineEnding = original.includes('\r\n') && !/[\r\n]/.test(original.replace(/\r\n/g, '')) ? '\r\n' : original.includes('\r') && !original.includes('\n') ? '\r' : '\n';
+      lineEnding = lineEndingOf(original);
       editor.value = original;
       initialText = editor.value;
       editor.setAttribute("aria-label", `Proposed content: ${file.path}`);
       editor.spellcheck = false;
       section.append(editor);
     } else section.append(element("pre", textOf(bytes)));
-    if (["mmd", "mermaid"].includes(extension)) {
+    if (isDiagram(extension)) {
       const preview = element("div", "", "local-proposal-diagram"); preview.setAttribute("aria-label", `${label} diagram`); section.append(preview);
       renderDiagram(textOf(bytes), preview);
       if (editable && editor) {
@@ -355,7 +302,7 @@ export async function openLocalProposalReview({ item, api, scopeKey, onChange })
           const result = await request(item.type === "shared-asset" ? "/api/docqa/shared-asset-decision" : item.type === "local-asset" ? "/api/docqa/asset-decision" : "/api/docqa/local-proposal-decision", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
             proposal: item.proposalId, path: file.path, decision, expectedRevision: file.revision,
             ...(decision === "accepted" && editor && isDirty() ? { content: editor.value.replace(/\n/g, lineEnding) } : {}),
-            ...(decision === "accepted" && drawing?.dirty ? { contentBase64: drawing.canvas.toDataURL(drawing.type).split(",")[1] } : {}),
+            ...(decision === "accepted" && drawing?.dirty ? { contentBase64: drawing.content() } : {}),
             ...(decision === "accepted" && importedDrawing ? { contentBase64: importedDrawing } : {}),
             ...(decision === "accepted" && notebookCorrection ? { contentBase64: notebookCorrection } : {}),
           }) });
@@ -415,42 +362,38 @@ export async function openLocalProposalReview({ item, api, scopeKey, onChange })
         const tablet = element("button", "Draw in Context Room", "quiet-button"), useDrawing = element("button", "Use saved drawing", "quiet-button");
         tablet.type = useDrawing.type = "button"; useDrawing.hidden = true;
         const destinationLabel = element("label", "Editable notebook path "), destination = element("input");
-        destination.type = "text"; destination.value = file.path.replace(/\.png$/i, "-drawing.crnb");
+        destination.type = "text"; destination.value = drawingPath(file.path);
         destination.setAttribute("aria-label", "Editable drawing notebook path"); destinationLabel.append(destination);
-        footer.prepend(destinationLabel, tablet, useDrawing); let session = null;
+        footer.prepend(destinationLabel, tablet, useDrawing);
+        const notebook = notebookDrawing({ api: request, scopeKey, file, proposal: item.proposalId, shared: item.type === "shared-asset" });
         const runDrawing = async work => {
           if (busy) return;
           if (isDirty()) { status.textContent = "Save or undo the current correction first."; return; }
           busy = true; [tablet, useDrawing, destination, accept, reject, undo, reload, close].forEach(button => { button.disabled = true; }); renderNavigation();
           try { await work(); }
           catch (error) { if (serial === requestId && dialog.isConnected) status.textContent = error.message; }
-          finally { busy = false; [tablet, useDrawing, destination, accept, reject, undo, reload, close].forEach(button => { button.disabled = false; }); destination.readOnly = Boolean(session); renderNavigation(); }
+          finally { busy = false; [tablet, useDrawing, destination, accept, reject, undo, reload, close].forEach(button => { button.disabled = false; }); destination.readOnly = notebook.ready; renderNavigation(); }
         };
-        const payload = { path: file.path, proposal: item.proposalId || "", shared: item.type === "shared-asset", expectedRevision: file.revision };
         tablet.addEventListener("click", () => runDrawing(async () => {
-          if (!session) session = await request("/api/lisiere/prepare", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...payload, notebookPath: destination.value.trim() }) });
+          const said = await notebook.prepare(destination.value.trim());
           if (serial !== requestId || !dialog.isConnected) return;
-          status.textContent = session.instruction; tablet.textContent = "Open working drawing"; useDrawing.hidden = false;
-          const { openNativeDrawing } = await import('/assets/ui/native-drawing.mjs');
-          if (serial === requestId && dialog.isConnected) await openNativeDrawing({ api: request, scopeKey, session });
+          status.textContent = said; tablet.textContent = "Open working drawing"; useDrawing.hidden = false;
+          await notebook.open();
         }));
         useDrawing.addEventListener("click", () => runDrawing(async () => {
-          const snapshot = await request("/api/lisiere/read", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...payload, session: session.id }) });
-          const { nativeDrawingPng } = await import('/assets/ui/native-drawing.mjs');
-          const content = await nativeDrawingPng(snapshot);
+          const { content, said } = await notebook.take();
           if (serial !== requestId || !dialog.isConnected) return;
           importedDrawing = content;
           const preview = element("img"); preview.alt = "Exact saved Context Room drawing snapshot"; preview.src = `data:image/png;base64,${content}`;
           versions.lastElementChild.replaceChildren(element("h3", "Your drawing"), preview);
           undo.hidden = false; accept.textContent = "Save and accept file";
-          status.textContent = `Snapshot r${snapshot.boardRevision} at the original PNG bounds. Inspect it before deciding. All editable objects, including those outside this crop, remain in ${snapshot.path}.`;
+          status.textContent = said;
         }));
       }
-      const permissions = file.before && file.after && file.before.mode !== file.after.mode
-        ? ` Permissions change: ${(file.before.mode & 0o777).toString(8)} → ${(file.after.mode & 0o777).toString(8)}.` : "";
+      const permissions = permissionsOf(file);
       status.textContent = (file.unseen ? "The agent did not have this file in its working copy. Left: the project file today; right: the agent's version."
         : file.rebased ? "The project file changed after the agent received it. Left: the project file today; right: the agent's version."
-        : file.kind === "deleted" ? "Accepting removes this file. Its accepted content stays available for recovery." : "Only this file will receive your decision.") + permissions;
+        : file.kind === "deleted" ? "Accepting removes this file. Its accepted content stays available for recovery." : "Only this file will receive your decision.") + (permissions && " " + permissions);
     } finally { busy = false; renderNavigation(); }
   }
   dialog.showModal();
