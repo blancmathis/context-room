@@ -111,6 +111,35 @@ export function readDocumentAssetReview(root, rel, state = ledger(root)) {
     kind: !before ? "added" : !after ? "deleted" : "modified", pending: revision(descriptor(before)) !== revision(descriptor(after)) };
 }
 
+// The last acceptance of each asset, signed like the ledger: it holds the accepted version it replaced.
+function acceptances(root) {
+  const state = json(root, `${STORE}/undo.json`, {});
+  return Object.keys(state).length && !inspectOwnerTrustedState(root, "document-asset-undo", state, { readOnly: true }).trusted ? {} : state;
+}
+function saveAcceptances(root, state) {
+  authorizeOwnerTrustedState(root, "document-asset-undo", state);
+  write(root, `${STORE}/undo.json`, JSON.stringify(state));
+}
+const sameVersion = (left, right) => (left?.hash || null) === (right?.hash || null) && (left?.mode ?? null) === (right?.mode ?? null);
+
+/** The human takes an acceptance back. The file is not touched: it waits for review again, against the version accepted before. */
+export function undoDocumentAssetAcceptance(root, rel, { undoId, canWrite = () => true } = {}) {
+  canonical(rel);
+  if (!undoId || !canWrite(rel)) fail("This asset cannot receive this decision.");
+  fs.mkdirSync(safe(root, STORE), { recursive: true, mode: 0o700 });
+  return withFilesystemLock(safe(root, `${STORE}/review.lock`), () => {
+    const undone = acceptances(root), last = undone[rel], state = ledger(root);
+    if (last?.id !== undoId || !sameVersion(state[rel], last.after)) fail("A newer decision replaced it.");
+    if (!sameVersion(read(root, rel), last.after)) fail("The file changed since.");
+    if (last.before) { state[rel] = last.before; base(root, state, rel); } else delete state[rel];
+    authorizeOwnerTrustedState(root, "document-assets", state);
+    write(root, `${STORE}/accepted.json`, JSON.stringify(state));
+    delete undone[rel];
+    saveAcceptances(root, undone);
+    return { path: rel, undone: true, revision: readDocumentAssetReview(root, rel, state).revision };
+  });
+}
+
 export function recordAcceptedDocumentAsset(root, rel, bytes, mode = 0o644) {
   if (!isDocumentAssetPath(rel)) fail("Unsupported asset format.");
   const state = ledger(root);
@@ -128,8 +157,16 @@ export function recordAcceptedDocumentAsset(root, rel, bytes, mode = 0o644) {
 export function decideDocumentAsset(root, rel, { decision, expectedRevision, bytes, canWrite = () => true, beforeApply } = {}) {
   if (!["accepted", "rejected"].includes(decision) || !canWrite(rel)) fail("This asset cannot receive this decision.");
   fs.mkdirSync(safe(root, STORE), { recursive: true, mode: 0o700 });
+  // What an acceptance replaces, so that the human can take it back.
+  const undoable = (previous, result) => {
+    if (decision !== "accepted") return result;
+    const state = acceptances(root), undoId = randomUUID(), now = ledger(root)[rel];
+    state[rel] = { id: undoId, before: previous || null, after: now ? { hash: now.hash, mode: now.mode } : null };
+    saveAcceptances(root, state);
+    return { ...result, undoId };
+  };
   return withFilesystemLock(safe(root, `${STORE}/review.lock`), () => {
-    const journalPath = `${STORE}/operations/${revision(rel)}.json`;
+    const previous = ledger(root)[rel], journalPath = `${STORE}/operations/${revision(rel)}.json`;
     let operation = json(root, journalPath);
     const inputDigest = bytes === undefined ? null : hash(bytes);
     if (operation?.status !== "applying") {
@@ -139,7 +176,7 @@ export function decideDocumentAsset(root, rel, { decision, expectedRevision, byt
       const mode = (decision === "rejected" ? file.before : file.after)?.mode || 0o644;
       if (beforeApply) beforeApply({ path: rel, bytes: desired, mode });
       if (desired === null && file.after === null || desired && file.after && hash(desired) === file.after.hash) {
-        return { ...recordAcceptedDocumentAsset(root, rel, desired, mode), rejected: decision === "rejected" };
+        return undoable(previous, { ...recordAcceptedDocumentAsset(root, rel, desired, mode), rejected: decision === "rejected" });
       }
       const proposal = beginLocalProposal(root, { title: `Asset review: ${rel}`, files: file.after ? [{ path: rel, content: file.after.bytes, mode: file.after.mode }] : [], allowedPaths: [rel] });
       const target = safe(proposal.editRoot, rel);
@@ -154,6 +191,6 @@ export function decideDocumentAsset(root, rel, { decision, expectedRevision, byt
       canWrite, beforeApply, onAccepted: ({ bytes: acceptedBytes, mode }) => recordAcceptedDocumentAsset(root, rel, acceptedBytes, mode),
     });
     write(root, journalPath, JSON.stringify({ ...operation, status: "complete" }));
-    return { accepted: decision === "accepted", rejected: decision === "rejected", path: rel, recoveryProposal: operation.proposalId };
+    return undoable(previous, { accepted: decision === "accepted", rejected: decision === "rejected", path: rel, recoveryProposal: operation.proposalId });
   });
 }

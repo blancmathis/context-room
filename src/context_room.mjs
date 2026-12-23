@@ -23,7 +23,7 @@ import { migrateLisiereReconciliation } from './lisiere_reconcile.mjs';
 import { migrateLisiereDocument } from "./lisiere_documents.mjs";
 import { migrateLisiereConversationHistory } from "./lisiere_conversations.mjs";
 import { listNotebooks, readNotebook, transferNotebook, previewNotebookDeparture, notebookTransferOperationId, interruptedNotebookTransfers } from "./notebooks.mjs";
-import { isDocumentAssetPath, listDocumentAssets, readDocumentAssetReview, recordAcceptedDocumentAsset, decideDocumentAsset } from "./document_assets.mjs";
+import { isDocumentAssetPath, listDocumentAssets, readDocumentAssetReview, recordAcceptedDocumentAsset, decideDocumentAsset, undoDocumentAssetAcceptance } from "./document_assets.mjs";
 import { readReviewCleanupPolicy, writeReviewCleanupPolicy, previewReviewCleanup, applyReviewCleanup, recentReviewCleanupReceipts } from "./review_cleanup.mjs";
 import fs from "node:fs";
 import { createConnectedDeviceService } from './device_server.mjs';
@@ -554,6 +554,7 @@ const BACKGROUND_REPORT_INVALIDATING_PATHS = new Set([
   "/api/docqa/local-proposal-decision",
   "/api/docqa/local-proposal-rebase",
   "/api/docqa/asset-decision",
+  "/api/docqa/asset-undo",
   "/api/docqa/shared-asset-decision",
   "/api/review-cleanup/apply",
   "/api/review-cleanup/policy",
@@ -1502,7 +1503,7 @@ export function readMemoryFile(root, relPath, { readOnly = false, expectedRootId
   }
   const stats = fs.statSync(abs);
   if (!stats.isFile()) throw new Error(`Not a file: ${relPath}`);
-  if (stats.size > MAX_FILE_BYTES) throw new Error(`File too large for context room: ${relPath}`);
+  if (stats.size > MAX_FILE_BYTES) throw sharedRequestError(`File too large for context room: ${relPath}`, 413, "file_too_large", { path: normalized });
   const bytes = fs.readFileSync(abs);
   const content = bytes.toString("utf8");
   return {
@@ -6562,7 +6563,7 @@ function readStartupContextReviewFile(root, relPath, settings = readMemoryWebapp
     }
     const stats = fs.statSync(abs);
     if (!stats.isFile()) throw new Error(`Not a file: ${key}`);
-    if (stats.size > MAX_FILE_BYTES) throw new Error(`File too large for context room: ${key}`);
+    if (stats.size > MAX_FILE_BYTES) throw sharedRequestError(`File too large for context room: ${key}`, 413, "file_too_large", { path: key });
     const content = fs.readFileSync(abs, "utf8");
     return {
       path: key,
@@ -8905,6 +8906,11 @@ export function reviewProjectDocumentAsset(root, rel, options) {
       })) throw sharedRequestError("The staged asset differs from the reviewed version.", 409, "review_index_mismatch");
     },
   }));
+}
+
+/** Takes back the last acceptance of an asset: only the owner can ask it, like the decision itself. */
+export function undoProjectDocumentAsset(root, rel, { undoId } = {}) {
+  return withDocReviewEvidenceLock(root, () => undoDocumentAssetAcceptance(root, rel, { undoId, canWrite: (file) => canReviewDocumentAsset(root, file) }));
 }
 
 function acceptedLocalProposalFiles(root, settings) {
@@ -18872,7 +18878,7 @@ function readLocalAttention(root) {
   try {
     const assets = readProjectDocumentAssets(root);
     local.symbolicLinks = { count: assets.symbolicLinks?.count || 0, broken: assets.symbolicLinks?.broken || 0 };
-    local.pendingAssets = assets.filter((asset) => asset.pending).map((asset) => ({ path: asset.path, revision: asset.revision }));
+    local.pendingAssets = assets.filter((asset) => asset.pending).map((asset) => ({ path: asset.path, revision: asset.revision, kind: asset.kind }));
     local.proposals = listLocalProposals(root);
   } catch (error) { local.error = error.message; }
   return local;
@@ -18933,7 +18939,7 @@ function contextHubStateWithAttention(state = {}, localAttention = null) {
       {
         for (const asset of local.pendingAssets) {
           proposalItems.push({ id: `local-asset:${location.id}:${asset.path}`, type: "local-asset", projectId: location.id,
-            projectKey: project.projectKey, projectTitle: project.title, title: asset.path, assetPath: asset.path,
+            projectKey: project.projectKey, projectTitle: project.title, title: asset.path, assetPath: asset.path, changeKind: asset.kind,
             files: [asset.path], fileCount: 1, revisionToken: asset.revision, reviewStatus: "submitted" });
         }
         for (const proposal of local.proposals) {
@@ -20385,6 +20391,7 @@ function isOwnerReviewAuthorityMutation(pathname = "", method = "GET") {
     "POST /api/docqa/local-draft",
     "POST /api/docqa/local-draft-submit",
     "POST /api/docqa/asset-decision",
+    "POST /api/docqa/asset-undo",
     "POST /api/docqa/shared-asset-decision",
     "POST /api/lisiere/prepare",
     "POST /api/lisiere/read",
@@ -27343,7 +27350,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const rel = url.searchParams.get("path");
     if (!canReviewDocumentAsset(root, rel)) throw sharedRequestError("Asset outside the review scope.", 403, "asset_scope");
     const file = readDocumentAssetReview(root, rel);
-    sendJson(res, 200, { path: rel, kind: file.kind, revision: file.revision, mimeType: file.mimeType,
+    sendJson(res, 200, { path: rel, kind: file.kind, pending: file.pending, revision: file.revision, mimeType: file.mimeType,
       beforeBase64: file.before?.bytes.toString("base64") ?? null, afterBase64: file.after?.bytes.toString("base64") ?? null });
     return;
   }
@@ -27376,6 +27383,11 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const result = reviewProjectDocumentAsset(root, body.path, { decision: body.decision, expectedRevision: body.expectedRevision,
       ...(typeof body.contentBase64 === "string" ? { bytes: Buffer.from(body.contentBase64, "base64") } : {}) });
     sendJson(res, 200, { ...result, changes: [] }); return;
+  }
+  if (url.pathname === "/api/docqa/asset-undo" && req.method === "POST") {
+    const body = await readJsonBody(req, { maxBytes: 4_000 });
+    assertExactObjectKeys(body, ["path", "undoId"], "Asset undo");
+    sendJson(res, 200, { ...undoProjectDocumentAsset(root, String(body.path || ""), { undoId: String(body.undoId || "") }), changes: [] }); return;
   }
   if (req.method === "GET" && url.pathname === "/api/docqa/local-proposal-file") {
     const file = readLocalProposalFile(root, url.searchParams.get("proposal"), url.searchParams.get("path"));
@@ -27702,7 +27714,7 @@ function readSensitiveProjectFile(root, relPath) {
   }
   const stats = fs.statSync(abs);
   if (!stats.isFile()) throw new Error(`Not a file: ${relPath}`);
-  if (stats.size > MAX_FILE_BYTES) throw new Error(`File too large for context room: ${relPath}`);
+  if (stats.size > MAX_FILE_BYTES) throw sharedRequestError(`File too large for context room: ${relPath}`, 413, "file_too_large", { path: normalized });
   const content = redactedSensitiveFileContent(abs, normalized);
   return {
     path: normalized,

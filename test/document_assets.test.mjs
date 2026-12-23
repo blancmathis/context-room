@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { initializeContextRoomProject, writeMemoryWebappSettings, readProjectDocumentAssets, reviewProjectDocumentAsset,
+import { initializeContextRoomProject, writeMemoryWebappSettings, readProjectDocumentAssets, reviewProjectDocumentAsset, undoProjectDocumentAsset,
   createLocalDocumentationProposal, submitLocalDocumentationProposal, reviewLocalDocumentationProposal } from "../src/context_room.mjs";
 import { listDocumentAssets } from "../src/document_assets.mjs";
 import { buildDocumentationCorpus, readDocumentation } from "../src/documentation.mjs";
@@ -34,6 +34,47 @@ test("binary document review retains the accepted bytes through edits, deletion 
   reviewProjectDocumentAsset(root, asset.path, { decision: "rejected", expectedRevision: asset.revision });
   assert.deepEqual(fs.readFileSync(file), accepted);
   assert.equal(readProjectDocumentAssets(root)[0].pending, false);
+});
+
+test("an acceptance of an asset can be taken back once, against the version accepted before it", (t) => {
+  const { root, file } = fixture(t), one = Buffer.from([1,0,255]), two = Buffer.from([2,0,255]);
+  const asset = () => readProjectDocumentAssets(root)[0], accept = () => { const now = asset(); return reviewProjectDocumentAsset(root, now.path, { decision: "accepted", expectedRevision: now.revision }); };
+  const undo = (undoId) => undoProjectDocumentAsset(root, "docs/drawing.png", { undoId });
+  // A new file goes back to « never accepted », and its bytes stay.
+  fs.writeFileSync(file, one);
+  const added = asset().revision, first = accept();
+  assert.equal(asset().pending, false);
+  assert.throws(() => undo("another"), /newer decision/);
+  assert.equal(undo(first.undoId).revision, added);
+  assert.deepEqual([asset().pending, asset().kind, fs.readFileSync(file).equals(one)], [true, "added", true]);
+  assert.throws(() => undo(first.undoId), /newer decision/);
+  // A changed file goes back against the version accepted before.
+  accept(); fs.writeFileSync(file, two);
+  const second = accept();
+  undo(second.undoId);
+  assert.deepEqual([asset().pending, asset().kind, asset().before.bytes.equals(one), fs.readFileSync(file).equals(two)], [true, "modified", true, true]);
+  // The file changed after the acceptance: nothing is taken back.
+  const third = accept(); fs.writeFileSync(file, one);
+  assert.throws(() => undo(third.undoId), /The file changed since/);
+  // An accepted removal.
+  fs.writeFileSync(file, two); fs.unlinkSync(file);
+  const gone = accept();
+  assert.equal(asset().pending, false);
+  undo(gone.undoId);
+  assert.deepEqual([asset().pending, asset().kind, asset().before.bytes.equals(two)], [true, "deleted", true]);
+  // A record written by something else than the person undoes nothing.
+  const last = accept(), store = path.join(root, ".context-room/document-assets/undo.json"), forged = JSON.parse(fs.readFileSync(store));
+  forged["docs/drawing.png"].before.hash = "0".repeat(64); fs.writeFileSync(store, JSON.stringify(forged));
+  assert.throws(() => undo(last.undoId), /newer decision/);
+});
+
+test("a refused new asset leaves the project, and its bytes stay in the recovery proposal", (t) => {
+  const { root, file } = fixture(t), bytes = Buffer.from([7,0,255,9]); fs.writeFileSync(file, bytes);
+  const asset = readProjectDocumentAssets(root)[0], done = reviewProjectDocumentAsset(root, asset.path, { decision: "rejected", expectedRevision: asset.revision });
+  assert.equal(done.undoId, undefined);
+  assert.equal(fs.existsSync(file), false);
+  const kept = fs.readdirSync(path.join(root, ".context-room"), { recursive: true }).map(name => path.join(root, ".context-room", String(name))).filter(name => fs.statSync(name).isFile() && fs.readFileSync(name).includes(bytes.toString("base64")) || fs.statSync(name).isFile() && fs.readFileSync(name).equals(bytes));
+  assert.notEqual(kept.length, 0);
 });
 
 test("local proposals contain accepted assets and can accept a human drawing without changing another asset", (t) => {
