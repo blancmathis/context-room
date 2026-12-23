@@ -68,7 +68,9 @@ function inside({ project, tree }) {
   const id = tree.id, readable = isLocal(project, tree) && !problemOf(project, tree), docs = readable ? docList({ project, tree }) : null, proposals = proposalsOf(project), shared = project.shared || project.mode === 'shared';
   let html = '<a class="back-link" href="' + esc(href()) + '">← All projects</a><a class="sidebar-project-head" href="' + esc(href({ project: id })) + '"><span class="sidebar-project-name">' + esc(project.title) + '</span><span class="sidebar-project-meta">'
     + [docs ? plural(docs.length, 'document') : '', shared ? 'Shared' : ''].filter(Boolean).join(' · ') + '</span></a>';
-  if (proposals.length) html += folder(id + '/proposals', 'Proposals', proposals.map(p => row({ title: p.title, url: p.url, after: '<span class="tree-pair">' + side(plural(p.files, 'file')) + DOT + '</span>' })).join(''), true);
+  const open = place().view === 'proposal' ? screenSide() : null;
+  if (open) html += folder(id + '/proposal', 'Proposal · ' + open.title, open.files.map(f => row({ ...f, after: f.result ? '<span class="tree-side' + ({ accepted: ' is-accepted', rejected: ' is-rejected' }[f.result] || '') + '">' + ({ accepted: 'Accepted', rejected: 'Rejected' }[f.result] || 'Closed') + '</span>' : '<span class="tree-pair">' + side({ added: 'New', deleted: 'Removed' }[f.kind] || '') + DOT + '</span>' })).join(''), true);
+  else if (proposals.length) html += folder(id + '/proposals', 'Proposals', proposals.map(p => row({ title: p.title, url: p.url, after: '<span class="tree-pair">' + side(plural(p.files, 'file')) + DOT + '</span>' })).join(''), true);
   if (!readable) return html;
   const rows = agentRows(id, 'project', docs);
   html += folder(id + '/agents', 'Agents', rows, true);
@@ -87,7 +89,7 @@ function draw() {
   gear.href = href({ project: at.project, view: 'settings' });
   if (own) paint(head, own.head);
   if (settings) gear.setAttribute('aria-current', 'page'); else gear.removeAttribute('aria-current');
-  const now = at.view === 'agents' ? 'agents ' + at.section + at.file : at.file, moved = next !== key || now !== active;
+  const now = at.view === 'agents' ? 'agents ' + at.section + at.file : at.view === 'proposal' ? 'proposal ' + at.file : at.file, moved = next !== key || now !== active;
   if (next !== key) { places[key] = scroll.scrollTop; key = next; }
   active = now;
   paint(scroll, own ? own.html : found ? inside(found) : home());

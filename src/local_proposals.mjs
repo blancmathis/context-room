@@ -416,15 +416,23 @@ export function readLocalProposalFile(projectRoot, id, rel) {
   if (!change) fail("local_proposal_change", "This file has no submitted change.");
   return { ...change, proposalId: id, revision: proposal.submittedRevision,
     beforeBytes: change.before ? readBlob(ctx, change.before.hash) : null,
-    afterBytes: change.after ? readBlob(ctx, change.after.hash) : null };
+    afterBytes: change.after ? readBlob(ctx, change.after.hash) : null,
+    // The human accepted another version than the agent's.
+    ...(change.decision?.accepted ? { acceptedBytes: readBlob(ctx, change.decision.accepted.hash) } : {}) };
 }
 
-/** Block fingerprints of every submitted text change, compared across files. Read-only. */
-export function readLocalProposalBlockMap(projectRoot, id) {
+// What a decided change leaves in the project; the agent's version as long as nothing is decided.
+function decidedVersion(change) {
+  return change.decision?.status === "rejected" ? change.before : change.decision?.accepted || change.after;
+}
+
+/** Block fingerprints of every submitted text change, compared across files, each decided file as it was decided:
+ * a block never counts as kept in a file that was rejected, or accepted without it. Read-only. */
+export function readLocalProposalBlockMap(projectRoot, id, options) {
   const ctx = context(projectRoot), proposal = readProposal(ctx, id);
   const text = (side) => side ? readBlob(ctx, side.hash).toString("utf8") : null;
   return { proposalId: id, revision: proposal.submittedRevision,
-    ...proposalBlockMap(changesFor(proposal).map((change) => ({ path: change.path, kind: change.kind, before: text(change.before), after: text(change.after) }))) };
+    ...proposalBlockMap(changesFor(proposal).map((change) => ({ path: change.path, kind: change.kind, before: text(change.before), after: text(decidedVersion(change)) })), options) };
 }
 
 export function readLocalProposalResource(projectRoot, id, rel, { side = "after", expectedRevision } = {}) {
@@ -442,7 +450,9 @@ function finalizeDecision(ctx, proposal, journal, onAccepted) {
   if (journal.after) accepted.files[journal.path] = journal.after;
   else accepted.files[journal.path] = null;
   writeJson(ctx.root, `${STORE}/accepted.json`, accepted);
-  proposal.decisions[journal.path] = { status: "accepted", revision: journal.revision, at: journal.at };
+  // `accepted`: the human's version, when it is not the agent's.
+  proposal.decisions[journal.path] = { status: "accepted", revision: journal.revision, at: journal.at,
+    ...(journal.after && !sameVersion(journal.after, afterVersion(proposal, journal.path)) ? { accepted: journal.after } : {}) };
   updateStatus(proposal);
   saveProposal(ctx, proposal);
   writeJson(ctx.root, `${STORE}/journal/${proposal.id}.json`, { ...journal, status: "complete" });
@@ -521,8 +531,10 @@ export function decideLocalProposalFile(projectRoot, id, { path: rel, decision, 
     if (!["accepted", "rejected"].includes(decision)) fail("local_proposal_decision", "Choose accept or reject.");
     if (decision === "accepted" && !canWrite(rel)) fail("local_proposal_scope", `This document is no longer editable in the proposal: ${rel}`);
     if (change.decision) {
-      if (change.decision.status === decision && content === undefined) return publicProposal(ctx, proposal);
-      fail("local_proposal_closed", "This file already has a decision.");
+      // The same gesture again (a lost answer) is done already. Another text was not written: that is said.
+      const same = change.decision.status === decision;
+      if (same && (decision === "rejected" || (decidedVersion(change)?.hash || null) === (content === undefined ? change.after?.hash || null : hash(Buffer.from(content))))) return publicProposal(ctx, proposal);
+      fail("local_proposal_closed", same ? "This file is already accepted, with another text. Your version was not written." : "This file already has a decision.");
     }
     if (submissionRevision(proposal, workspaceManifest(ctx, proposal)) !== proposal.submittedRevision) {
       fail("local_proposal_stale", "The agent changed the workspace after submission. Submit and review the new version.");

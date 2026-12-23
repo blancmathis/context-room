@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import {
   beginLocalProposal, listLocalProposals, submitLocalProposal, inspectLocalProposal,
-  decideLocalProposalFile, readLocalProposalFile, readAcceptedLocalProposalFile, rebaseLocalProposalFile,
+  decideLocalProposalFile, readLocalProposalFile, readLocalProposalBlockMap, readAcceptedLocalProposalFile, rebaseLocalProposalFile,
 } from "../src/local_proposals.mjs";
 
 function fixture(t) {
@@ -60,8 +60,46 @@ test("acceptance is per file, human correction accepts exactly its bytes, reject
   fs.writeFileSync(path.join(root, "docs/a.md"), "later unaccepted content");
   assert.equal(readAcceptedLocalProposalFile(root, "docs/a.md").bytes.toString(), "human A");
   assert.equal(readAcceptedLocalProposalFile(root, "docs/unknown.md"), undefined);
-  assert.equal(decide(proposal, "docs/a.md").status, "resolved");
+  assert.equal(decide(proposal, "docs/a.md", "accepted", { content: "human A" }).status, "resolved");
   assert.equal(read("docs/a.md"), "later unaccepted content");
+});
+
+test("a file already decided keeps its decision: the same text is the same decision, another text is refused", (t) => {
+  const { root, begin, edit, read, decide } = fixture(t);
+  let proposal = begin();
+  for (const name of ["a", "b", "c"]) edit(proposal, `docs/${name}.md`, `agent ${name}`);
+  proposal = submitLocalProposal(root, proposal.id);
+  decide(proposal, "docs/a.md", "accepted", { content: "human A" });
+  decide(proposal, "docs/b.md");
+  const other = /already accepted, with another text\. Your version was not written/;
+  assert.throws(() => decide(proposal, "docs/a.md", "accepted", { content: "second human A" }), other);
+  assert.throws(() => decide(proposal, "docs/a.md"), other);
+  assert.throws(() => decide(proposal, "docs/a.md", "rejected"), /already has a decision/);
+  assert.equal(decide(proposal, "docs/a.md", "accepted", { content: "human A" }).status, "submitted");
+  assert.throws(() => decide(proposal, "docs/b.md", "accepted", { content: "human B" }), other);
+  assert.equal(decide(proposal, "docs/b.md").status, "submitted");
+  assert.equal(read("docs/a.md"), "human A");
+  assert.equal(read("docs/b.md"), "agent b");
+  // The accepted text is named only when it is not the version of the agent.
+  assert.equal(readLocalProposalFile(root, proposal.id, "docs/a.md").acceptedBytes.toString(), "human A");
+  assert.equal(readLocalProposalFile(root, proposal.id, "docs/a.md").afterBytes.toString(), "agent a");
+  assert.equal("acceptedBytes" in readLocalProposalFile(root, proposal.id, "docs/b.md"), false);
+  decide(proposal, "docs/c.md", "rejected");
+  assert.equal(decide(proposal, "docs/c.md", "rejected").status, "resolved");
+  assert.equal("acceptedBytes" in readLocalProposalFile(root, proposal.id, "docs/c.md"), false);
+});
+
+test("the block map follows the decisions: a rejected file has its own text, a corrected file the corrected text", (t) => {
+  const { root, begin, edit, decide } = fixture(t);
+  const block = "This block leaves its file and is long enough to be followed from one file to another.";
+  let proposal = begin();
+  edit(proposal, "docs/a.md", "agent A\n");
+  edit(proposal, "docs/new.md", `# New\n\n${block}\n`);
+  proposal = submitLocalProposal(root, proposal.id);
+  const has = (map, file) => JSON.stringify(map.files.find((entry) => entry.path === file) || null).includes(block.slice(0, 40));
+  assert.equal(has(readLocalProposalBlockMap(root, proposal.id), "docs/new.md"), true);
+  decide(proposal, "docs/new.md", "accepted", { content: "# New\n\nThe person wrote something else here, without the block that moved.\n" });
+  assert.equal(has(readLocalProposalBlockMap(root, proposal.id), "docs/new.md"), false);
 });
 
 test("addition, binary modification, deletion and rename keep exact octets", (t) => {

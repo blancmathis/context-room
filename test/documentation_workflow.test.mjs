@@ -267,6 +267,9 @@ test("block map shows only removed and rewritten blocks when a status file is sp
   assert.deepEqual(alpha, { path: "alpha.md", kind: "added", unchanged: 0, added: [], removed: [], moved: [{ from: "STATUS.md", blocks: 2 }] });
   assert.deepEqual(beta.added.map((block) => block.text), ["Beta is late."]);
   assert.deepEqual(beta.moved, [{ from: "STATUS.md", blocks: 2 }]);
+  // The review screen also asks for the blocks themselves, with their line in the two files.
+  const withTexts = proposalBlockMap([{ path: "STATUS.md", kind: "modified", before: status, after: "# Status\n" }, { path: "beta.md", kind: "added", before: null, after: "New.\n\n## Beta\n\nBeta notes.\n" }], { texts: true });
+  assert.deepEqual(withTexts.files[1].moved, [{ from: "STATUS.md", blocks: 2, parts: [{ line: 3, fromLine: 7, text: "## Beta" }, { line: 5, fromLine: 9, text: "Beta notes." }] }]);
 
   const root = fixture(t);
   fs.writeFileSync(path.join(root, "docs/b.md"), "# b\n\nBack to [a](a.md).\n\nStays as is.\n");

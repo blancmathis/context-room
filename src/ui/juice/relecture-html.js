@@ -237,7 +237,7 @@ const frameCss = colour => {
 };
 
 /** `shown`: the version to decide is on screen. `changed`: what the bar or the notice says is not the same any more. */
-export function openReview(host, { id, file, d, staged, key, shown, changed }) {
+export function openReview(host, { id, file, d, staged, key, read = null, shown, changed }) {
   const { away, after } = d, added = d.kind === 'added' && d.changes, before = d.compared ? d.before : after;
   const single = away || added || before === after, fresh = added || !d.compared && d.changes, sig = key;
   let pref = prefs.get(id + '\n' + file);
@@ -269,8 +269,10 @@ export function openReview(host, { id, file, d, staged, key, shown, changed }) {
     },
   };
 
+  // `read`: a proposal gives the files of the page in its own two versions, never those of the project.
+  const from = side => read ? key + '\n' + side.name : id;
   const textOf = side => htmlPreviewDocument(side.source, { theme: 'context-room', styles: contextRoomVisualDocumentStyles(getComputedStyle(host)), links: parsed => inlineLinkedStyles(parsed, file, {
-    hosted: false, project: id, resolve: normalizedDocumentLinkPath, read: (query, project) => api('/api/file?' + query, { project }), shows: (path, project) => !gone && path === file && project === id, redraw: () => draw(side),
+    hosted: false, project: from(side), resolve: normalizedDocumentLinkPath, read: (query, project) => read ? read(new URLSearchParams(query).get('path'), side === old || away ? 'before' : 'after') : api('/api/file?' + query, { project }), shows: (path, project) => !gone && path === file && project === from(side), redraw: () => draw(side),
   }) });
   function draw(side, text = textOf(side)) {
     if (gone || text === side.drawn) return;

@@ -27320,7 +27320,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/docqa/local-proposals") {
-    sendJson(res, 200, { proposals: listLocalProposals(root, { readyOnly: true }).map(({ id, title, submittedRevision, changes }) => ({ id, title, revision: submittedRevision, changes })) });
+    sendJson(res, 200, { proposals: listLocalProposals(root, { readyOnly: true }).map(({ id, title, description, submittedAt, submittedRevision, changes, settledFiles }) => ({ id, title, description, submittedAt, revision: submittedRevision, changes, settledFiles })) });
     return;
   }
   if (url.pathname === '/api/docqa/local-draft' && req.method === 'GET') {
@@ -27379,15 +27379,16 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   }
   if (req.method === "GET" && url.pathname === "/api/docqa/local-proposal-file") {
     const file = readLocalProposalFile(root, url.searchParams.get("proposal"), url.searchParams.get("path"));
-    const { beforeBytes, afterBytes, ...metadata } = file;
+    const { beforeBytes, afterBytes, acceptedBytes, ...metadata } = file;
     const checks = /\.md$/i.test(file.path || "") && afterBytes
       ? await documentChecksWithinGrace(documentChecksRun(root, { path: file.path, proposal: String(url.searchParams.get("proposal") || "") }))
       : { documentChecks: [] };
-    sendJson(res, 200, { ...metadata, beforeBase64: beforeBytes?.toString("base64") ?? null, afterBase64: afterBytes?.toString("base64") ?? null, ...checks });
+    sendJson(res, 200, { ...metadata, beforeBase64: beforeBytes?.toString("base64") ?? null, afterBase64: afterBytes?.toString("base64") ?? null,
+      ...(acceptedBytes ? { acceptedBase64: acceptedBytes.toString("base64") } : {}), ...checks });
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/docqa/local-proposal-blocks") {
-    sendJson(res, 200, readLocalProposalBlockMap(root, url.searchParams.get("proposal")));
+    sendJson(res, 200, readLocalProposalBlockMap(root, url.searchParams.get("proposal"), { texts: true }));
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/docqa/local-proposal-resource") {
@@ -27399,7 +27400,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   if (req.method === "POST" && url.pathname === "/api/docqa/local-proposal-rebase") {
     const body = await readJsonBody(req);
     const result = withDocReviewEvidenceLock(root, () => rebaseLocalProposalFile(root, body.proposal, { path: body.path, expectedRevision: body.expectedRevision }), { expectedRootIdentity });
-    sendJson(res, 200, { id: result.id, status: result.status, revision: result.submittedRevision, changes: result.changes, settled: result.settled === true });
+    sendJson(res, 200, { id: result.id, status: result.status, revision: result.submittedRevision, changes: result.changes, settled: result.settled === true, settledFiles: result.settledFiles });
     return;
   }
   if (req.method === "POST" && url.pathname === "/api/docqa/local-proposal-decision") {
