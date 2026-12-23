@@ -484,7 +484,7 @@ test("a template opens in the editor, and is saved as any text written there", a
   await expect(choices.filter({ hasText: "Blank" })).toHaveCount(0);
   await shot(page, info, "template");
   await page.getByRole("button", { name: "Agent instructions" }).click();
-  await expect(page.locator("#docEditor")).toHaveValue(/^# Start\n[\s\S]*Summary/, { timeout: 20_000 });
+  await expect(page.locator("#docEditor")).toHaveValue(/^---\n[\s\S]*?\n---\n\n# Start\n[\s\S]*Summary/, { timeout: 20_000 });
   expect(entry.disk(file)).toBe("");
   await shot(page, info, "template-ouvert");
   await page.getByRole("button", { name: "Done" }).filter({ visible: true }).click();

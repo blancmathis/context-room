@@ -94,7 +94,7 @@ async function buildConversation({ api, scopeKey, source, parent = document.body
     }
   });
   composerSize.observe(panel);
-  let rendered = '';
+  let rendered = '', self = null;
   const engine = createConversation({ api, scopeKey, conversation, historyQuery, field: input, captureSource, view: { render, focus: () => input.focus(), sketch: () => sheet.sketch(), visible: () => panel.isConnected && !panel.hidden,
     tell(kind, text) { infoBox.textContent = kind === 'info' ? text : ''; errorBox.textContent = kind === 'error' ? text : ''; },
     audio(text) { audioStatus.textContent = text; }, dictation(label) { dictate.textContent = label; }, recoverable(yes) { recoverAudio.hidden = !yes; },
@@ -104,7 +104,7 @@ async function buildConversation({ api, scopeKey, source, parent = document.body
     }, models: showModels, history: showHistory, preview: showPreview } });
   const { run, fail, preview } = engine;
   input.addEventListener('input', () => engine.typed());
-  const self = { panel, scopeKey, conversation, onState, dictationTarget, get captureSource() { return engine.captureSource; }, set captureSource(value) { engine.captureSource = value; }, focus: () => input.focus(),
+  self = { panel, scopeKey, conversation, onState, dictationTarget, get captureSource() { return engine.captureSource; }, set captureSource(value) { engine.captureSource = value; }, focus: () => input.focus(),
     idle: engine.idle, present(mode, target = null, primedContext = null) {
     const { voice, recording, retainedRecording, audioBusy, sendRequest, current, initializing } = engine;
     if (mode === 'dictate' && voice) { run(engine.endVoice().then(() => self.present(mode, target, primedContext))); return; }
@@ -137,6 +137,7 @@ async function buildConversation({ api, scopeKey, source, parent = document.body
     composerSize.disconnect(); linkedRecordings.dispose(); self.notifyState(); panel.remove(); if (active === self) active = null;
   } }; active = self;
   function showPreview(value) {
+    if (!self) return;
     observationRow.hidden = !self.captureSource || panel.dataset.mode === 'dictate' || panel.dataset.mode === 'voice' && !value.active;
     observationButton.textContent = value.active ? 'Stop sharing source' : value.elsewhere ? 'Take over source sharing' : 'Share live source';
     observationButton.disabled = value.busy && !value.active;
@@ -148,7 +149,7 @@ async function buildConversation({ api, scopeKey, source, parent = document.body
     if (value.active && sheet.sketch()) observationStatus.textContent += ' Sketch sheet included.';
     renderSheet(value.active);
   }
-  run(preview.refresh());
+  preview.emit(); run(preview.refresh());
   function renderSheet(live = Boolean(engine.preview.stream)) {
     sheetButton.setAttribute('aria-pressed', String(sheet.open)); panel.dataset.sheet = sheet.open ? sheet.inked ? 'inked' : 'open' : 'closed';
     sheet.status.textContent = !sheet.inked ? 'Draw here. The sheet is read-only context: never saved, never a file.'
