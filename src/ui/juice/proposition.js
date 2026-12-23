@@ -48,6 +48,12 @@ const waiting = (mine = own) => mine.over ? [] : mine.files.filter(f => !f.decis
 const resultOf = f => f.decision || (own.later[f.path] ? 'later' : '');
 const url = (path, end) => href({ view: 'proposal', project: at.project, proposal: at.proposal, file: path, review: end ? 'end' : '' });
 const home = () => spot?.project.title || 'the project';
+/** The list of the Hub may arrive after the proposal: the tab and an open menu then say the name of the project. */
+function named() {
+  if (file && place().review !== 'end') document.title = nameOf(file) + ' — ' + (own.title || 'Proposal') + ' — ' + home() + ' — Context Room';
+  const node = $('#fileMenu [data-part="home"]', box);
+  if (node) node.textContent = home();
+}
 
 // ---------- The proposal and its files, as the server knows them ----------
 /** `mine`: what this tab keeps of that proposal; the person may look at another one by then. */
@@ -538,7 +544,7 @@ const shownNow = () => { if (drawn !== stamp()) { shownAt = performance.now(); d
 const acceptedText = () => data.accepted ?? own.mine[file]?.text ?? data.after;
 function draw() {
   if (!box || !file || !own) return;
-  document.title = nameOf(file) + ' — ' + (own.title || 'Proposal') + ' — ' + home() + ' — Context Room';
+  named();
   const closed = decided() === 'closed' && own.closed.find(c => c.path === file);
   if (closed) {
     drawn = '';
@@ -639,7 +645,7 @@ function drawEnd() {
 // ---------- The menus ----------
 function filesMenu(target) {
   const node = $('#fileMenu', box), sign = f => { const result = resultOf(f); return f.decision ? '<span class="menu-item-side is-' + result + '">' + SAID[result] + '</span>' : '<span class="menu-item-side">' + ({ added: 'New', deleted: 'Removed' }[f.kind] || '') + '<span class="pending-dot" role="img" aria-label="Awaiting review"></span></span>'; };
-  node.innerHTML = '<div class="file-menu-head"><div class="file-menu-title">' + esc(own.title) + '</div><div class="file-menu-sub">' + [home(), 'From an agent', own.at && when(own.at)].filter(Boolean).map(esc).join(' · ') + '</div>' + (own.why ? '<p class="file-menu-why">' + esc(own.why) + '</p>' : '') + '</div><div class="menu-divider"></div>'
+  node.innerHTML = '<div class="file-menu-head"><div class="file-menu-title">' + esc(own.title) + '</div><div class="file-menu-sub">' + '<span data-part="home">' + esc(home()) + '</span> · From an agent' + (own.at ? ' · ' + esc(when(own.at)) : '') + '</div>' + (own.why ? '<p class="file-menu-why">' + esc(own.why) + '</p>' : '') + '</div><div class="menu-divider"></div>'
     + all().map(f => button('menu-item' + (f.path === file ? ' is-current' : ''), 'pick', '<span class="menu-item-title">' + esc(nameOf(f.path)) + '</span>' + sign(f), ' role="menuitem" title="' + esc(f.path) + '" data-path="' + esc(f.path) + '"' + (f.path === file ? ' aria-current="true"' : ''))).join('')
     + (waiting().length ? '<div class="menu-divider"></div>' + button('menu-item', 'rejectall', '<span>Reject the whole proposal…</span>', ' role="menuitem"') : '');
   openUnder(target, node, true);
@@ -740,7 +746,7 @@ export function update() {
   if (!list.length) { wait(card('This proposal is closed', 'It does not wait for a decision any more.', back)); settle(true); return; }
   if (to.review === 'end') { drawEnd(); return; }
   if (!list.some(f => f.path === to.file)) { const next = waiting().find(f => f.path === failure?.path) || waiting()[0]; go(next ? url(next.path) : url('', true), { replace: true }); return; }
-  if (to.file === file) { drawBar(); return; }
+  if (to.file === file) { named(); drawBar(); return; }
   const first = !file;
   file = to.file; data = files.get(file) || null; step = -1; field = null; drawn = ''; clash = ''; renewed = ''; astray = ''; folded = isPage(file) ? { unseen: 1, risk: 1, docs: 1 } : {};
   if (failure && failure.path !== file && !first) failure = null;

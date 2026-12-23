@@ -40,6 +40,7 @@ import { appendContextRoomEvent, appendContextRoomEvents } from "./event_journal
 import { documentsLinkingTo, planDocumentMove, suggestNotebookDestination } from "./doc_move.mjs";
 import { documentationDrift } from "./doc_drift.mjs";
 import { gitConfigSignature } from "./git_config_signature.mjs";
+import { createHubFollow } from "./hub_follow.mjs";
 import { claudeCodeUsage } from "./agent_usage.mjs";
 import { beginLocalProposal, listLocalProposals, submitLocalProposal, decideLocalProposalFile, rebaseLocalProposalFile, readLocalProposalFile, readLocalProposalResource, readLocalProposalDraft, writeLocalProposalDraft, readLocalProposalBlockMap, inspectLocalProposal } from "./local_proposals.mjs";
 import {
@@ -22404,35 +22405,15 @@ export function createMemoryServer({
   const backgroundWatchStops = new Map();
   // T-c1 F2: a file written in a Hub project left the Hub snapshot as it was for 30 s, and the open page, which
   // asks once on the event, got the old one. The snapshot is rebuilt now (local, no Shared fetch) and its
-  // « context-hub-refresh » event tells the pages. A stream of writes rebuilds a third of the time at most.
-  const hubFollow = { timer: null, running: false, again: false, closed: false, endedAt: 0, tookMs: 0, unavailableAt: 0 };
-  const followProjectWriteInHub = () => {
-    // A closed server rebuilds nothing: a late rebuild would write the Hub home again after its owner removed it.
-    if (remoteAccess || hubFollow.closed) return;
-    if (hubFollow.running) { hubFollow.again = true; return; }
-    if (hubFollow.timer) return;
-    hubFollow.timer = setTimeout(() => {
-      hubFollow.timer = null;
-      hubFollow.running = true;
-      hubFollow.again = false;
-      const startedAt = Date.now();
-      void Promise.resolve()
-        .then(() => scheduleContextHubSnapshotRefresh(resolvedContextHubRoot, { refreshShared: false, force: true, quiet: true }))
-        .catch(() => {})
-        .then(() => {
-          hubFollow.running = false;
-          hubFollow.endedAt = Date.now();
-          hubFollow.tookMs = hubFollow.endedAt - startedAt;
-          if (hubFollow.again) followProjectWriteInHub();
-        });
-    }, Math.max(300, hubFollow.endedAt + 2 * hubFollow.tookMs - Date.now()));
-    hubFollow.timer.unref?.();
-  };
+  // « context-hub-refresh » event tells the pages.
+  const hubFollow = createHubFollow(() => scheduleContextHubSnapshotRefresh(resolvedContextHubRoot, { refreshShared: false, force: true, quiet: true }));
+  const followProjectWriteInHub = (options) => { if (!remoteAccess) hubFollow.follow(options); };
   // P1-18 (T-c1): a request just found a folder gone that the snapshot may still show as present: the snapshot
   // follows, once per 30 s at most (a project that stays unavailable must not rebuild it at each request).
+  let unavailableFollowedAt = 0;
   const followUnavailableProject = () => {
-    if (Date.now() - hubFollow.unavailableAt < 30_000) return;
-    hubFollow.unavailableAt = Date.now();
+    if (Date.now() - unavailableFollowedAt < 30_000) return;
+    unavailableFollowedAt = Date.now();
     followProjectWriteInHub();
   };
   // The home counts every project: each folder of the Hub is watched, not only the ones a page opened. One folder
@@ -23047,7 +23028,7 @@ export function createMemoryServer({
             source: "mutation",
           });
           // A decision in a Hub project writes outside its folder: the Hub snapshot follows it too.
-          if (path.resolve(requestRoot) !== path.resolve(root)) followProjectWriteInHub();
+          if (path.resolve(requestRoot) !== path.resolve(root)) followProjectWriteInHub({ decision: true });
         }
       }
     }
@@ -23100,9 +23081,7 @@ export function createMemoryServer({
     contextHubProjectSyncs.clear();
     for (const stopWatch of backgroundWatchStops.values()) stopWatch();
     backgroundWatchStops.clear();
-    hubFollow.closed = true;
-    clearTimeout(hubFollow.timer);
-    hubFollow.timer = null;
+    hubFollow.close();
     clearTimeout(hubWatchTimer);
     hubWatchTimer = null;
     hubWatchQueue.length = 0;

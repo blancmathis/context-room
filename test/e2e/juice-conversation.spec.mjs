@@ -63,10 +63,10 @@ const propose = async (turn, change, title) => {
   const call = (input, callId) => turn.tool("context_room_document", input, { callId, turnId: turn.turnId, signal: new AbortController().signal }), found = await call({ action: "read" }, "read");
   return call({ action: "propose", expectedHash: found.hash, content: change(found.content), title }, "propose");
 };
-/** Selects these words of the text, as a mouse does. */
+/** Selects these words of the text, as a mouse does: on screen, also in a long part. */
 const pick = (page, words, box = "#docProse") => page.evaluate(([words, box]) => {
   const walk = document.createTreeWalker(document.querySelector(box), NodeFilter.SHOW_TEXT);
-  for (let node = walk.nextNode(); node; node = walk.nextNode()) { const at = node.data.indexOf(words); if (at >= 0) { const range = document.createRange(); range.setStart(node, at); range.setEnd(node, at + words.length); node.parentElement.scrollIntoView({ block: "center" }); getSelection().removeAllRanges(); getSelection().addRange(range); return; } }
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) { const at = node.data.indexOf(words); if (at >= 0) { const range = document.createRange(); range.setStart(node, at); range.setEnd(node, at + words.length); node.parentElement.scrollIntoView({ block: "center" }); const place = range.getBoundingClientRect(), view = document.querySelector(".main-scroll"); if (place.top < 120 || place.bottom > innerHeight - 120) view.scrollTop += place.top - innerHeight / 2; getSelection().removeAllRanges(); getSelection().addRange(range); return; } }
   throw new Error("not in the text: " + words);
 }, [words, box]);
 

@@ -22,7 +22,7 @@ const reviews = {
   Aspen: docs("Alpha", "Bravo"), Rowan: docs("Alpha", "Bravo", "Charlie"), Linden: docs("Alpha", "Bravo"), Juniper: docs("Alpha", "Bravo"), Alder: docs("Alpha"),
   Poplar: { before: { "docs/old.md": short("Old"), "docs/name.md": short("Name") } }, Spruce: { before: { "docs/status.md": STATUS } }, Larch: docs("Alpha", "Bravo", "Charlie"),
   Holly: { before: { "docs/guide.html": PAGE("old") } }, Osier: { before: { "docs/flow.mmd": "flowchart LR\n  A[Agent] --> B[Human]\n" } },
-  Sorrel: docs("Alpha", "Bravo", "Charlie"), Fern: { before: { "docs/plan.md": plan(), "docs/zulu.md": short("Zulu") } }, Tansy: docs("Alpha", "Bravo"), Yarrow: { before: { "docs/menu.md": Buffer.from("# Menu\n\nLe café est prêt.\n", "latin1") } },
+  Sorrel: docs("Alpha", "Bravo", "Charlie"), Fern: { before: { "docs/plan.md": plan(), "docs/zulu.md": short("Zulu") } }, Tansy: docs("Alpha", "Bravo"), Yarrow: { before: { "docs/menu.md": Buffer.from("# Menu\n\nLe café est prêt.\n", "latin1") } }, Heath: docs("Alpha"),
 };
 let hub, R;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub({ reviews }); R = hub.reviews; });
@@ -108,6 +108,21 @@ test("four files: accept, reject, later, stop; Continue, reload and Back keep th
   await expect.poll(() => queued(page, entry), { timeout: 30_000 }).toBe(0);
   await page.reload();
   await expect(page.locator(".finished-h1")).toHaveText("Review finished");
+});
+
+test("the list of the Hub arrives late: the open menu and the tab then name the project", async ({ page }) => {
+  const made = propose(R.Heath, rewrite("Alpha"));
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route((url) => url.pathname === "/api/context-hub", async (route) => { await held; await route.continue(); });
+  await page.goto(urlOf(made));
+  await expect(h1(page)).toHaveText("Alpha", { timeout: 30_000 });
+  await pos(page).click();
+  const sub = page.locator("#fileMenu .file-menu-sub");
+  await expect(sub).toContainText("the project · From an agent · ");
+  answer();
+  await expect(sub).toContainText("Heath · From an agent · ", { timeout: 30_000 });
+  await expect(page).toHaveTitle("Alpha — Rewrite the guide — Heath — Context Room");
 });
 
 test("one passage accepted, one refused: the exact text on the disk, sent once", async ({ page }) => {

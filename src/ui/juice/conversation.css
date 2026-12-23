@@ -134,6 +134,9 @@
 }
 .is-touch .conv-panel :is(.send-btn, .stop-btn, .conv-title-btn, .earlier-item, .seg-btn, .select-input, .assistant-controls button, .assistant-mac-row button, .assistant-controls input[type="search"]) { min-height: 44px; }
 .is-touch .conv-panel .assistant-controls label { min-height: 44px; }
+/* The words stay where they are; the finger gets the whole height. */
+.is-touch .composer-box { gap: 2px; padding-top: 0; }
+.is-touch .composer-input { min-height: 44px; padding: 10px 0; }
 .is-touch .msg-actions { opacity: 1; }
 .is-touch .msg-action-btn { min-height: 40px; padding: 0 12px; font-size: 13px; }
 .is-touch .talk .passage-chip .quiet-icon-btn { width: 44px; margin: -8px -8px -8px 0; }
