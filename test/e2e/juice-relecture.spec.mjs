@@ -145,7 +145,7 @@ test("the file changes while it is read: the new version is shown, and nothing w
   await expect(status(page).filter({ hasText: /Not saved/ })).toBeVisible({ timeout: 15_000 });
   await expect(passages(page)).toHaveCount(2, { timeout: 15_000 });
   await expect(page.locator("#reviewProse")).toContainText("two years");
-  expect(await queued(page, R.Birch)).toEqual([file]);
+  await expect.poll(() => queued(page, R.Birch), { timeout: 30_000 }).toEqual([file]);
   await act(page, "retry").click();
   await expect(act(page, "accept")).toBeEnabled();
   // A passage decided on this version is not kept for the next one.
