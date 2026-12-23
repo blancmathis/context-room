@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
+import zlib from "node:zlib";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { juiceHub } from "./juice-hub.mjs";
@@ -537,3 +538,23 @@ test("only a person's gesture turns a switch: a call without the page's key is r
   problems = problems.filter((text) => !/403/.test(text));
   expect(homes().map((file) => fs.readFileSync(file, "utf8"))).toEqual(before);
 }));
+
+test("@perf the Agents screen stays small, and the classic page is not loaded", async ({ page }, info) => {
+  test.skip(info.project.name !== "chromium-desktop", "measured once");
+  const files = new Map(), other = [];
+  page.on("response", async (response) => {
+    const { pathname } = new URL(response.url()), kind = pathname === "/" ? "html" : pathname.endsWith(".css") ? "css" : /\.m?js$/.test(pathname) ? "js" : "";
+    if (/\/ui\/app\.(mjs|css)$|\/vendor\//.test(pathname)) other.push(pathname);
+    if (kind && !files.has(pathname)) files.set(pathname, { kind, size: zlib.brotliCompressSync(await response.body()).length });
+  });
+  await open(page, "", "&agent=claude-code");
+  await page.waitForLoadState("load");
+  await page.waitForTimeout(500);
+  const sizes = { html: 0, css: 0, js: 0 };
+  for (const { kind, size } of files.values()) sizes[kind] += size;
+  console.log("juice agents sizes (brotli)", JSON.stringify(sizes), JSON.stringify([...files].map(([name, { size }]) => [name, size])));
+  expect(other).toEqual([]);
+  expect(sizes.html).toBeLessThan(2_500);
+  expect(sizes.css).toBeLessThan(14_000);
+  expect(sizes.js).toBeLessThan(44_000);
+});
