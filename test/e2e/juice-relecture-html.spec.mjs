@@ -176,7 +176,7 @@ test("a text that nobody sees is named, in a changed block, in a new block and i
   await expect(frame(page).getByText("The second tab.")).toBeHidden();
   await expect(frame(page).getByText("Here already.")).toBeVisible();
   await expect(frame(page).getByText("One press away too.")).toBeHidden();
-  await expect(source(page)).toBeEmpty();
+  await expect(source(page)).toHaveText("This page is new.");
   expect(reached).toEqual([]);
 });
 

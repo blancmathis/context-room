@@ -243,8 +243,8 @@ export function openReview(host, { id, file, d, staged, key, shown, changed }) {
   let pref = prefs.get(id + '\n' + file);
   if (pref?.sig !== sig) prefs.set(id + '\n' + file, pref = { sig, mode: pref?.mode || 'after', cur: -1, open: [], place: null });
   host.innerHTML = '<div class="page-sides">' + (single ? ['after'] : ['before', 'after']).map(name => '<section class="page-side" data-version="' + name + '" aria-label="' + (name === 'before' || away ? 'Accepted' : 'Proposed') + ' version"><div class="sbs-head">' + (name === 'before' ? 'Accepted' : 'Proposed') + '</div><div class="page-stage"></div></section>').join('') + '</div>';
-  const box = host.firstChild, part = name => box.querySelector('[data-version="' + name + '"]');
-  const make = (name, source) => ({ name, source, node: part(name), stage: part(name).lastChild, drawn: '', frame: null, doc: null, opening: {} });
+  const box = host.firstChild, pane = name => box.querySelector('[data-version="' + name + '"]');
+  const make = (name, source) => ({ name, source, node: pane(name), stage: pane(name).lastChild, drawn: '', frame: null, doc: null, opening: {} });
   const now = make('after', away ? before : after), old = single ? null : make('before', before), both = old ? [old, now] : [now];
   let gone = false, theme = '', told = false, leader = null, freed = 0, flash = 0, painted = null, hidden = '', dark = '', visible = new Set();
   const colour = name => getComputedStyle(host).getPropertyValue(name).trim();
