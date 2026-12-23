@@ -3428,10 +3428,16 @@ function saveHumanStartupFile(root, current, content, write, { expectedRootIdent
   }, { expectedRootIdentity });
 }
 
+/** Refusing a whole change writes its base text back, exactly. This is the only text the review page may write in an HTML file. */
+function restoresReviewBase(root, relPath, content) {
+  const base = readReviewBaseFile(root, relPath);
+  return base.available && ["modified", "deleted", "renamed"].includes(base.changeKind) && content === base.baseContent;
+}
+
 export function saveHumanReviewedFile(root, relPath, content, { expectedContentHash, expectedRootIdentity = null } = {}) {
   return withDocReviewEvidenceLock(root, () => {
     const normalized = normalizeRelPath(relPath);
-    if (/\.html?$/i.test(normalized)) throw sharedRequestError("HTML is reviewed as a rendered page and edited by the agent.", 400, "html_render_only");
+    if (/\.html?$/i.test(normalized) && !restoresReviewBase(root, normalized, content)) throw sharedRequestError("HTML is reviewed as a rendered page and edited by the agent.", 400, "html_render_only");
     if (typeof expectedContentHash !== "string") throw sharedRequestError("expectedContentHash is required", 400, "file_revision_required");
     preflightDocReviewMutationPaths(root, normalized, { baseline: true, globalLedger: true });
     const current = readMemoryFile(root, normalized);
@@ -7472,11 +7478,9 @@ export function rejectDirectDocumentationChange(root, relPath, { expectedContent
     const current = readFileDiff(root, relPath);
     const base = readReviewBaseFile(root, relPath);
     preflightDocReviewMutationPaths(root, base.oldPath || relPath, { baseline: true, globalLedger: true });
-    if (!gitIndexStateMatchesReviewedResource(gitIndexStateForReviewPath(root, relPath), {
-      contentHash: hashContent(base.changeKind === "added" ? "" : base.baseContent),
-      resourceState: base.changeKind === "added" ? "absent" : "present", resourceMode: base.baselineMode || "100644",
-    })) throw sharedRequestError("The staged Git content differs from the accepted version. No file was changed.", 409, "review_index_mismatch");
-    const result = revertMemoryFile(root, relPath, { expectedRevision: current.revision, expectedRootIdentity });
+    // Every check comes before the first write: a refusal changes neither the disk nor the Git index.
+    if (!rejectedChangeFitsGitIndex(root, relPath, base)) throw sharedRequestError("The staged Git content differs from the accepted version. No file was changed.", 409, "review_index_mismatch");
+    const result = revertMemoryFile(root, relPath, { expectedRevision: current.revision, expectedRootIdentity, acceptedVersion: true });
     if (!result.reverted) throw sharedRequestError("No restorable change is available for this file.", 409, "review_base_unavailable");
     const restoredPath = result.oldPath || relPath;
     const restored = readReviewTrackedFile(root, restoredPath);
@@ -7484,6 +7488,32 @@ export function rejectDirectDocumentationChange(root, relPath, { expectedContent
       expectedContentHash: hashContent(base.changeKind === "added" ? "" : base.baseContent), note: "Rejected change; previous version restored", providedDependencyVersions: {} });
     return { ...decision, rejected: true, restored: result, resourceState: restored.exists ? "present" : "absent" };
   }, { expectedRootIdentity });
+}
+
+/**
+ * A revert writes the accepted text and leaves the Git index alone, or writes the HEAD text and resets the index.
+ * acceptedVersion: a rejection also keeps an accepted version that is staged. The caller has checked that Git holds that version.
+ */
+function revertWritesAcceptedText(root, base, indexState, { acceptedVersion = false } = {}) {
+  if (!gitTopLevelRoot(root)) return true;
+  if (base.baseline !== "review" || indexState?.unmerged) return false;
+  return !indexState?.stagedAgainstHead || (acceptedVersion && !base.oldPath);
+}
+
+/** True when the version that a rejection restores is also the one that Git will hold after it. */
+function rejectedChangeFitsGitIndex(root, relPath, base) {
+  const restored = {
+    contentHash: hashContent(base.changeKind === "added" ? "" : base.baseContent),
+    resourceState: base.changeKind === "added" ? "absent" : "present", resourceMode: base.baselineMode || "100644",
+  };
+  const indexState = gitIndexStateForReviewPath(root, relPath);
+  if (!gitIndexStateMatchesReviewedResource(indexState, restored)) return false;
+  if (!base.oldPath) return true;
+  const oldIndexState = gitIndexStateForReviewPath(root, base.oldPath);
+  if (revertWritesAcceptedText(root, base, indexState, { acceptedVersion: true })) return gitIndexStateMatchesReviewedResource(oldIndexState, restored);
+  // The HEAD text comes back at the old path and its index entry is reset: no other staged version may be lost there.
+  return !oldIndexState?.unmerged && !(oldIndexState?.stagedAgainstHead && oldIndexState.entries.length)
+    && hashContent(readGitHeadFileContent(root, base.oldPath)) === restored.contentHash;
 }
 
 function revertMemoryFileLocked(root, relPath, options = null) {
@@ -7565,7 +7595,7 @@ function revertMemoryFileLocked(root, relPath, options = null) {
   const abs = resolveMemoryPath(root, normalized);
   const directBase = readReviewBaseFile(root, normalized);
   const directIndex = gitIndexStateForReviewPath(root, normalized);
-  if (!gitTopLevelRoot(root) || (directBase.baseline === "review" && !directIndex?.stagedAgainstHead && !directIndex?.unmerged)) {
+  if (revertWritesAcceptedText(root, directBase, directIndex, { acceptedVersion: options?.acceptedVersion === true })) {
     const review = directBase;
     if (!review.available || review.changeKind === "unchanged") return { path: normalized, reverted: false, reason: "No change from the accepted baseline." };
     if (review.changeKind !== "added") assertTextKeepsItsLetters(root, normalized, review.baseContent);
@@ -20334,6 +20364,8 @@ function isOwnerReviewAuthorityMutation(pathname = "", method = "GET") {
     "POST /api/file/revert",
     "POST /api/file/save-reviewed",
     "POST /api/startup-context/file",
+    "POST /api/startup-context/delete",
+    "POST /api/startup-hooks/file",
     "POST /api/startup-skills/file",
     "POST /api/startup-skills/create",
     "POST /api/startup-skills/delete",
