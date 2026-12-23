@@ -46,6 +46,7 @@ const reviews = {
   // The same letters as before, but on the disk they are in an old encoding.
   Tansy: { before: { "docs/menu.md": MENU }, after: { "docs/menu.md": Buffer.from(MENU, "latin1") } },
   Yarrow: { before: { "docs/plan.md": plan() }, after: { "docs/plan.md": plan().replace("1. Freeze", "10. Freeze") } },
+  Hornbeam: { before: { "docs/plan.md": plan() }, git: true },
 };
 let hub, R;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub({ reviews }); R = hub.reviews; });
@@ -477,6 +478,18 @@ test("another number in a list is a change like another", async ({ page }) => {
   await act(page, "reject").click();
   await expect(status(page)).toHaveText("You rejected this file.", { timeout: 15_000 });
   expect(entry.disk(file)).toBe(plan());
+});
+
+test("a file that Git already has and that nobody accepted says so", async ({ page }, info) => {
+  const file = "docs/kept.md", git = (...args) => execFileSync("git", ["-C", R.Hornbeam.folder, "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", ...args], { stdio: "pipe" });
+  R.Hornbeam.put(file, short("Kept"));
+  git("add", file); git("commit", "-q", "-m", "Keep");
+  await review(page, R.Hornbeam, file);
+  // As in the demo, the bar of the phone has no room for these words.
+  if (!phone(info)) await expect(page.locator(".change-count").filter({ visible: true }).first()).toHaveText("Not accepted yet");
+  await act(page, "accept").click();
+  await expect.poll(async () => (await queued(page, R.Hornbeam)).length, { timeout: 30_000 }).toBe(0);
+  expect(R.Hornbeam.disk(file)).toBe(short("Kept"));
 });
 
 test("the size of the review screen", async ({ page }, info) => {
