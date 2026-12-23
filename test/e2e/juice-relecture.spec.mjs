@@ -190,7 +190,8 @@ test("the Hub stops while a decision leaves: the next page opens, and the decisi
   await again.click();
   // The Hub that runs now has another key: the page loads it, then the owner decides again, on the text shown.
   await page.getByRole("button", { name: "Reload" }).filter({ visible: true }).click({ timeout: 60_000 });
-  await page.getByRole("button", { name: "Retry", exact: true }).filter({ visible: true }).click({ timeout: 60_000 });
+  // WebKit can show the bar of the phone for one frame while the page opens again.
+  await page.getByRole("button", { name: "Retry", exact: true }).filter({ visible: true }).first().click({ timeout: 60_000 });
   await expect(h1(page)).toHaveText("Alpha");
   await expect(act(page, "accept")).toBeEnabled({ timeout: 30_000 });
   await act(page, "accept").click();

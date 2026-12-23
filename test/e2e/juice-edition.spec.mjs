@@ -192,8 +192,10 @@ test("Keep my edits and Reload from disk ask first; a third version is never wri
   allowed = [/409/];
   const one = doc(hub.others.Forma, "Glossary"), before = one.disk();
   await start(page, one);
+  // The first letter goes first: an editor nobody has typed in closes when the file changes.
+  await type(page, "M");
   fs.writeFileSync(one.full, before + "Agent 1.\n");
-  await type(page, "Mine.\n");
+  await type(page, "ine.\n");
   await expect(page.locator(".disk-notice")).toBeVisible();
   // The version the human has seen is not the one on disk any more.
   await act(page, "mine").click();
@@ -206,8 +208,9 @@ test("Keep my edits and Reload from disk ask first; a third version is never wri
   await dialog(page).getByRole("button", { name: "Keep my edits" }).click();
   await expect(status(page)).toHaveText("Saved");
   expect(one.disk()).toBe(before + "Mine.\n");
+  await type(page, "M");
   fs.writeFileSync(one.full, before + "Agent 3.\n");
-  await type(page, "Mine again.\n");
+  await type(page, "ine again.\n");
   await expect(page.locator(".disk-notice")).toBeVisible();
   await act(page, "reload").click();
   await dialog(page).getByRole("button", { name: "Reload from disk" }).click();
