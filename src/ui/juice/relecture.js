@@ -3,10 +3,12 @@
  * A decision always speaks of the exact version on screen; the server stays the only judge. */
 import { acceptKeepsDisk, buildExternalReviewBlocks, computeExternalReviewContent, createReviewSaves, externalReviewIntralineRows, externalReviewRowsForDecision, reviewDecision, reviewRiskSignals, settleReviewFlow, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
 import { $, act, api, classic, closeMenu, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, menuOpen, nameOf, openMenu, paint, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, toast, tools, when } from './socle.js';
-import { gone, isDone, queue, series } from './revue.js';
+import { gone, hide, isDone, queue, series } from './revue.js';
 import { about, dress, engine, prose, reach } from './texte.js';
 
 const MARKDOWN = /\.(?:md|markdown)$/i, HERE = 'The file stays in the review queue.';
+/** What the server refused with its own reason: the person reads it, the bar has no room for it. */
+const NOTHING = /Nothing was changed/, unsaved = (title, why = '') => 'Not saved · ' + title + '. ' + (NOTHING.test(why) ? why : 'It stays in the review queue.');
 const link = (kind, url, text, more = '') => '<a class="' + kind + '" href="' + esc(url) + '"' + more + '>' + text + '</a>';
 const button = (kind, act, text, more = '') => '<button type="button" class="' + kind + '" data-act="' + act + '"' + more + '>' + text + '</button>';
 const LOADING = '<div class="opening" role="status"><span class="spinner"></span><span>Opening file…</span></div>' + [52, 94, 88, 76, 90, 82, 64].map(w => '<div class="skeleton-bar" style="width:' + w + '%"></div>').join('');
@@ -72,7 +74,7 @@ const saves = createReviewSaves({
       else { flow.stale = false; flow.choice[record.itemId] ||= 'accepted'; kept.delete(record.itemId); }
       keep();
     }
-    if (failure && (error || took) && (!took || !box || item?.id !== record.itemId)) toast('Not saved · ' + (i?.title || record.path) + '. It stays in the review queue.');
+    if (failure && (error || took) && (!took || !box || item?.id !== record.itemId || NOTHING.test(failure))) toast(unsaved(i?.title || record.path, failure));
     emit();
     if (took && box && item?.id === record.itemId && !busy) void load();
     return took;
@@ -234,17 +236,18 @@ function send(i, decision) {
   kept.set(i.id, { decision });
   flow.results[i.id] = 'saving';
   flow.alone = false;
-  if (i.token) gone.set(i.id, i.token);
+  hide(i.id, i.token);
   keep();
   void saves.queue(decision);
   emit();
 }
 function failed(i, error, again = null) {
-  const why = error.status === 409 ? 'a newer version is waiting' : error.name === 'TypeError' ? 'Context Room does not answer' : error.message;
+  const why = /revision/.test(error.code) ? 'a newer version is waiting' : error.name === 'TypeError' ? 'Context Room does not answer' : error.message;
   flow.results[i.id] = 'failed';
   flow.stale = error.code === 'review_authority_nonce_required';
   flow.failures = [...flow.failures.filter(f => f.itemId !== i.id), { itemId: i.id, project: '', path: i.path, message: why }];
   if (again) kept.set(i.id, again);
+  if (NOTHING.test(why)) toast(unsaved(i.title, why));
   keep();
 }
 /** A file nobody ever accepted: Reject takes it out of the folder, after a second gesture. */
@@ -259,7 +262,7 @@ function removeNew(i, d) {
       catch (error) { d.diff = null; if (error.status === 409) { void load(); error.final = true; } throw error; }
       flow.results[i.id] = 'changes'; flow.choice[i.id] = 'rejected'; flow.hashes[i.id] = ''; flow.alone = false;
       flow.failures = flow.failures.filter(f => f.itemId !== i.id);
-      if (i.token) gone.set(i.id, i.token);
+      hide(i.id, i.token);
       files.delete(i.id);
       keep();
       return () => { void follow(); moved(i, 'Rejected ' + i.title + '. The file is removed, a copy is kept.'); };
@@ -314,7 +317,7 @@ const pending = () => data && !data.error && !data.other ? buildExternalReviewBl
 function status() {
   const id = item.id, bad = flow.failures.find(f => f.itemId === id) || flow.failures[0], who = bad && flow.items.find(i => i.id === bad.itemId);
   if (busy || flow.results[id] === 'saving') return { text: 'Saving…' };
-  if (bad) return { bad: true, text: 'Not saved · ' + (who?.title || bad.path) + '. It stays in the review queue.', why: bad.message, act: button('quiet-btn', 'retry', flow.stale ? 'Reload' : /newer version/.test(bad.message) ? 'Look again' : 'Retry', ' data-key="retry" data-id="' + esc(bad.itemId) + '"') };
+  if (bad) return { bad: true, text: unsaved(who?.title || bad.path), why: bad.message, act: button('quiet-btn', 'retry', flow.stale ? 'Reload' : /newer version/.test(bad.message) ? 'Look again' : 'Retry', ' data-key="retry" data-id="' + esc(bad.itemId) + '"') };
   if (flow.changed === id) return { text: 'Changed since this review started. You decide on the version shown.' };
   if (decided(id)) return { text: flow.choice[id] === 'elsewhere' ? flow.still === id ? 'Undone, but this version still counts as accepted.' : 'Nothing waits for review in this file.' : 'You ' + (flow.choice[id] === 'rejected' ? 'rejected' : 'accepted') + ' this file.' };
   return { text: flow.said || '' };

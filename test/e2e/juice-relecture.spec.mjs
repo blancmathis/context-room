@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -16,6 +17,7 @@ const pair = (titles, more = "\nIt was changed today.\n") => ({
 });
 const LONG = Array.from({ length: 2400 }, (_, i) => i % 40 ? "Line " + i + " of the long document says one thing." + (i % 3 ? "" : "\n") : "\n## Part " + i / 40 + "\n").join("\n") + "\n";
 const LONGER = LONG.replace("Line 401 of the long document says one thing.", "Line 401 of the long document says another thing.").replace("Line 2203 of the long document says one thing.", "Line 2203 of the long document says a new thing.");
+const MENU = "# Menu\n\nLe caf\u00e9 est pr\u00eat.\n\nFin.\n";
 const reviews = {
   Maple: { before: { "docs/plan.md": plan() }, after: { "docs/plan.md": plan(true, true) } },
   Cedar: pair(["Alpha", "Bravo", "Charlie"]),
@@ -34,6 +36,11 @@ const reviews = {
   Poplar: { before: { "docs/old.md": short("Old"), "docs/plan.md": plan() }, after: { "docs/old.md": null, "docs/plan.md": plan(true) }, git: true },
   Spruce: pair(["Alpha"]),
   Larch: pair(["Alpha", "Bravo"]),
+  Holly: { before: { "docs/plan.md": plan() }, after: { "docs/plan.md": plan(true, true) }, git: true },
+  Osier: { before: { "docs/plan.md": plan() }, after: { "docs/plan.md": plan(true) }, git: true },
+  // Accepted in an old encoding, then written again in UTF-8 by an agent; no Git folder.
+  Sorrel: { before: { "docs/menu.md": Buffer.from(MENU, "latin1") }, after: { "docs/menu.md": MENU } },
+  Yarrow: { before: { "docs/plan.md": plan() }, after: { "docs/plan.md": plan().replace("1. Freeze", "10. Freeze") } },
 };
 let hub, R;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub({ reviews }); R = hub.reviews; });
@@ -342,6 +349,78 @@ for (const theme of ["dark", "light"]) test("drawing, targets and contrast, " + 
   await page.waitForTimeout(400);
   const found = await new AxeBuilder({ page }).include("#screen").analyze();
   expect(found.violations.map((one) => one.id + " " + one.nodes.map((node) => node.target).join(" | "))).toEqual([]);
+});
+
+const git = (entry, ...args) => execFileSync("git", ["-C", entry.folder, "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", ...args], { stdio: "pipe" }).toString();
+const REASON = (page) => page.locator("#toastContainer, .toast").filter({ hasText: "Nothing was changed." }).first();
+
+test("Git holds another staged version: nothing is decided, the reason is said, and the changes stay on screen", async ({ page }) => {
+  const file = "docs/plan.md", entry = R.Holly, sent = writes(page);
+  allowed.push(/409/);
+  await entry.put(file, plan(true));
+  git(entry, "add", file);
+  await entry.put(file, plan(true, true));
+  await review(page, entry, file);
+  for (const verdict of ["accept", "reject"]) {
+    await act(page, verdict).click();
+    await expect(REASON(page)).toContainText("Git holds another staged version of this file.");
+    await expect(status(page)).toContainText("Not saved");
+    await expect(act(page, "retry")).toHaveText("Retry");
+    expect(entry.disk(file)).toBe(plan(true, true));
+    await page.reload();
+    await expect(passages(page)).toHaveCount(2, { timeout: 30_000 });
+    await expect(act(page, "accept")).toBeEnabled();
+    expect(await queued(page, entry)).toEqual([file]);
+  }
+  expect(sent.map((one) => one.name)).not.toContain("review");
+  // Once Git holds the same version, the decision passes.
+  git(entry, "add", file);
+  await act(page, "accept").click();
+  await expect(status(page)).toHaveText("You accepted this file.", { timeout: 15_000 });
+  await expect.poll(() => queued(page, entry), { timeout: 30_000 }).toEqual([]);
+});
+
+test("a merge conflict in Git is named, and decides nothing", async ({ page }) => {
+  const file = "docs/plan.md", entry = R.Osier;
+  allowed.push(/409/);
+  git(entry, "stash");
+  git(entry, "checkout", "-b", "other");
+  await entry.put(file, plan().replace("every second week", "every month"));
+  git(entry, "commit", "-am", "other");
+  git(entry, "checkout", "-");
+  await entry.put(file, plan(true));
+  git(entry, "commit", "-am", "mine");
+  expect(() => git(entry, "merge", "other")).toThrow();
+  const disk = entry.disk(file);
+  await review(page, entry, file);
+  await act(page, "accept").click();
+  await expect(REASON(page)).toContainText("This file has a merge conflict in Git.");
+  expect(entry.disk(file)).toBe(disk);
+  await page.reload();
+  await expect(passages(page).first()).toBeVisible({ timeout: 30_000 });
+});
+
+test("an accepted text in an old encoding is never written back with lost letters", async ({ page }) => {
+  const file = "docs/menu.md", entry = R.Sorrel;
+  allowed.push(/422/);
+  await review(page, entry, file);
+  await act(page, "reject").click();
+  await expect(REASON(page)).toContainText("letters that could not be read");
+  await expect(status(page)).toContainText("Not saved");
+  expect(entry.disk(file)).toBe(MENU);
+  await act(page, "accept").click();
+  await expect(status(page)).toHaveText("You accepted this file.", { timeout: 15_000 });
+  expect(entry.disk(file)).toBe(MENU);
+});
+
+test("another number in a list is a change like another", async ({ page }) => {
+  const file = "docs/plan.md", entry = R.Yarrow;
+  await review(page, entry, file);
+  await expect(passages(page)).toHaveCount(1);
+  await expect(passages(page)).toContainText("10.");
+  await act(page, "reject").click();
+  await expect(status(page)).toHaveText("You rejected this file.", { timeout: 15_000 });
+  expect(entry.disk(file)).toBe(plan());
 });
 
 test("the size of the review screen", async ({ page }, info) => {
