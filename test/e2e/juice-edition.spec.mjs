@@ -548,7 +548,8 @@ test("@perf writing comes on demand, and stays small", async ({ page }, info) =>
   await page.locator('[data-act="edit"]').filter({ visible: true }).click();
   await expect(editor(page)).toBeFocused();
   await page.waitForTimeout(500);
-  const added = [...files].filter(([name]) => !reading.has(name)), sum = (kind) => added.filter(([name]) => kind.test(name)).reduce((all, [, size]) => all + size, 0);
+  // The click sound comes with the first button pressed on any screen: it is not part of writing.
+  const added = [...files].filter(([name]) => !reading.has(name) && name !== "/assets/ui/sounds.mjs"), sum = (kind) => added.filter(([name]) => kind.test(name)).reduce((all, [, size]) => all + size, 0);
   console.log("juice writing sizes (brotli)", JSON.stringify(added));
   expect(sum(/\.css$/)).toBeLessThan(3_000);
   expect(sum(/js$/)).toBeLessThan(20_000);
