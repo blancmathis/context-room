@@ -41,7 +41,7 @@ export function close() {
   (target || $('#main')).focus({ preventScroll: true });
 }
 /** For the windows of another module: the same single window. */
-export { open, close };
+export { open };
 /** Escape, Cancel or a tap outside: back to the list it came from, when there is one. */
 function leave() {
   if (!win || win.busy) return;
