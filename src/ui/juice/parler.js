@@ -4,6 +4,7 @@ import { formatShortcutForPlatform, keyboardShortcutFromEvent } from '/assets/ui
 import { $, api, closeMenu, copy, esc, hubId, menuOpen, openMenu, paint, place, prefs, sheet, stay, subject, toast } from './socle.js';
 
 const WORKING = ['queued', 'starting', 'running', 'stopping'], LOST = 'Not loaded. Check the connection and try again.';
+const failed = error => { if (!error.status) console.error(error); toast(error.status ? error.message : LOST); };
 const app = $('.app'), main = $('#main'), touch = matchMedia('(pointer: coarse)');
 const add = (tag, id, cls) => { const node = document.createElement(tag); node.id = id; node.className = cls; node.hidden = true; app.append(node); return node; };
 const pill = add('button', 'talkPill', 'reopen-btn'), menu = add('div', 'talkMenu', 'menu-popover is-fixed'), bar = add('div', 'selectionBar', 'selection-bar talk');
@@ -76,7 +77,7 @@ async function show({ focus = true } = {}) {
     if (!made.shown) { made.show({ focus }); lay(); } else if (focus) made.show({ focus });
     return made;
   } catch (error) {
-    if (mine === key) { open = false; lay(); toast(error.status ? error.message : LOST); }
+    if (mine === key) { open = false; lay(); failed(error); }
     return null;
   }
 }
@@ -177,7 +178,7 @@ async function use(read) {
     const made = module.open({ about: now, main, reach, subject, close, show });
     made.of = one; tool = made;
     await made.started;
-  } catch (error) { if (tool === one || tool?.of === one) { tool.close(); tool = null; } toast(error.status ? error.message : LOST); draw(); }
+  } catch (error) { if (tool === one || tool?.of === one) { tool.close(); tool = null; } failed(error); draw(); }
 }
 
 // ---------- A selection ----------

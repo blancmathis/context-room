@@ -49,14 +49,14 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
   $('.conv-title-text.is-narrow', panel).textContent = title;
 
   // ---------- The field: the engine sees one text; a message that waits for the Mac is shown above, not in the field ----------
-  let draft = '', view = 'chat', problem = null, askedAudio = false, seen = null, audioText = '', previous = '', sharing = {}, spoken = '', bottom = true, dialog = null;
+  let draft = '', view = 'chat', problem = null, askedAudio = false, seen = null, audioText = '', previous = '', sharing = {}, spoken = '', bottom = true, dialog = null, engine = null;
   const field = { get value() { return draft; }, set value(text) { draft = text; } };
   const waiting = () => (engine.sending || engine.sendRequest) && !engine.current.messages.some(message => message.id === engine.sendRequest?.requestId) ? draft : '';
   function size() { input.style.height = 'auto'; if (input.scrollHeight) input.style.height = Math.min(120, input.scrollHeight) + 'px'; }
 
   const mac = createMacTasks({ api: ask }), drawing = createSketchSheet({ onChange: () => { if (!drawing.open && view === 'sheet') show('chat'); drawSheet(); } });
   views('tasks').append(mac.section); views('sheet').append(drawing.section);
-  const engine = createConversation({ api: ask, scopeKey, conversation, historyQuery, field,
+  engine = createConversation({ api: ask, scopeKey, conversation, historyQuery, field,
     // Only a page that still shows this document has something to share: elsewhere the sharing pauses.
     captureSource: () => { const at = subject(); return at?.file === file && at.project === project && at.text !== null ? documentDraftPreview(at.live?.() ?? at.text, at.hash, engine.passage && { start: engine.passage.start, end: engine.passage.end }) : null; },
     view: { render, focus: () => input.focus(), sketch: () => drawing.sketch(), visible: () => panel.isConnected && !panel.hidden, models: drawModel, history: drawEarlier,
@@ -198,7 +198,8 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
   function short(text) { const flat = text.replace(/\s+/g, ' ').trim(); return flat.length > 90 ? flat.slice(0, 90).trimEnd() + '…' : flat; }
 
   function render() {
-    if (engine.closed) return;
+    // The engine says its first state while it is being made.
+    if (!engine || engine.closed) return;
     if (engine.current !== seen) { seen = engine.current; if (problem?.mute) problem = null; }
     panel.dataset.ready = String(!engine.initializing); panel.dataset.operation = engine.current.operation?.status || 'idle';
     mac.set(engine.current);
