@@ -45,10 +45,11 @@ test("a waiting change: the accepted text is read, and never the pending one", a
   await expect(page.locator("#docProse .doc-figure img")).toHaveJSProperty("complete", true);
   expect(await page.locator("#docProse .doc-figure img").evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
   const enter = page.locator(".review-waiting-card a"), target = new URL(await enter.getAttribute("href"), hub.origin);
-  expect(target.searchParams.get("ui")).toBeNull();
+  expect([target.searchParams.get("ui"), target.searchParams.get("review")]).toEqual(["juice", "1"]);
   expect(target.searchParams.get("file")).toBe(SYNC_FILE);
   await enter.click();
-  await page.waitForURL((url) => !url.searchParams.has("ui") && url.searchParams.get("file") === "docs/engineering/offline-sync.md");
+  await page.waitForURL((url) => url.searchParams.get("review") === "1" && url.searchParams.get("file") === "docs/engineering/offline-sync.md");
+  await expect(page.locator("#reviewProse")).toContainText(SYNC_CHANGE[1]);
 });
 
 test("each block keeps the line of its source", async ({ page }) => {

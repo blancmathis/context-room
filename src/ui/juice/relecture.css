@@ -37,12 +37,13 @@
 .md-meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 28px; font-size: 12px; color: var(--ink-muted); }
 .md-path { font-family: var(--font-mono); overflow-wrap: anywhere; }
 .md-stats { font-family: var(--font-mono); }
+.md-new { font-weight: 500; color: var(--ink-white); }
 .md-stats .is-plus { color: var(--state-green); }
 .md-stats .is-minus { color: var(--state-red); }
 .md-changes-link { padding: 0; border: 0; background: none; color: var(--ink-primary); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .is-review-screen .md-mobile-more { display: none; }
 @media (min-width: 821px) { .md-changes-link { display: none; } }
-.is-review-screen .calm-text { overflow-wrap: anywhere; }
+.is-review-screen .calm-text { overflow-wrap: anywhere; color: var(--ink-secondary); }
 .new-file-body { padding-left: 20px; border-left: 3px solid var(--diff-prop-label); }
 .removed-body { padding-left: 20px; border-left: 3px solid var(--state-red); }
 .removed-note, .doc-empty { font-size: 13px; color: var(--ink-muted); }
@@ -51,6 +52,7 @@
 .diff-passage { margin: 20px 0; border-radius: var(--radius-row); }
 .diff-passage.is-flash { outline: 2px solid var(--state-yellow); outline-offset: 6px; }
 .passage-done:focus { outline: none; }
+.is-review-screen .passage-done .blank:is(:first-child, :last-child) { display: block; }
 .diff-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .diff-grid.is-single { grid-template-columns: minmax(0, 1fr); }
 .diff-box { min-width: 0; padding: 14px 16px; border: 1px solid; border-left-width: 3px; border-radius: var(--radius-row); font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
@@ -114,7 +116,7 @@
 .finished-result { flex-shrink: 0; font-size: 12px; color: var(--ink-muted); }
 .finished-result.is-accepted { color: var(--state-green); }
 .finished-result.is-rejected { color: var(--state-red); }
-.btn-yellow-pill { display: inline-flex; align-items: center; height: 38px; padding: 0 18px; border-radius: 20px; background: var(--state-yellow); color: #111111; font-size: 13px; font-weight: 600; text-decoration: none; }
+.btn-yellow-pill { display: inline-flex; align-items: center; height: 38px; padding: 0 18px; border-radius: var(--radius-btn); background: var(--state-yellow); color: #111111; font-size: 13px; font-weight: 600; text-decoration: none; }
 .btn-yellow-pill:hover { background: var(--state-yellow-hover); }
 
 /* Inside the windows */

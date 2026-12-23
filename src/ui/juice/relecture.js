@@ -369,8 +369,10 @@ function calm(lines, scan) {
   for (const line of lines) {
     part.push(line);
     scan.take(line);
-    if (kindNow !== 'text' && scan.kind === 'text' && !scan.plain) { close(); kindNow = 'text'; }
+    if (kindNow !== 'text' && scan.kind === 'text' && !scan.plain) { if (kindNow === 'code') part.pop(); close(); kindNow = 'text'; }
   }
+  // The sign that opens a block of code says nothing when its first line is a change.
+  if (kindNow === 'text' && FENCE.test(part.at(-1)) && scan.kind === 'code') part.pop();
   close();
   return html;
 }
@@ -379,7 +381,7 @@ function version(rows, sign, marks, scan, label) {
   const lines = rows.filter(({ row }) => row.type === sign), text = scan.kind === 'text', cls = sign === 'del' ? 'diff-del' : 'diff-add', wrap = html => '<span class="' + cls + '">' + html + '</span>';
   const blank = lines.every(({ row }) => !row.line.trim());
   const body = blank ? '<div class="diff-note">' + (lines.length === 1 ? 'Empty line' : lines.length + ' empty lines') + '</div>' : lines.map(({ row, index }) => {
-    const mark = marks.get(index)?.html, code = !text || /^\s*(`{3}|~~~)/.test(row.line) || scan.kind !== 'text';
+    const mark = marks.get(index)?.html, code = !text || FENCE.test(row.line) || scan.kind !== 'text';
     scan.take(row.line);
     if (!row.line.trim()) return '<div class="diff-line is-blank"></div>';
     if (code) return '<div class="diff-line is-code">' + (mark || wrap(esc(row.line))) + '</div>';
@@ -418,7 +420,7 @@ function words() {
 /** The place of a passage, to draw it again alone. */
 function still(state) {
   let fence = state.kind === 'code' ? 'code' : '', n = state.at;
-  return { get at() { return n; }, get kind() { return state.plain ? 'code' : n && n <= state.front ? 'front' : fence ? 'code' : 'text'; }, plain: state.plain, front: state.front, take(line) { n++; if (!state.plain && n > state.front + 1 && /^\s*(?:`{3}|~~~)/.test(line)) fence = fence ? '' : 'code'; } };
+  return { get at() { return n; }, get kind() { return state.plain ? 'code' : n && n <= state.front ? 'front' : fence ? 'code' : 'text'; }, plain: state.plain, front: state.front, take(line) { n++; if (!state.plain && n > state.front + 1 && FENCE.test(line)) fence = fence ? '' : 'code'; } };
 }
 function replace(block) {
   const node = $('[data-passage="' + block.id + '"]', box), held = node.contains(document.activeElement), next = [...box.querySelectorAll('.diff-passage')].find(n => n !== node && node.compareDocumentPosition(n) & 4) || $('.diff-passage:not([data-passage="' + block.id + '"])', box);
@@ -432,6 +434,7 @@ function replace(block) {
   if (held) ($('[data-act="passage"]', next || made) || made).focus({ preventScroll: true });
 }
 
+const FENCE = /^\s*(?:`{3}|~~~)/;
 const NOUNS = { invisible: ['invisible character', 'Invisible character'], command: ['new shell command', 'Shell command'], env: ['new environment variable', 'Environment variable'], url: ['new URL', 'URL'] };
 function banner(key, title, summary, rows, foot = '') {
   const open = !folded[key];
@@ -466,7 +469,8 @@ function draw() {
   if (data.error) { drawn = ''; frame(card('This file could not be read', esc(data.error.status ? data.error.message : 'Context Room does not answer.'), button('btn-yellow', 'again', 'Try again') + link('btn-secondary', old, 'Open the classic page'), item.path)); drawBar(); settle(true); return; }
   about(item.projectId, item.path);
   const now = item.id + '\n' + data.hash, first = drawn !== now, removed = data.away && !Object.values(partsOf()).includes('reject'), done = decided(item.id), whole = data.kind === 'added' && data.changes && !done;
-  const heading = engine.markdownOutline && MARKDOWN.test(item.path) ? prose(data.after || data.before).outline.find(h => h.level === 1)?.text : '', title = item.title;
+  // The title is written once: the one of the text, when it starts with a title.
+  const head = MARKDOWN.test(item.path) && prose(data.after || data.before).outline[0], title = head?.level === 1 && head.text.length < 200 ? head.text : item.title;
   const page = $('[data-part="page"]', box);
   let body;
   if (whole || !data.changes && !data.away) body = prose(data.after).html || '<p class="doc-empty">This document is empty.</p>';
@@ -475,8 +479,8 @@ function draw() {
   else body = words();
   const more = button('quiet-icon-btn md-mobile-more', 'more', '⋯', ' aria-label="More options" aria-haspopup="menu" aria-expanded="false"');
   frame('<!--' + drawn.length + shownAt + '-->');
-  page.innerHTML = '<article class="md-doc"><h1 class="md-h1">' + esc(heading && heading.length < 200 && title.startsWith(heading) ? heading : title) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(item.path).replaceAll('/', '/<wbr>') + '</span>' + (data.changes || data.away || data.locked ? '<span class="md-dot">·</span>' : '') + '<button type="button" class="md-changes-link" id="jumpFirstChangeBtn" data-act="nextpassage" hidden></button>'
-    + (data.changes || data.away ? '<span class="md-stats"><span class="is-plus">+' + data.plus + '</span> <span class="is-minus">−' + data.minus + '</span></span>' : '') + (data.locked ? '<span>Read only</span>' : '') + more + '</div><div data-part="checks"></div>'
+  page.innerHTML = '<article class="md-doc"><h1 class="md-h1">' + esc(title) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(item.path).replaceAll('/', '/<wbr>') + '</span>' + (data.changes || data.away || data.locked ? '<span class="md-dot">·</span>' : '') + '<button type="button" class="md-changes-link" id="jumpFirstChangeBtn" data-act="nextpassage" hidden></button>'
+    + (whole ? '<span class="md-new">This file is new</span>' : data.changes || data.away ? '<span class="md-stats"><span class="is-plus">+' + data.plus + '</span> <span class="is-minus">−' + data.minus + '</span></span>' : '') + (data.locked ? '<span>Read only</span>' : '') + more + '</div><div data-part="checks"></div>'
     + '<div class="prose' + (whole ? ' new-file-body' : removed && !done ? ' removed-body' : '') + '" id="reviewProse">' + (removed && !done ? '<p class="removed-note">This file is removed from the folder. This was its accepted text.</p>' : '') + body + '</div></article>';
   const text = $('#reviewProse', page);
   dress(text, title);
