@@ -363,8 +363,8 @@ test("older changes are cleaned up after a look at the list", async ({ page, con
   await ok(other).click();
   await expect(other.locator(".ask-error")).toContainText("not the same any more");
   await expect(ok(other)).toBeDisabled();
-  // The server says 500, not 409, to an old revision of this list.
-  expect(problems.splice(0)).toEqual([expect.stringContaining("status of 500")]);
+  // The server says 409 to an old revision of this list.
+  expect(conflicts).toBe(1);
   await other.close();
   await expect(dialog(page)).toContainText("No change is that old.");
   const policy = () => page.evaluate(async () => (await (await fetch("/api/review-cleanup")).json()).policy);
