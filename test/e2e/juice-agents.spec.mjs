@@ -497,9 +497,12 @@ test("Codex, for every project: the rest of config.toml stays; OpenCode is close
 test("settings changed on the disk, not valid, or read only: nothing is replaced, and the screen says why", async ({ page }) => kept(async () => {
   const [main, two] = homes(), one = () => flip(page, "diagram for Claude Code, in every project");
   await open(page, "", "&agent=claude-code");
-  fs.writeFileSync(main, '{"model":"other"}');
+  // Another program writes after the page read the settings: at the moment the request leaves, not before a read that may still come.
+  const asked = /startup-skills\/switch/, late = (route) => { if (route.request().method() === "POST") fs.writeFileSync(main, '{"model":"other"}'); return route.continue(); };
+  await page.route(asked, late);
   await one().click();
   await expect(sec(page, "skills").locator(".notice-strip")).toHaveText("diagram was not changed. The settings changed on the disk. Nothing was written.");
+  await page.unroute(asked, late);
   problems = problems.filter((text) => !/409/.test(text));
   expect(fs.readFileSync(main, "utf8")).toBe('{"model":"other"}');
   expect(setting(two)).toEqual({ "sql-helper": "off" });
