@@ -1,7 +1,7 @@
 /** Juice — reading screen: one Markdown document, its outline, its context, find in page and the ⋯ menu.
  * Writing, Delete and Revert live in edition.js, loaded on the first use. Discuss, Enter review and the graph open the classic page at the same file.
  * An HTML page, an image or a PDF fills this same screen: its surface is in page-html.js, loaded with the first one. Its text is edited in the classic page. */
-import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, go, href, hub, isLocal, menuOpen, openMenu, paint, place, problemOf, projectAt, refreshHub, remember, settle, sheet, toast, when } from './socle.js';
+import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, go, href, hub, isLocal, menuOpen, openMenu, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, toast, when } from './socle.js';
 import { about, dress, engine, IMAGE, isTwin, leaf, prose, reach } from './texte.js';
 
 const SIZES = [17, 18, 20, 22, 24, 26];
@@ -258,7 +258,7 @@ function draw() {
   else {
     view = verdict();
     const { error } = page.text;
-    if (view.gone) stop = error?.status === 404 || !error ? missing('This file no longer exists', 'It may have been moved or deleted.', back + again + (view.card ? link('btn-secondary', old(), 'Enter review') : '')) : missing('Could not open this file', esc(error.message), back + again);
+    if (view.gone) stop = error?.status === 404 || !error ? missing('This file no longer exists', 'It may have been moved or deleted.', back + again + (view.card ? link('btn-secondary', reviewUrl(id, file), 'Enter review') : '')) : missing('Could not open this file', esc(error.message), back + again);
   }
   const box = part('head'), body = $('#docProse');
   if (stop) closeSurface();
@@ -281,7 +281,7 @@ function draw() {
   document.title = title + ' — ' + spot.project.title + ' — Context Room';
   paint(part('top'), '<div class="top-line">' + top + '<div class="top-controls">' + (locked ? '' : link('quiet-btn', old(), 'Discuss')) + moreAs('quiet-icon-btn') + '</div></div>');
   paint(box, '<h1 class="doc-title">' + esc(title) + '</h1><div class="doc-meta">' + esc(view.meta.replace(locked && view.meta === 'Read only · Markdown' ? ' · Markdown' : /$^/, '')) + '</div>'
-    + (view.card ? '<div class="review-waiting-card"><div><div class="review-waiting-title">' + view.card.title + '</div><div class="review-waiting-sub">' + view.card.sub + '</div></div>' + link('btn-yellow', old(), 'Enter review') + '</div>' : '')
+    + (view.card ? '<div class="review-waiting-card"><div><div class="review-waiting-title">' + view.card.title + '</div><div class="review-waiting-sub">' + view.card.sub + '</div></div>' + link('btn-yellow', reviewUrl(id, file), 'Enter review') + '</div>' : '')
     + '<div class="mobile-actions">' + (locked || view.card ? '' : button('btn-secondary', 'edit', 'Edit', ' data-key="edit"')) + (locked ? '' : link('btn-secondary', old(), 'Discuss')) + moreAs('btn-secondary') + '</div>'
     + (heads.length ? '<div class="mobile-toc"><button type="button" class="mobile-toc-btn" data-act="toc" data-key="toc" aria-expanded="' + Boolean(opened.toc) + '"><span>On this page</span><span aria-hidden="true">▾</span></button><div class="mobile-toc-list' + (opened.toc ? ' is-open' : '') + '">' + contents(heads) + '</div></div>' : ''));
   paint(part('find'), findBar());

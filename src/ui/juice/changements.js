@@ -1,7 +1,7 @@
 /** Juice — every change that waits, across projects: read one, or select several and decide them together. */
 import { $, act, api, classic, closeMenu, esc, hub, href, openMenu, paint, plural, problemOf, projects, refreshHub, remember, settle, when } from './socle.js';
 import { checkAgain } from './accueil.js';
-import { ALL_CLEAR, doubts, enter, incomplete, notice, optionsMenu, pill, proposalBlock, queue, tick, unreachable, waitingCard } from './revue.js';
+import { ALL_CLEAR, doubts, entry, incomplete, notice, optionsMenu, pill, proposalBlock, queue, tick, unreachable, waitingCard } from './revue.js';
 
 const PAGE = 80;
 let box = null, page = null, bar = null, model = null, selecting = false, drafts = false, more = new Map(), folds = {}, allNotices = false;
@@ -71,7 +71,7 @@ function lines(group) {
 function groupOf(group) {
   const shut = Boolean(folds[group.key]), on = box3(group.rows), all = lines(group), most = more.get(group.key) || PAGE;
   return '<div class="review-group"><div class="review-group-head' + (shut ? ' is-collapsed' : '') + '"><button type="button" class="review-group-left" data-key="group ' + esc(group.key) + '" ' + (selecting ? 'data-pick="' + esc(group.key) + '" role="checkbox" aria-checked="' + aria(on) + '" aria-label="Select all of ' + esc(group.name) + '">' + tick(on) : 'data-fold="' + esc(group.key) + '" aria-expanded="' + !shut + '">')
-    + pill(group.rows.length) + '<span class="review-group-name">' + esc(group.name) + '</span></button>' + (selecting ? '' : enter(group.rows[0].url, group.name)) + '</div>'
+    + pill(group.rows.length) + '<span class="review-group-name">' + esc(group.name) + '</span></button>' + (selecting ? '' : entry(group)) + '</div>'
     + (shut ? '' : all.slice(0, most).join('') + (all.length > most ? '<button type="button" class="show-all-row" data-more="' + esc(group.key) + '" data-key="more ' + esc(group.key) + '">Show ' + Math.min(PAGE, all.length - most) + ' more of ' + (all.length - most) + '</button>' : '')) + '</div>';
 }
 const actor = who => !who ? '' : /agent|claude|codex/i.test(who) ? ' · an agent' : ' · ' + esc(who);

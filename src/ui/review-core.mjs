@@ -175,7 +175,7 @@ function buildPrefixSuffixTextDiffRows(left, right) {
   return rows;
 }
 
-function externalReviewIntralineRows(rows, inline = renderMarkdownInline) {
+function externalReviewIntralineRows(rows, inline = renderMarkdownInline, merge = true) {
   const result = new Map();
   const deleted = [];
   const added = [];
@@ -202,7 +202,7 @@ function externalReviewIntralineRows(rows, inline = renderMarkdownInline) {
     const hasDeletion = candidate.diff.merged.some((segment) => segment.type === "del");
     const kind = hasAddition && hasDeletion ? "mixed" : hasDeletion ? "removal" : "addition";
     const marker = kind === "mixed" ? "±" : kind === "removal" ? "-" : "+";
-    if (shouldMergeIntralineDiff(candidate.diff)) {
+    if (merge && shouldMergeIntralineDiff(candidate.diff)) {
       result.set(candidate.before.index, { hidden: true });
       result.set(candidate.after.index, { html: renderMergedIntralineSegments(candidate.diff.merged, inline), merged: true, kind, marker });
       continue;

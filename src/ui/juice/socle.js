@@ -27,7 +27,7 @@ export const workspaceId = [new URLSearchParams(location.search).get('workspace'
 stored.set('context-room:workspace-id', workspaceId);
 export function place() {
   const q = new URLSearchParams(location.search);
-  return { project: q.get('project') || '', view: q.get('view') || 'hub', file: q.get('file') || '' };
+  return { project: q.get('project') || '', view: q.get('view') || 'hub', file: q.get('file') || '', review: q.get('review') || '' };
 }
 function address(juice, next) {
   const q = new URLSearchParams(juice ? { ui: 'juice', hub: '1' } : { hub: '1' });
@@ -43,7 +43,10 @@ export const classic = (next = {}) => address(false, next);
 /** Texts, HTML pages, images and PDFs open in this page; any other file opens in the classic one. */
 const READS = /\.(?:md|markdown|html?|png|jpe?g|gif|webp|avif|svg|pdf)$/i;
 export const docUrl = (project, file) => (READS.test(file) ? href : classic)({ project, view: 'file', file });
-const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'file' && READS.test(url.searchParams.get('file') || ''));
+/** « Enter review »: texts are reviewed here (`here`: any file, inside a series); pages, images, PDFs, notebooks and archives in the classic page. */
+const ELSEWHERE = /\.(?:html?|png|jpe?g|gif|webp|avif|svg|pdf|ipynb|crnb|excalidraw|docx?|xlsx?|pptx?|zip|gz|mp[34]|mov|wav|woff2?|ttf|ico)$/i;
+export const reviewUrl = (project, file, here) => here || !ELSEWHERE.test(file) ? href({ project, view: 'file', file, review: 1 }) : classic({ project, view: 'file', file });
+const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'file' && (url.searchParams.has('review') || READS.test(url.searchParams.get('file') || '')));
 
 // ---------- API ----------
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -247,9 +250,9 @@ export async function copy(text, said) {
 }
 
 // ---------- Screens and history ----------
-const SCREENS = { projet: () => import('./projet.js'), lecture: () => import('./lecture.js'), accueil: () => import('./accueil.js'), changements: () => import('./changements.js') };
+const SCREENS = { projet: () => import('./projet.js'), lecture: () => import('./lecture.js'), accueil: () => import('./accueil.js'), changements: () => import('./changements.js'), relecture: () => import('./relecture.js') };
 /** The first one is the drawing of the screen: only the screen that is open has it. The others stay. */
-const SHEETS = { projet: ['projet'], lecture: ['lecture', 'texte'], accueil: ['revue', 'actions'], changements: ['revue', 'actions'] };
+const SHEETS = { projet: ['projet'], lecture: ['lecture', 'texte'], accueil: ['revue', 'actions'], changements: ['revue', 'actions'], relecture: ['relecture', 'texte', 'actions'] };
 const sheets = new Map();
 /** One stylesheet of this folder, asked once, ready when it resolves. `own`: the drawing of a screen, it waits for that screen to open. */
 export function sheet(name, own = false) {
@@ -274,7 +277,7 @@ export function settle(ready) {
   if (ready || !wanted) wanted = null;
 }
 async function show() {
-  const at = place(), name = at.view === 'file' ? 'lecture' : at.view === 'changes' ? 'changements' : at.project ? 'projet' : 'accueil', mine = ++turn;
+  const at = place(), name = at.review ? 'relecture' : at.view === 'file' ? 'lecture' : at.view === 'changes' ? 'changements' : at.project ? 'projet' : 'accueil', mine = ++turn;
   closeMenu();
   gotoWindow?.close({ focus: false });
   sidebar(false);
