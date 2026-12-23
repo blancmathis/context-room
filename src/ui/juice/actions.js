@@ -14,7 +14,10 @@ let win = null;
 function open({ label, html, wide = false, back = null, focus = '' }) {
   let from = win ? win.from : document.activeElement;
   while (from?.shadowRoot?.activeElement) from = from.shadowRoot.activeElement;
-  if (!win && pressed?.offsetParent && (from === document.body || from === $('#main'))) from = pressed;
+  if (!win && pressed && (from === document.body || from === $('#main'))) {
+    const again = pressed.isConnected ? pressed : pressed.dataset.key && $('[data-key="' + CSS.escape(pressed.dataset.key) + '"]');
+    if (again?.offsetParent) from = again;
+  }
   // From the sidebar of a phone: it closes, and its button is where one comes back.
   if (!win && $('#sidebar').classList.contains('is-open')) { sidebar(false); from = $('#mobileMenuBtn'); }
   win?.box.remove();
