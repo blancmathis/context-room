@@ -228,7 +228,7 @@ test("rendered app inline script parses before the browser boots it", () => {
   assert.match(script, /replace\(\/\^\(\\s\*last_verified\\s\*:\)\.\*\/, "\$1 #"\)/);
   assert.match(script, /replace\(\S+,\s*"\$1#\$2\$3"\)/);
   assert.match(script, /function diffLinesEqual\(leftLine, rightLine\)/);
-  assert.match(script, /diffLinesEqual\(left\[i\], right\[j\]\)/);
+  assert.match(script, /diffLinesEqual\(left\[start\], right\[start\]\)/);
   assert.match(script, /function reviewIdentityContentForUi\(content\)/);
   assert.match(script, /function onlyIgnoredReviewMetadataChanged\(leftContent, rightContent\)/);
 });

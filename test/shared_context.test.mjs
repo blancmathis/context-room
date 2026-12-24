@@ -1748,8 +1748,8 @@ test("shared main acceptance indexing scans first-parent trailers once without p
   ));
   assert.equal(trailerHistoryScans.length, 1, "candidate history is read by one trailer-only first-parent scan");
   assert.equal(legacyHistoryScans.length, 0, "candidate indexing no longer enumerates commits for individual inspection");
-  assert.equal(perCommitDiffs.length, 1, "only the current main snapshot is diffed; history candidates are not");
-  assert.equal(perCommitMetadata.length, 1, "only the current main snapshot is materialized; history candidates are not");
+  assert.ok(perCommitDiffs.length <= 1, "only the current main snapshot is diffed, or not at all while its files are unchanged; history candidates are not");
+  assert.ok(perCommitMetadata.length <= 1, "only the current main snapshot is materialized, or not at all while its files are unchanged; history candidates are not");
 });
 
 test("integrated proposal content stays out of the queue even when matching main trailers include an unreviewed extra change", (t) => {
