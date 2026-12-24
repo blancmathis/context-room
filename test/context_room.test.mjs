@@ -85,6 +85,7 @@ import {
   createMemoryServer,
   createLocalDocumentationProposal,
   submitLocalDocumentationProposal,
+  reviewLocalDocumentationProposal,
   readDocReviewState,
   createDefaultProjectConfig,
   computeDocIssues,
@@ -9728,6 +9729,20 @@ test("local proposal HTTP review stays human-owned and accepts only the correcte
   const accepted = await fetch(base + "/api/docqa/local-proposal-decision", { method: "POST", headers: owner, body: JSON.stringify({ proposal: draft.id, path: "docs/delete.md", decision: "accepted", expectedRevision: rebasedBody.revision }) });
   assert.equal(accepted.status, 200, await accepted.text());
   assert.equal(fs.readFileSync(path.join(root, "docs/delete.md"), "utf8"), "# Delete\nOther proposal.\n");
+});
+
+for (const mode of [0o664, 0o600]) test("a file that is " + mode.toString(8) + " on disk can be accepted: the accepted version only knows executable or not", (t) => {
+  const root = makeFolderWatchRoot({ watchAllow: ["docs/"] }), file = path.join(root, "docs/direct.md");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.chmodSync(file, mode);
+  writeDocReviewDecision(root, "docs/direct.md", { status: "verified" });
+  const draft = createLocalDocumentationProposal(root, { title: "Private note" });
+  fs.appendFileSync(path.join(draft.editRoot, "docs/direct.md"), "Agent proposal.\n");
+  const submitted = submitLocalDocumentationProposal(root, draft.id);
+  reviewLocalDocumentationProposal(root, draft.id, { path: "docs/direct.md", decision: "accepted", expectedRevision: submitted.submittedRevision });
+  assert.equal(fs.readFileSync(file, "utf8"), "# Direct\nAgent proposal.\n");
+  assert.equal(fs.statSync(file).mode & 0o777, mode);
+  assert.equal(readDocReviewState(root).reviews["docs/direct.md"].status, "verified");
 });
 
 test("local proposal creation works without Git and uses the accepted review baseline", (t) => {

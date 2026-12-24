@@ -413,5 +413,6 @@ test("@perf the reading screen stays small, and the classic page is not loaded",
   expect(other).toEqual([]);
   expect(sizes.html).toBeLessThan(2_500);
   expect(sizes.css).toBeLessThan(14_000);
-  expect(sizes.js).toBeLessThan(44_000);
+  // About 6 000 of it is the conversation button, which comes after the text (lot 8a).
+  expect(sizes.js).toBeLessThan(60_000);
 });

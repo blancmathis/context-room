@@ -272,14 +272,15 @@ const SCREENS = { reglages: () => import('./reglages.js'), projet: () => import(
 const SHEETS = { reglages: ['reglages', 'actions'], projet: ['projet'], lecture: ['lecture', 'texte'], accueil: ['revue', 'actions'], changements: ['revue', 'actions'], relecture: ['relecture', 'texte', 'actions'], agents: ['agents', 'lecture', 'texte', 'actions'], proposition: ['proposition', 'relecture', 'texte', 'actions'] };
 const DRAWINGS = new Set(Object.values(SHEETS).map(parts => parts[0]));
 const sheets = new Map();
-/** One stylesheet of this folder, asked once, ready when it resolves. `own`: the drawing of a screen, it waits for that screen to open. */
+/** One stylesheet of this folder, asked once, ready when it resolves; false when it did not arrive, and the next call asks again. `own`: the drawing of a screen, it waits for that screen to open. */
 export function sheet(name, own = false) {
   if (!sheets.has(name)) sheets.set(name, new Promise(done => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
     link.href = '/assets/ui/juice/' + name + '.css';
     if (own) { link.dataset.sheet = name; link.media = 'not all'; }
-    link.onload = link.onerror = done;
+    link.onload = () => done(true);
+    link.onerror = () => { sheets.delete(name); link.remove(); done(false); };
     document.head.append(link);
   }));
   return sheets.get(name);
@@ -295,21 +296,51 @@ export function settle(ready) {
   if (!wanted || !screen?.back?.(history.state?.at)) scroller().scrollTop = wanted;
   if (ready || !wanted) wanted = null;
 }
+function mount(module, name) {
+  screen?.unmount();
+  // A new box for each screen: what the last one listened to goes away with it.
+  const box = $('#screen').cloneNode(false);
+  $('#screen').replaceWith(box);
+  document.querySelectorAll('link[data-sheet]').forEach(link => { link.media = SHEETS[name]?.includes(link.dataset.sheet) ? 'all' : 'not all'; });
+  screen = module; screenName = name;
+  screen.mount(box);
+}
+/** A part of the page did not arrive. The browser keeps that failure until the page loads again: it does so alone, once, as soon as Context Room answers. */
+const answers = () => fetch('/assets/ui/juice/commun.css', { cache: 'no-store' }).then(answer => answer.ok, () => false);
+let missed = false, unreadTurn = 0;
+export function notLoaded() { toast('Not loaded. This page opens again as soon as Context Room answers.'); partLost(); }
+export function partLost() {
+  missed = true;
+  // It answers already: the wait is over.
+  if (source?.readyState === EventSource.OPEN) void answers().then(ok => { if (ok && missed) { missed = false; reloadWhenFree(); } });
+}
+function reloadWhenFree() { if (busy()) setTimeout(reloadWhenFree, 1500); else location.reload(); }
+const UNREAD = {
+  mount(box) {
+    const mine = ++unreadTurn;
+    document.title = 'Context Room';
+    box.innerHTML = '<div class="unread-card" role="alert"><h1>This page is not open yet</h1><p>Context Room did not answer. The page opens by itself when it is back.</p><button type="button">Try again</button></div>';
+    $('button', box).onclick = async () => { if (await answers()) location.reload(); else toast('Context Room does not answer yet.'); };
+    const ask = async () => {
+      if (mine !== unreadTurn) return;
+      if (!history.state?.reopened && await answers() && mine === unreadTurn) { history.replaceState({ ...history.state, reopened: true }, ''); reloadWhenFree(); return; }
+      setTimeout(ask, 3000);
+    };
+    setTimeout(ask, 1000);
+    settle(true);
+  },
+  update() {}, subject: () => null, unmount() { unreadTurn++; },
+};
 async function show() {
   const at = place(), name = at.view === 'agents' ? 'agents' : at.view === 'settings' ? 'reglages' : at.view === 'proposal' ? 'proposition' : at.review ? 'relecture' : at.view === 'file' ? 'lecture' : at.view === 'changes' ? 'changements' : at.project ? 'projet' : 'accueil', mine = ++turn;
   closeMenu();
   gotoWindow?.close({ focus: false });
   sidebar(false);
-  const [module] = await Promise.all([SCREENS[name](), ...SHEETS[name].map(part => sheet(part, DRAWINGS.has(part)))]);
+  const [module, ...drawn] = await Promise.all([SCREENS[name](), ...SHEETS[name].map(part => sheet(part, DRAWINGS.has(part)))].map(part => part.catch(() => false)));
   if (mine !== turn) return;
-  if (screenName !== name) {
-    screen?.unmount();
-    // A new box for each screen: what the last one listened to goes away with it.
-    const box = $('#screen').cloneNode(false);
-    $('#screen').replaceWith(box);
-    document.querySelectorAll('link[data-sheet]').forEach(link => { link.media = SHEETS[name].includes(link.dataset.sheet) ? 'all' : 'not all'; });
-    screen = module; screenName = name;
-    screen.mount(box);
+  if (!module || drawn.includes(false)) mount(UNREAD, ''); else {
+    if (screenName !== name) mount(module, name);
+    if (history.state?.reopened) history.replaceState({ ...history.state, reopened: false }, '');
   }
   emit();
   if (document.activeElement === document.body) $('#main').focus({ preventScroll: true });
@@ -324,7 +355,11 @@ export function stay(work) { const at = screen?.where?.(); work(); if (at) scree
 /** The conversation comes with the first document, after its text. */
 let talk = null, talker = null;
 export const talking = () => talk ||= import('./parler.js').then(module => talker = module).catch(error => { talk = null; throw error; });
-function tell() { const { view } = place(); if (view === 'file' || view === 'proposal') talking().then(module => module.sync(), () => {}); else talker?.sync(); }
+function tell() { const { view } = place(); if (view === 'file' || view === 'proposal') talking().then(module => module.sync(), partLost); else talker?.sync(); }
+/** Shows a place in the open screen. Undefined: not drawn yet; false: it is not there. */
+export const screenArrive = want => screen?.arrive ? screen.arrive(want) : screen ? true : undefined;
+/** The last time a hand moved something here. */
+export let activeAt = 0;
 /** What the open screen shows in the sidebar instead of the projects. */
 export const screenSide = () => screen?.side?.();
 export const pressSide = button => screen?.press?.(button);
@@ -430,15 +465,19 @@ export async function readSettings() {
 }
 /** Colours asked for and not saved yet; '' goes back to the saved ones. */
 export function showColour(mode) { asked = mode; colour(); }
-/** The short sound under a button, as in the classic page. */
+/** The sounds of the classic page, at the same moments: never without the choice of the person. */
+export function cue(name) {
+  const { enabled, volume } = prefs.value?.sounds || {};
+  if (enabled && volume > 0) import('/assets/ui/sounds.mjs').then(sounds => sounds.playCue(name, volume)).catch(() => {});
+}
 let beat = 0;
 /** The last button pressed: Safari does not focus it, and a window still gives the focus back to it. */
 export let pressed = null;
 function onBeat(event) {
-  const button = pressed = event.composedPath().find(node => node.tagName === 'BUTTON'), { enabled, volume } = prefs.value?.sounds || {};
-  if (!enabled || !(volume > 0) || !button || button.disabled || button.dataset.sound || Date.now() - beat < 35) return;
+  const button = pressed = event.composedPath().find(node => node.tagName === 'BUTTON');
+  if (!button || button.disabled || button.dataset.sound || Date.now() - beat < 35) return;
   beat = Date.now();
-  import('/assets/ui/sounds.mjs').then(sounds => sounds.playCue('interaction', volume)).catch(() => {});
+  cue('interaction');
 }
 
 // ---------- This window, for the agents that work beside it ----------
@@ -467,17 +506,15 @@ async function pair() {
     toast('This window is paired with ' + (session.label || 'the agent') + '.');
   } catch (error) { toast('Pairing did not work: ' + error.message); }
 }
-/** The classic page runs an agent's command (open this file…): go there with the same window id. */
-function runCommand() {
-  if (typing(document.activeElement) || gotoWindow?.isOpen() || $('.modal-backdrop.is-open, .is-selecting, .markdown-editor-shell')) { setTimeout(runCommand, 1500); return; }
-  const at = place();
-  location.assign(classic({ project: at.project }));
-}
+/** Somebody writes, chooses or answers a question: the page does not leave. */
+const busy = () => Boolean(typing(document.activeElement) || gotoWindow?.isOpen() || $('dialog[open], .modal-backdrop.is-open, .is-selecting, .is-marking, .dictate-row, .markdown-editor-shell'));
+/** The agent gives this window a name, shown in its list. */
+export function nameWindow(label) { session.label = label; present(); }
+/** An agent asks this window to open something: commande.js says when, and asks first if it would interrupt. */
 async function readCommand() {
+  const project = lastPresence ? JSON.parse(lastPresence).projectId : place().project;
   const { command } = await api('/api/workspaces/' + encodeURIComponent(workspaceId) + '/command');
-  if (!command?.id || Date.now() - Date.parse(command.createdAt) > 60_000) return;
-  const done = Object.keys(localStorage).some(key => key.startsWith('context-room:last-agent-command-id:' + workspaceId + ':') && localStorage.getItem(key) === command.id);
-  if (!done) runCommand();
+  if (command?.id) await (await import('./commande.js')).receive(command, project);
 }
 
 // ---------- Live events ----------
@@ -487,7 +524,7 @@ const setCursor = value => { cursor = Number(value) || 0; stored.set(CURSOR, Str
 /** The actions of the owner and their windows: loaded on the first use. */
 export let tools = null;
 export async function act(name, ...rest) {
-  try { [tools] = await Promise.all([import('./actions.js'), sheet('actions')]); } catch { toast('Not loaded. Check the connection and try again.'); return; }
+  try { [tools] = await Promise.all([import('./actions.js'), sheet('actions')]); } catch { notLoaded(); return; }
   return tools[name](...rest);
 }
 /** Something changed: read again what is on screen, at most every 2 seconds. */
@@ -508,6 +545,7 @@ function connected() {
   failures = 0;
   clearTimeout(lostTimer); lostTimer = 0;
   $('#offlineLine').hidden = true;
+  if (missed) { missed = false; reloadWhenFree(); }
   if (wasLost) { wasLost = false; toast('Hub reconnected'); refresh(); }
 }
 function connect() {
@@ -525,7 +563,7 @@ function connect() {
     if (message.type === 'resync-required') { resynced = true; setCursor(message.cursor); refresh(); return; }
     if (message.cursor <= cursor) return;
     setCursor(message.cursor);
-    if (message.type === 'workspace-command') runCommand(); else refresh();
+    if (message.type === 'workspace-command') void readCommand().catch(() => {}); else refresh();
   });
   source.onerror = () => {
     lost();
@@ -552,8 +590,8 @@ async function start() {
   addEventListener('focus', present);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { present(); void readSettings(); } });
   scroller().addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(keepScroll, 120); }, { passive: true });
-  for (const type of ['wheel', 'touchmove']) scroller().addEventListener(type, () => { wanted = null; }, { passive: true });
-  for (const type of ['keydown', 'pointerdown']) addEventListener(type, () => { wanted = pressed = null; });
+  for (const type of ['wheel', 'touchmove']) scroller().addEventListener(type, () => { wanted = null; activeAt = Date.now(); }, { passive: true });
+  for (const type of ['keydown', 'pointerdown']) addEventListener(type, () => { wanted = pressed = null; activeAt = Date.now(); });
   $('#mobileBrand').href = href();
   $('#mobileMenuBtn').onclick = () => sidebar(true);
   $('#mobileSearchBtn').onclick = openGoto;
@@ -561,7 +599,8 @@ async function start() {
   onData(() => screen?.update());
   void refreshHub().then(present);
   void readSettings();
-  const [bar, finder] = await Promise.all([import('./barre.js'), import('./goto.js')]);
+  const [bar, finder] = await Promise.all([import('./barre.js'), import('./goto.js')]).catch(() => []);
+  if (!bar) { mount(UNREAD, ''); return; }
   bar.mount($('#sidebar'));
   finder.mount($('#goto'));
   gotoWindow = finder;

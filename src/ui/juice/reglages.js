@@ -2,7 +2,8 @@
  * changed, on the state read just before, one after the other for one place; a refusal puts the old value back and says why. */
 import { $, api, began, classic, copy, docsOf, emit, esc, follow, go, href, hub, isLocal, keyOf, leaveSettings, nameOf, openMenu, paint, place, plural, prefs, problemOf, projectAt, projects, readSettings, refreshHub, settle, showColour, takePrefs, toast } from './socle.js';
 import { ask, close as closeWindow, reason } from './actions.js';
-import { describeReviewScopeSetting, glob, isWatched, reviewScopeDecision, reviewScopePathKey, scopeFolder, scopeState, scopeWith, scopeWithMode, scopeWithout } from '/assets/ui/review-scope.mjs';
+import { always, final, FIRST, lessReview, lost, MODES, named, pathsOf, PROJECT, scopeOf, writeSettings } from './portee.js';
+import { describeReviewScopeSetting, glob, reviewScopeDecision, reviewScopePathKey, scopeFolder, scopeState, scopeWith, scopeWithMode, scopeWithout } from '/assets/ui/review-scope.mjs';
 import { formatShortcutForPlatform, keyboardShortcutFromEvent } from '/assets/ui/shortcuts.mjs';
 
 const MAC = { appearance: 'Appearance', devices: 'Devices', projects: 'Projects', repos: 'Shared repositories' };
@@ -35,7 +36,6 @@ async function load(key, read) {
   try { take(key, await read(), at); } catch (error) { if (at >= own.at) own.error = error; }
   if (box) emit();
 }
-const PROJECT = '/api/context-hub/project-settings';
 const loadProject = id => load('p:' + id, () => api(PROJECT + '?projectId=' + enc(id)));
 const loadFolder = (id, dir) => load('f:' + id + ':' + dir, () => scopeFolder(api, id, dir));
 const loadDevices = () => load('devices', () => api('/api/devices'));
@@ -70,21 +70,7 @@ function change(scope, id, value, write, { every = false } = {}) {
   });
 }
 const why = error => error.name === 'TimeoutError' ? 'Context Room did not answer in time. The old choice is back on screen; check it.' : reason(error);
-const final = message => Object.assign(new Error(message), { final: true });
-const FIRST = 'Something was taken out of review outside this screen. Decide about it first, in « What to review ».';
-/** Reads the project, changes that state, writes it with its revision; starts again when somebody else wrote in between. */
-async function writeProject(id, make, { signal, deciding = false } = {}) {
-  for (let tried = 1; ; tried++) {
-    const fresh = await api(PROJECT + '?projectId=' + enc(id), { signal });
-    take('p:' + id, fresh);
-    if (fresh.settings.reviewScopeNotice && !deciding) throw final(FIRST);
-    try {
-      const answer = await api(PROJECT, { method: 'POST', signal, body: { projectId: id, expectedRevision: fresh.revision, ...await make(fresh.settings) } });
-      take('p:' + id, answer);
-      return answer;
-    } catch (error) { if (tried >= 4 || error.code !== 'context_hub_project_settings_stale') throw error; }
-  }
-}
+const writeProject = (id, make, options = {}) => writeSettings(id, make, { ...options, took: value => take('p:' + id, value) });
 const pref = (group, name) => shown('mac', group + '.' + name, prefs.value?.[group]?.[name]);
 const setPref = (group, name, value) => change('mac', group + '.' + name, value, async signal => {
   takePrefs((await api('/api/context-hub/preferences', { method: 'POST', signal, body: { [group]: { [name]: value } } })).preferences, began());
@@ -361,45 +347,16 @@ function inProject(draw, { settings = true } = {}) {
 const setProject = (id, key, value, make, options) => change('p:' + id, key, value, signal => writeProject(id, make, { signal }), options);
 
 // What to review
-const MODES = [['recursive-live', 'All files, and new ones'], ['recursive-current', 'Files that exist today'], ['direct-live', 'This folder only, and new ones'], ['direct-current', 'This folder only, files that exist today']];
 const unfolded = new Set(), whole = new Set(), seen = new Set();
-/** The server reviews every AGENTS.md, whatever the list says. */
-const always = path => path.slice(path.lastIndexOf('/') + 1) === 'AGENTS.md';
-const scopeOf = ({ watchAllow = [], watchRules = [] }) => ({ watchAllow, watchRules });
-const pathsOf = id => (docsOf(id).files || []).map(file => file.path);
-/** What is reviewed before and not after: known documents, and files the list names one by one. */
-function lost(id, before, after) {
-  const all = new Set([...pathsOf(id), ...before.watchAllow.filter(line => !line.endsWith('/') && !glob(line)).map(reviewScopePathKey), ...before.watchRules.flatMap(rule => rule.files || []).map(reviewScopePathKey)]);
-  return [...all].filter(path => !always(path) && isWatched(before, path) && !isWatched(after, path)).sort(byName);
-}
-const named = (paths, most = 8) => paths.length ? '<ul class="set-box lost-list">' + paths.slice(0, most).map(path => '<li class="mono">' + esc(path) + '</li>').join('') + (paths.length > most ? '<li>and ' + (paths.length - most) + ' more</li>' : '') + '</ul>' : '';
-/** Less review: always a question that names what is no longer reviewed, and a write that refuses anything it did not name. */
-async function reduce(id, { title, ok, make, write, after = [] }) {
-  const mine = where, before = scopeOf(shown('p:' + id, 'scope', entry('p:' + id).value.settings));
-  let next;
-  try { await docsOf(id).load(); if (docsOf(id).error) throw docsOf(id).error; next = await make(before); } catch (error) { toast(why(error)); return; }
-  if (mine !== where) return;
-  const gone = lost(id, before, next), split = next.split || [];
-  window_({
-    title, ok, html: named(gone),
-    text: [gone.length === 1 ? 'Agents can change this file without your review.' : gone.length ? 'Agents can change these ' + gone.length + ' files without your review.' : 'No document is reviewed there today. Files added later will not be either.',
-      split.length ? 'The other files stay in review one by one. New files in ' + split.map(dir => dir + '/').join(', ') + ' will not join by themselves.' : '', ...after,
-      split.length && pref('appearance', 'showHiddenFiles') === false ? 'Hidden files are not shown today: those beside it leave review too.' : ''],
-    run: async () => {
-      const agreed = new Set(gone);
-      await serial('p:' + id, async () => {
-        await docsOf(id).load();
-        const check = async settings => {
-          const now = scopeOf(settings), then = await make(now), more = lost(id, now, then).filter(path => !agreed.has(path));
-          if (more.length) throw final('Something changed meanwhile: ' + more.slice(0, 3).join(', ') + (more.length > 3 ? '…' : '') + ' would leave review too. Close and start again.');
-          return then;
-        };
-        if (write) await write(check);
-        else await writeProject(id, async settings => { const { watchAllow, watchRules } = await check(settings); return { settings: { watchAllow, watchRules } }; });
-      });
-      emit();
-      return 'Saved';
-    },
+/** The same question as in the menu of a document, on what this screen shows. */
+function reduce(id, { write, ...rest }) {
+  const mine = where;
+  return lessReview(id, {
+    ...rest, before: scopeOf(shown('p:' + id, 'scope', entry('p:' + id).value.settings)), still: () => mine === where, open: window_, done: emit,
+    save: check => serial('p:' + id, async () => {
+      if (write) return write(check);
+      return writeProject(id, async settings => { const { watchAllow, watchRules } = await check(settings); return { settings: { watchAllow, watchRules } }; });
+    }),
   });
 }
 async function setMode(id, path, mode, check) {
@@ -407,7 +364,7 @@ async function setMode(id, path, mode, check) {
   take('p:' + id, fresh);
   if (fresh.settings.reviewScopeNotice) throw final(FIRST);
   await check?.(fresh.settings);
-  await api('/api/context-hub/project-explorer/action', { method: 'POST', body: { projectId: id, action: 'watch-folder', path, mode } });
+  await api('/api/context-hub/project-explorer/action', { method: 'POST', body: { projectId: id, action: 'watch-folder', path, mode, expectedRevision: fresh.revision } });
   const at = began();
   take('p:' + id, await api(PROJECT + '?projectId=' + enc(id)), at);
 }
@@ -490,7 +447,19 @@ function agents(id, settings, found, locked) {
       + row(words('Edit hooks', note('A hook can run code on this Mac. Off until you turn it on.')), toggle('a edit', 'Edit hooks', part('startupHooks', 'editable') === true, on => set('startupHooks', 'editable', on), locked))
       + button('names', '<span>File and folder names</span><span class="fold-chev" aria-hidden="true">▸</span>', () => { names = !names; emit(); }, { kind: 'fold-line' + (names ? ' is-open' : ''), more: ' aria-expanded="' + names + '"' })
       + (names && !locked ? tall(nameField('startupContext', 'fileNames', 'Instruction files') + nameField('startupSkills', 'folderNames', 'Skill folders')) : '')) + SPACE
-    + list(row(name('Shared skills'), door('Open', classic({ project: id, view: 'settings', settings: 'agent-environment' }))) + row(words('Agent CLI guide', note('In the classic view')), door('Open', classic({ project: id, view: 'settings', settings: 'review-trust' }))));
+    + list(row(name('Shared skills'), door('Open', classic({ project: id, view: 'settings', settings: 'agent-environment' }))) + row(words('Agent CLI guide', note('Learn what agents can do and copy a ready-to-send instruction.')), button('guide', 'Open', guide, { label: 'Open Agent CLI guide' })));
+}
+
+/** What an agent may do here, and the text to give it: the same words as in the classic view. */
+async function guide() {
+  let parts;
+  try { parts = await import('/assets/ui/agent-cli-guide.mjs'); } catch (error) { toast('The guide did not open. ' + reason(error)); return; }
+  const text = parts.agentCliPrompt($('meta[name="context-room-review-policy"]').content);
+  window_({ title: 'Agent CLI guide', html: parts.renderAgentCliGuide(text, esc), cancel: 'Close', large: true, look: ({ box: view }) => {
+    view.classList.add('is-guide');
+    $('.agent-cli-prompt', view).tabIndex = 0;
+    $('[data-copy-agent-cli-prompt]', view).addEventListener('click', () => copy(text, 'Instructions copied'));
+  } });
 }
 
 // Templates

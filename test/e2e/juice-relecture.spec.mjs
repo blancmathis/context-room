@@ -36,6 +36,7 @@ const reviews = {
   Alder: pair(["Alpha", "Bravo", "Charlie"]),
   Poplar: { before: { "docs/old.md": short("Old"), "docs/plan.md": plan() }, after: { "docs/old.md": null, "docs/plan.md": plan(true) }, git: true },
   Spruce: pair(["Alpha"]),
+  Hickory: pair(["Alpha", "Bravo"]),
   Larch: pair(["Alpha", "Bravo"]),
   Holly: { before: { "docs/plan.md": plan() }, after: { "docs/plan.md": plan(true, true) }, git: true },
   Osier: { before: { "docs/plan.md": plan() }, after: { "docs/plan.md": plan(true) }, git: true },
@@ -197,6 +198,26 @@ test("the Hub stops while a decision leaves: the next page opens, and the decisi
   await expect(act(page, "accept")).toBeEnabled({ timeout: 30_000 });
   await act(page, "accept").click();
   await expect.poll(() => queued(page, R.Hazel), { timeout: 60_000 }).toEqual(["docs/bravo.md"]);
+});
+
+test("a reload just after a decision, on a slow Hub: a decision the Hub has is never called lost", async ({ page }) => {
+  await review(page, R.Hickory, "docs/alpha.md");
+  const queue = (route) => route.request().method() === "GET";
+  let before = null, reads = 0, written;
+  const arrived = new Promise((done) => { written = done; });
+  // The Hub writes the decision, and its answer never comes back.
+  await page.route("**/api/docqa/review", async (route) => { before = await (await page.request.get(hub.origin + "/api/docqa", { headers: { ...route.request().headers() } })).text(); await route.fetch(); written(); });
+  await act(page, "accept").click();
+  await arrived;
+  // The page that opens reads first what the Hub had before it.
+  await page.route("**/api/docqa", async (route) => { if (queue(route) && !reads++) return route.fulfill({ contentType: "application/json", body: before }); return route.fallback(); });
+  await page.reload();
+  await expect.poll(() => reads, { timeout: 20_000 }).toBeGreaterThan(1);
+  await page.waitForTimeout(500);
+  await expect(page.locator("#toast, .toast").filter({ hasText: "Not saved" }).filter({ visible: true })).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("context-room:review-flow-outbox:v1") || "[]").length)).toBe(0);
+  await expect.poll(() => queued(page, R.Hickory), { timeout: 30_000 }).toEqual(["docs/bravo.md"]);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("the page closes just after a decision: the decision arrives", async ({ page, context }) => {

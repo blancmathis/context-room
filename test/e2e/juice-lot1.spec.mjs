@@ -25,6 +25,58 @@ const row = (page, title) => page.locator(".doc-row", { hasText: title }).first(
 const param = (page, name) => new URL(page.url()).searchParams.get(name);
 const desktopOnly = (info) => test.skip(info.project.name === "chromium-mobile", "keyboard and mouse");
 
+// The browser never asks again for a module that did not arrive: only a new load of the page brings it.
+test("a screen opened while the Hub is stopped says it, and opens by itself when the Hub is back", async ({ page }) => {
+  await open(page, hub.atlas.id);
+  await expect(row(page, "Product vision")).toBeVisible();
+  await hub.stop();
+  try {
+    await row(page, "Product vision").locator(".doc-row-main").click();
+    const card = page.locator(".unread-card");
+    await expect(card).toContainText("The page opens by itself when it is back.");
+    expect(param(page, "view")).toBe("file");
+    await card.getByRole("button", { name: "Try again" }).click();
+    await expect(page.locator("#toast, .toast").filter({ hasText: "Context Room does not answer yet." }).first()).toBeVisible();
+    await expect(card).toBeVisible();
+  } finally { await hub.start(); }
+  await expect(page.locator("#docProse")).toContainText("Product vision", { timeout: 60_000 });
+  await expect(page.locator(".unread-card")).toHaveCount(0);
+  problems = [];
+});
+
+test("a window asked while the Hub is stopped: the page says it, loads again when the Hub is back, and the window opens", async ({ page }) => {
+  await open(page, hub.atlas.id);
+  await expect(page.locator(".doc-row").first()).toBeVisible();
+  await page.evaluate(() => { globalThis.sameLoad = true; });
+  await hub.stop();
+  const create = page.locator("#addDocBtn");
+  try {
+    await create.click();
+    await expect(page.locator("#toast, .toast").filter({ hasText: "Not loaded." }).first()).toBeVisible();
+  } finally { await hub.start(); }
+  await expect.poll(() => page.evaluate(() => globalThis.sameLoad).catch(() => true), { timeout: 60_000 }).toBeUndefined();
+  await expect(page.locator(".doc-row").first()).toBeVisible();
+  await create.click();
+  await expect(page.locator(".modal-window").filter({ visible: true }).first()).toBeVisible();
+  problems = [];
+});
+
+test("an answer of the project page that comes late does not write over the title of the document opened since", async ({ page }) => {
+  let release;
+  const held = new Promise((done) => { release = done; });
+  await page.route("**/api/context-hub/project-page?**", async (route) => { const answer = await route.fetch(); await held; await route.fulfill({ response: answer }); });
+  await open(page, hub.atlas.id);
+  await row(page, "Product vision").locator(".doc-row-main").click();
+  await expect(page.locator("#docProse")).toContainText("Product vision");
+  const title = await page.title();
+  expect(title).toContain("Product vision");
+  const late = page.waitForResponse(/project-page/);
+  release();
+  await late;
+  await page.waitForTimeout(300);
+  expect(await page.title()).toBe(title);
+});
+
 test("the project page shows the real project and leads to its review", async ({ page }) => {
   await open(page, hub.atlas.id);
   await expect(page.locator(".project-title")).toHaveText("Atlas");

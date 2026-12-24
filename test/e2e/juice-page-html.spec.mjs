@@ -98,14 +98,14 @@ test("On this page: a section is found and opened, also inside a closed tab", as
   await expect(frame(page).locator("#tides")).toBeInViewport();
 });
 
-test("a waiting change: the accepted page is read, and the review stays in the classic page", async ({ page }) => {
+test("a waiting change: the accepted page is read, and Enter review opens it in this page", async ({ page }) => {
   const file = hub.path("Atlas", "How a change travels");
   await read(page, file, "", hub.atlas.id);
   await expect(page.locator(".review-bar")).toContainText("1 proposed change awaiting your review");
   await expect(page.locator(".review-bar")).toContainText("You are reading the accepted version.");
   await expect(frame(page).locator("body")).not.toContainText("twice as long");
   const enter = new URL(await page.getByRole("link", { name: "Enter review" }).getAttribute("href"), hub.origin);
-  expect([enter.searchParams.get("ui"), enter.searchParams.get("file")]).toEqual([null, file]);
+  expect([enter.searchParams.get("ui"), enter.searchParams.get("file")]).toEqual(["juice", file]);
 });
 
 test("links are followed in place, and Back and Forward find the place again", async ({ page }) => {
@@ -364,5 +364,6 @@ test("@perf a page adds little, and the classic page is not loaded", async ({ pa
   expect(other).toEqual([]);
   expect(sizes.html).toBeLessThan(2_500);
   expect(sizes.css).toBeLessThan(14_000);
-  expect(sizes.js).toBeLessThan(66_000);
+  // The reading screen (60 000), the page itself and its plan.
+  expect(sizes.js).toBeLessThan(82_000);
 });

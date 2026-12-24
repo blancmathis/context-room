@@ -837,7 +837,7 @@ test("@daily home previews show files alongside proposals, including local propo
   });
   await expect(details).toBeFocused();
   await expect(page.locator("#proposalReviewPage")).toBeHidden();
-  await expect(page.locator("#reviewSummary")).toContainText("6to reviewincluding3proposals");
+  await expect(page.locator("#reviewSummary")).toContainText("6changes across 2 projectsincluding3proposals");
   await page.locator("#reviewQueueTools > summary").click();
   const filter = page.locator("#contextRoomReviewSourceFilter");
   await filter.selectOption({ label: "Proposals" });
@@ -1148,7 +1148,8 @@ test("@smoke a failed worktree switch restores the committed project selection",
   const values = await select.locator("option").evaluateAll((options) => options.map((option) => option.value));
   const nextValue = values.find((value) => value !== initialValue);
   expect(nextValue).toBeTruthy();
-  await page.locator("#globalProjectSearch").fill("README");
+  // The library of a project hides this field; what was searched before stays in it.
+  await page.locator("#globalProjectSearch").evaluate((input) => { input.value = "README"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   const before = await page.evaluate(() => ({
     map: state.globalProjectWorktreeIds.get(state.globalExplorerProjectKey) || "",
     active: state.activeProjectLocationId,

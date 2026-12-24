@@ -43,6 +43,11 @@
 .is-changed .finished-title { flex: 1 1 180px; }
 .is-changed .finished-result { color: var(--state-red); }
 .is-proposal > .dep-notice { margin-bottom: 16px; }
+/* The question before a decision */
+:where(.modal-backdrop .ask-actions) > button { min-height: 36px; }
+.modal-backdrop .ask-actions > button { padding: 0 14px; }
+.modal-backdrop .ask-actions > [data-ok] { font-size: 13px; }
+.modal-backdrop .ask-actions > .yellow-btn { padding: 0 18px; font-weight: 600; }
 /* Several files, one decision */
 .pick-file { display: inline-grid; flex-shrink: 0; place-items: center; width: 28px; height: 28px; margin-left: -6px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
 .is-touch .pick-file { width: 44px; height: 44px; margin-left: -14px; }

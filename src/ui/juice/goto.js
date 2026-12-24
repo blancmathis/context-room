@@ -1,6 +1,6 @@
 /** Juice — « Go to » (⌘K): projects, proposals, documents of every project, agents and settings. */
 import { documentLabel, folderLabel } from '/assets/document-library.mjs';
-import { $, api, classic, docList, docUrl, esc, go, href, hub, onData, place, projectAt, projects, proposalsOf, shadow, waitingIn } from './socle.js';
+import { $, api, docList, docUrl, esc, go, href, hub, onData, place, projectAt, projects, proposalsOf, reviewUrl, shadow, waitingIn } from './socle.js';
 
 const MOST = 6;
 let modal, input, results, back = null, backRoot = document, items = [], at = 0, moved = false;
@@ -40,7 +40,7 @@ function search(query, tries = 0) {
 function reviews(most) {
   return projects().flatMap(p => (p.localReviews || []).map(r => ({ p, r }))).slice(0, most).map(({ p, r }) => {
     const spot = projectAt(r.worktreeId || p.id) || { project: p, tree: p }, doc = docList(spot)?.find(d => d.path === r.path);
-    return { title: doc?.title || documentLabel(r.path, ''), sub: sub(p.title, folderOf(r.path)), url: classic({ project: r.worktreeId || p.id, view: 'file', file: r.path }) };
+    return { title: doc?.title || documentLabel(r.path, ''), sub: sub(p.title, folderOf(r.path)), url: reviewUrl(r.worktreeId || p.id, r.path) };
   });
 }
 function settings() {

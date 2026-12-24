@@ -3,7 +3,7 @@
  * Nothing is said to be decided before the server answers. */
 import { buildExternalReviewBlocks, reviewRiskSignals, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
 import { bytesOf, extensionOf, isDiagram, isOpaque, lineEndingOf, permissionsOf, pictureType, textOf } from '/assets/ui/proposal-media.mjs';
-import { $, act, classic, closeMenu, docUrl, emit, esc, follow, go, href, hub, nameOf, paint, place, plural, projectAt, settle, sheet, talking, TALKS, toast, when } from './socle.js';
+import { $, act, classic, closeMenu, emit, esc, follow, go, href, nameOf, notLoaded, paint, partLost, place, plural, projectAt, settle, sheet, talking, TALKS, toast, when } from './socle.js';
 import { hide, tick } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, pieces, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
@@ -57,6 +57,12 @@ const shared = () => Boolean(source?.shared);
 /** The path the person reads: the one of the project. */
 const shown = path => source?.shown?.(path) ?? path;
 const home = () => spot?.project.title || 'the project';
+/** The list of the Hub may arrive after the proposal: the tab and an open menu then say the name of the project. */
+function named() {
+  if (file && place().review !== 'end') document.title = nameOf(file) + ' — ' + (own.title || 'Proposal') + ' — ' + home() + ' — Context Room';
+  const node = $('#fileMenu [data-part="home"]', box);
+  if (node) node.textContent = home();
+}
 
 // ---------- The proposal and its files, as the server knows them ----------
 /** `mine`: what this tab keeps of that proposal; the person may look at another one by then. */
@@ -743,7 +749,7 @@ const shownNow = () => { if (drawn !== stamp()) { shownAt = performance.now(); d
 const acceptedText = () => data.accepted ?? own.mine[file]?.text ?? data.after;
 function draw() {
   if (!box || !file || !own) return;
-  document.title = nameOf(file) + ' — ' + (own.title || 'Proposal') + ' — ' + home() + ' — Context Room';
+  named();
   const closed = decided() === 'closed' && own.closed.find(c => c.path === file);
   if (closed) {
     drawn = '';
@@ -783,7 +789,7 @@ function draw() {
   settle(true);
 }
 async function drawDiagram() {
-  const mine = views, module = await import('./proposition-fichiers.js').catch(() => null), host = box && $('[data-part="diagram"]', box);
+  const mine = views, module = await import('./proposition-fichiers.js').catch(partLost), host = box && $('[data-part="diagram"]', box);
   if (module && host && mine === views) module.diagrams(host, [[namesOf()[0], data.before], [namesOf()[1], now()]].filter(([, text]) => text));
 }
 /** An HTML page shows as a page, in a closed frame. It can be decided once that frame is on screen. */
@@ -795,7 +801,7 @@ async function drawPage() {
   const mine = views;
   drawChecks(); drawBar();
   let made;
-  try { [made] = await Promise.all([import('./relecture-html.js'), sheet('relecture-html')]); } catch { /* said below */ }
+  try { [made] = await Promise.all([import('./relecture-html.js'), sheet('relecture-html')]); } catch { partLost(); }
   if (!box || mine !== views) return;
   if (!made) { frame(card('This page could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), path)); settle(true); return; }
   const changes = buildExternalReviewBlocks(d.before, mineText).filter(b => b.kind === 'change').length;
@@ -815,7 +821,7 @@ async function drawAsset() {
   drawn = '';
   const mine = views;
   drawChecks(); drawBar();
-  const made = await import('./proposition-fichiers.js').catch(() => null);
+  const made = await import('./proposition-fichiers.js').catch(partLost);
   if (!box || mine !== views) return;
   if (!made) { frame(card('This file could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), path)); settle(true); return; }
   const kept = decided() === 'accepted' && (d.got.acceptedBase64 || own.mine[path]?.media);
@@ -867,10 +873,10 @@ function drawEnd() {
 
 // ---------- The menus ----------
 /** Where the proposal comes from. The lists of the Hub may arrive after the menu is open. */
-const origin = () => [home(), shared() ? 'Shared' : 'From an agent', own.at && when(own.at)].filter(Boolean).join(' · ');
+const origin = () => '<span data-part="home">' + esc(home()) + '</span> · ' + esc([shared() ? 'Shared' : 'From an agent', own.at && when(own.at)].filter(Boolean).join(' · '));
 function filesMenu(target) {
   const list = all(), limit = Math.max(many, list.findIndex(f => f.path === file) + 1), node = $('#fileMenu', box), sign = f => { const result = resultOf(f); return f.decision ? '<span class="menu-item-side is-' + result + '">' + SAID[result] + '</span>' : '<span class="menu-item-side">' + (shared() ? KINDS[f.reviewKind === 'dependency-review' ? 'review' : f.status] || KINDS[f.kind] || '' : { added: 'New', deleted: 'Removed' }[f.kind] || '') + '<span class="pending-dot" role="img" aria-label="Awaiting review"></span></span>'; };
-  node.innerHTML = '<div class="file-menu-head"><div class="file-menu-title">' + esc(own.title) + '</div><div class="file-menu-sub">' + esc(origin()) + '</div>' + (own.why ? '<p class="file-menu-why">' + esc(own.why) + '</p>' : '') + '</div><div class="menu-divider"></div>'
+  node.innerHTML = '<div class="file-menu-head"><div class="file-menu-title">' + esc(own.title) + '</div><div class="file-menu-sub">' + origin() + '</div>' + (own.why ? '<p class="file-menu-why">' + esc(own.why) + '</p>' : '') + '</div><div class="menu-divider"></div>'
     + list.slice(0, limit).map(f => button('menu-item' + (f.path === file ? ' is-current' : ''), 'pick', '<span class="menu-item-title">' + esc(nameOf(f.path)) + '</span>' + sign(f), ' role="menuitem" title="' + esc(shown(f.path)) + '" data-path="' + esc(f.path) + '"' + (f.path === file ? ' aria-current="true"' : ''))).join('')
     + (list.length > limit ? button('menu-item', 'morefiles', '<span>Load more files</span><span class="menu-item-side">' + (list.length - limit) + ' remaining</span>', ' role="menuitem"') : '')
     + (waiting().length || shared() ? '<div class="menu-divider"></div>' + button('menu-item', 'rejectall', '<span>Reject the whole proposal…</span>', ' role="menuitem"') : '');
@@ -903,7 +909,7 @@ function menu(target) {
 const revision = () => aside(box, () => act('ask', { title: 'Git revision details', cancel: 'Close', html: '<div class="review-facts">' + source.details().map(([name, value]) => '<div><span>' + esc(name) + '</span><code>' + esc(value) + '</code></div>').join('') + '</div>' }));
 const extra = name => aside(box, async () => {
   const path = file, d = data;
-  try { await (await import('./relecture-menu.js'))[name]({ projectId: at.project, projectTitle: home(), path: shown(path), title: nameOf(path) }, d, () => { void follow(); void load(); }); } catch { toast('Not loaded. Check the connection and try again.'); }
+  try { await (await import('./relecture-menu.js'))[name]({ projectId: at.project, projectTitle: home(), path: shown(path), title: nameOf(path) }, d, () => { void follow(); void load(); }); } catch { notLoaded(); }
 });
 
 // ---------- Gestures ----------
@@ -927,7 +933,7 @@ function whole(verdict) {
 }
 const discard = target => { const n = Number(target.dataset.n), text = own.lost[file]?.[n]; if (text === undefined) return; drop(own, file, text); delete folded['lost' + n]; keep(); drawChecks(); };
 const ACTS = {
-  discuss: () => talking().then(talk => talk.talkAbout(), () => toast('Not loaded. Check the connection and try again.')),
+  discuss: () => talking().then(talk => talk.talkAbout(), notLoaded),
   accept: () => whole('accept'), reject: () => whole('reject'), discard, later, passage, undocorrection: undoCorrection, retry, compare, files: filesMenu, more: menu,
   stop: () => end('stopped'), prev: () => around(-1), next: () => around(1), nextpassage: () => stepTo(1), pick: b => { const path = b.dataset.path; closeMenu({ focus: true }); if (path !== file) move(path); }, rejectall: rejectRest,
   unreview: b => unreview(b.dataset.path), acceptproposal: () => conclude('accept'), rejectproposal: () => conclude('reject'), select: choose, pickfile: pickFile, acceptselected: () => together('accepted'), rejectselected: () => together('rejected'), morefiles: moreFiles, revision, refreshstatus: newest,
@@ -996,7 +1002,7 @@ export function update() {
   if (to.review === 'end') { drawEnd(); return; }
   picked = null;
   if (!list.some(f => f.path === to.file)) { const next = waiting().find(f => f.path === failure?.path) || waiting()[0]; go(next ? url(next.path) : url('', true), { replace: true }); return; }
-  if (to.file === file) { drawBar(); return; }
+  if (to.file === file) { named(); drawBar(); return; }
   const first = !file;
   file = to.file; data = files.get(file) || null; step = -1; field = null; drawn = ''; clash = ''; renewed = ''; astray = ''; folded = isPage(file) ? { unseen: 1, risk: 1, docs: 1 } : {};
   if (failure && failure.path !== file && !first) failure = null;

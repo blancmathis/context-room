@@ -40,6 +40,7 @@ import { appendContextRoomEvent, appendContextRoomEvents } from "./event_journal
 import { documentsLinkingTo, planDocumentMove, suggestNotebookDestination } from "./doc_move.mjs";
 import { documentationDrift } from "./doc_drift.mjs";
 import { gitConfigSignature } from "./git_config_signature.mjs";
+import { createHubFollow } from "./hub_follow.mjs";
 import { claudeCodeUsage } from "./agent_usage.mjs";
 import { beginLocalProposal, listLocalProposals, submitLocalProposal, decideLocalProposalFile, rebaseLocalProposalFile, readLocalProposalFile, readLocalProposalResource, readLocalProposalDraft, writeLocalProposalDraft, readLocalProposalBlockMap, inspectLocalProposal } from "./local_proposals.mjs";
 import {
@@ -5458,7 +5459,7 @@ function memoryDeletionManifest(root, relPaths = [], { expectedRootIdentity = nu
   const plan = planMemoryPathDeletions(root, relPaths, { expectedRootIdentity, readOnly: true });
   return {
     paths: plan.targets.map((target) => target.requestPath),
-    items: plan.targets.map((target) => ({ path: target.requestPath, expectedRevision: memoryDeletionTargetRevision(target) })),
+    items: plan.targets.map((target) => ({ path: target.requestPath, expectedRevision: memoryDeletionTargetRevision(target), files: target.files.length })),
   };
 }
 
@@ -8917,6 +8918,15 @@ export function undoProjectDocumentAsset(root, rel, { undoId } = {}) {
   return withDocReviewEvidenceLock(root, () => undoDocumentAssetAcceptance(root, rel, { undoId, canWrite: (file) => canReviewDocumentAsset(root, file) }));
 }
 
+// An accepted version only knows whether a file is executable, as Git does. The other permissions are those of the file
+// on disk (664 where the umask is 002, 600 for a private note): a proposal that said 644 could never be accepted.
+function proposalBaseMode(root, rel, accepted) {
+  const file = fs.lstatSync(path.join(root, rel), { throwIfNoEntry: false }), onDisk = file?.isFile() ? file.mode & 0o777 : null;
+  if (!accepted) return onDisk ?? 0o644;
+  const mode = Number.parseInt(accepted, 8) & 0o777;
+  return onDisk !== null && onDisk & 0o200 && Boolean(onDisk & 0o111) === Boolean(mode & 0o111) ? onDisk : mode;
+}
+
 function acceptedLocalProposalFiles(root, settings) {
   const acceptedReviews = readDocReviewState(root, { readOnly: true }).reviews;
   const candidates = new Set([
@@ -8930,8 +8940,7 @@ function acceptedLocalProposalFiles(root, settings) {
     if (entry?.status !== "verified" && entry?.acceptedVersion?.status !== "verified") continue;
     const base = readReviewBaseFile(root, rel, { readOnly: true });
     if (!base.available || base.changeKind === "added") continue;
-    files.push({ path: rel, content: base.baseContent,
-      mode: base.baselineMode ? Number.parseInt(base.baselineMode, 8) & 0o777 : fs.existsSync(path.join(root, rel)) ? fs.statSync(path.join(root, rel)).mode & 0o777 : 0o644 });
+    files.push({ path: rel, content: base.baseContent, mode: proposalBaseMode(root, rel, base.baselineMode) });
   }
   for (const asset of readProjectDocumentAssets(root, { acceptedOnly: true })) {
     if (asset.before) files.push({ path: asset.path, content: asset.before.bytes, mode: asset.before.mode });
@@ -22531,35 +22540,15 @@ export function createMemoryServer({
   const backgroundWatchStops = new Map();
   // T-c1 F2: a file written in a Hub project left the Hub snapshot as it was for 30 s, and the open page, which
   // asks once on the event, got the old one. The snapshot is rebuilt now (local, no Shared fetch) and its
-  // « context-hub-refresh » event tells the pages. A stream of writes rebuilds a third of the time at most.
-  const hubFollow = { timer: null, running: false, again: false, closed: false, endedAt: 0, tookMs: 0, unavailableAt: 0 };
-  const followProjectWriteInHub = () => {
-    // A closed server rebuilds nothing: a late rebuild would write the Hub home again after its owner removed it.
-    if (remoteAccess || hubFollow.closed) return;
-    if (hubFollow.running) { hubFollow.again = true; return; }
-    if (hubFollow.timer) return;
-    hubFollow.timer = setTimeout(() => {
-      hubFollow.timer = null;
-      hubFollow.running = true;
-      hubFollow.again = false;
-      const startedAt = Date.now();
-      void Promise.resolve()
-        .then(() => scheduleContextHubSnapshotRefresh(resolvedContextHubRoot, { refreshShared: false, force: true, quiet: true }))
-        .catch(() => {})
-        .then(() => {
-          hubFollow.running = false;
-          hubFollow.endedAt = Date.now();
-          hubFollow.tookMs = hubFollow.endedAt - startedAt;
-          if (hubFollow.again) followProjectWriteInHub();
-        });
-    }, Math.max(300, hubFollow.endedAt + 2 * hubFollow.tookMs - Date.now()));
-    hubFollow.timer.unref?.();
-  };
+  // « context-hub-refresh » event tells the pages.
+  const hubFollow = createHubFollow(() => scheduleContextHubSnapshotRefresh(resolvedContextHubRoot, { refreshShared: false, force: true, quiet: true }));
+  const followProjectWriteInHub = (options) => { if (!remoteAccess) hubFollow.follow(options); };
   // P1-18 (T-c1): a request just found a folder gone that the snapshot may still show as present: the snapshot
   // follows, once per 30 s at most (a project that stays unavailable must not rebuild it at each request).
+  let unavailableFollowedAt = 0;
   const followUnavailableProject = () => {
-    if (Date.now() - hubFollow.unavailableAt < 30_000) return;
-    hubFollow.unavailableAt = Date.now();
+    if (Date.now() - unavailableFollowedAt < 30_000) return;
+    unavailableFollowedAt = Date.now();
     followProjectWriteInHub();
   };
   // The home counts every project: each folder of the Hub is watched, not only the ones a page opened. One folder
@@ -23174,7 +23163,7 @@ export function createMemoryServer({
             source: "mutation",
           });
           // A decision in a Hub project writes outside its folder: the Hub snapshot follows it too.
-          if (path.resolve(requestRoot) !== path.resolve(root)) followProjectWriteInHub();
+          if (path.resolve(requestRoot) !== path.resolve(root)) followProjectWriteInHub({ decision: true });
         }
       }
     }
@@ -23227,9 +23216,7 @@ export function createMemoryServer({
     contextHubProjectSyncs.clear();
     for (const stopWatch of backgroundWatchStops.values()) stopWatch();
     backgroundWatchStops.clear();
-    hubFollow.closed = true;
-    clearTimeout(hubFollow.timer);
-    hubFollow.timer = null;
+    hubFollow.close();
     clearTimeout(hubWatchTimer);
     hubWatchTimer = null;
     hubWatchQueue.length = 0;
@@ -24589,7 +24576,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const juice = url.searchParams.get("ui") === "juice" && requestRuntimeProfile === "local";
     sendHtml(
       res,
-      juice ? juicePage({ promptNonce: promptMutationNonce, ownerNonce: ownerMutationNonce })
+      juice ? juicePage({ promptNonce: promptMutationNonce, ownerNonce: ownerMutationNonce, reviewPolicy: HUMAN_REVIEW_DECISION_POLICY.instruction })
         : contextRoomWebAssetBundle(promptMutationNonce, ownerMutationNonce, requestRuntimeProfile).html,
       { frameAncestorPorts, method: req.method },
     );
@@ -25938,6 +25925,9 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       ) };
       signTargetedWatchChange(project.root, (scope) => ({ ...scope, watchAllow: appendUniquePath(scope.watchAllow || [], relPath) }), { actor: "human-ui" });
     } else if (action === "watch-folder") {
+      if (body.expectedRevision && body.expectedRevision !== contextHubProjectSettingsResponse(project, { preferencesPath: globalPreferencesPath }).revision) {
+        throw sharedRequestError("Project settings changed before this save", 409, "context_hub_project_settings_stale");
+      }
       result = writeFolderWatchRule(project.root, { path: body.path, mode: body.mode }, { expectedRootIdentity: project.rootIdentity, signAs: "human-ui" });
     } else if (action === "create-markdown") {
       result = createMarkdownFile(project.root, {

@@ -702,6 +702,31 @@ test("different valid signed primary and backup states fail closed without a tra
   );
 });
 
+test("a read that falls inside a write reads again instead of reporting a conflict", async (t) => {
+  const { root, home } = fixture(t);
+  const [wide, narrow] = [protectedSettings(), { ...protectedSettings(), watchAllow: ["AGENTS.md"] }];
+  authorizeOwnerReviewScope(root, wide, { authorityHome: home, actor: "human-ui" });
+  const source = `import { authorizeOwnerReviewScope } from ${JSON.stringify(new URL("../src/review_authority.mjs", import.meta.url).href)};
+    const [root, home, ...scopes] = process.argv.slice(1);
+    for (let turn = 0; turn < 120; turn += 1) authorizeOwnerReviewScope(root, JSON.parse(scopes[turn % 2]), { authorityHome: home, actor: "human-ui" });`;
+  const writer = spawn(process.execPath, ["--input-type=module", "-e", source, root, home, JSON.stringify(narrow), JSON.stringify(wide)], { stdio: ["ignore", "ignore", "pipe"] });
+  let ended = null, said = "";
+  writer.stderr.on("data", (part) => { said += part; });
+  writer.on("exit", (code) => { ended = code; });
+  const seen = new Map();
+  while (ended === null) {
+    for (let read = 0; read < 50; read += 1) {
+      const { integrity } = inspectOwnerReviewScope(root, wide, { authorityHome: home, readOnly: read > 0 });
+      seen.set(integrity, (seen.get(integrity) || 0) + 1);
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal(ended, 0, said);
+  // « recovered »: the main file was being replaced, its signed copy answered.
+  assert.equal(seen.has("conflict"), false, JSON.stringify([...seen]));
+  assert.ok(seen.get("verified") > 100);
+});
+
 test("proposal decision receipts serialize cross-process read-modify-write and keep exact retries immutable", async (t) => {
   const { base, home } = fixture(t);
   const repository = "git@example.test:shared/concurrent-context.git";

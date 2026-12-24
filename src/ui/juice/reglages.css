@@ -117,7 +117,6 @@
 .settings-page .theme-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .settings-page .range-input::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--ink-primary); border: 1px solid var(--line-panel); }
 .settings-page .range-input:focus-visible { outline: 2px solid var(--ink-secondary); outline-offset: 6px; }
-.lost-list { margin: 8px 0 4px; padding-left: 18px; max-height: 30vh; overflow: auto; font-size: 12px; line-height: 1.6; color: var(--ink-secondary); overflow-wrap: anywhere; }
 .pair-box { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .pair-box .pairing-qr { border-radius: 8px; overflow: hidden; margin-block: 4px !important; }
 .pair-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
@@ -150,3 +149,25 @@
   .is-touch .settings-page .order-actions .quiet-btn, .settings-page .order-actions .quiet-btn { min-width: 40px; padding: 0 4px; }
 }
 @media (prefers-reduced-motion: reduce) { .settings-page .save-indicator.is-saving { animation: none; } }
+
+/* ---------- Agent CLI guide ---------- */
+.is-guide .modal-window { max-height: 84vh; overflow-y: auto; }
+.agent-cli-guide { display: grid; gap: 16px; margin-top: 14px; color: var(--ink-secondary); font-size: 13px; line-height: 1.5; }
+.agent-cli-capabilities { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+.agent-cli-guide h4 { margin: 0 0 6px; color: var(--ink-white); font-size: 13px; font-weight: 500; }
+.agent-cli-guide ul { display: grid; gap: 6px; margin: 0; padding-left: 18px; }
+.agent-cli-guide strong { color: var(--ink-primary); font-weight: 500; }
+.agent-cli-guide p { margin: 2px 0 0; }
+.agent-cli-more, .agent-cli-handoff { padding-top: 12px; border-top: 1px solid var(--line-divider); }
+.agent-cli-more > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; list-style: none; cursor: pointer; }
+.agent-cli-more > summary::-webkit-details-marker { display: none; }
+.agent-cli-more-summary { display: grid; }
+.agent-cli-more[open] .agent-cli-more-chevron { transform: rotate(90deg); }
+.agent-cli-more ul { margin-top: 10px; }
+.agent-cli-handoff { display: grid; gap: 10px; }
+.agent-cli-prompt { margin: 0; padding: 12px; border: 1px solid var(--line-rule); border-radius: var(--radius-row); color: var(--ink-primary); font: 11px/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-cli-guide code { font-family: var(--font-mono); font-size: 11px; overflow-wrap: anywhere; }
+.agent-cli-guide .settings-body-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.agent-cli-guide .secondary { min-height: 32px; padding: 0 12px; border: 1px solid var(--line-panel); border-radius: var(--radius-btn); background: transparent; color: var(--ink-primary); font: inherit; cursor: pointer; }
+.agent-cli-guide .secondary:hover { background: var(--bg-hover); }
+.is-touch .agent-cli-guide .secondary, .is-touch .agent-cli-more > summary { min-height: 44px; }
