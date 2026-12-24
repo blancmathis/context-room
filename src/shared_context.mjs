@@ -22,6 +22,7 @@ import { contextHubRepositoryIdentity } from "./context_hub.mjs";
 import { readFilesystemIdentity, compareFilesystemIdentity } from "./filesystem_identity.mjs";
 import { acceptsRootIdentity } from "./location_attestation.mjs";
 import { gitConfigSignature } from "./git_config_signature.mjs";
+import { gitConfigAnswer, stableGitAnswer } from "./git_answers.mjs";
 
 export const SHARED_REPOSITORY_CONFIG = ".context-room/shared-repository.json";
 export const SHARED_REVIEW_CONFIG = ".context-room/shared-review.json";
@@ -260,6 +261,14 @@ const BOUNDED_GIT_SUPERVISOR = String.raw`
 `;
 
 function runGit(cwd, args, options = {}) {
+  // Only a plain read can be kept: no other environment, credential, output or time limit.
+  if (Object.keys(options).every((name) => name === "encoding" || name === "maxBuffer")) {
+    return stableGitAnswer(cwd, args, `${options.encoding === null ? "bytes" : "text"}:${options.maxBuffer || ""}`, () => executeGit(cwd, args, options));
+  }
+  return executeGit(cwd, args, options);
+}
+
+function executeGit(cwd, args, options) {
   const timeoutMs = Number(options.timeoutMs);
   const execute = ({ gitArguments = [], environment = null } = {}) => {
     const bounded = Number.isFinite(timeoutMs) && timeoutMs > 0;
@@ -1801,7 +1810,7 @@ function writeRepositoryIdentityClaim(cacheRoot, repository) {
 function assertRepositoryCheckoutIdentity(repository, checkout) {
   const transport = safeRepository(repository);
   const expectedIdentity = sharedRepositoryIdentity(transport);
-  const configuredOrigins = tryGit(checkout, ["config", "--get-all", "remote.origin.url"])
+  const configuredOrigins = gitConfigAnswer(checkout, "remote.origin.url", tryGit)
     .split("\n")
     .map((value) => value.trim())
     .filter(Boolean);
@@ -1813,7 +1822,7 @@ function assertRepositoryCheckoutIdentity(repository, checkout) {
       configuredOrigins,
     });
   }
-  const fetchSpecs = tryGit(checkout, ["config", "--get-all", "remote.origin.fetch"])
+  const fetchSpecs = gitConfigAnswer(checkout, "remote.origin.fetch", tryGit)
     .split("\n")
     .map((value) => value.trim())
     .filter(Boolean);
@@ -6611,8 +6620,9 @@ function configureSharedAgentGit(repository, github, gitRoots) {
   const remote = `git@github.com:${github.fullName}.git`;
   for (const gitRoot of gitRoots) {
     if (!fs.existsSync(path.join(gitRoot, ".git"))) throw new Error(`Shared Git checkout is missing: ${gitRoot}`);
-    runGit(gitRoot, ["remote", "set-url", "origin", remote]);
-    runGit(gitRoot, ["config", "core.sshCommand", sshCommand]);
+    // Written only when it is not there yet: a write makes every kept answer about this config old.
+    if (gitConfigAnswer(gitRoot, "remote.origin.url", tryGit) !== remote) runGit(gitRoot, ["remote", "set-url", "origin", remote]);
+    if (gitConfigAnswer(gitRoot, "core.sshCommand", tryGit) !== sshCommand) runGit(gitRoot, ["config", "core.sshCommand", sshCommand]);
   }
   return { privateKey: credential.privateKey, remote, gitRoots };
 }
@@ -9174,9 +9184,14 @@ export function rejectSharedRepositoryProposal(repository, options = {}) {
   }, timeoutMs)), TERMINAL_PROPOSAL_REGISTRY_LOCK_OPTIONS);
 }
 
+/** "yes" for the status 0 and "no" for 1; null when Git could not tell, which is never kept. */
+function gitVerdict({ status }) {
+  return status === 0 ? "yes" : status === 1 ? "no" : null;
+}
+
 function gitIsAncestor(cwd, ancestor, descendant) {
-  const result = spawnSync("git", ["merge-base", "--is-ancestor", ancestor, descendant], { cwd, encoding: "utf8" });
-  return result.status === 0;
+  const args = ["merge-base", "--is-ancestor", ancestor, descendant];
+  return stableGitAnswer(cwd, args, "status", () => gitVerdict(spawnSync("git", args, { cwd, encoding: "utf8" }))) === "yes";
 }
 
 function commitHasExactProposalAcceptance(checkout, revision, proposal, proposalHead) {
@@ -9190,14 +9205,13 @@ function commitHasExactProposalAcceptance(checkout, revision, proposal, proposal
 }
 
 function proposalHasConflict(cwd, mainRevision, proposalHead) {
-  const result = spawnSync("git", ["merge-tree", "--write-tree", mainRevision, proposalHead], {
+  const args = ["merge-tree", "--write-tree", mainRevision, proposalHead];
+  const clean = stableGitAnswer(cwd, args, "status", () => gitVerdict(spawnSync("git", args, {
     cwd,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
-  });
-  if (result.status === 0) return false;
-  if (result.status === 1) return true;
-  return null;
+  })));
+  return clean === null ? null : clean === "no";
 }
 
 function sharedReviewActivityIndex(repository, checkout, mainRevision, decisionIndex = ownerProposalDecisionIndex(repository)) {
