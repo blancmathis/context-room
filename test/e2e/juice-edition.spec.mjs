@@ -84,7 +84,7 @@ test("a tap before the comparison is there is kept: the editor opens at that pla
 });
 
 test("a file changed on disk before the first key: the reader shows it, and a key pressed at that moment is never lost", async ({ page }) => {
-  const one = doc(hub.others.Meridian, "Glossary"), before = one.disk(), sent = writes(page);
+  const one = doc(hub.others.Kite, "Product vision"), before = one.disk(), sent = writes(page);
   await start(page, one);
   // Nobody writes: the reader comes back with the new version.
   fs.writeFileSync(one.full, before + "Agent one.\n");
