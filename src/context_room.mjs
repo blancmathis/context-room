@@ -24462,7 +24462,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const juice = url.searchParams.get("ui") === "juice" && requestRuntimeProfile === "local";
     sendHtml(
       res,
-      juice ? juicePage({ promptNonce: promptMutationNonce, ownerNonce: ownerMutationNonce })
+      juice ? juicePage({ promptNonce: promptMutationNonce, ownerNonce: ownerMutationNonce, reviewPolicy: HUMAN_REVIEW_DECISION_POLICY.instruction })
         : contextRoomWebAssetBundle(promptMutationNonce, ownerMutationNonce, requestRuntimeProfile).html,
       { frameAncestorPorts, method: req.method },
     );

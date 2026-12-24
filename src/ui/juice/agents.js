@@ -1,6 +1,7 @@
 /** Juice — Agents: what the three agents read, for every project (Global) or for one project on top of it. Instructions,
  * skills, MCP servers, hooks, their cost in tokens and what to check. A skill opens as a small project: its files take the
- * place of the sidebar. A command, an address or a key of a hook or of an MCP server never comes here: the Hub keeps them. */
+ * place of the sidebar. The lists never show a command, an address or a key of a hook or of an MCP server: the text of a hook
+ * is shown only when its file is opened. One folder of a project has its own page: what an agent has when it works there. */
 import { $, act as windowOf, api, began, copy, closeMenu, emit, esc, go, href, isLocal, leaveSettings, onData, openMenu, paint, place, plural, problemOf, projectAt, projects, hub, remember, settle, sheet, toast } from './socle.js';
 import { agentsAgain } from './barre.js';
 import { queue } from './revue.js';
@@ -45,6 +46,9 @@ const READ = {
   levels: here => [here.id + ' ' + here.agent, () => api('/api/context-hub/project-agents' + q(here) + '&provider=' + here.agent)],
   // Slow on a large project, and never needed to read the page: asked after the rest.
   health: here => [here.id + ' health', () => api('/api/context-hub/project-inspection' + q(here)).then(value => (value.effectiveContext?.healthIssues || []).filter(issue => isAgentFile(issue.path || '')))],
+  // The hook files of the project that the Hub opens; their commands are left out.
+  hooks: here => [here.id + ' hooks', () => api('/api/startup-hooks', { project: here.id }).then(value => (value.files || []).map(({ startupContext: h }) => ({ locator: h.displayPath, name: h.fileName, event: h.event || h.sourceLabel || '' })))],
+  folder: (here, where) => [here.id + ' folder ' + here.agent + ' ' + where, () => api('/api/context/effective?projectId=' + enc(here.id) + '&locationId=' + enc(here.id) + '&folder=' + enc(where) + '&provider=' + here.agent + '&allowStale=1')],
   files: here => [here.id + ' files', () => api('/api/files', { project: here.id }).then(value => (value.files || []).map(f => f.path))],
   // The files of a global skill: no project lists them.
   beside: (here, where) => [here.id + ' beside ' + where, () => readHome({ type: 'agent-file', path: where }, here).then(value => value.files || [])],
@@ -180,9 +184,12 @@ function servers(tools, here) {
   const list = here.project ? own : global;
   return section('mcp', 'MCP servers', list.length, '', '<div class="rows-list">' + (list.map(row).join('') || empty('No server here.')) + '</div>' + (here.project && global.length ? fold('mcp', 'Global · ' + global.length, () => global.map(row).join('')) : ''));
 }
+const hookRow = (h, here, opens) => opens ? link('item-row', to({ section: 'hook', file: h.locator }, here), '<div class="row-main">' + name(h.event || h.name) + sub(h.locator, true) + '</div>', ' data-key="' + esc('hook ' + h.locator + ' ' + h.event) + '"') : still(name(h.event || h.name) + sub(h.locator, true));
 function hooks(levels, here) {
-  const list = levels.levels.filter(l => here.project || l.level === 'global').flatMap(l => l.files.filter(f => f.kind === 'hook'));
-  return fold('hooks', 'Hooks · ' + list.length, () => list.map(h => still(name(h.event || h.name) + sub(h.locator, true))).join('') + '<p class="fold-note">' + (list.length ? 'Read only. The command of a hook is not shown here: open its file.' : 'No hook here.') + '</p>');
+  const list = levels.levels.filter(l => here.project || l.level === 'global').flatMap(l => l.files.filter(f => f.kind === 'hook')), files = here.project && get('hooks', here).value || [], can = new Set(files.map(f => f.locator));
+  // Git and the hook managers run for every agent: no agent lists them.
+  const all = [...list, ...files.filter(f => !list.some(h => h.locator === f.locator))];
+  return fold('hooks', 'Hooks · ' + all.length, () => all.map(h => hookRow(h, here, can.has(h.locator))).join('') + '<p class="fold-note">' + (!all.length ? 'No hook here.' : 'Read only. The command of a hook is not shown here' + (can.size ? ': open its file.' : '.') + (can.size && all.some(h => !can.has(h.locator)) ? ' A hook without a link is in a file that Context Room does not open.' : '')) + '</p>');
 }
 function health(tools, here) {
   const own = get('health', here), seen = new Set(), found = [];
@@ -199,13 +206,39 @@ function health(tools, here) {
 }
 /** The instruction files of this project that wait for a human. */
 const waitingFor = here => here.project ? queue().rows.filter(r => r.kind === 'file' && r.path && isAgentFile(r.path) && projectAt(r.tree || r.projectId)?.tree.id === here.id) : [];
+const segment = here => '<div class="agent-segment" role="radiogroup" aria-label="Agent">' + Object.entries(AGENTS).map(([id, text]) => button('agent-seg-btn' + (id === here.agent ? ' is-active' : ''), 'agent ' + id, text, ' role="radio" aria-checked="' + (id === here.agent) + '" tabindex="' + (id === here.agent ? 0 : -1) + '"')).join('') + '</div>';
+const reading = '<div class="tokens-line">&nbsp;</div><div class="loading-note" role="status">Reading agent files…</div>' + [1, 3, 2].map(n => '<div class="skeleton-group">' + '<div class="skeleton-row"></div>'.repeat(n) + '</div>').join('');
+const PARTS = [['instructions', 'Agent instructions', 'No instruction applies to this folder.'], ['skills', 'Skills', 'No skill applies here.'], ['mcpServers', 'MCP servers', 'No server here.'], ['hooks', 'Hooks and automation', 'No hook here.'], ['providerConfigs', 'Provider configuration', ''], ['documents', 'Accepted documents', '']];
+const UNKNOWN = { 'hook-output': 'hook output', 'mcp-tools': 'MCP tools', memory: 'memory' };
+/** What one agent has when it works in one folder of the project; the address names it: `section=folder&file=<folder>`. */
+function environment(here) {
+  const own = get('folder', here, here.file), at = here.file === '.' ? here.title : here.file, value = own.value;
+  const head = link('mobile-back-link is-shown', to({}, here), '← Agents') + '<div class="agents-header"><div><h1 class="agents-title">' + esc(at) + '</h1><div class="agents-subtitle">' + esc((here.file === '.' ? '' : here.title + ' · ') + 'what an agent has when it works in this folder') + '</div></div>' + segment(here) + '</div>';
+  if (here.wrong || !here.project || !value && own.error) return head + '<div class="tokens-line"></div>' + note(here.wrong || (!here.project ? 'Open a project first.' : 'The environment of this folder could not be read. ' + own.error.message), here.wrong || !here.project ? '' : button('btn-secondary', 'again', 'Try again'));
+  if (!value) return head + reading;
+  const { cost } = value, skillsHere = get('tools', here).value?.skills || [], opens = new Set((get('hooks', here).value || []).map(h => h.locator)), unknown = [...new Set((cost?.unknown || []).map(u => UNKNOWN[u.kind] || u.kind))];
+  const row = kind => ({ resource, application }) => {
+    const { metadata = {}, locator } = resource, spent = cost?.entries?.[resource.id], inProject = metadata.relativePath && !/^(?:~|\/|\.\.)/.test(metadata.relativePath) ? metadata.relativePath : '';
+    if (kind === 'mcpServers') return still(name(metadata.name || locator));
+    if (kind === 'hooks') return hookRow({ locator, name: metadata.name, event: metadata.event || '' }, here, opens.has(locator));
+    const skill = kind === 'skills' && skillsHere.find(s => s.source === locator || s.path && locator.endsWith('/' + s.path)), inner = '<div class="row-main">' + name(metadata.name || leaf(locator)) + sub(kind === 'inactive' ? application?.reason || locator : inProject || locator, kind !== 'inactive') + '</div>' + (kind === 'inactive' ? '' : '<div class="row-right">' + tokens(spent?.startupTokens || spent?.onDemandTokens) + '</div>');
+    const url = skill ? to({ skill: skillKey(skill) }, here) : kind === 'instructions' ? to({ file: inProject || locator }, here) : kind === 'documents' && inProject ? href({ project: here.project, view: 'file', file: inProject }) : '';
+    return url ? link('item-row', url, inner, ' data-key="' + esc(kind + ' ' + locator) + '"') : '<div class="item-row is-static">' + inner + '</div>';
+  };
+  return head + '<div class="tokens-line">' + (cost ? '≈ ' + cost.startup.tokens.toLocaleString('en-US') + ' tokens at the start of each session' + (cost.onDemand.resources ? ' · ≈ ' + short(cost.onDemand.tokens) + ' more if everything is read' : '') + (unknown.length ? ' · not measured: ' + esc(unknown.join(', ')) : '') : '') + '</div>'
+    + (value.freshness?.state && value.freshness.state !== 'fresh' ? note('This is the last known state. It could not be checked again now.', button('btn-secondary', 'again', 'Try again')) : '')
+    + PARTS.map(([kind, title, none]) => {
+      const all = value[kind] || [], theirs = all.filter(e => e.resource.origin?.class === 'provider'), mine = all.filter(e => !theirs.includes(e));
+      return !all.length && !none ? '' : section(kind, title, mine.length, '', '<div class="rows-list">' + (some(mine, 'folder ' + kind, row(kind)) || empty(theirs.length ? 'Nothing of yours here.' : none)) + '</div>' + (theirs.length ? fold('provided ' + kind, 'Provided by the agent · ' + theirs.length, () => theirs.map(row(kind)).join('')) : ''));
+    }).join('') + '<div class="footer-folds">' + (value.inactive?.length ? fold('inactive', 'Inactive · ' + value.inactive.length, () => value.inactive.map(row('inactive')).join('')) : '')
+    + (value.healthIssues?.length ? fold('folder health', 'Health · ' + value.healthIssues.length + ' to check', () => value.healthIssues.map(i => still(name(i.message || i.type) + sub(i.path || '', true))).join('')) : '') + '</div>';
+}
 function overview(here) {
   const tools = get('tools', here), levels = get('levels', here), states = get('switches', here), at = here.project ? here.title + ' · on top of Global' : 'Global · every project on this Mac', off = here.project && levels.value?.instructionsOff;
-  const head = link('mobile-back-link', href({ project: here.project }), '← ' + esc(here.project ? here.title : 'Home')) + '<div class="agents-header"><div><h1 class="agents-title">Agents</h1><div class="agents-subtitle">' + esc(at) + '</div></div><div class="agent-segment" role="radiogroup" aria-label="Agent">'
-    + Object.entries(AGENTS).map(([id, text]) => button('agent-seg-btn' + (id === here.agent ? ' is-active' : ''), 'agent ' + id, text, ' role="radio" aria-checked="' + (id === here.agent) + '" tabindex="' + (id === here.agent ? 0 : -1) + '"')).join('') + '</div></div>';
+  const head = link('mobile-back-link', href({ project: here.project }), '← ' + esc(here.project ? here.title : 'Home')) + '<div class="agents-header"><div><h1 class="agents-title">Agents</h1><div class="agents-subtitle">' + esc(at) + '</div></div>' + segment(here) + '</div>';
   const error = here.wrong || !tools.value && tools.error || !levels.value && levels.error;
   if (error) return head + '<div class="tokens-line"></div>' + note(here.wrong || 'The agent files could not be read. ' + error.message, here.wrong ? '' : button('btn-secondary', 'again', 'Try again'));
-  if (!tools.value || !levels.value || !states.value && !states.error) return head + '<div class="tokens-line">&nbsp;</div><div class="loading-note" role="status">Reading agent files…</div>' + [1, 3, 2].map(n => '<div class="skeleton-group">' + '<div class="skeleton-row"></div>'.repeat(n) + '</div>').join('');
+  if (!tools.value || !levels.value || !states.value && !states.error) return head + reading;
   const total = levels.value.levels.filter(l => l.level === 'global' || here.project && !off && l.level === 'root').reduce((n, l) => n + l.startupTokens, 0), waits = waitingFor(here);
   return head + '<div class="tokens-line">≈ ' + total.toLocaleString('en-US') + ' tokens at the start of each session' + (off ? ' (Global only)' : '') + '</div>'
     + (off ? note('Agent instructions are off for this project. Its own files are not counted. The global files still are.', button('btn-secondary', 'instructions on', 'Turn on')) : '')
@@ -223,12 +256,15 @@ function subject(here) {
     if (folder && !list.includes('SKILL.md')) list.unshift('SKILL.md');
     return { item: own, counted: Boolean(item.path || files?.value), main: file === 'SKILL.md' || !folder, file, list, title: here.file && file !== 'SKILL.md' ? leaf(file) : item.name, where: folder ? folder + '/' + file : item.source, path: item.path ? folder ? dirOf(item.path) + '/' + file : item.path : '' };
   }
+  // Its text is read only when it is opened.
+  if (here.section === 'hook') return { hook: true, title: leaf(here.file), where: here.file, path: '', level: 'root', list: [] };
   const levels = get('levels', here), device = here.file.startsWith('~') || here.file.startsWith('/'), known = levels.value?.levels.flatMap(l => l.files.map(f => ({ ...f, level: l.level }))).find(f => f.kind === 'instruction' && (f.path || f.locator) === here.file);
   return { title: leaf(here.file), where: here.file, path: device ? '' : here.file, tokens: known && (known.startupTokens || known.onDemandTokens), level: device ? 'global' : known?.level || 'root', list: [] };
 }
 const levelName = (level, here) => level === 'global' ? 'Global' : here.title;
 function metaOf(doc, here) {
   const at = text => text ? ' · ' + text + ' tokens' : '';
+  if (doc.hook) return here.title + ' · hook · read only here';
   if (!doc.item) return doc.level === 'global' ? 'Global · ' + AGENTS[here.agent] + ' reads it at the start of every session, in every project' + at(about(doc.tokens))
     : doc.level === 'root' ? here.title + ' · ' + AGENTS[here.agent] + ' reads it on top of Global' + at(about(doc.tokens)) : doc.level + '/ · ' + AGENTS[here.agent] + ' reads it when it works in this folder' + at(about(doc.tokens));
   if (doc.main) return leaf(doc.where) + ' · agents read this file first' + (about(doc.item.startupTokens) ? ' · ' + about(doc.item.startupTokens) + ' tokens at start, ' + about(doc.item.onDemandTokens) + ' when used' : '');
@@ -287,21 +323,31 @@ function docHead(doc, here) {
 }
 const menuOf = (doc, here) => {
   const item = (act, label) => '<button type="button" class="menu-item" role="menuitem" data-act="' + act + '">' + label + '</button>';
+  if (!doc.item && doc.level === 'global' && text?.value?.home?.type === 'startup-context' && TEXT.test(doc.where)) return item('copy path', 'Copy path') + '<div class="menu-divider"></div>' + item('delete file', 'Delete…');
   return item('copy path', 'Copy path') + (doc.path && text?.value?.readOnly === false ? item('changes', 'Changes since last commit') : '') + (!doc.main || locked(doc.item) ? '' : doc.item.path ? text?.value?.home ? '<div class="menu-divider"></div>' + item('delete skill', 'Delete this skill…') : ''
     : '<div class="menu-divider"></div><button type="button" class="menu-item" role="menuitem" aria-disabled="true"><span>Delete this skill…<span class="menu-item-note">Context Room does not delete a global skill yet</span></span></button>');
 };
 
+/** The number of a hook can move: it is asked each time, and the answer must name the same file. */
+async function readHook(doc, here) {
+  const left = () => Object.assign(new Error('This hook is not in the list any more.'), { status: 404 }), found = (await api('/api/startup-hooks', { project: here.id })).files.find(f => f.startupContext.displayPath === doc.where);
+  if (!found) throw left();
+  const value = await api('/api/startup-hooks/file?order=' + found.startupContext.order, { project: here.id });
+  if (value.startupContext.displayPath !== doc.where) throw left();
+  return { content: value.content, contentHash: value.contentHash, write: false };
+}
 /** The text of the file on screen: { key, value | error }. */
 let text = null;
 async function readText(doc, here, key) {
   const mine = text = { key: key, value: text?.key === key ? text.value : null, error: null, busy: true }, at = began();
   mine.at = at;
   try {
+    if (doc.hook) mine.value = await readHook(doc, here); else {
     // The door to write in is looked for beside the text; without one, a file of the project is read only here.
     const far = !doc.path && IMAGE.test(doc.where), [value, own] = await Promise.all([doc.path ? api('/api/file?path=' + enc(doc.path), { project: here.id }) : null, far ? null : doorOf(doc, here).catch(error => { if (!doc.path) throw error; return null; })]);
     mine.value = { ...value || (far ? { far } : await readHome(own, here)), home: own };
     mine.value.agent = mine.value.readOnly === false && doc.path ? null : own;
-    mine.value.write = mine.value.exists !== false && TEXT.test(doc.where) && !(doc.item && locked(doc.item)) && !(own?.type === 'agent-file' && mine.value.readOnly) && Boolean(own || doc.path && mine.value.readOnly === false);
+    mine.value.write = mine.value.exists !== false && TEXT.test(doc.where) && !(doc.item && locked(doc.item)) && !(own?.type === 'agent-file' && mine.value.readOnly) && Boolean(own || doc.path && mine.value.readOnly === false); }
   } catch (error) { mine.error = error; }
   mine.busy = false;
   if (!box || text !== mine) return;
@@ -425,6 +471,19 @@ async function removeSkill() {
       return () => { toast('Deleted ' + item.name); if (box) { go(to({ section: 'skills' }, here), { replace: true }); refresh(); } };
     } });
 }
+/** The instructions of every project: same window and same backup as the classic page. */
+function removeFile() {
+  const here = spot(), doc = subject(here);
+  void windowOf('ask', { title: 'Delete ' + doc.title + '?', html: '<p class="file-path">' + esc(doc.where).replaceAll('/', '/<wbr>') + '</p>', ok: 'Delete file', busy: 'Deleting…',
+    text: AGENTS[here.agent] + ' stops reading it in every project. Context Room will back it up first.' + (writing() ? ' Your unsaved text goes too.' : ''),
+    async run() {
+      const home = await homeOf(doc, here);
+      if (!home) throw gone();
+      if (writing()) pen.leave();
+      const { backupPath } = await api('/api/startup-context/delete', { method: 'POST', body: { order: home.order }, project: here.id });
+      return () => { toast('Deleted ' + doc.title + (backupPath ? '. A backup is kept.' : '')); if (box) { go(to({}, here), { replace: true }); refresh(); } };
+    } });
+}
 async function createFile() {
   const here = spot(), path = OWN[here.agent];
   try { await api('/api/markdown/create', { method: 'POST', body: { path, title: path, ifMissing: true }, project: here.id }); }
@@ -530,7 +589,7 @@ export function unmount() { stopWriting(); panel = null; wanted = ''; document.r
 function again() { if (!document.hidden) refresh(); }
 export function update() {
   if (!box || place().view !== 'agents') return;
-  const here = spot(), next = here.file || here.skill ? 'doc' : 'list';
+  const here = spot(), next = here.section === 'folder' && here.file ? 'folder' : here.file || here.skill ? 'doc' : 'list';
   if (refusedAt !== location.href) refused = '';
   if (kind !== next) {
     stopWriting();
@@ -540,6 +599,13 @@ export function update() {
     body = $('[data-part="body"]', box);
   }
   if (next === 'doc') { drawDoc(here); return; }
+  if (next === 'folder') {
+    const own = get('folder', here, here.file);
+    document.title = (here.file === '.' ? here.title : here.file) + ' — Agents — Context Room';
+    paint($('[data-part="page"]', box), environment(here));
+    settle(Boolean(here.wrong || own.value || own.error));
+    return;
+  }
   document.title = 'Agents — ' + here.title + ' — Context Room';
   paint($('[data-part="page"]', box), overview(here));
   const ready = Boolean(here.wrong || get('tools', here).value && get('levels', here).value || get('tools', here).error), key = here.project + '\n' + here.section, fresh = !history.state?.scroll;
@@ -555,13 +621,14 @@ export function escape() {
   if (writing()) { void pen.finish(); return; }
   if (!here.file && !here.skill) leaveSettings();
   else if (up) history.go(-up);
+  else if (here.section === 'folder') leaveSettings();
   else go(to(here.skill ? { section: 'skills' } : {}, here), { replace: true });
 }
 function act(name, target) {
   const here = spot(), rest = name.slice(name.indexOf(' ') + 1), first = name.split(' ')[0], flip = (set, id) => { if (!set.delete(id)) set.add(id); emit(); };
   if (first !== 'switch') refused = '';
   if (first.startsWith('edit-')) pen?.run(first);
-  else if (first === 'agent') { remember('agent', rest); go(agentsUrl({ project: here.project, agent: rest, section: here.section }), { replace: true }); }
+  else if (first === 'agent') { remember('agent', rest); go(agentsUrl({ project: here.project, agent: rest, section: here.section, file: here.section === 'folder' ? here.file : '' }), { replace: true }); }
   else if (first === 'fold') flip(open, rest);
   else if (first === 'folder') flip(folders, rest);
   else if (first === 'every') flip(every, rest);
@@ -574,6 +641,7 @@ function act(name, target) {
   else if (name === 'instructions on') void instructionsOn();
   else if (name === 'changes') { closeMenu({ focus: true }); void showChanges(); }
   else if (name === 'panel close') closePanel();
+  else if (name === 'delete file') { closeMenu({ focus: true }); removeFile(); }
   else if (name === 'delete skill') { closeMenu({ focus: true }); void removeSkill(); }
   else if (name === 'again' || name === 'read again') { for (const own of store.values()) own.asked = false; shown = ''; emit(); }
 }

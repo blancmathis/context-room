@@ -34,6 +34,10 @@
 .choice { font-size: 12px; padding: 8px 4px; border-radius: var(--radius-btn); border: 1px solid var(--line-rule); color: var(--ink-secondary); background: var(--bg-action); }
 .choice:hover { border-color: var(--line-panel); color: var(--ink-white); }
 .choice.is-on { background: var(--bg-selected); border-color: var(--line-panel); color: var(--ink-white); }
+.choice-row.is-list { grid-template-columns: 1fr; }
+.is-list .choice { padding: 9px 12px; text-align: left; font-size: 13px; }
+.lost-list { margin: 8px 0 4px; padding-left: 18px; max-height: 30vh; overflow: auto; font-size: 12px; line-height: 1.6; color: var(--ink-secondary); overflow-wrap: anywhere; }
+.lost-list .mono { font-family: var(--font-mono); }
 .field-label { display: block; font-size: 12px; color: var(--ink-secondary); margin: 16px 0 6px; }
 .field { width: 100%; height: 38px; padding: 0 12px; font-size: 13px; color: var(--ink-primary); background: var(--bg-search); border: 1px solid var(--line-rule); border-radius: var(--radius-btn); color-scheme: dark; }
 [data-theme="light"] .field { color-scheme: light; }

@@ -15,7 +15,7 @@ const FIRST_PAINT = `(() => {
 })();`;
 
 // The tablet application writes into « <head> »: keep the tag exactly like this.
-export function juicePage({ promptNonce = '', ownerNonce = '' } = {}) {
+export function juicePage({ promptNonce = '', ownerNonce = '', reviewPolicy = '' } = {}) {
   return versionWebSource(`<!doctype html>
 <html lang="en" data-theme="dark" data-context-room-runtime-profile="local">
 <head>
@@ -24,6 +24,7 @@ export function juicePage({ promptNonce = '', ownerNonce = '' } = {}) {
 <meta name="theme-color" content="#141313" />
 <meta name="context-room-prompt-nonce" content="${attribute(promptNonce)}" />
 <meta name="context-room-owner-nonce" content="${attribute(ownerNonce)}" />
+<meta name="context-room-review-policy" content="${attribute(reviewPolicy)}" />
 <title>Context Room</title>
 <script>${FIRST_PAINT}</script>
 <link rel="icon" href="${ICON}" />
