@@ -22,7 +22,7 @@ const GUIDE = "# Guide\n\nOne long line.\n\nTwo long lines.\n\nThree long lines.
 const SERVERS = (one, two = one) => JSON.stringify({ mcpServers: { first: { command: one }, second: { command: two, env: { API_KEY: "sk-very-secret-value-1234567890" } } } }, null, 2) + "\n";
 const teams = {
   Acacia: docs("Alpha", "Bravo", "Charlie"), Birch: { "docs/plan.md": PLAN() }, Cedar: docs("Alpha", "Bravo"), Elm: docs("Alpha", "Bravo"), Fir: docs("Alpha"), Gorse: docs("Alpha"), Hazel: docs("Alpha", "Bravo"),
-  Iris: docs("Alpha"), Juniper: docs("Alpha"), Larch: { ...docs("Old", "Guide", "Zulu"), "docs/guide.md": GUIDE }, Maple: docs(...many), Oak: docs("Alpha", "Bravo"), Poplar: docs("Alpha", "Bravo"), Rowan: docs("Alpha", "Bravo"), Spruce: docs("Alpha", "Bravo"), Tansy: docs("Alpha"),
+  Iris: docs("Alpha"), Juniper: docs("Alpha"), Larch: { ...docs("Old", "Guide", "Zulu"), "docs/guide.md": GUIDE }, Maple: docs(...many), Oak: { ...docs("Bravo"), "docs/plan.md": PLAN() }, Pine: docs("Alpha", "Bravo"), Poplar: docs("Alpha", "Bravo"), Rowan: docs("Alpha", "Bravo"), Spruce: docs("Alpha", "Bravo"), Tansy: docs("Alpha"),
   Nettle: docs("Alpha"), Umber: { ...docs("Alpha", "Bravo", "Charlie"), "docs/.mcp.json": SERVERS("old") }, Violet: { "docs/guide.md": GUIDE }, Yarrow: docs("Alpha"), Zinnia: docs("Alpha", "Bravo"),
 };
 // Each opening reads real Git repositories.
@@ -345,13 +345,13 @@ test.describe(() => {
 });
 
 test.describe(() => {
-  hubOf("Oak", "Poplar", "Rowan", "Spruce", "Tansy");
+  hubOf("Oak", "Pine", "Poplar", "Rowan", "Spruce", "Tansy");
   test("main moved, then conflicts: it is said, and nothing can be decided", async ({ page }) => {
     allowed = [/status of 4\d\d/];
-    const entry = T.Oak, made = entry.propose(rewrite("Alpha"));
+    const entry = T.Oak, made = entry.propose({ "docs/plan.md": PLAN(true) });
     await open(page, entry, made);
     await accept(page, "end");
-    entry.advance({ "docs/bravo.md": short("Bravo", "\nSomebody else.\n") });
+    entry.advance({ "docs/plan.md": PLAN(false, true) });
     await reread(page);
     await expect.poll(async () => (await repositoryOf(page, entry, made))?.mainAdvancedBy, { timeout: 45_000 }).toBe(1);
     await page.reload();
@@ -361,13 +361,33 @@ test.describe(() => {
     await expect(act(page, "unreview")).toHaveCount(0);
     await page.getByRole("link", { name: "Continue", exact: true }).click();
     await expect(act(page, "accept")).toBeEnabled({ timeout: 90_000 });
-    entry.advance({ "docs/alpha.md": short("Alpha", "\nAnother end.\n") });
+    // The text somebody else put on main is in the proposed version, and is not a change of the proposal.
+    await expect(page.locator(".diff-passage")).toHaveCount(1);
+    await expect(page.locator(".md-body, .doc-body, #screen").first()).toContainText("two years");
+    entry.advance({ "docs/plan.md": PLAN(false, true).replace("every second week", "every third week") });
     await reread(page);
     await expect.poll(async () => (await repositoryOf(page, entry, made))?.hasConflict, { timeout: 45_000 }).toBe(true);
     await page.reload();
     await expect(end(page)).toHaveText("Conflict", { timeout: 40_000 });
     await expect(sub(page)).toContainText("No review decision is available in this state.");
     await expect(page.locator('[data-act="accept"]').filter({ visible: true })).toHaveCount(0);
+  });
+
+  test("main moved on another file: what was decided stays, and goes on main with it", async ({ page }) => {
+    const entry = T.Pine, made = entry.propose(rewrite("Alpha")), theirs = short("Bravo", "\nSomebody else.\n");
+    await open(page, entry, made);
+    await accept(page, "end");
+    entry.advance({ "docs/bravo.md": theirs });
+    await reread(page);
+    await expect.poll(async () => (await repositoryOf(page, entry, made))?.mainAdvancedBy, { timeout: 45_000 }).toBe(1);
+    await page.reload();
+    await expect(page.locator(".dep-notice").first()).toHaveText("Main advanced by 1 commit.", { timeout: 60_000 });
+    await expect(end(page)).toContainText("Every file is reviewed");
+    await expect(results(page)).toHaveText(["Accepted"]);
+    await act(page, "acceptproposal").click();
+    await confirm(page, "Put on main");
+    await expect(end(page)).toHaveText("On main", { timeout: 60_000 });
+    expect([entry.main("docs/alpha.md"), entry.main("docs/bravo.md")]).toEqual([short("Alpha", NEW), theirs]);
   });
 
   test("the lists of the page open this screen, and nothing is decided on the way", async ({ page }) => {

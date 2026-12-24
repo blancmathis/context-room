@@ -24,6 +24,7 @@ const PROPOSAL_DECISION_LOCK_TIMEOUT_MS = 5_000;
 const PROPOSAL_DECISION_LOCK_STALE_MS = 250;
 const SIGNED_STATE_TRANSACTION_VERSION = 1;
 const SIGNED_STATE_MAX_BYTES = 16 * 1024 * 1024;
+const SETTLED_READ_LIMIT_MS = 2_000;
 const settledReadWait = new Int32Array(new SharedArrayBuffer(4));
 const MAX_LEGACY_AUTHORITY_FILES = 256;
 const MAX_LEGACY_AUTHORITY_DIRECTORY_ENTRIES = 65_536;
@@ -913,14 +914,18 @@ function recoverSignedStateUnderLock(paths, { validateState = () => true } = {})
 }
 
 // A write puts the backup first, then the main file. A reader without the lock can fall between the two, or read one
-// before the write and the other after it: it reads again. Only a difference that stays is a conflict.
+// before the write and the other after it: it reads again. Only a difference that stays is a conflict. A slow disk makes a
+// write long; a writer that stopped in the middle leaves its journal behind, and an old journal is not waited for.
 function readSettledSignedState(paths) {
+  const writing = () => {
+    try { return Date.now() - fs.statSync(signedStateTransactionPath(paths)).mtimeMs < SETTLED_READ_LIMIT_MS; } catch { return false; }
+  };
   let current = readSignedState(paths);
-  for (let attempt = 0; current.integrity === "conflict" && attempt < 10; attempt += 1) {
-    const writing = fs.existsSync(signedStateTransactionPath(paths));
-    if (writing) Atomics.wait(settledReadWait, 0, 0, 10);
+  const end = Date.now() + SETTLED_READ_LIMIT_MS;
+  for (let quiet = 0; current.integrity === "conflict" && quiet < 3 && Date.now() < end;) {
+    quiet = writing() ? 0 : quiet + 1;
+    Atomics.wait(settledReadWait, 0, 0, 10);
     current = readSignedState(paths);
-    if (!writing && !fs.existsSync(signedStateTransactionPath(paths))) break;
   }
   return current;
 }

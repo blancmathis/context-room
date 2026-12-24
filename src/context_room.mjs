@@ -107,6 +107,7 @@ import {
   readAcceptedSharedMetadataProfiles,
   readSharedRevisionDocuments,
   readSharedReview,
+  sharedReviewProposedRevision,
   rejectSharedRepositoryProposal,
   setSharedSkillLocationOverride,
   setSharedSkillProviderSettings,
@@ -10522,7 +10523,9 @@ function deriveSharedReviewManifest(root, review) {
   const directPaths = new Set(direct.map((change) => change.path));
   const prefixes = review.allowedPrefixes || [];
   const baseIndex = gitReviewTreeDocumentIndex(root, review.baseRevision, prefixes);
-  const headIndex = gitReviewTreeDocumentIndex(root, review.proposalHead, prefixes);
+  // The proposed version is the one of the review room. When main moved, it holds the changes of main too.
+  const proposed = sharedReviewProposedRevision(root, review);
+  const headIndex = gitReviewTreeDocumentIndex(root, proposed, prefixes);
   // Only directly changed documents belong in review; dependencies remain navigable.
   const changes = direct;
   const files = [...new Set(changes.map((change) => change.path))];
@@ -10533,9 +10536,9 @@ function deriveSharedReviewManifest(root, review) {
   const units = new Map(changes.map((change) => [change.path, {
     ...change,
     base: indexedGitReviewResource(root, review.baseRevision, baseIndex, change.path),
-    head: indexedGitReviewResource(root, review.proposalHead, headIndex, change.path),
+    head: indexedGitReviewResource(root, proposed, headIndex, change.path),
     fromBase: change.fromPath ? indexedGitReviewResource(root, review.baseRevision, baseIndex, change.fromPath) : null,
-    fromHead: change.fromPath ? indexedGitReviewResource(root, review.proposalHead, headIndex, change.fromPath) : null,
+    fromHead: change.fromPath ? indexedGitReviewResource(root, proposed, headIndex, change.fromPath) : null,
   }]));
   return { changes, files, units, baseIndex, headIndex };
 }
@@ -10603,7 +10606,7 @@ export function readSharedReviewResource(root, rel, side) {
   const review = readSharedReview(root), filePath = exactSharedReviewPath(rel);
   if (!["before", "after"].includes(side)) throw sharedRequestError("Choose one side of the review.", 400, "review_side_invalid");
   if (!(review.allowedPrefixes || []).some((prefix) => filePath === prefix || filePath.startsWith(prefix.endsWith("/") ? prefix : prefix + "/"))) throw sharedRequestError("This resource is outside the exact proposal.", 403, "asset_scope");
-  const resource = gitReviewResourceAtRevision(root, side === "before" ? review.baseRevision : review.proposalHead, filePath);
+  const resource = gitReviewResourceAtRevision(root, side === "before" ? review.baseRevision : sharedReviewProposedRevision(root, review), filePath);
   if (resource.state === "absent") throw sharedRequestError("This resource does not exist on that side.", 404, "asset_missing");
   return resource.bytes;
 }
@@ -17795,6 +17798,7 @@ function runSharedReviewMaterializationProcessTask({
   proposal = "",
   expectedHead = "",
   push = null,
+  keepDecisions = false,
 } = {}) {
   const moduleUrl = new URL("./shared_context.mjs", import.meta.url).href;
   const timeoutMs = DEFAULT_SHARED_DELIVERY_TIMEOUT_MS;
@@ -17807,7 +17811,7 @@ function runSharedReviewMaterializationProcessTask({
     }), "utf8")
     : Buffer.alloc(0);
   const script = `
-    const [moduleUrl, sourceRoot, repository, proposal, expectedHead, rawTimeoutMs] = process.argv.slice(1);
+    const [moduleUrl, sourceRoot, repository, proposal, expectedHead, rawTimeoutMs, keepDecisions] = process.argv.slice(1);
     const chunks = [];
     try {
       const timeoutMs = Number(rawTimeoutMs);
@@ -17827,6 +17831,7 @@ function runSharedReviewMaterializationProcessTask({
         proposal,
         expectedHead,
         timeoutMs,
+        keepDecisions: keepDecisions === "keep",
         ...(push ? { push } : {}),
       };
       const value = repository
@@ -17857,6 +17862,7 @@ function runSharedReviewMaterializationProcessTask({
       String(proposal || ""),
       String(expectedHead || ""),
       String(timeoutMs),
+      keepDecisions ? "keep" : "",
     ], {
       cwd: path.dirname(fileURLToPath(import.meta.url)),
       env: backgroundTaskEnvironment(),
@@ -18731,6 +18737,9 @@ function exactSharedReviewRoomKey({ repository = "", proposal = "", proposalHead
   }
 }
 
+/** The main that a room was last checked against. A room made on an older main stands while main touched none of its files. */
+const sharedReviewRoomMain = (opened) => String(opened?.mainRevision || opened?.metadata?.baseRevision || "");
+
 function exactSharedReviewRoom(rooms, binding = {}) {
   const key = exactSharedReviewRoomKey(binding);
   if (!key) return null;
@@ -18740,7 +18749,7 @@ function exactSharedReviewRoom(rooms, binding = {}) {
     || !sameContextHubRepository(metadata.repository, binding.repository)
     || metadata.proposal !== binding.proposal
     || metadata.proposalHead !== binding.proposalHead
-    || metadata.baseRevision !== binding.baseRevision) {
+    || sharedReviewRoomMain(opened) !== binding.baseRevision) {
     if (opened) rooms.delete(key);
     return null;
   }
@@ -18751,7 +18760,7 @@ function exactSharedReviewRoom(rooms, binding = {}) {
       || current.authorityId !== metadata.authorityId
       || current.proposal !== binding.proposal
       || current.proposalHead !== binding.proposalHead
-      || current.baseRevision !== binding.baseRevision) {
+      || current.baseRevision !== metadata.baseRevision) {
       rooms.delete(key);
       return null;
     }
@@ -22326,11 +22335,12 @@ export function createMemoryServer({
           sourceRoot: root,
           proposal: binding.proposal,
           expectedHead: binding.proposalHead,
+          keepDecisions: true,
         });
         if (!sameContextHubRepository(result.metadata?.repository, binding.repository)
           || result.metadata?.proposal !== binding.proposal
           || result.metadata?.proposalHead !== binding.proposalHead
-          || result.metadata?.baseRevision !== binding.baseRevision) {
+          || sharedReviewRoomMain(result) !== binding.baseRevision) {
           throw sharedRequestError("Prepared review authority does not match the fresh Hub snapshot.", 409, "shared_context_review_materialization_mismatch");
         }
         const allowedPaths = sharedReviewAllowedPaths(result.repositoryConfig, result.metadata.projectId);
@@ -23018,6 +23028,7 @@ export function createMemoryServer({
                 proposal: reviewProposal,
                 expectedHead: reviewHead,
                 push,
+                keepDecisions: !hostedSharedProvider,
               });
             } catch (error) {
               if (hostedSharedProvider && error?.code === "shared-proposal-stale") {
@@ -23043,7 +23054,7 @@ export function createMemoryServer({
               repository: result.metadata.repository,
               proposal: result.metadata.proposal,
               proposalHead: result.metadata.proposalHead,
-              baseRevision: result.metadata.baseRevision,
+              baseRevision: sharedReviewRoomMain(result),
             });
             if (!reviewKey) {
               throw sharedRequestError("The materialized proposal review has an invalid exact revision binding.", 409, "shared_context_review_materialization_mismatch");

@@ -7792,7 +7792,7 @@ test("rendered app supports selectable file themes and colored markdown reading"
   assert.doesNotMatch(html, /data-markdown-source-toggle/);
   assert.match(editorSource, /const sourceColumn = Math\.min\(sourceLine\.length, renderedCaretOffsetAtPoint\(line, x, y\)\);/);
   assert.match(editorSource, /line\.classList\.toggle\("md-cursor", signs && index >= from && index <= to\);/);
-  assert.match(editorSource, /function updateMarkdownEditorVisualSelection\(\)/);
+  assert.match(editorSource, /function updateMarkdownEditorVisualSelection\(drawn\)/);
   assert.match(html, /id="markdownEditorCaret"/);
   assert.match(html, /highlighter\.scrollTop = top <= 0 \? 0 : end \? highlighter\.scrollHeight : top \+ \(state\.markdownScrollDelta \|\| 0\);/);
   assert.match(html, /highlighter\.scrollLeft = editor\.scrollLeft;/);
