@@ -714,6 +714,16 @@ test("touch and colours: large targets, no zoom on a field, readable", async ({ 
   }
 });
 
+test("text typed at once goes under the title, never in front of it", async ({ page }) => {
+  const one = doc(hub.others.Tide, "Roadmap"), before = one.disk();
+  await start(page, one);
+  await page.keyboard.type("First words.");
+  await expect.poll(() => one.disk(), { timeout: 15_000 }).toBe(before.replace(/^(# .*\n)/, "$1First words."));
+  await expect(status(page)).toHaveText("Saved");
+  await act(page, "done").click();
+  await expect(page.locator(".doc-title, .md-h1, h1").filter({ visible: true }).first()).toHaveText("Roadmap");
+});
+
 test("@perf writing comes on demand, and stays small", async ({ page }, info) => {
   test.skip(info.project.name !== "chromium-desktop", "measured once");
   const files = new Map(), one = doc(hub.others.Tide, "Welcome");

@@ -137,7 +137,7 @@ export function document_({ id, folder }) {
       await listed;
       const title = w.val('title'), path = where(), file = w.val('file');
       if (!title) refuse('Give the document a title.', 'title');
-      if (w.val('folder') === '+' && !slugifyUiId(w.val('newFolder'))) refuse(w.val('newFolder') ? 'The folder name needs letters or numbers.' : 'Give the new folder a name.', 'newFolder');
+      if (w.val('folder') === '+' && !slugifyUiId(w.val('newFolder'))) refuse(w.val('newFolder') ? 'The folder name needs Latin letters (a to z) or numbers.' : 'Give the new folder a name.', 'newFolder');
       if (file && !/[^/\\]\.md$/.test(file)) refuse('The file name must end with .md.', 'file');
       if (/[/\\]/.test(file)) refuse('One file name, without slashes. Choose the folder in the list.', 'file');
       const exists = path + ' already exists. Choose another name.';
@@ -184,7 +184,9 @@ export function document_({ id, folder }) {
     if (own && !own.dataset.own) own.value = documentIdForUiPath(path).replace(/-{2,}/g, '-');
   };
   let listed = null;
-  w.follow('title', 'file', markdownFileNameFromName);
+  // A title without Latin letters gives no file name: the next free « new-document » takes it.
+  const names = new Set((docList(spot) || []).map(d => d.path.split('/').pop().toLowerCase()));
+  w.follow('title', 'file', name => { const made = markdownFileNameFromName(name); let free = made; for (let n = 2; made === 'new-document.md' && names.has(free); n++) free = 'new-document-' + n + '.md'; return free; });
   $('form', w.box).addEventListener('input', event => { if (event.target.name === 'id') event.target.dataset.own = event.target.value ? '1' : ''; paint(); });
   paint();
   w.restore();
@@ -220,7 +222,7 @@ export function folder({ id, within = 'docs' }) {
     title: 'New folder', about: tree.id + ' ' + within, ok: 'Create folder', busy: 'Creating…', html: field('Name', text('name', { hint: 'e.g. Research' })) + saves('Creates'),
     async send() {
       const made = path();
-      if (!slugifyUiId(w.val('name'))) refuse(w.val('name') ? 'The folder name needs letters or numbers.' : 'Give the folder a name.', 'name');
+      if (!slugifyUiId(w.val('name'))) refuse(w.val('name') ? 'The folder name needs Latin letters (a to z) or numbers.' : 'Give the folder a name.', 'name');
       try { await api('/api/folder/create', { method: 'POST', project: tree.id, body: { path: made } }); }
       catch (error) {
         if (!taken(error)) throw answered(w, error, made);

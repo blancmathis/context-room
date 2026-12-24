@@ -96,6 +96,34 @@ test("a new document: folder, file, ID and « Saves as » follow the title, then
   await expect(editor(page)).toHaveCount(0);
 });
 
+test("what is typed right after « Create file » goes in the text, and the ID of the document stays", async ({ page }) => {
+  await newDoc(page, hub.others.Orbit);
+  await page.keyboard.type("Night notes");
+  await expect(el(page, "file")).toHaveValue("night-notes.md");
+  const name = (await line(page).textContent()).replace("Saves as ", "").trim(), file = path.join(hub.others.Orbit.folder, name);
+  await send(page).click();
+  await expect(editor(page)).toBeFocused();
+  const made = fs.readFileSync(file, "utf8");
+  await page.keyboard.type("First words.");
+  await expect.poll(() => fs.readFileSync(file, "utf8")).toContain("First words.");
+  const kept = fs.readFileSync(file, "utf8");
+  expect(made).toMatch(/^---\n/);
+  expect(kept.replace("First words.", "")).toBe(made);
+  expect(kept.slice(0, kept.indexOf("First words."))).toMatch(/\n---\n\s*(# Night notes\n)?$/);
+});
+
+test("two titles without Latin letters: each document gets a free file name", async ({ page }) => {
+  for (const [title, name] of [["会議メモ", "new-document.md"], ["Отчёт", "new-document-2.md"], ["🚀", "new-document-3.md"]]) {
+    await newDoc(page, hub.others.Orbit);
+    await el(page, "title").fill(title);
+    await expect(el(page, "file")).toHaveValue(name);
+    await send(page).click();
+    await expect(toast(page)).toHaveText(new RegExp("^Created .*" + name.replace(".", "\\.") + "$"));
+    await expect(editor(page)).toBeFocused();
+    await expect(page.locator(".is-create")).toHaveCount(0);
+  }
+});
+
 test("a document in a new folder, and a name that a person wrote is kept", async ({ page }) => {
   await newDoc(page, hub.others.Orbit);
   await el(page, "file").fill("plan.md");
@@ -272,7 +300,7 @@ test("a new folder shows in the list while it is empty", async ({ page }) => {
   await expect(said(page)).toHaveText("Give the folder a name.");
   await el(page, "name").fill("???");
   await send(page).click();
-  await expect(said(page)).toHaveText("The folder name needs letters or numbers.");
+  await expect(said(page)).toHaveText("The folder name needs Latin letters (a to z) or numbers.");
   await el(page, "name").fill("Field work");
   await expect(line(page)).toHaveText("Creates docs/field-work");
   await send(page).click();

@@ -35,6 +35,10 @@ const count = () => Object.values(flow.results).filter(isDone).length;
 const at = (tree, path) => flow?.items.find(i => i.projectId === tree && i.path === path);
 const urlOf = i => reviewUrl(i.projectId, i.path);
 const itemOf = r => ({ id: r.id, token: r.token, projectId: r.tree, projectTitle: r.projectName, path: r.path, title: r.title });
+/** Several removals of one folder are confirmed on their own screen, not one after the other. */
+const together = (r, rows) => r.removed && rows.filter(o => o.removed && o.tree === r.tree).length > 1;
+/** What came in the queue of this project after its series was made: a new file, or a new version of a decided one. */
+const since = () => (queue().groups.find(g => g.key === flow.project)?.rows || []).filter((r, n, rows) => { const i = at(r.tree, r.path); return i ? decided(i.id) && i.token && i.token !== r.token && !flow.passages[i.id] : !together(r, rows); });
 /** The file of the address inside its series: the one under way, a new round of it, or a new one. */
 function enter(tree, path) {
   const found = at(tree, path), key = spot ? keyOf(spot.project) : '', group = queue().groups.find(g => g.key === key), row = group?.rows.find(r => r.tree === tree && r.path === path);
@@ -45,7 +49,7 @@ function enter(tree, path) {
     flow = { alone: true, project: key, startedAt: new Date().toISOString(), items: [{ id: 'file:' + tree + ':' + path, token: '', projectId: tree, projectTitle: spot?.project.title || 'Project', path, title: nameOf(path) }], ...EMPTY(), total: 1 };
     return flow.items[0];
   }
-  const from = group.rows.indexOf(row), folders = group.rows.filter(r => r.removed), rows = [...group.rows.slice(from), ...group.rows.slice(0, from)].filter(r => r === row || !r.removed || folders.filter(o => o.tree === r.tree).length < 2);
+  const from = group.rows.indexOf(row), rows = [...group.rows.slice(from), ...group.rows.slice(0, from)].filter(r => r === row || !together(r, group.rows));
   // The queue of the Hub came after the page: what was already decided in this file goes with it.
   const parts = found && flow.alone && flow.passages[found.id];
   if (flow?.alone) flow = series.read();
@@ -416,13 +420,13 @@ function drawBar() {
   if (!box || !item) return;
   clearTimeout(shownTimer);
   if (data && !busy && performance.now() - shownAt <= 300) shownTimer = setTimeout(drawBar, 310 - (performance.now() - shownAt));
-  const many = flow.items.length > 1, n = flow.items.indexOf(item), done = decided(item.id), able = ready(), kind = data && !data.error && !data.other ? rejectKind() : '', left = done ? [] : pending(), say = status(), off = able ? '' : ' disabled';
+  const many = flow.items.length > 1, n = flow.items.indexOf(item), before = Math.max(0, flow.total - flow.items.length), total = before + flow.items.length, done = decided(item.id), able = ready(), kind = data && !data.error && !data.other ? rejectKind() : '', left = done ? [] : pending(), say = status(), off = able ? '' : ' disabled';
   const known = data && !data.error && !data.other, words = !known ? '' : done ? '' : !data.changes ? data.away ? 'This file is removed' : data.record?.reviewReason === 'unverified-current' ? 'Not accepted yet' : data.asset ? 'No change' : noChange(data.before, data.after) : data.kind === 'added' && !versions?.dirty ? 'New file' : data.away ? 'This file is removed' : versions?.dirty ? 'Your correction' : data.asset ? 'This file changed' : isPage(item.path) ? sides?.words || '' : left.length ? plural(left.length, 'change') + ' left' : 'All changes decided';
   const nav = many ? button('quiet-icon-btn', 'stop', '×', ' data-key="stop" aria-label="Stop this review" title="Stop this review. Your decisions are kept."') + button('quiet-icon-btn', 'prev', '‹', ' data-key="prev" aria-label="Previous file" title="Previous file (←)"' + (n ? '' : ' disabled')) : '';
-  const where = many ? '<span class="review-pos">File ' + (n + 1) + ' of ' + flow.items.length + '</span>' + button('quiet-icon-btn', 'next', '›', ' data-key="next" aria-label="Next file" title="Next file (→)"') : '';
+  const where = many ? '<span class="review-pos">File ' + (before + n + 1) + ' of ' + total + '</span>' + button('quiet-icon-btn', 'next', '›', ' data-key="next" aria-label="Next file" title="Next file (→)"') : '';
   const html = known && isPage(item.path), some = html ? !done && sides?.total || 0 : left.length, nth = html ? sides?.at ?? -1 : step, steps = some && data.kind !== 'added' && !data.away;
   const low = done ? doneControls('btn-card-quiet', true) : known ? '<button type="button" class="btn-accept-main" data-act="accept" data-key="m-accept"' + off + '>' + accepts() + '</button>' + (versions?.dirty ? button('btn-card-quiet', 'uncorrect', 'Undo correction', ' data-key="m-uncorrect"') : '') + (kind ? '<button type="button" class="btn-card-quiet" data-act="reject" data-key="m-reject"' + off + '>Reject file</button>' : '') + '<button type="button" class="btn-card-quiet" data-act="later" data-key="m-later">Later</button>' : '';
-  line(box, { nav, where, share: Math.round((n + 1) / flow.items.length * 100), words, steps, some, nth, sides: low => sides?.buttons(low) || '', page: html, say, controls: controls(done, kind, off, known), low, two: done || !kind, able });
+  line(box, { nav, where, share: Math.round((before + n + 1) / total * 100), words, steps, some, nth, sides: low => sides?.buttons(low) || '', page: html, say, controls: controls(done, kind, off, known), low, two: done || !kind, able });
 }
 /** A correction on screen goes with the decision. */
 const accepts = () => versions?.dirty ? 'Save and accept file' : 'Accept file';
@@ -470,6 +474,8 @@ function draw() {
   const now = item.id + '\n' + data.hash, first = drawn !== now, done = decided(item.id), removed = data.away && !Object.values(partsOf()).includes('reject') && !(done && flow.choice[item.id] === 'rejected'), whole = data.kind === 'added' && data.changes && !done;
   // The title is written once: the one of the text, when it starts with a title.
   const head = MARKDOWN.test(item.path) && prose(data.after || data.before).outline[0], title = head?.level === 1 && head.text.length < 200 ? head.text : item.title;
+  // What is said after the decision names the file as the text on screen does.
+  if (title !== item.title && !item.title.includes(' · ')) { item.title = title; document.title = title + ' — Review — ' + item.projectTitle + ' — Context Room'; }
   const page = $('[data-part="page"]', box);
   let body;
   if (whole || !data.changes && !data.away) body = prose(data.after).html || '<p class="doc-empty">This document is empty.</p>';
@@ -544,13 +550,13 @@ function drawEnd() {
   const results = i => flow.results[i.id], stopped = flow.ended === 'stopped', still = left().filter(i => results(i) !== 'saving'), all = flow.items, how = choice => all.filter(i => (decided(i.id) || results(i) === 'saving') && flow.choice[i.id] === choice).length;
   const later = still.filter(i => results(i) === 'later').length, failures = still.filter(i => results(i) === 'failed').length, none = still.length - later - failures;
   const names = { later: 'Later', failed: 'Not saved', saving: 'Saving…' }, nameOf = i => names[results(i)] || (decided(i.id) ? { accepted: 'Accepted', rejected: 'Rejected', elsewhere: 'Already decided' }[flow.choice[i.id]] || 'Accepted' : flow.seen[i.id] ? 'Not decided' : 'Not reached');
-  const open = still.length, first = still.find(i => reviewUrl(i.projectId, i.path) === urlOf(i)) || still[0], n = count(), home = flow.title || all[0]?.projectTitle || 'the project';
+  const open = still.length, more = since(), first = still[0], n = count(), total = Math.max(flow.total, n + open + more.length), home = flow.title || all[0]?.projectTitle || 'the project';
   document.title = 'Review — ' + home + ' — Context Room';
   const sep = '<span class="breadcrumb-sep" aria-hidden="true">›</span>';
   const parts = [how('accepted') && how('accepted') + ' accepted', how('rejected') && how('rejected') + ' rejected', how('elsewhere') && how('elsewhere') + ' already decided', failures && failures + ' not saved', later && later + ' for later', none && none + (stopped ? ' not reached' : ' not decided')].filter(Boolean);
-  frame('<div class="app-line"><nav class="breadcrumb" aria-label="Breadcrumb">' + link('breadcrumb-link', href(), 'Home') + sep + link('breadcrumb-link', href({ project: flow.tree }), esc(home)) + sep + '<span class="review-pos">Review</span></nav></div><div class="finished-wrap"><h1 class="finished-h1">' + (stopped ? 'Review stopped' : open ? plural(open, 'file') + ' left' : 'Review finished') + '</h1><p class="finished-sub">' + parts.join(' · ') + (open ? '<br>' + (open === 1 ? 'It stays' : 'They stay') + ' in Awaiting review until you decide.' : '') + '</p><div class="finished-list">'
+  frame('<div class="app-line"><nav class="breadcrumb" aria-label="Breadcrumb">' + link('breadcrumb-link', href(), 'Home') + sep + link('breadcrumb-link', href({ project: flow.tree }), esc(home)) + sep + '<span class="review-pos">Review</span></nav></div><div class="finished-wrap"><h1 class="finished-h1">' + (stopped ? 'Review stopped' : open ? plural(open, 'file') + ' left' : 'Review finished') + '</h1><p class="finished-sub">' + parts.join(' · ') + (open ? '<br>' + (open === 1 ? 'It stays' : 'They stay') + ' in Awaiting review until you decide.' : '') + (more.length ? '<br>' + plural(more.length, 'new change') + (more.length === 1 ? ' is' : ' are') + ' awaiting review.' : '') + '</p><div class="finished-list">'
     + all.map(i => { const bad = flow.failures.find(f => f.itemId === i.id), result = nameOf(i); return '<div class="finished-row"><span class="finished-title">' + link('', urlOf(i), esc(i.title)) + (bad ? '<span class="finished-why">' + esc(bad.message) + '</span>' : '') + '</span>' + (bad ? button('quiet-btn', 'retry', flow.stale ? 'Reload' : /newer version/.test(bad.message) ? 'Look again' : 'Retry', ' data-id="' + esc(i.id) + '" data-key="retry-' + esc(i.id) + '"') : '') + '<span class="finished-result' + ({ Accepted: ' is-accepted', Rejected: ' is-rejected', 'Not saved': ' is-rejected' }[result] || '') + '">' + result + '</span></div>'; }).join('')
-    + '</div><div class="finished-actions">' + (open ? link('btn-yellow-pill', urlOf(first), 'Continue · ' + Math.min(n + 1, flow.total) + ' of ' + flow.total, ' id="continueReviewBtn" data-act="continue" data-key="continue"') + link('quiet-btn', href({ project: flow.tree }), 'Back to ' + esc(home)) : link('btn-yellow-pill', href({ project: flow.tree }), 'Back to ' + esc(home), ' data-key="home"')) + '</div></div>');
+    + '</div><div class="finished-actions">' + (open || more.length ? link('btn-yellow-pill', open ? urlOf(first) : more[0].url, open ? 'Continue · ' + Math.min(n + 1, total) + ' of ' + total : 'Enter review', ' id="continueReviewBtn" data-act="continue" data-key="continue"') + link('quiet-btn', href({ project: flow.tree }), 'Back to ' + esc(home)) : link('btn-yellow-pill', href({ project: flow.tree }), 'Back to ' + esc(home), ' data-key="home"')) + '</div></div>');
   settle(true);
 }
 

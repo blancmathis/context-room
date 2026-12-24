@@ -54,6 +54,7 @@ const reviews = {
   Tansy: { before: { "docs/menu.md": MENU }, after: { "docs/menu.md": Buffer.from(MENU, "latin1") } },
   Yarrow: { before: { "docs/plan.md": plan() }, after: { "docs/plan.md": plan().replace("1. Freeze", "10. Freeze") } },
   Hornbeam: { before: { "docs/plan.md": plan() }, git: true },
+  Medlar: pair(["Alpha", "Bravo", "Charlie"]),
 };
 let hub, R;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub({ reviews }); R = hub.reviews; });
@@ -548,6 +549,37 @@ test("a file that Git already has and that nobody accepted says so", async ({ pa
   await act(page, "accept").click();
   await expect.poll(async () => (await queued(page, R.Hornbeam)).length, { timeout: 30_000 }).toBe(0);
   expect(R.Hornbeam.disk(file)).toBe(short("Kept"));
+});
+
+test("a file that comes during the series: the end says it waits, and leads to it", async ({ page }) => {
+  await review(page, R.Medlar, "docs/alpha.md", "File 1 of 3");
+  await act(page, "accept").click();
+  await expect(pos(page)).toHaveText("File 2 of 3");
+  await expect(act(page, "accept")).toBeEnabled();
+  await act(page, "later").click();
+  await expect(pos(page)).toHaveText("File 3 of 3");
+  await expect(act(page, "accept")).toBeEnabled();
+  await act(page, "later").click();
+  await expect(page.locator(".finished-h1")).toHaveText("2 files left");
+  // The place in the series is the one that the button gives.
+  await expect(page.locator("#continueReviewBtn")).toHaveText("Continue · 2 of 3");
+  await page.locator("#continueReviewBtn").click();
+  await expect(pos(page)).toHaveText("File 2 of 3");
+  await expect(act(page, "accept")).toBeEnabled();
+  await act(page, "accept").click();
+  await expect(pos(page)).toHaveText("File 3 of 3");
+  R.Medlar.put("docs/delta.md", short("Delta plan", "\nAn agent wrote it.\n"));
+  await expect.poll(() => queued(page, R.Medlar), { timeout: 60_000 }).toContain("docs/delta.md");
+  await expect(act(page, "accept")).toBeEnabled();
+  await act(page, "accept").click();
+  await expect(page.locator(".finished-h1")).toHaveText("Review finished");
+  await expect(page.locator(".finished-sub")).toContainText("1 new change is awaiting review.", { timeout: 60_000 });
+  await expect(page.locator("#continueReviewBtn")).toHaveText("Enter review");
+  await page.locator("#continueReviewBtn").click();
+  await expect(h1(page)).toHaveText("Delta plan");
+  await expect(act(page, "accept")).toBeEnabled();
+  await act(page, "accept").click();
+  await expect.poll(() => queued(page, R.Medlar), { timeout: 60_000 }).toEqual([]);
 });
 
 test("the size of the review screen", async ({ page }, info) => {

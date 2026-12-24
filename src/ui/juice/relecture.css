@@ -168,7 +168,7 @@ body:has(.is-review-screen) > .modal-backdrop > .modal-window { margin: 0; }
   .mobile-decision-grid { display: grid; grid-template-columns: 1.5fr 1fr 0.8fr; gap: 8px; }
   .mobile-decision-grid.is-two { grid-template-columns: 1.6fr 1fr; }
   .mobile-decision-grid > * { min-width: 0; height: 44px; font-size: 13px; }
-  .btn-card-quiet { display: inline-flex; align-items: center; justify-content: center; padding: 0 8px; border: 0; border-radius: var(--radius-btn); background: var(--card-btn-bg); color: var(--card-ink); font: inherit; font-size: 13px; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; }
+  .btn-card-quiet { display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; border: 0; border-radius: var(--radius-btn); background: var(--card-btn-bg); color: var(--card-ink); font: inherit; font-size: 13px; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; }
   .btn-card-quiet:hover { background: var(--card-btn-hover); }
   .md-doc { padding: 20px 18px 140px; }
   .md-h1 { font-size: 26px; }

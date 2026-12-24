@@ -233,15 +233,17 @@ export async function open(host, { text: content, saved = content, hash, sent = 
   addEventListener('resize', fit);
   addEventListener('keydown', onKey, true);
   document.addEventListener('mousedown', holdFocus);
-  const lines = shown.split('\n'), caret = offset ?? lines.slice(0, Math.max(0, Number(at?.line || 1) - 1)).reduce((sum, line) => sum + line.length + 1, 0);
+  const lines = shown.split('\n'), caret = offset ?? Math.max(mine.render ? under(area.value) : 0, lines.slice(0, Math.max(0, Number(at?.line || 1) - 1)).reduce((sum, line) => sum + line.length + 1, 0));
   area.setSelectionRange(caret, caret);
   area.focus({ preventScroll: true });
   mine.core.updateMarkdownEditorVisualSelection();
-  if (at) back(at);
+  if (at) back(at); else if (offset == null) reveal(mine);
   status(mine);
   if (mine.text !== mine.saved) mine.timer = setTimeout(save, PAUSE, mine);
   void check();
 }
+/** Where writing starts when nobody chose a place: under the header of the document and its title, on the empty line that follows. What is typed at once never breaks them. */
+const under = text => /^(?:---\n(?:[\s\S]*?\n)??---[ \t]*(?:\n|$))?(?:(?:[ \t]*\n)*# .*(?:\n|$))?/.exec(text)[0].length;
 /** The writing area is as tall as the window and stays under the eye: the browser never scrolls the page to follow its own caret. */
 function fit() { job?.box.style.setProperty('--view', job.scroller.clientHeight + 'px'); }
 function reveal(mine, middle = false) {
