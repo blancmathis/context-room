@@ -83,6 +83,7 @@ body:has(.note-app) .toast { bottom: 76px; }
 .note-app .obj-row.is-selected { background: var(--bg-selected); color: var(--ink-white); }
 .note-app .obj-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .note-app .obj-meta { font-size: 11px; color: var(--ink-muted); white-space: nowrap; flex-shrink: 0; }
+.note-app .obj-row.is-selected .obj-meta { color: var(--ink-secondary); }
 .note-app .objects-footer { border-top: 1px solid var(--line-divider); padding: 10px 12px; display: none; flex-direction: column; gap: 8px; }
 .note-app .objects-footer.is-open { display: flex; }
 .note-app .obj-actions-row { display: flex; gap: 6px; }

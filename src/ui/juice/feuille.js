@@ -137,7 +137,9 @@ export async function openSheet(host, about, on) {
   const canvas = el('sheetCanvas'), field = el('canvasTextEditor'), wrap = el('sheetWrap');
   let title = about.title || about.path?.split('/').pop().replace(/\.crnb$/i, '') || 'Note';
   let session = null, surface = null, viewLink = null, view = null, saving = 0, busyAt = 0, sayTimer = 0, closed = false, editing = null, history_ = { undo: [], redo: [] }, unsent = 0, limit = 200, followed = null, known = null;
-  const failed = error => { if (!closed && error) toast(error.name === 'TypeError' ? 'The Mac does not answer. Your changes stay on this device.' : error.message); };
+  // A Hub that has restarted takes no write from an older page: the page is loaded again, and the cache brings the changes back.
+  let restarted = false;
+  const failed = error => { if (closed || !error) return; if (error.code === 'review_authority_nonce_required') { restarted = true; say(); bars(); return; } toast(error.name === 'TypeError' ? 'The Mac does not answer. Your changes stay on this device.' : error.message); };
   const run = work => Promise.resolve(work).catch(failed);
 
   /** The engine sends one stroke in several parts: for the person it is one change. */
@@ -158,13 +160,14 @@ export async function openSheet(host, about, on) {
     if (!busy) busyAt = 0; else busyAt ||= Date.now();
     clearTimeout(sayTimer);
     if (busy && Date.now() - busyAt < 400) { sayTimer = setTimeout(say, 420); return; }
-    el('docMeta').textContent = [projectName, !view ? '' : correction ? 'Your correction' : session.authBlocked ? 'Access lost, your changes stay here' : view.offline ? where + (unsent ? ' · ' + plural(unsent, 'change') + (unsent === 1 ? ' waits' : ' wait') + ' for the Mac' : '') : busy ? 'Saving…' : 'Saved'].filter(Boolean).join(' · ');
+    el('docMeta').textContent = [projectName, !view ? '' : correction ? 'Your correction' : session.authBlocked && !restarted ? 'Access lost, your changes stay here' : view.offline || restarted ? where + (unsent ? ' · ' + plural(unsent, 'change') + (unsent === 1 ? ' waits' : ' wait') + ' for the Mac' : '') : busy ? 'Saving…' : 'Saved'].filter(Boolean).join(' · ');
   }
   function bars() {
     if (!view) return;
     const n = changesOf(view.conflicts).length;
-    show('conflictBar', n);
-    el('conflictBar').firstElementChild.textContent = n ? n + ' of your changes ' + (n === 1 ? 'was' : 'were') + ' not applied. Someone changed the same ' + (n === 1 ? 'object' : 'objects') + ' first.' : '';
+    show('conflictBar', n || restarted);
+    el('seeConflictBtn').textContent = restarted ? 'Reload' : 'See them';
+    el('conflictBar').firstElementChild.textContent = restarted ? 'Context Room has restarted. Reload the page: your changes come back.' : n ? n + ' of your changes ' + (n === 1 ? 'was' : 'were') + ' not applied. Someone changed the same ' + (n === 1 ? 'object' : 'objects') + ' first.' : '';
     show('emptyMsg', !view.document.objects.length && !surface.gesture && !surface.finishingStrokes.size && !editing, 'is-visible');
     for (const name of ['undoBtn']) el(name).disabled = !history_.undo.length;
     for (const name of ['redoBtn', 'phoneRedoBtn']) el(name).disabled = !history_.redo.length;
@@ -341,7 +344,7 @@ export async function openSheet(host, about, on) {
   press('closeNotebookBtn', () => on.close());
   for (const name of ['discussBtn', 'phoneDiscussBtn', 'selDiscussBtn']) { press(name, discuss); if (!on.discuss) el(name).hidden = true; }
   for (const name of ['submitBtn', 'phoneSubmitBtn']) press(name, event => submit(event.currentTarget));
-  press('seeConflictBtn', event => run(windowOf('conflicts', event.currentTarget)));
+  press('seeConflictBtn', event => restarted ? location.reload() : run(windowOf('conflicts', event.currentTarget)));
   press('menuExportBtn', () => run(windowOf('exportAs', el('moreMenuBtn'))));
   press('menuTabletBtn', () => run(windowOf('tablets', el('moreMenuBtn'))));
   press('menuRecoverBtn', () => { closeMenu({ focus: true }); run(session.exportRecovery(surface).then(() => toast('Your local work is saved as a file.'))); });

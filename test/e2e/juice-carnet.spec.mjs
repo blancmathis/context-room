@@ -30,7 +30,9 @@ const P = (page, name) => page.locator('[data-p="' + name + '"]');
 const act = (page, name) => page.locator('[data-act="' + name + '"]').filter({ visible: true }).first();
 const objects = (folder, id) => readNotebook(folder, id).document.objects;
 const kinds = (folder, id) => objects(folder, id).map((object) => object.type);
-const opened = async (page) => { await expect(P(page, "sheetCanvas")).toBeVisible(); await expect(P(page, "docMeta")).toContainText("Saved"); };
+/** A Hub that has just started reads its projects first: the first opening takes longer. */
+const FIRST = { timeout: 30_000 };
+const opened = async (page) => { await expect(P(page, "sheetCanvas")).toBeVisible(FIRST); await expect(P(page, "docMeta")).toContainText("Saved"); };
 const edit = (folder, id, edits, kind = "human") => mutateNotebook(folder, { protocolVersion: 1, resourceId: id, operationId: "test-" + ++count, locationRevision: readNotebook(folder, id).locator.revision, edits }, { actor: { kind, id: kind === "agent" ? "codex" : "owner" }, canWrite: () => true });
 const RECT = { id: "box", type: "rect", x: 100, y: 100, width: 400, height: 260, color: "#2563eb", fill: "#2563eb", strokeWidth: 3 };
 const put = (object) => ({ kind: "put", id: object.id, expectedRevision: 0, object });
@@ -70,7 +72,7 @@ const waiting = (page) => expect(P(page, "docMeta")).toContainText(/wait/);
 
 test("⌘K « New note »: a note without a project, then the home line and « Move… »", async ({ page }) => {
   await page.goto(hub.page());
-  await expect(page.locator(".project-row, .home-title, h1").first()).toBeVisible();
+  await expect(page.locator(".project-row, .home-title, h1").first()).toBeVisible(FIRST);
   await page.keyboard.press("ControlOrMeta+k");
   const field = page.getByRole("combobox").or(page.locator("dialog input[type=text], dialog input[type=search]")).first();
   await field.fill("New note");
@@ -267,10 +269,22 @@ test("the Hub is cut: the strokes stay on this device, survive a closed tab, and
   await back.goto(hub.read(note.project, note.file));
   await expect.poll(n, { timeout: 30_000 }).toBe(3);
   await opened(back);
-  // The Hub goes and comes back under the same sheet.
-  await hub.stop();
-  try { await tool(back, "ink").click(); await drag(back, [.1, .8], [.3, .82]); await waiting(back); } finally { await hub.start(); }
+  // The network goes and comes back under the same sheet: nothing to do.
+  await back.context().setOffline(true);
+  await tool(back, "ink").click(); await drag(back, [.1, .8], [.3, .82]); await waiting(back);
+  expect(n()).toBe(3);
+  await back.context().setOffline(false);
   await expect.poll(n, { timeout: 30_000 }).toBe(4);
+  // The Hub restarts under the same sheet: it takes no write from the older page. The sheet says it, and the reload brings the stroke to the disk.
+  await hub.stop();
+  try { await drag(back, [.5, .8], [.7, .82]); await waiting(back); } finally { await hub.start(); }
+  await expect(P(back, "conflictBar")).toContainText("Context Room has restarted. Reload the page: your changes come back.", { timeout: 30_000 });
+  await expect(P(back, "docMeta")).toContainText("1 change waits for the Mac");
+  expect(n()).toBe(4);
+  await P(back, "conflictBar").getByRole("button", { name: "Reload" }).click();
+  await expect.poll(n, { timeout: 30_000 }).toBe(5);
+  await opened(back);
+  await expect(P(back, "conflictBar")).toBeHidden();
   await back.close();
   away();
 });
@@ -363,7 +377,8 @@ test("a notebook file that waits: its copy, a correction, Accept keeps it and th
   await correct(page, info, "Left by an agent");
   expect(onDisk(note).objects).toHaveLength(1);
   await act(page, "accept").click();
-  await expect(page.locator("#toast")).toContainText("Accepted Left by an agent");
+  // The review says it in its bar when another file waits, in the short message when it was the last one.
+  await expect(page.getByText("Accepted Left by an agent.").filter({ visible: true }).first()).toBeVisible();
   await expect.poll(() => onDisk(note).objects.length).toBe(2);
   await go(page, note);
   await more(page, "menuObjectsBtn");
