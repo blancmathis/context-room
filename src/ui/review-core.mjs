@@ -75,11 +75,53 @@ function computeExternalReviewContent(blocks, beforeText, afterText) {
 }
 
 function buildSimpleTextDiffRows(leftText, rightText) {
-  const left = splitMergeLines(leftText).lines;
-  const right = splitMergeLines(rightText).lines;
-  const cellCount = (left.length + 1) * (right.length + 1);
-  if (cellCount <= 700000) return buildLcsTextDiffRows(left, right);
-  return buildPrefixSuffixTextDiffRows(left, right);
+  return buildLineDiffRows(splitMergeLines(leftText).lines, splitMergeLines(rightText).lines);
+}
+
+/** A long text: its common start and end are set apart, then the lines found once on each side hold the two together and each gap is compared alone. */
+function buildLineDiffRows(left, right) {
+  if ((left.length + 1) * (right.length + 1) <= 700000) return buildLcsTextDiffRows(left, right);
+  const rows = [], most = Math.min(left.length, right.length);
+  const add = (list) => { for (const row of list) rows.push(row); };
+  const same = (i, j, count) => { for (let k = 0; k < count; k += 1) add(diffAlignedRows(left[i + k], right[j + k])); };
+  let start = 0, end = 0;
+  while (start < most && diffLinesEqual(left[start], right[start])) start += 1;
+  while (end < most - start && diffLinesEqual(left[left.length - 1 - end], right[right.length - 1 - end])) end += 1;
+  if (start || end) {
+    same(0, 0, start);
+    add(buildLineDiffRows(left.slice(start, left.length - end), right.slice(start, right.length - end)));
+    same(left.length - end, right.length - end, end);
+    return rows;
+  }
+  let i = 0, j = 0;
+  for (const [a, b] of commonLineAnchors(left, right)) {
+    add(buildLineDiffRows(left.slice(i, a), right.slice(j, b)));
+    same(a, b, 1);
+    i = a + 1;
+    j = b + 1;
+  }
+  if (i) add(buildLineDiffRows(left.slice(i), right.slice(j)));
+  else add([...left.map((line) => ({ type: "del", line })), ...right.map((line) => ({ type: "add", line }))]);
+  return rows;
+}
+
+/** The longest run of lines that are alone on each side and in the same order. */
+function commonLineAnchors(left, right) {
+  const once = (lines) => {
+    const at = new Map();
+    lines.forEach((line, index) => { const key = diffComparableLine(line); at.set(key, at.has(key) ? -1 : index); });
+    return at;
+  };
+  const there = once(right), piles = [], anchors = [];
+  for (const [key, a] of once(left)) {
+    const b = there.get(key) ?? -1;
+    if (a < 0 || b < 0) continue;
+    let low = 0, high = piles.length;
+    while (low < high) { const middle = (low + high) >> 1; if (piles[middle].b < b) low = middle + 1; else high = middle; }
+    piles[low] = { a, b, before: piles[low - 1] };
+  }
+  for (let at = piles[piles.length - 1]; at; at = at.before) anchors.push([at.a, at.b]);
+  return anchors.reverse();
 }
 
 function diffComparableLine(line) {
@@ -129,16 +171,17 @@ function onlyIgnoredReviewMetadataChanged(leftContent, rightContent) {
 
 function buildLcsTextDiffRows(left, right) {
   const dp = Array.from({ length: left.length + 1 }, () => new Uint32Array(right.length + 1));
+  const leftKeys = left.map(diffComparableLine), rightKeys = right.map(diffComparableLine);
   for (let i = left.length - 1; i >= 0; i -= 1) {
     for (let j = right.length - 1; j >= 0; j -= 1) {
-      dp[i][j] = diffLinesEqual(left[i], right[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      dp[i][j] = leftKeys[i] === rightKeys[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
     }
   }
   const rows = [];
   let i = 0;
   let j = 0;
   while (i < left.length && j < right.length) {
-    if (diffLinesEqual(left[i], right[j])) {
+    if (leftKeys[i] === rightKeys[j]) {
       rows.push(...diffAlignedRows(left[i], right[j]));
       i += 1;
       j += 1;
@@ -157,25 +200,6 @@ function buildLcsTextDiffRows(left, right) {
   while (j < right.length) {
     rows.push({ type: "add", line: right[j] });
     j += 1;
-  }
-  return rows;
-}
-
-function buildPrefixSuffixTextDiffRows(left, right) {
-  let prefix = 0;
-  while (prefix < left.length && prefix < right.length && diffLinesEqual(left[prefix], right[prefix])) prefix += 1;
-  let leftEnd = left.length;
-  let rightEnd = right.length;
-  while (leftEnd > prefix && rightEnd > prefix && diffLinesEqual(left[leftEnd - 1], right[rightEnd - 1])) {
-    leftEnd -= 1;
-    rightEnd -= 1;
-  }
-  const rows = [];
-  for (let index = 0; index < prefix; index += 1) rows.push(...diffAlignedRows(left[index], right[index]));
-  for (const line of left.slice(prefix, leftEnd)) rows.push({ type: "del", line });
-  for (const line of right.slice(prefix, rightEnd)) rows.push({ type: "add", line });
-  for (let leftIndex = leftEnd, rightIndex = rightEnd; leftIndex < left.length && rightIndex < right.length; leftIndex += 1, rightIndex += 1) {
-    rows.push(...diffAlignedRows(left[leftIndex], right[rightIndex]));
   }
   return rows;
 }
@@ -577,4 +601,4 @@ function createReviewSaves({ api, currentFlow, settle, idle, lost }) {
 }
 // #endregion
 
-export { buildExternalReviewBlocks, externalReviewRowsForDecision, summarizeExternalReviewBlocks, computeExternalReviewContent, buildSimpleTextDiffRows, diffComparableLine, diffLinesEqual, diffAlignedRows, reviewIdentityContentForUi, onlyIgnoredReviewMetadataChanged, buildLcsTextDiffRows, buildPrefixSuffixTextDiffRows, externalReviewIntralineRows, shouldMergeIntralineDiff, isIntralineReviewCandidate, intralineTokens, appendIntralineSegment, buildIntralineTokenDiff, buildIntralineWordChange, renderIntralineSegments, renderMergedIntralineSegments, reviewRiskItems, reviewRiskSignals, acceptKeepsDisk, reviewDecision, reviewFlowDecisionRequests, settleReviewFlow, createReviewSaves };
+export { buildExternalReviewBlocks, externalReviewRowsForDecision, summarizeExternalReviewBlocks, computeExternalReviewContent, buildSimpleTextDiffRows, diffComparableLine, diffLinesEqual, diffAlignedRows, reviewIdentityContentForUi, onlyIgnoredReviewMetadataChanged, buildLcsTextDiffRows, buildLineDiffRows, commonLineAnchors, externalReviewIntralineRows, shouldMergeIntralineDiff, isIntralineReviewCandidate, intralineTokens, appendIntralineSegment, buildIntralineTokenDiff, buildIntralineWordChange, renderIntralineSegments, renderMergedIntralineSegments, reviewRiskItems, reviewRiskSignals, acceptKeepsDisk, reviewDecision, reviewFlowDecisionRequests, settleReviewFlow, createReviewSaves };

@@ -48,6 +48,23 @@ test("a change is always shown: list numbers, and any text after last_verified",
   assert.equal(changes("last_verified: 2026-01-01\n", "last_verified: 2026-02-02\n").length, 1);
 });
 
+test("a long text keeps its changes apart, and each decision gives the exact text", () => {
+  // Blank lines and "- done" come many times: only the lines that are alone hold the two sides together.
+  const lines = Array.from({ length: 6000 }, (_, i) => i % 5 === 1 ? "" : i % 5 === 3 ? "- done" : "Line " + i + " says one thing.");
+  const next = lines.flatMap((line, i) => i % 50 !== 10 ? [line] : i % 100 === 10 ? [line + " And more."] : i % 150 ? [] : [line, "New after " + i + "."]);
+  const before = lines.join("\n") + "\n", after = next.join("\n") + "\n", from = Date.now(), found = changes(before, after);
+  assert.equal(found.length, 120);
+  assert.ok(Date.now() - from < 3000, "6 000 lines take " + (Date.now() - from) + " ms");
+  assert.ok(found.every((block) => block.rows.length <= 2));
+  assert.equal(made(before, after, found.map(() => "reject")), before);
+  assert.equal(made(before, after, found.map(() => "accept")), after);
+  const one = made(before, after, found.map((_, i) => i === 60 ? "accept" : "reject"));
+  assert.equal(changes(before, one).length, 1);
+  assert.equal(changes(one, after).length, 119);
+  // Two long texts with nothing in common stay one change.
+  assert.equal(changes(lines.map((line, i) => "a" + i).join("\n"), lines.map((line, i) => "b" + i).join("\n")).length, 1);
+});
+
 test("the last line break comes from the text that keeps the last line", () => {
   const before = "# A\n\none\n\ntwo\n", after = "# A\n\nONE\n\nTWO";
   assert.equal(made(before, after, ["accept", "reject"]), "# A\n\nONE\n\ntwo\n");
