@@ -1,5 +1,6 @@
 /** Juice — what waits for review: one model, drawn by the start page and by the full list. */
-import { api, classic, emit, esc, folderOf, hub, isAsset, keyOf, nameOf, plural, projects, proposalUrl, proposalsOf, remember, reviewUrl } from './socle.js';
+import { NOTEBOOK, api, classic, emit, esc, folderOf, hub, isAsset, keyOf, nameOf, plural, projects, proposalUrl, proposalsOf, remember, reviewUrl, spaceOf, titleOf } from './socle.js';
+import { notesOf } from './carnets.js';
 
 /** Decided a moment ago (id → version): hidden until the Hub says the same. */
 export const gone = new Map();
@@ -39,7 +40,7 @@ const flagOf = r => r.reviewStatus === 'needs_changes' ? 'Changes requested' : r
 export function queue() {
   const value = hub.value;
   if (!value) return { rows: [], proposals: [], groups: [], snoozed: [] };
-  const known = new Map(projects({ hidden: true }).map(p => [keyOf(p), p])), all = new Map(value.projects.map(p => [keyOf(p), p]));
+  const known = new Map([...projects({ hidden: true }), ...(spaceOf() ? [spaceOf()] : [])].map(p => [keyOf(p), p])), all = new Map(value.projects.map(p => [keyOf(p), p]));
   const away = new Set(value.attention?.hiddenProjects || []), snoozes = value.attention?.snoozes || {}, now = Date.now();
   const rows = [], snoozed = [], groups = new Map(), here = new Set();
   const add = (row, project, at) => {
@@ -57,7 +58,7 @@ export function queue() {
   for (const item of value.items || []) {
     const key = item.projectKey || 'local:' + item.projectId, project = known.get(key);
     if (away.has(key) || (!project && all.has(key)) || CLOSED.has(item.reviewStatus)) continue;
-    const projectName = project?.title || item.projectTitle || item.projectId || 'Project';
+    const projectName = project && titleOf(project) || item.projectTitle || item.projectId || 'Project';
     if (item.type === 'local') {
       const reviews = (item.reviews || []).filter(r => !CLOSED.has(r.reviewStatus)), trees = Map.groupBy ? Map.groupBy(reviews, r => r.worktreeId || item.projectId) : reviews.reduce((map, r) => map.set(r.worktreeId || item.projectId, [...(map.get(r.worktreeId || item.projectId) || []), r]), new Map());
       for (const [tree, list] of trees) {
@@ -75,14 +76,14 @@ export function queue() {
       continue;
     }
     if (isAsset(item)) {
-      const path = item.assetPath;
-      add({ id: item.id, token: item.revisionToken, kind: 'file', project: key, projectName, tree: item.projectId, path, title: nameOf(path), place: folderOf(path), flag: { added: 'New file', deleted: 'Deleted' }[item.changeKind] || '', removed: false, stuck: false, url: reviewUrl(item.projectId, path) }, project, item.updatedAt);
+      const path = item.assetPath, note = NOTEBOOK.test(path) && item.changeKind !== 'deleted';
+      add({ id: item.id, token: item.revisionToken, kind: 'file', project: key, projectName, tree: item.projectId, path, title: note && notesOf(item.projectId).list?.find(one => one.path === path)?.title || nameOf(path), place: NOTEBOOK.test(path) ? 'Notebooks' : folderOf(path), flag: { added: 'New file', deleted: 'Deleted' }[item.changeKind] || '', removed: false, stuck: false, url: reviewUrl(item.projectId, path) }, project, item.updatedAt);
       continue;
     }
     const shared = !item.type.startsWith('local-'), seen = project && proposalsOf(project).find(p => p.id === item.id);
     const files = item.fileCount ?? item.files?.length ?? 0, settled = Array.isArray(item.settledFiles) ? item.settledFiles.length : 0;
     add({
-      id: item.id, token: item.revisionToken || item.head || '', kind: 'proposal', shared, project: key, projectName, tree: project?.id || item.projectId || '', title: item.title || 'Proposal', files, from: shared ? 'Shared' : item.type === 'local-asset' ? 'Notebook' : 'From an agent',
+      id: item.id, token: item.revisionToken || item.head || '', kind: 'proposal', shared, project: key, projectName, tree: project?.id || item.projectId || '', title: item.title || 'Proposal', files, from: shared ? 'Shared' : 'From an agent',
       stuck: item.reviewStatus === 'needs_changes', flag: item.reviewStatus === 'needs_changes' ? 'Changes requested' : '', left: settled ? Math.max(0, files - settled) : 0, begun: settled > 0 || item.reviewStatus === 'in_review',
       url: item.type === 'local-proposal' ? proposalUrl(item) : seen?.url || classic({ view: 'proposal', project: item.projectId, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
     }, project, item.updatedAt);

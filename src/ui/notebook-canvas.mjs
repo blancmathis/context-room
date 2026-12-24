@@ -215,9 +215,9 @@ export class NotebookCanvas {
     if (g?.kind === 'lasso' && g.points.length) { ctx.beginPath(); g.points.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.stroke(); }
     const pen = this.agentPen, reached = pen && this.byId?.get(pen.objectId)?.points?.at(-1);
     if (pen && reached && Date.now() - pen.at < 3000 && reached[0] === pen.point?.[0] && reached[1] === pen.point?.[1]) {
-      ctx.save(); ctx.setLineDash([]); ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#000000'; ctx.lineWidth = 2 / this.view.scale;
+      ctx.save(); ctx.setLineDash([]); ctx.fillStyle = '#ffffff'; ctx.strokeStyle = this.agentColor || '#000000'; ctx.lineWidth = 2 / this.view.scale;
       ctx.beginPath(); ctx.arc(reached[0], reached[1], 6 / this.view.scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#000000'; ctx.font = `${12 / this.view.scale}px system-ui`; ctx.fillText('Codex', reached[0] + 10 / this.view.scale, reached[1] - 10 / this.view.scale); ctx.restore();
+      ctx.fillStyle = this.agentColor || '#000000'; ctx.font = `${12 / this.view.scale}px system-ui`; ctx.fillText('Codex', reached[0] + 10 / this.view.scale, reached[1] - 10 / this.view.scale); ctx.restore();
     }
     this.onRendered();
   }

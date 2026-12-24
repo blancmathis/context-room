@@ -13,8 +13,8 @@ addEventListener('beforeunload', event => { if (held.size) event.preventDefault(
 export const forget = start => { for (const key of held.keys()) if (key.startsWith(start)) held.delete(key); };
 
 /** The two versions side by side. `file`: the answer of the server; `key`: its version; `names`: the labels; `editable`: it waits for a decision;
- * `single`: nothing waits, only the version of the project is drawn; `say`: a sentence for the person; `busy`: a tool works, nothing can be decided; `changed`: the correction began or ended. */
-export function open(host, { project, proposal, file, key, names, editable, single, say, busy, changed }) {
+ * `single`: nothing waits, only the version of the project is drawn; `say`: a sentence for the person; `busy`: a tool works, nothing can be decided; `changed`: the correction began or ended; `title`: the name written in a notebook. */
+export function open(host, { project, proposal, file, key, names, editable, single, say, busy, changed, title }) {
   const family = key.slice(0, key.lastIndexOf('\n') + 1);
   const extension = extensionOf(file.path), ask = (url, { method, body } = {}) => api(url, { method, body, project }), scopeKey = JSON.stringify([location.origin, project, '', '']);
   const waits = [];
@@ -33,8 +33,14 @@ export function open(host, { project, proposal, file, key, names, editable, sing
     box.append(make('div', name, 'diff-box-label'), body);
     if (bytes === null) { body.append(make('p', mine ? 'Document removed' : names[0] === 'Accepted' ? 'New document' : 'No file in the project', 'diff-note')); return box; }
     if (extension === 'crnb') {
-      import('/assets/ui/notebook-review.mjs').then(({ renderNotebookReview }) => !gone && renderNotebookReview(body, { bytes, file, editable: free, api: ask, scopeKey, onBusy: works, onCorrection: note }))
-        .catch(error => { body.append(make('p', 'Notebook rendering failed: ' + error.message, 'diff-note')); });
+      waits.push(import('./carnet-relecture.js').then(({ readNote, drawNote, correctNote }) => {
+        if (gone) return null;
+        const sheet = readNote(bytes), drawn = drawNote(body, sheet, name);
+        urls.push(drawn.url);
+        if (mine) title?.(sheet.title);
+        if (free) body.append(press('Correct notebook', () => correctNote(sheet, { project, path: file.path, key: file.revision || key, use(content) { note(content); draw(); } }).catch(error => say(error.message, true))));
+        return drawn.ready;
+      }).catch(error => { body.append(make('p', 'This notebook cannot be shown here. ' + error.message, 'diff-note')); }));
     } else if (pictureType(extension)) {
       const image = make('img'), type = pictureType(extension);
       image.alt = name + ': ' + file.path;

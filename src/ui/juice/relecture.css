@@ -184,6 +184,9 @@ body:has(.is-review-screen) > .modal-backdrop > .modal-window { margin: 0; }
 .proposal-versions > :only-child { grid-column: 1 / -1; }
 .proposal-versions .diff-box { overflow: auto; }
 .proposal-body { min-width: 0; }
+.note-shot { margin: 20px 0; border: 1px solid var(--line-row); border-radius: 10px; overflow: hidden; background: #fff; }
+.proposal-versions .proposal-body .note-shot img { width: 100%; }
+.diff-box .note-shot { margin: 0 0 12px; }
 .proposal-body :is(img, canvas, svg) { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .proposal-pdf { display: flex; flex-direction: column; height: 70vh; }
 .proposal-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin: 8px 0; }

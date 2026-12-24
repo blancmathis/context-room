@@ -1,11 +1,11 @@
 /** Juice — the Conversation panel: the real Codex conversation of the document that is open.
- * The engine is the one of the classic panel (assistant-engine.mjs); this file only draws it. The notebook uses it too.
+ * The engine is the one of the classic panel (assistant-engine.mjs); this file only draws it. A document or a notebook: what differs is in `note`.
  * Codex can read and propose. Nothing here changes the file or accepts a change. */
 import { activeStatuses, createConversation, linkConversation, prepareVoiceAudio } from '/assets/ui/assistant-engine.mjs';
-import { createSketchSheet, documentDraftPreview } from '/assets/ui/assistant-observation.mjs';
+import { createSketchSheet, documentDraftPreview, notebookViewportPreview } from '/assets/ui/assistant-observation.mjs';
 import { createMacTasks } from '/assets/ui/assistant-mac.mjs';
 import { buildExternalReviewBlocks, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
-import { $, api, closeMenu, copy, docUrl, esc, go, onData, openMenu, paint, place, proposalUrl, sheet, toast, when } from './socle.js';
+import { $, api, closeMenu, copy, docUrl, esc, go, onData, openMenu, paint, place, plural, proposalUrl, sheet, toast, when } from './socle.js';
 import { open as openProposal } from './proposition-locale.js';
 import { about, dress, engine as markdown } from './texte.js';
 export { prepareVoiceAudio };
@@ -34,16 +34,28 @@ const SHELL = '<header class="conv-header"><h2 class="conv-title"><button type="
 
 /** One conversation for one document.
  * `subject()`: what the page shows now, null when it shows no document, undefined while it loads.
- * `changed()` after each change; `hide()` when the person closes the panel. */
-export async function openTalk({ box, project, file, title, scopeKey, subject, changed, hide }) {
+ * `changed()` after each change; `hide()` when the person closes the panel.
+ * `note()`: for a notebook, its open sheet; `selection`: the objects of this sheet the conversation is about. */
+export async function openTalk({ box, project, file, title, scopeKey, subject, changed, hide, note = null, selection = [] }) {
   await Promise.all([sheet('conversation'), sheet('texte')]);
   const ask = (path, options) => api(path, { ...options, project }), source = { kind: 'document', path: file };
-  const { conversation, historyQuery } = await linkConversation({ api: ask, source, scopeKey, everyPassage: true });
+  /** Which conversation. The one of a notebook is tied to the sheet as the Mac has it now: its last strokes go first. */
+  async function link(more = {}, options = {}) {
+    if (!note) return linkConversation({ api: ask, source: { ...source, ...more }, ...options });
+    for (let last = false; ; last = true) {
+      const sheet = note();
+      if (!sheet) throw new Error('Open the notebook again to talk about it.');
+      await sheet.settled(); await sheet.session.sync();
+      try { return await linkConversation({ api: ask, source: { kind: 'notebook', ...sheet.session.binding(more.selection || []) }, ...options }); }
+      catch (error) { if (last || error.code !== 'assistant_source_changed') throw error; }
+    }
+  }
+  const { conversation, historyQuery } = await link({ selection }, { scopeKey, everyPassage: !selection.length });
 
   const panel = document.createElement('aside');
   panel.className = 'conv-panel talk'; panel.id = 'convPanel'; panel.tabIndex = -1; panel.hidden = true;
   panel.setAttribute('aria-label', 'Conversation');
-  panel.innerHTML = SHELL;
+  panel.innerHTML = note ? SHELL.replaceAll('Ask about this document', 'Ask about this notebook') : SHELL;
   const part = name => $('[data-part="' + name + '"]', panel), views = name => $('[data-view="' + name + '"]', panel);
   const log = views('chat'), form = $('form', panel), input = $('#composerInput', panel), menu = $('#convMenu', panel);
   $('.conv-title-text.is-narrow', panel).textContent = title;
@@ -58,7 +70,7 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
   views('tasks').append(mac.section); views('sheet').append(drawing.section);
   engine = createConversation({ api: ask, scopeKey, conversation, historyQuery, field, passages: true,
     // Only a page that still shows this document has something to share: elsewhere the sharing pauses.
-    captureSource: () => { const at = subject(); return at?.file === file && at.project === project && at.text !== null ? documentDraftPreview(at.live?.() ?? at.text, at.hash, engine.passage && { start: engine.passage.start, end: engine.passage.end }) : null; },
+    captureSource: () => { if (note) return viewport(); const at = subject(); return at?.file === file && at.project === project && at.text !== null ? documentDraftPreview(at.live?.() ?? at.text, at.hash, engine.passage && { start: engine.passage.start, end: engine.passage.end }) : null; },
     view: { render, focus: () => input.focus(), sketch: () => drawing.sketch(), visible: () => panel.isConnected && !panel.hidden, models: drawModel, history: drawEarlier,
       tell(kind, text, error) {
         if (kind === 'info') { problem = null; askedAudio = false; if (text) toast(text); render(); return; }
@@ -70,6 +82,12 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
       audio(text) { audioText = text; }, dictation() {}, recoverable() {}, takeover() { askedAudio = true; },
       preview(value) { sharing = value; drawSheet(); render(); } } });
   const { run } = engine;
+  /** The part of the sheet on screen, only while it is the sheet of this conversation. */
+  function viewport() {
+    const sheet = note(), { resourceId, locationRevision } = engine.current.source;
+    if (!sheet || sheet.closed || sheet.session.resourceId !== resourceId || sheet.view.locator.revision !== locationRevision) return undefined;
+    return notebookViewportPreview(sheet.surface, { ...sheet.view, resourceId });
+  }
 
   // ---------- Messages: one node each, so that a new answer never redraws the others ----------
   const nodes = new Map();
@@ -136,6 +154,7 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
 
   function drawChat() {
     const { current, sending } = engine, status = current.operation?.status || '', busy = activeStatuses.has(status), held = waiting(), list = [];
+    const reading = note ? 'Codex is looking at the sheet…' : 'Codex is reading the document…';
     const near = log.scrollHeight - log.scrollTop - log.clientHeight < 60, count = nodes.size, cards = new Set();
     for (const message of current.messages) {
       if (message.role === 'user') list.push(mine(message.id, message.text, message.passage));
@@ -144,14 +163,14 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
     }
     for (const one of current.proposals || []) if (!cards.has(one.id)) list.push(card(one));
     if (held) list.push(mine('held', held, engine.passage));
-    if (busy) list.push(line(current.recovery === 'inspecting' ? 'Inspecting the exact original Codex turn. Nothing is being resent.' : status === 'stopping' ? 'Stopping the original turn…' : 'Codex is reading the document…'));
-    else if (sending) list.push(line('Codex is reading the document…'));
+    if (busy) list.push(line(current.recovery === 'inspecting' ? 'Inspecting the exact original Codex turn. Nothing is being resent.' : status === 'stopping' ? 'Stopping the original turn…' : reading));
+    else if (sending) list.push(line(reading));
     else if (status === 'stopped') list.push(line('Agent stopped.'));
     if (held && !sending) list.push(trouble('kept', 'The Mac did not answer. Your message is kept.', 'It will not be sent twice.', button('btn-secondary', 'again', 'Send again')));
     else if (problem) list.push(trouble('problem', problem.text, '', problem.audio ? button('btn-secondary', 'takeover', 'Take over audio') : ''));
     if (status === 'uncertain') list.push(trouble('uncertain', current.recovery === 'inspecting' ? 'Inspecting the exact original Codex turn. Nothing is being resent.' : 'Check the original task before sending again.', '', button('btn-secondary', 'inspect', 'Inspect original task', current.recovery === 'inspecting' ? ' disabled' : '')));
     else if (status === 'failed') list.push(trouble('failed', current.operation.error || 'The turn failed.', '', ''));
-    if (!list.length) list.push({ key: 'empty', value: 'empty', draw(node) { node.className = 'empty-state'; node.innerHTML = '<div class="empty-title">Ask about this document.</div><div class="empty-sub">Codex reads it and can propose a change. You review it.</div>'; } });
+    if (!list.length) list.push({ key: 'empty', value: 'empty', draw(node) { node.className = 'empty-state'; node.innerHTML = '<div class="empty-title">Ask about this ' + (note ? 'notebook' : 'document') + '.</div><div class="empty-sub">' + (note ? 'Codex sees the sheet and can draw on it.' : 'Codex reads it and can propose a change. You review it.') + '</div>'; } });
     // A screen reader hears an answer once, when it is complete.
     log.setAttribute('aria-busy', String(busy));
     lay(list);
@@ -175,8 +194,8 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
     }
     paint(part('notices'), notices);
     part('notices').style.cssText = notices ? 'display:flex;flex-direction:column;gap:8px' : '';
-    const marked = current.source.selection, chosen = passage || marked && { ...lines(at?.text, marked), text: marked.text };
-    paint(part('chip'), chosen && !held ? '<div class="passage-chip"><span class="passage-chip-text">' + (chosen.startLine ? linesOf(chosen) + ' · ' : '') + esc(chosen.snippet || short(chosen.text)) + '</span>' + button('quiet-icon-btn', passage ? 'unpass' : 'unmark', '×', ' aria-label="Remove passage" title="Remove passage"') + '</div>' : '');
+    const marked = current.source.selection, chosen = passage || (note ? marked?.length && objects(marked) : marked && { ...lines(at?.text, marked), text: marked.text });
+    paint(part('chip'), chosen && !held ? '<div class="passage-chip"><span class="passage-chip-text">' + (chosen.count ? plural(chosen.count, 'object') + (chosen.snippet ? ' · ' : '') : chosen.startLine ? linesOf(chosen) + ' · ' : '') + esc(chosen.snippet ?? short(chosen.text)) + '</span>' + button('quiet-icon-btn', passage ? 'unpass' : 'unmark', '×', ' aria-label="Remove passage" title="Remove passage"') + '</div>' : '');
     const talking = Boolean(voice) || voiceClosing;
     paint(part('voice'), talking ? '<div class="voice-strip"><div class="voice-strip-top"><span class="voice-step">' + (voice?.phase === 'transcribing' ? 'Sending…' : voice?.phase === 'speaking' || busy ? 'Codex is answering…' : 'Listening…') + '</span><span class="voice-actions">'
       + (busy || voice?.phase === 'speaking' ? button('quiet-btn', 'interrupt', 'Interrupt', ' data-key="interrupt"') : '') + button('btn-secondary', 'endvoice', 'End voice', ' data-key="endvoice"' + (voiceClosing ? ' disabled' : '')) + '</span></div><div class="voice-hint">Each sentence is sent when you stop talking.</div></div>' : '');
@@ -195,6 +214,10 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
     mic.setAttribute('aria-label', on ? 'Finish dictation' : 'Dictate into field'); mic.title = on ? 'Finish dictation' : 'Speak into field';
     $('#voiceBtn', panel).disabled = initializing || changingConversation || Boolean(recording) || audioBusy || engine.audioReading || busy || uncertain;
   }
+  /** The chosen objects of the sheet, by their names. */
+  function objects(ids) {
+    return { count: ids.length, snippet: short((note()?.named(ids) || []).join(', ')) };
+  }
   /** The lines of a marked passage, only if the text on screen still holds it there. */
   const lines = (text, { start, end, text: words }) => typeof text === 'string' && text.slice(start, end) === words ? { startLine: text.slice(0, start).split('\n').length, endLine: text.slice(0, Math.max(start, end - 1)).split('\n').length } : {};
   function short(text) { const flat = text.replace(/\s+/g, ' ').trim(); return flat.length > 90 ? flat.slice(0, 90).trimEnd() + '…' : flat; }
@@ -206,6 +229,8 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
     panel.dataset.ready = String(!engine.initializing); panel.dataset.operation = engine.current.operation?.status || 'idle';
     mac.set(engine.current);
     drawChat(); drawFoot(); changed();
+    // The pen of Codex, on the sheet.
+    if (note) document.dispatchEvent(new CustomEvent('context-room-assistant-progress', { detail: { scopeKey, resourceId: engine.current.source.resourceId, progress: engine.current.progress } }));
   }
 
   // ---------- The other views, in the place of the messages ----------
@@ -223,7 +248,7 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
     const list = engine.historyItems.filter(one => one.id !== engine.current.id && (one.messageCount > 0 || one.drafted));
     const off = engine.busy || engine.uncertain ? ' disabled' : '';
     paint(views('earlier'), button('quiet-btn earlier-back', 'chat', '← Back', ' data-key="back"') + (list.length ? '<div class="earlier-list">' + list.map(one => button('earlier-item', 'pick', '<span class="earlier-title">' + esc(one.question || title) + '</span><span class="earlier-meta">' + esc(when(one.updatedAt)) + (one.messageCount > 0 ? '' : ' · Not sent') + (one.proposed ? ' · Proposed change' : '') + '</span>', ' data-id="' + esc(one.id) + '" data-key="' + esc(one.id) + '"' + off)).join('') + '</div>'
-      : '<div class="empty-state"><div class="empty-sub">' + (engine.historyLoading ? 'Loading…' : 'No earlier conversation about this document.') + '</div></div>') + (engine.historyMore ? button('quiet-btn earlier-back', 'older', 'Load older', ' data-key="older"') : ''));
+      : '<div class="empty-state"><div class="empty-sub">' + (engine.historyLoading ? 'Loading…' : 'No earlier conversation about this ' + (note ? 'notebook.' : 'document.')) + '</div></div>') + (engine.historyMore ? button('quiet-btn earlier-back', 'older', 'Load older', ' data-key="older"') : ''));
   }
   function drawSheet() {
     drawing.status.textContent = !drawing.inked ? 'Draw here. The sheet is read-only context: never saved, never a file.'
@@ -270,7 +295,7 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
   function drawMenu() {
     const off = engine.busy || engine.uncertain || engine.sending ? ' disabled' : '';
     menu.innerHTML = item('new', 'New conversation', off) + item('earlier', 'Earlier conversations') + LINE + item('model', 'Model…') + (mac.showCurrent.hidden ? '' : item('onmac', 'Show in Codex on this Mac')) + item('tasks', 'Codex tasks on this Mac') + LINE
-      + item('share', sharing.active ? 'Stop sharing source' : sharing.elsewhere ? 'Take over source sharing' : 'Share a live view') + item('sketch', 'Sketch sheet');
+      + item('share', sharing.active ? 'Stop sharing source' : sharing.elsewhere ? 'Take over source sharing' : 'Share a live view') + (note ? '' : item('sketch', 'Sketch sheet'));
   }
   /** Another conversation of this document: nothing may still run in this one. */
   async function turnTo(id) {
@@ -278,11 +303,11 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
     problem = null; previous = ''; show('chat'); return true;
   }
   async function begin(more = {}) {
-    const { conversation: next } = await linkConversation({ api: ask, source: { ...source, ...more }, fresh: true });
+    const { conversation: next } = await link(more, { fresh: true });
     return turnTo(next.id);
   }
   async function leaveMark() {
-    const back = previous || engine.historyItems.find(one => one.id !== engine.current.id && one.messageCount > 0 && !one.source?.selection)?.id;
+    const back = previous || engine.historyItems.find(one => one.id !== engine.current.id && one.messageCount > 0 && !(note ? one.source?.selection?.length : one.source?.selection))?.id;
     if (engine.busy) { toast('Codex is still working.'); return; }
     if (back) await turnTo(back); else await begin();
   }
@@ -377,6 +402,15 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
       if (engine.busy || engine.uncertain || engine.sending) { toast('Codex is still working. Your marks are kept.'); return false; }
       const from = engine.current.source.selection ? previous : engine.current.id;
       if (!await begin({ selection, annotation })) return false;
+      previous = from; return true;
+    },
+    /** Other objects of the notebook: another conversation, the last one about them if there is one. */
+    async about(ids) {
+      const { source: now, id } = engine.current;
+      if (now.selection?.length === ids.length && ids.every(one => now.selection.includes(one))) return true;
+      if (engine.busy || engine.uncertain || engine.sending) { toast('Codex is still working.'); return false; }
+      const from = now.selection?.length ? previous : id, { conversation: next } = await link({ selection: ids }, { scopeKey });
+      if (!await turnTo(next.id)) return false;
       previous = from; return true;
     },
     talk(primed = null) {

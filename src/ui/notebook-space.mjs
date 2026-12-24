@@ -1,20 +1,8 @@
 import { IndexedNotebookStorage } from '../notebook_client.mjs';
 import { notebookElement, notebookStyles, showNotebookDialog } from './notebook-editor.mjs';
-import { safeFileBase } from './file-names.mjs';
 import { foldForSearch } from './text-tools.mjs';
-
-/** The Notebooks space keeps its notebooks under one folder; the folder name is not shown. */
-export const NOTEBOOK_SPACE_FOLDER = 'Carnets/';
-export const notebookSpaceDisplayPath = value => String(value || '').startsWith(NOTEBOOK_SPACE_FOLDER) ? String(value).slice(NOTEBOOK_SPACE_FOLDER.length) : String(value || '');
-
-/** New notebook asks nothing: a fresh file name and a dated title. Online only in v1. */
-export function newSpaceNotebook(date = new Date()) {
-  const id = crypto.randomUUID(), pad = value => String(value).padStart(2, '0');
-  const title = `Note · ${date.getDate()} ${date.toLocaleString('en-GB', { month: 'short' })}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  return { id, path: NOTEBOOK_SPACE_FOLDER + id + '.crnb', title };
-}
-
-function fileNameFor(title) { return safeFileBase(title, 'Notebook') + '.crnb'; }
+import { NOTEBOOK_SPACE_FOLDER, notebookFileName as fileNameFor, notebookSpaceDisplayPath } from './notebook-names.mjs';
+export { NOTEBOOK_SPACE_FOLDER, newSpaceNotebook, notebookSpaceDisplayPath } from './notebook-names.mjs';
 
 /** Local ink that the Mac has not confirmed must reach it before the notebook changes place. */
 async function assertNotebookMovable(resourceId) {

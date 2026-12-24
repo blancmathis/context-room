@@ -1,6 +1,7 @@
 /** Juice — start page: where you were, what waits for you, and on a phone the agents and the projects. */
-import { $, act, api, closeMenu, docsOf, docUrl, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, toast, troubleOf, waitingIn, when } from './socle.js';
+import { $, act, api, closeMenu, docsOf, docUrl, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, spaceOf, toast, troubleOf, waitingIn, when } from './socle.js';
 import { agentUrl, agentsOf } from './barre.js';
+import { notesOf } from './carnets.js';
 import { ALL_CLEAR, LOUPE, doubts, entry, incomplete, optionsMenu, pill, proposalBlock, queue, sinceVisit, unreachable, waitingCard } from './revue.js';
 
 const phone = matchMedia('(max-width: 820px)'), FEW = 3;
@@ -59,6 +60,11 @@ function projectList() {
       + (n ? '<span class="project-pending-pill" role="img" aria-label="' + n + ' to review">' + n + '</span>' : p.available && p.localReviewCount === null && !p.localReviewError ? '<span class="project-checking">Checking…</span>' : '') + '</a>';
   }).join('') + (list.length > FEW ? '<button type="button" class="show-all-row" data-act="projects" data-key="projects" aria-expanded="' + allProjects + '">' + (allProjects ? 'Show fewer projects' : 'Show all ' + list.length + ' projects') + '</button>' : '') + '</div></div>';
 }
+/** The notes that wait for a project. */
+function notes() {
+  const n = spaceOf() && notesOf(spaceOf().id).list?.length;
+  return n ? '<div class="home-notes"><button type="button" class="show-all-row" data-act="notes" data-key="notes">No project · ' + plural(n, 'note') + '</button></div>' : '';
+}
 
 export function update() {
   if (!box) return;
@@ -74,7 +80,7 @@ export function update() {
   const body = groups.length ? '<div class="review-queue">' + groups.map(groupOf).join('') + '</div>' : state.checking ? waitingCard('Checking ' + plural(projects().length, 'project') + '…') : proposals.length || state.unread.length ? '' : ALL_CLEAR;
   paint(box, '<h1 class="is-spoken">Home</h1>' + SEARCH + (hub.error ? unreachable() : '') + resume() + incomplete(state.unread) + proposalBlock(proposals)
     + '<div>' + (body || snoozed.length ? '<div class="section-head"><h2 class="section-label">Awaiting review</h2><div class="section-head-right">' + (rows.length || snoozed.length ? '<a class="section-meta-link" id="fullReviewListLink" href="' + list + '">' + label + '</a>' : '') + optionsMenu(snoozed.length) + '</div></div>' : '')
-    + (since ? '<p class="since-visit">' + esc(since) + '</p>' : '') + body + '</div>' + agents() + projectList());
+    + (since ? '<p class="since-visit">' + esc(since) + '</p>' : '') + body + '</div>' + agents() + projectList() + notes());
   settle(!state.checking);
 }
 
@@ -89,6 +95,7 @@ function onClick(event) {
   if (button.matches('.menu-item')) closeMenu({ focus: true });
   if (name === 'search') openGoto();
   else if (name === 'create') void act('create', 'project');
+  else if (name === 'notes') void act('create', 'notes');
   else if (name === 'decisions') void act('decisions');
   else if (name === 'snoozed') void act('snoozedWindow');
   else if (name === 'cleanup') void act('cleanup');

@@ -232,7 +232,7 @@ export function outlineMenu(menu, heads) {
 }
 
 /** An image or a PDF: the viewer of the classic page, as it is. */
-export function openAsset(host, { id, file, annotateUrl }) {
+export function openAsset(host, { id, file, annotate, existingPaths }) {
   let viewer = null, shown = null, gone = false;
   async function mount(asset) {
     viewer?.destroy(); viewer = null;
@@ -240,7 +240,7 @@ export function openAsset(host, { id, file, annotateUrl }) {
     if (!asset.dataUrl) { failed('The visual asset could not be decoded safely.'); return; }
     try {
       const { mountDocumentViewer } = await import('/assets/ui/document-viewer.mjs');
-      if (!gone && shown === asset.contentHash) viewer = mountDocumentViewer(host, { asset, path: file, projectId: id, annotateUrl, retry: () => mount(asset) });
+      if (!gone && shown === asset.contentHash) viewer = mountDocumentViewer(host, { asset, path: file, projectId: id, annotate, existingPaths, retry: () => mount(asset) });
     } catch { if (!gone) failed('The viewer could not be loaded.'); }
   }
   return {

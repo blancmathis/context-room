@@ -1,8 +1,9 @@
 /** Juice — the « create » windows: a document, a folder, a project, and the update that stopped halfway.
  * The server creates and refuses. A refusal stays in the window, with what was typed; a file that exists is never replaced. */
 import { contextHubProjectSharedRecovery, contextHubSharedRecoveryOperationLabel, documentIdForUiPath, documentIdProblem, markdownCreateBody, markdownFileNameFromName, slugifyUiId } from '/assets/ui/create.mjs';
-import { $, act, api, docList, docsOf, docUrl, esc, folderOf, foldersIn, fresh, go, href, hub, onData, place, projectAt, refreshHub, remember, toast } from './socle.js';
+import { $, act, api, docList, docsOf, docUrl, esc, folderOf, foldersIn, fresh, go, href, hub, hubId, onData, place, projectAt, projects, refreshHub, remember, spaceOf, toast, when } from './socle.js';
 import { close, open, reason } from './actions.js';
+import { make, notesOf, waits } from './carnets.js';
 
 // ---------- One form in the window ----------
 const copy = text => '<p class="modal-copy">' + text + '</p>';
@@ -431,4 +432,43 @@ export function recovery({ id }) {
       return () => toast('Recovery archived. Connect ' + title + ' again in Settings.');
     },
   });
+}
+
+// ---------- The notebooks of a project, and the notes without a project ----------
+const noteRows = list => list.map((note, i) => '<button type="button" class="trust-item" data-note="' + i + '"><span>' + esc(note.title) + '</span><span class="trust-item-folder">' + esc(note.side) + '</span></button>');
+/** The list as the server has it now; an unread list says so, in the window. */
+async function read(id) { const known = notesOf(id); await known.load(); if (known.error && !known.list) throw known.error; return known.list || []; }
+function noteWindow(id, list, { title, empty, rows, fill = '' }) {
+  const w = show({ title, html: list.length ? '<div class="trust-list win-notes">' + rows.join('') + '</div>' : copy(empty), ok: 'New notebook', busy: 'Creating…', cancel: 'Close', send: () => make(fill) });
+  w.box.addEventListener('click', event => {
+    const row = event.target.closest('[data-note]'), away = event.target.closest('[data-move]');
+    if (row) { close(); go(docUrl(id, list[row.dataset.note].path)); } else if (away) void move(id, list[away.dataset.move]);
+  });
+}
+export async function notebooks({ id }) {
+  const spot = spotOf(id);
+  if (!spot) return;
+  try {
+    const list = (await read(id)).map(note => ({ ...note, side: waits(id, note.path) ? 'Waits for review' : when(note.changedAt) }));
+    noteWindow(id, list, { title: 'Notebooks of ' + spot.project.title, empty: 'No notebook yet. Draw an idea, or write on a sheet with a pen.', rows: noteRows(list), fill: id });
+  } catch (error) { toast('The notebooks could not be read. ' + reason(error)); }
+}
+export async function notes() {
+  const id = spaceOf()?.id;
+  try {
+    const list = (id ? await read(id) : []).map(note => ({ ...note, side: when(note.changedAt) }));
+    noteWindow(id, list, { title: 'No project', empty: 'A note for an idea that arrives. A project to go further.', rows: noteRows(list).map((row, i) => '<div class="win-note">' + row + '<button type="button" class="quiet-btn" data-move="' + i + '" aria-label="Move ' + esc(list[i].title) + '…">Move…</button></div>') });
+  } catch (error) { toast('The notes could not be read. ' + reason(error)); }
+}
+/** « Move… » asks for the project: the window of the classic page, with its rules. */
+async function move(id, { id: resource, title, path }) {
+  close();
+  try {
+    const { openNotebookMoveDialog } = await import('/assets/ui/notebook-space.mjs');
+    openNotebookMoveDialog({
+      notebook: { id: resource, title, path }, from: { id, title: 'No project' }, places: projects().filter(p => p.available !== false && p.root && !p.id.startsWith('shared:')).map(p => ({ id: p.id, title: p.title })),
+      move: body => api('/api/context-hub/notebooks/move', { method: 'POST', body }), scopeKeyFor: project => JSON.stringify([location.origin, hubId(), project === hubId() ? '' : project, '']),
+      onMoved(_, target) { toast('Moved to ' + target.title + '.'); void refreshHub(); }, onOpen(moved, target) { go(docUrl(target.id, moved.to?.path || path)); },
+    });
+  } catch (error) { toast(reason(error)); }
 }

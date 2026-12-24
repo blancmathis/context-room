@@ -63,6 +63,7 @@
 .skeleton-row:last-child { margin-bottom: 0; }
 .skeleton-bar { height: 10px; border-radius: 5px; background: var(--bg-skeleton); }
 .mobile-projects-block { display: none; margin-top: 24px; }
+.home-notes { margin-top: 24px; background: var(--bg-row); border: 1px solid var(--line-row); border-radius: var(--radius-panel); overflow: hidden; }
 .mobile-project-list { background: var(--bg-row); border: 1px solid var(--line-row); border-radius: var(--radius-panel); overflow: hidden; }
 .mobile-project-row { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line-divider); text-align: left; }
 .mobile-project-row:last-child { border-bottom: none; }

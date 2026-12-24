@@ -10,9 +10,10 @@ export function notebookBase64(bytes) { let text = ''; for (let offset = 0; offs
 async function metadata(storage, key, update) { for (let n = 0; n < 8; n++) { const state = await storage.read(key); try { await storage.commit(key, state.version, { metadata: update(state.metadata) }); return; } catch (error) { if (error.code !== 'notebook_cache_conflict') throw error; } } throw new Error('The local notebook cache is busy.'); }
 const fileTitle = path => path.split('/').pop().replace(/\.crnb$/i, '');
 
-/** api and scopeKey must be captured from the exact project/location BEFORE navigation can change.
+/** existing: a notebook that is neither on the Mac nor in the cache is an error, never a new notebook.
+ * api and scopeKey must be captured from the exact project/location BEFORE navigation can change.
  * on.change(view), on.error(error, source), on.synced(ok): the page around it. */
-export async function openNotebookSession({ api, path, resourceId, title, scopeKey, fixedSnapshot = null, reviewKey = '', createOnly = false, newId, beforePresent, offlineCapabilities = null, cacheServerId = '', browserDeviceId = document.querySelector('meta[name="context-room-browser-device"]')?.content || '' }, on) {
+export async function openNotebookSession({ api, path, resourceId, title, scopeKey, fixedSnapshot = null, reviewKey = '', createOnly = false, existing = false, newId, beforePresent, offlineCapabilities = null, cacheServerId = '', browserDeviceId = document.querySelector('meta[name="context-room-browser-device"]')?.content || '' }, on) {
   if (path) notebookPath(path);
   const storage = new IndexedNotebookStorage(), browserId = await notebookBrowserIdentity(storage);
   const request = (url, options = {}) => api(url, { ...options, headers: { ...options.headers, 'x-context-room-notebook-client': browserId } });
@@ -48,7 +49,7 @@ export async function openNotebookSession({ api, path, resourceId, title, scopeK
   }
   if (!snapshot && cached) snapshot = cached.snapshot;
   if (!snapshot) {
-    if (!path || offlineError?.status && offlineError.status < 500) { await storage.close(); throw offlineError || new Error('This notebook has not been cached.'); }
+    if (!path || existing || offlineError?.status && offlineError.status < 500) { await storage.close(); throw offlineError || new Error('This notebook has not been cached.'); }
     resourceId ||= crypto.randomUUID(); createOffline = true;
   } else { resourceId = snapshot.resourceId; path = snapshot.locator.path; }
   if (beforePresent && !beforePresent(snapshot)) { await storage.close(); throw Object.assign(new Error('The display request changed before the notebook was ready.'), { code: 'device_navigation_cancelled' }); }
