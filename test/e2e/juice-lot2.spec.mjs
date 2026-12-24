@@ -7,6 +7,9 @@ import { effectiveMemoryWebappSettings } from "../../src/context_room.mjs";
 import { juiceHub } from "./juice-hub.mjs";
 import { isFault } from "./juice-noise.mjs";
 
+// WebKit answers what a service worker lets through without asking page.route.
+test.use({ serviceWorkers: "block" });
+
 // The start page and the full list of changes of the new page (/?ui=juice), with every decision they can take.
 // Each decision is checked on the server or on the disk, then once more with a version that is no longer the right one.
 let hub;

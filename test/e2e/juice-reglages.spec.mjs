@@ -8,6 +8,9 @@ import { readMemoryWebappSettings, readReviewGateSettings } from "../../src/cont
 import { juiceHub } from "./juice-hub.mjs";
 import { isFault } from "./juice-noise.mjs";
 
+// WebKit answers what a service worker lets through without asking page.route.
+test.use({ serviceWorkers: "block" });
+
 // The new page (/?ui=juice), settings: each choice is applied at once, on real data.
 let hub;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub({ settings: true }); });

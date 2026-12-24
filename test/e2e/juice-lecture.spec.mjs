@@ -7,6 +7,9 @@ import { juiceHub } from "./juice-hub.mjs";
 import { SYNC_CHANGE } from "./juice-pages.mjs";
 import { isFault } from "./juice-noise.mjs";
 
+// WebKit answers what a service worker lets through without asking page.route.
+test.use({ serviceWorkers: "block" });
+
 // The new page (/?ui=juice), reading screen: one Markdown document of a project, on real data.
 let hub;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub(); });
@@ -125,6 +128,29 @@ test("a file saved between two reads is never called accepted", async ({ page })
   await expect(page.locator(".doc-meta")).toContainText("Markdown");
   await page.waitForLoadState("networkidle").catch(() => {});
   await expect(page.locator(".doc-meta")).not.toContainText("Accepted");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("a slow comparison: a text that waits for nobody is read at once, a waiting one is not", async ({ page }) => {
+  let answer = [];
+  await page.route("**/api/file/review-base?*", async (route) => { await new Promise((done) => answer.push(done)); await route.continue(); });
+  const release = () => { for (const done of answer) done(); answer = []; }, edit = page.locator("[data-act=edit]").filter({ visible: true });
+  await read(page, orbit().id, READING);
+  await expect(page.locator("#docProse")).toContainText("reading");
+  // Nothing is claimed yet, and nothing can be written.
+  await expect(page.locator(".doc-meta")).not.toContainText("Accepted");
+  await expect(edit).toHaveCount(0);
+  release();
+  await expect(page.locator(".doc-meta")).toContainText("Accepted version");
+  await expect(edit).toHaveCount(1);
+  await page.goto(hub.read(hub.atlas.id, SYNC_FILE));
+  await expect.poll(() => answer.length).toBe(1);
+  await page.waitForTimeout(1_500);
+  await expect(page.locator(".opening")).toBeVisible();
+  await expect(page.locator(".doc-title")).toHaveCount(0);
+  release();
+  await expect(page.locator("#docProse")).toContainText(SYNC_CHANGE[0]);
+  await expect(page.locator("#docProse")).not.toContainText(SYNC_CHANGE[1]);
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 

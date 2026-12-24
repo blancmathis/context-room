@@ -5,6 +5,9 @@ import AxeBuilder from "@axe-core/playwright";
 import { juiceHub, HOSTILE } from "./juice-hub.mjs";
 import { isFault } from "./juice-noise.mjs";
 
+// WebKit answers what a service worker lets through without asking page.route.
+test.use({ serviceWorkers: "block" });
+
 // The new page (/?ui=juice): start page, frame, sidebar, « Go to » and project page, on real data.
 let hub;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub(); });

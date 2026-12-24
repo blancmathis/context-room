@@ -9,6 +9,9 @@ import { juiceHub } from "./juice-hub.mjs";
 import { htmlFiles, png } from "./juice-html-pages.mjs";
 import { isFault } from "./juice-noise.mjs";
 
+// WebKit answers what a service worker lets through without asking page.route.
+test.use({ serviceWorkers: "block" });
+
 // The new page (/?ui=juice), every kind of file: a text is read and written, a picture, a PDF or a file without a preview is reviewed.
 const PNG = png(10, 10);
 const made = htmlFiles(""), WIDE = made["docs/pages/picture.png"], PDF = made["docs/pages/report.pdf"];

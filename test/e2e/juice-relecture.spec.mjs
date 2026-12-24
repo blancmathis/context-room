@@ -8,6 +8,9 @@ import AxeBuilder from "@axe-core/playwright";
 import { juiceHub } from "./juice-hub.mjs";
 import { isFault } from "./juice-noise.mjs";
 
+// WebKit answers what a service worker lets through without asking page.route.
+test.use({ serviceWorkers: "block" });
+
 // The new page (/?ui=juice), review of a changed document: each guard of a decision, on real files of a temporary Hub.
 const PLAN = ["# Release plan", "", "The team ships every second week.", "", "## Steps", "", "1. Freeze the branch.", "2. Run the checks.", "", "The build stays in the archive for a year.", "", "## Contacts", "", "Ask the release desk.", ""];
 const plan = (first, second) => PLAN.map((line, i) => i === 2 && first ? "The team ships every single week." : i === 9 && second ? "The build stays in the archive for two years." : line).join("\n");

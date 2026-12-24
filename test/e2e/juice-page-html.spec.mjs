@@ -8,6 +8,9 @@ import { writeDocReviewDecision } from "../../src/context_room.mjs";
 import { juiceHub } from "./juice-hub.mjs";
 import { isFault } from "./juice-noise.mjs";
 
+// WebKit answers what a service worker lets through without asking page.route.
+test.use({ serviceWorkers: "block" });
+
 // The new page (/?ui=juice), reading screen: HTML pages, images and PDFs of a project, on real data.
 let hub, outside, visits = [];
 test.beforeAll(async () => {

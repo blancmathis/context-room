@@ -8,6 +8,9 @@ import { connectSharedContext } from "../../src/shared_context.mjs";
 import { juiceHub } from "./juice-hub.mjs";
 import { isFault } from "./juice-noise.mjs";
 
+// WebKit answers what a service worker lets through without asking page.route.
+test.use({ serviceWorkers: "block" });
+
 // The new page (/?ui=juice), the « create » windows: a document, a folder, a project, and what follows an add.
 // Everything is written in a temporary HOME; each refusal is one the real server gives.
 const expect = quick.configure({ timeout: 30_000 });

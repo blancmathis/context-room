@@ -7,6 +7,9 @@ import { juiceHub } from "./juice-hub.mjs";
 import { SECRET } from "./juice-agents.mjs";
 import { isFault } from "./juice-noise.mjs";
 
+// WebKit answers what a service worker lets through without asking page.route.
+test.use({ serviceWorkers: "block" });
+
 // The new page (/?ui=juice), Agents: what Claude Code, Codex and OpenCode read, on real files of a temporary HOME.
 let hub;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub({ agents: true }); });

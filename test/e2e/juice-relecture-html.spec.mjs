@@ -10,6 +10,9 @@ import { juiceHub } from "./juice-hub.mjs";
 import { hostile, htmlFiles } from "./juice-html-pages.mjs";
 import { isFault } from "./juice-noise.mjs";
 
+// WebKit answers what a service worker lets through without asking page.route.
+test.use({ serviceWorkers: "block" });
+
 // The new page (/?ui=juice), review of a changed HTML page: the page as a page, what changed, and exact bytes on the disk.
 const words = "The next step starts only when the one before it has an answer. ".repeat(6);
 const html = (body, head = "") => "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Guide</title>" + head + "</head><body>\n<main>\n" + body + "</main>\n</body></html>\n";

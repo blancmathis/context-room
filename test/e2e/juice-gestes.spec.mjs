@@ -8,6 +8,9 @@ import { juiceHub } from "./juice-hub.mjs";
 import { SECRET } from "./juice-agents.mjs";
 import { isFault } from "./juice-noise.mjs";
 
+// WebKit answers what a service worker lets through without asking page.route.
+test.use({ serviceWorkers: "block" });
+
 // The new page (/?ui=juice), the gestures the classic page had: none of them opens the classic page. A temporary Hub and a temporary HOME.
 let hub, draft;
 test.beforeAll(async () => {

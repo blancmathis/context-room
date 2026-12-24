@@ -23,7 +23,7 @@ async function foreign({ content, contentHash }) {
 const PENCIL = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/></svg>';
 const narrow = matchMedia('(max-width: 1120px)');
 let box, panel, shade, part, scroller, shown = '', spot = null, id = '', file = '', list = null;
-let page = null, facts = null, diff = null, order = null, reads = 0, started = false;
+let page = null, facts = null, diff = null, order = null, reads = 0, started = false, early = null;
 let mode = 'outline', tab = 'details', opened = {}, looked = '', finding = false, query = '', exact = false, hits = [], hit = 0, arrived = '', said = null, stuck = false;
 let pen = null, opening = false, press = null;
 /** `pages`: the module of the pages, or why it did not load. `surface`: the page on screen, if it is one. */
@@ -114,6 +114,7 @@ export function update() {
   if (isPage(file) && !pages) loadPages();
   list = spot && isLocal(spot.project, spot.tree) && !problemOf(spot.project, spot.tree) ? docList(spot) : null;
   if (spot && !started && isLocal(spot.project, spot.tree) && !problemOf(spot.project, spot.tree)) { started = true; void load(); }
+  soon();
   draw();
 }
 function loadPages() {
@@ -133,7 +134,10 @@ async function load() {
   const asset = ASSET.test(file);
   // Both answers must be about the same bytes: a file saved between the two is read again.
   for (let tries = 0; tries < 3; tries++) {
-    [text, review] = await Promise.all([ask('/api/file' + q), asset ? { available: false } : ask('/api/file/review-base' + q)]);
+    const base = asset ? { available: false } : ask('/api/file/review-base' + q);
+    text = ask('/api/file' + q);
+    if (!tries && !page) void ahead(mine, text);
+    [text, review] = await Promise.all([text, base]);
     if (mine !== reads) return;
     if (text.error || review.error || sameBytes(text, review)) break;
   }
@@ -141,7 +145,7 @@ async function load() {
   if (await foreign(text)) text.foreign = true;
   if (mine !== reads) return;
   // The Hub does not answer for a moment: the text already on screen stays.
-  if (page && !page.text.error && text.error && !text.error.status) return;
+  if (page && !page.soon && !page.text.error && text.error && !text.error.status) return;
   page = { text, review };
   draw();
   // A document that was just created here opens ready to write.
@@ -162,6 +166,15 @@ async function load() {
   void later(ask('/api/context-hub/document-inspect?' + new URLSearchParams({ path: file, projectId: id, locationId: id })), value => { facts = value; });
 }
 
+/** A first text whose comparison is slow. The list knows it: when nothing waits for review, the file on disk is the text to read. Writing waits for the comparison. */
+async function ahead(mine, asked) {
+  const [text] = await Promise.all([asked, new Promise(done => setTimeout(done, 400))]);
+  if (text.error || text.exists === false || text.linked || await foreign(text)) return;
+  early = { mine, text };
+  if (soon()) draw();
+}
+/** The list can come after the text: tried again each time it is read. */
+const soon = () => early?.mine === reads && !page && !isPage(file) && list?.some(doc => doc.path === file && doc.watched && !doc.pending) && (page = { text: early.text, review: { available: false }, soon: true });
 const locked = text => text.linked ? 'Read only: this file is a link to another one' : 'Read only';
 const sameBytes = (text, review) => !text.contentHash || !review.currentHash || text.contentHash === review.currentHash;
 /** This file in the review queue: a picture or a file without a preview is not in the list of documents. */
@@ -335,7 +348,7 @@ function draw() {
   }
   text = prose(view.content);
   title = titleOf(text.outline);
-  const heads = sections(text.outline, title), locked = view.state === 'readonly', fixed = locked || Boolean(page.text.foreign), [before, after] = neighbours();
+  const heads = sections(text.outline, title), locked = view.state === 'readonly', fixed = locked || Boolean(page.text.foreign || page.soon), [before, after] = neighbours();
   said = { ...view, title, heads, before, after, locked, fixed };
   document.title = title + ' — ' + spot.project.title + ' — Context Room';
   paint(part('top'), '<div class="top-line">' + top + '<div class="top-controls">' + (locked ? '' : talkAs('quiet-btn')) + moreAs('quiet-icon-btn') + '</div></div>');
