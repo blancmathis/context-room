@@ -243,3 +243,21 @@ test('a Hub that restarted refuses the older page, not its work: one or several 
   assert.deepEqual(readNotebook(f.root, f.scene.resourceId).document.objects.map(o => o.id), ['one', 'two']);
   assert.equal((await reloaded.state()).operations.length, 0);
 });
+
+test('a notebook, project or disk that is away keeps its strokes waiting; they go when it comes back', async t => {
+  for (const [status, code] of [[400, 'notebook_missing'], [403, 'notebook_root_scope'], [409, 'context_hub_project_unavailable'], [409, 'context_hub_project_unreachable'], [404, 'context_hub_project_not_found']]) {
+    const f = fixture(t), mutate = f.transport.mutate, away = async () => { throw Object.assign(new Error('Away'), { status, code }); };
+    const c = f.make(); await c.initialize(f.scene);
+    f.transport.mutate = f.transport.receipt = away; f.transport.batch = away;
+    await c.enqueue([put('one')]);
+    await assert.rejects(c.flush(), { code });
+    await c.enqueue([put('two')]);
+    await assert.rejects(c.flush(), { code });
+    const held = await c.view();
+    assert.deepEqual([held.pending, held.conflicts.length, held.document.objects.length], [2, 0, 2], code);
+    f.transport.mutate = mutate; f.transport.receipt = async (id, op) => notebookReceipt(f.root, id, op); delete f.transport.batch;
+    await c.flush();
+    assert.deepEqual(readNotebook(f.root, f.scene.resourceId).document.objects.map(o => o.id), ['one', 'two'], code);
+    assert.equal((await c.state()).operations.length, 0, code);
+  }
+});

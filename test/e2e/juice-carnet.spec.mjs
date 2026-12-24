@@ -19,7 +19,8 @@ test.afterAll(async () => { await hub?.close(); });
 
 let problems;
 const listen = (page) => {
-  page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
+  // WebKit also reports a drawing given up while it loads (its page is left); the tests look at the drawing itself.
+  page.on("console", (message) => { if (isFault(message) && !message.location().url.startsWith("blob:")) problems.push(message.text() + " " + message.location().url); });
   page.on("pageerror", (error) => problems.push(String(error)));
   page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob):/.test(request.url())) problems.push("outside: " + request.url()); });
 };
