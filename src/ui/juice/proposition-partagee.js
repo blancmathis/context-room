@@ -68,14 +68,17 @@ export function open(project, proposal, { repositoryId = '', head = '' } = {}) {
     return before === sent ? shape() : readList();
   }
   /** The decision is taken. A list that does not come back does not undo it. */
-  async function after(paths, decision) {
+  async function after(paths, decision, answer) {
     sent++; reading = null;
+    if (answer?.reviewFiles) { last = answer.reviewFiles; return shape(); }
     try { return await list(); } catch { last = { ...last, files: last.files.map(f => paths.includes(f.path) ? { ...f, decision } : f) }; return shape(); }
   }
-  const batch = async (decision, paths, more) => { await call('review-files', { decision: decision === 'accepted' ? 'accept' : 'reject', files: paths, ...more }); return after(paths, decision); };
+  const batch = async (decision, paths, more) => after(paths, decision, await call('review-files', { decision: decision === 'accepted' ? 'accept' : 'reject', files: paths, ...more }));
   const shown = path => room?.review.projectPath && path.startsWith(room.review.projectPath + '/') ? path.slice(room.review.projectPath.length + 1) : path.replace(/^projects\/[^/]+\//, '');
   return {
     shared: true, origin: 'Shared proposal',
+    /** How many files one decision takes, unless they are decided together. */
+    limit: 200,
     list, batch, shown, sync,
     file: path => read('review-file', { path }),
     /** The server does not say which blocks only moved in the proposal of a team. */
@@ -84,7 +87,8 @@ export function open(project, proposal, { repositoryId = '', head = '' } = {}) {
     resource: (path, side) => read('review-file-resource', { path, side }),
     /** `corrected`: { content } or { contentBase64 }, the version of the person. */
     decide: (path, decision, _revision, { content, contentBase64 } = {}) => batch(decision, [path], content !== undefined ? { correction: base64(content) } : contentBase64 ? { correction: contentBase64 } : {}),
-    unreview: async path => { await call('unreview-file', { path }); return after([path], ''); },
+    /** `restore`: something else changed the file in the review room. The proposed version is put back in its place. */
+    unreview: async (path, restore = false) => after([path], '', await call('unreview-file', { path, ...(restore ? { restore } : {}) })),
     row() { const one = item(); return one && { id: one.id, token: one.revisionToken || one.head }; },
     head: () => head,
     title,

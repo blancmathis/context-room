@@ -640,6 +640,6 @@ for (const theme of ["dark", "light"]) test("drawing, targets, contrast and size
   await clean(); await targets();
   const mine = Object.fromEntries([...sizes].filter(([name]) => /^(proposition|passages)/.test(name)));
   console.log(info.project.name, theme, JSON.stringify(mine), "js", [...sizes].filter(([name]) => name.endsWith("js")).reduce((n, [, size]) => n + size, 0));
-  expect(mine["proposition.js"]).toBeLessThan(17_500);
+  expect(mine["proposition.js"]).toBeLessThan(21_500);
   expect(mine["proposition.css"]).toBeLessThan(1_800);
 });

@@ -9898,7 +9898,7 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
   const mainAcceptanceCandidates = sharedMainAcceptanceCandidateIndexes(synced, checkout);
   const mainAcceptanceByHead = sharedMainAcceptanceExactIndex(mainAcceptanceCandidates, reviewActivity, decisionIndex);
   const prefix = `refs/remotes/origin/${synced.repositoryConfig.proposalPrefix}`;
-  const output = tryGit(checkout, ["for-each-ref", "--format=%(refname:strip=3)%09%(objectname)%09%(committerdate:iso8601)%09%(authorname)%09%(authoremail)%09%(subject)", prefix]);
+  const output = tryGit(checkout, ["for-each-ref", "--format=%(refname:strip=3)%09%(objectname)%09%(committerdate:iso8601-strict)%09%(authorname)%09%(authoremail)%09%(subject)", prefix]);
   const current = output.split("\n").filter(Boolean).flatMap((line) => {
     const [branch, head, updatedAt, authorName, authorEmail, subject] = line.split("\t");
     try {

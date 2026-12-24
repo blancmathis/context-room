@@ -1,6 +1,10 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { juiceHub, slug } from "./juice-hub.mjs";
+import { proposeSharedProject } from "../../src/shared_context.mjs";
+import { HOSTILE, juiceHub, slug } from "./juice-hub.mjs";
 
 // The new page (/?ui=juice), review of a proposal of a team. The repository is a bare one on this disk: after each decision, its own branches are read.
 const short = (title, more = "") => "# " + title + "\n\nThis page says how " + title.toLowerCase() + " works.\n" + more;
@@ -10,9 +14,12 @@ const rewrite = (...titles) => Object.fromEntries(titles.map((title) => [file(ti
 const PLAN = (first, second) => "# Plan\n\nThe team ships every " + (first ? "single" : "second") + " week.\n\n## Steps\n\nFreeze the branch, then run the checks.\n\nThe build stays in the archive for " + (second ? "two years" : "a year") + ".\n\n## Contacts\n\nAsk the release desk.\n";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC", "base64");
 const many = Array.from({ length: 45 }, (_, i) => "Page " + String(i + 1).padStart(2, "0"));
+const GUIDE = "# Guide\n\nOne long line.\n\nTwo long lines.\n\nThree long lines.\n";
+const SERVERS = (one, two = one) => JSON.stringify({ mcpServers: { first: { command: one }, second: { command: two, env: { API_KEY: "sk-very-secret-value-1234567890" } } } }, null, 2) + "\n";
 const teams = {
   Acacia: docs("Alpha", "Bravo", "Charlie"), Birch: { "docs/plan.md": PLAN() }, Cedar: docs("Alpha", "Bravo"), Elm: docs("Alpha", "Bravo"), Fir: docs("Alpha"), Gorse: docs("Alpha"), Hazel: docs("Alpha", "Bravo"),
-  Iris: docs("Alpha"), Juniper: docs("Alpha"), Larch: { ...docs("Old", "Guide", "Zulu"), "docs/guide.md": "# Guide\n\nOne long line.\n\nTwo long lines.\n\nThree long lines.\n" }, Maple: docs(...many), Oak: docs("Alpha", "Bravo"), Poplar: docs("Alpha", "Bravo"), Rowan: docs("Alpha", "Bravo"), Spruce: docs("Alpha", "Bravo"), Tansy: docs("Alpha"),
+  Iris: docs("Alpha"), Juniper: docs("Alpha"), Larch: { ...docs("Old", "Guide", "Zulu"), "docs/guide.md": GUIDE }, Maple: docs(...many), Oak: docs("Alpha", "Bravo"), Poplar: docs("Alpha", "Bravo"), Rowan: docs("Alpha", "Bravo"), Spruce: docs("Alpha", "Bravo"), Tansy: docs("Alpha"),
+  Nettle: docs("Alpha"), Umber: { ...docs("Alpha", "Bravo", "Charlie"), "docs/.mcp.json": SERVERS("old") }, Violet: { "docs/guide.md": GUIDE }, Yarrow: docs("Alpha"), Zinnia: docs("Alpha", "Bravo"),
 };
 // Each opening reads real Git repositories.
 test.describe.configure({ timeout: 240_000 });
@@ -22,7 +29,7 @@ test.afterAll(async () => { await hub?.close(); });
 
 let problems, allowed;
 const watch = (page) => {
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text() + (message.location().url ? " " + message.location().url : "")); });
   page.on("pageerror", (error) => problems.push(String(error)));
 };
 test.beforeEach(async ({ page }) => { problems = []; allowed = []; watch(page); });
@@ -242,7 +249,12 @@ test("the gesture never reached the server: main is not said, and the person can
   await expect(dialog(page).getByRole("button", { name: "Put on main" })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(sub(page)).toContainText("main is not confirmed");
-  await expect(page.locator('[data-act="acceptproposal"]')).toHaveCount(0);
+  await expect(page.locator('[data-act="acceptproposal"], [data-act="unreview"]')).toHaveCount(0);
+  await page.locator(".finished-title a").click();
+  await expect(page.locator("#reviewProse")).toBeVisible();
+  await expect(page.locator('[data-act="unreview"]')).toHaveCount(0);
+  await page.goBack();
+  await expect(sub(page)).toContainText("main is not confirmed");
   expect(entry.commits()).toBe(commits);
   await page.unroute(/shared-context\/accept$/);
   await act(page, "refreshstatus").click();
@@ -266,6 +278,7 @@ test("created, removed, renamed, and a picture that is decided whole", async ({ 
   await expect(page.getByText("Draw in Context Room")).toHaveCount(0);
   await accept(page, "File 2 of 4");
   await accept(page, "File 3 of 4");
+  await expect(page.locator(".dep-notice")).toContainText("Renamed from docs/guide.md. If you accept, that path leaves main with this proposal.");
   await accept(page, "File 4 of 4");
   await expect(page.locator(".dep-notice")).toContainText("this file leaves the project when the proposal goes on main");
   await accept(page, "end");
@@ -314,11 +327,15 @@ test("main moved, then conflicts: it is said, and nothing can be decided", async
   allowed = [/status of 4\d\d/];
   const entry = T.Oak, made = entry.propose(rewrite("Alpha"));
   await open(page, entry, made);
+  await accept(page, "end");
   entry.advance({ "docs/bravo.md": short("Bravo", "\nSomebody else.\n") });
   await reread(page);
   await expect.poll(async () => (await repositoryOf(page, entry, made))?.mainAdvancedBy, { timeout: 45_000 }).toBe(1);
   await page.reload();
-  await expect(page.locator(".dep-notice").first()).toContainText("Main advanced by 1 commit.");
+  await expect(page.locator(".dep-notice").first()).toHaveText("Main advanced by 1 commit. Re-review required.");
+  // What was decided on the older main is asked again.
+  await expect(act(page, "accept")).toBeEnabled({ timeout: 90_000 });
+  await expect(act(page, "unreview")).toHaveCount(0);
   entry.advance({ "docs/alpha.md": short("Alpha", "\nAnother end.\n") });
   await reread(page);
   await expect.poll(async () => (await repositoryOf(page, entry, made))?.hasConflict, { timeout: 45_000 }).toBe(true);
@@ -412,5 +429,257 @@ test("the Hub stops during a decision: it is said, nothing is invented", async (
   await page.reload();
   await expect(act(page, "accept")).toBeEnabled({ timeout: 40_000 });
   await accept(page, "end");
+  expect(entry.commits()).toBe(commits);
+});
+
+/** Changes what the page hears of this proposal in the list of the Hub. The states that need a broken repository are said this way. */
+const heard = async (page, made, patch) => {
+  await page.unroute(isHub).catch(() => {});
+  await page.route(isHub, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const headers = { ...route.request().headers() }; delete headers["if-none-match"];
+    const answer = await route.fetch({ headers }), value = await answer.json();
+    for (const item of value.items || []) if (item.branch === made.branch) Object.assign(item, patch);
+    await route.fulfill({ response: answer, json: value });
+  });
+};
+const isHub = (url) => url.pathname === "/api/context-hub";
+/** The review room of this version, on this disk. */
+const roomOf = (made) => path.dirname(path.dirname(String(execFileSync("grep", ["-rl", "--include=shared-review.json", made.head, hub.base])).trim().split("\n")[0]));
+const undecidable = async (page) => { await expect(page.locator('[data-act="accept"], [data-act="reject"], [data-act="acceptproposal"], [data-act="rejectproposal"], [data-act="unreview"]').filter({ visible: true })).toHaveCount(0); };
+
+test("closed, to be recovered, unavailable, accepted without proof: said in words, and nothing can be decided", async ({ page }) => {
+  const entry = T.Umber, made = entry.propose(rewrite("Alpha"), { title: "States" }), all = sent(page), item = await known(page, entry, made);
+  for (const [patch, title, words] of [
+    [{ reviewStatus: "merged" }, "Closed", "This exact proposal is already merged and cannot be reviewed again."],
+    [{ reviewStatus: "rejected" }, "Closed", "This exact proposal is already rejected and cannot be reviewed again."],
+    [{ reviewStatus: "accepted" }, "Acceptance recorded · main unconfirmed", "Acceptance is already recorded for this exact proposal."],
+    [{ reviewStatus: "acceptance_recovery_required" }, "Recovery required", "its owner decision receipt must be recovered before review."],
+    [{ reviewStatus: "externally_deleted", authorityMessage: "Look at " + HOSTILE }, "Recovery required", "Look at " + HOSTILE],
+    [{ available: false, authorityMessage: "" }, "Unavailable", "This exact proposal revision is not currently available."],
+  ]) {
+    await heard(page, made, patch);
+    await page.goto(urlOf(entry, made, item.repositoryId));
+    await expect(end(page)).toHaveText(title, { timeout: 40_000 });
+    await expect(sub(page)).toContainText(words);
+    await expect(sub(page)).toContainText("No review decision is available in this state.");
+    await expect(act(page, "refreshstatus")).toBeEnabled();
+    await undecidable(page);
+  }
+  expect(await page.evaluate(() => window.hacked)).toBeUndefined();
+  expect(all).toEqual([]);
+});
+
+test("the branch of the proposal is deleted by somebody else: this version cannot be decided", async ({ page }) => {
+  allowed = [/status of 4\d\d/];
+  const entry = T.Umber, made = entry.propose(rewrite("Bravo"), { title: "Gone" }), commits = entry.commits();
+  await open(page, entry, made);
+  execFileSync("git", ["update-ref", "-d", "refs/heads/" + made.branch], { cwd: entry.remote });
+  await reread(page);
+  await page.reload();
+  await expect(end(page)).toHaveText(/^(Recovery required|Unavailable|Could not open)$/, { timeout: 60_000 });
+  await undecidable(page);
+  expect(entry.commits()).toBe(commits);
+});
+
+test("the repository of the team does not answer: it is said, files can be read, main is never said to have it", async ({ page }) => {
+  allowed = [/status of [45]\d\d/];
+  const entry = T.Umber, made = entry.propose(rewrite("Charlie"), { title: "Offline" }), away = entry.remote + ".away";
+  await open(page, entry, made);
+  const commits = entry.commits();
+  fs.renameSync(entry.remote, away);
+  try {
+    await reread(page);
+    await page.reload();
+    await expect(page.locator(".dep-notice").first()).toHaveText(/^Shared is offline\. Review and navigation use cached accepted main @[0-9a-f]{7}\.$/, { timeout: 60_000 });
+    await expect(page.locator("#reviewProse")).toContainText("Written again by an agent.");
+    await accept(page, "end");
+    await expect(page.locator(".dep-notice").first()).toContainText("Shared is offline.");
+    await act(page, "acceptproposal").click();
+    // The permission is refused at once, or the end is: both ways main is not said to have it.
+    const ok = dialog(page).getByRole("button", { name: "Put on main" });
+    if (await ok.waitFor({ timeout: 15_000 }).then(() => true, () => false)) { await expect(ok).toBeEnabled(); await ok.click(); await expect(dialog(page)).toContainText(/\w/); await page.waitForTimeout(1500); await page.keyboard.press("Escape"); }
+    await expect(end(page)).not.toHaveText("On main");
+  } finally { fs.renameSync(away, entry.remote); }
+  expect(entry.commits()).toBe(commits);
+  expect(entry.main("docs/charlie.md")).toBe(short("Charlie"));
+});
+
+test("a file that did not change but relies on another one: Dependency review, accepted only", async ({ page }) => {
+  const entry = T.Umber, made = entry.propose(rewrite("Alpha", "Bravo"), { title: "Dependency" }), bravo = entry.scope + "docs/bravo.md";
+  await page.route(/shared-context\/review-files?(\?|$)/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const answer = await route.fetch(), value = await answer.json();
+    for (const one of value.files || [value]) if (one.path === bravo) Object.assign(one, { reviewKind: "dependency-review" });
+    await route.fulfill({ response: answer, json: value });
+  });
+  await open(page, entry, made, "docs/bravo.md");
+  await expect(page.locator(".dep-notice")).toContainText("Dependency review. This file did not change; another file of this proposal changes what it relies on.");
+  await expect(act(page, "reject")).toBeDisabled();
+  await pos(page).click();
+  await expect(page.locator("#fileMenu [data-act=pick]")).toHaveText([/Alpha.*Modified/, /Bravo.*Dependency review/]);
+  await page.keyboard.press("Escape");
+  await act(page, "stop").click();
+  await act(page, "select").click();
+  await page.getByRole("checkbox", { name: "Alpha" }).click();
+  await expect(act(page, "rejectselected")).toBeEnabled();
+  await page.getByRole("checkbox", { name: "Bravo" }).click();
+  await expect(act(page, "rejectselected")).toBeDisabled();
+  await expect(act(page, "acceptselected")).toBeEnabled();
+});
+
+test("hostile names and messages are only text", async ({ page }) => {
+  allowed = [/status of 4\d\d/];
+  const entry = T.Umber, name = "docs/<img src=x onerror=window.hacked=1>.md", made = entry.propose({ [name]: "# " + HOSTILE + "\n\n<img src=x onerror=window.hacked=1>\n" }, { title: HOSTILE, name: "hostile", description: HOSTILE });
+  const calm = async () => { await page.waitForTimeout(200); expect(await page.evaluate(() => [window.hacked, document.querySelectorAll('img[src="x"], [onerror]').length])).toEqual([undefined, 0]); };
+  await open(page, entry, made);
+  await expect(page.locator(".md-eyebrow")).toHaveText("Shared proposal · " + HOSTILE);
+  await expect(page.locator(".md-path")).toHaveText(name);
+  await expect(status(page)).toContainText(HOSTILE);
+  await calm();
+  await pos(page).click();
+  await expect(page.locator("#fileMenu [data-act=pick]")).toContainText("onerror");
+  await calm();
+  await page.keyboard.press("Escape");
+  await page.route(/shared-context\/review-files$/, (route) => route.request().method() === "POST" ? route.fulfill({ status: 409, json: { error: "Refused: " + HOSTILE, code: "shared_context_review_batch_stale" } }) : route.continue());
+  await act(page, "accept").click();
+  await expect(status(page)).toContainText("Refused: " + HOSTILE, { timeout: 40_000 });
+  await calm();
+  await page.unroute(/shared-context\/review-files$/);
+  await expect(act(page, "accept")).toBeEnabled();
+  await accept(page, "end");
+  await calm();
+  await act(page, "acceptproposal").click();
+  await expect(dialog(page)).toContainText("Put this proposal on main?");
+  await calm();
+  await page.keyboard.press("Escape");
+});
+
+test("a file with masked values is decided as a whole; the values are never shown", async ({ page }) => {
+  const entry = T.Umber, made = entry.propose({ "docs/.mcp.json": SERVERS("new") }, { title: "Servers" });
+  await open(page, entry, made);
+  await expect(page.locator(".dep-notice")).toContainText("This file holds masked values. It is accepted or rejected as a whole.");
+  await expect(page.getByRole("button", { name: /^(Accept|Reject) this change$/ })).toHaveCount(0);
+  expect(await page.content()).not.toContain("very-secret");
+  await accept(page, "end");
+  expect(fs.readFileSync(path.join(roomOf(made), entry.scope, "docs/.mcp.json"), "utf8")).toBe(SERVERS("new"));
+});
+
+test("a renamed file that is refused: main keeps the old path, and only it", async ({ page }) => {
+  const entry = T.Violet, made = entry.propose({ "docs/fresh.md": short("Fresh") });
+  made.rename("docs/guide.md", "docs/handbook.md");
+  await open(page, entry, made, "", "File 1 of 2");
+  await accept(page, "File 2 of 2");
+  await expect(act(page, "reject")).toBeEnabled();
+  await act(page, "reject").click();
+  await expect(end(page)).toHaveText("Every file is reviewed");
+  await expect(page.locator(".finished-title").nth(1)).toContainText("Renamed from docs/guide.md");
+  await page.locator(".finished-title a").nth(1).click();
+  await expect(page.locator(".dep-notice")).toContainText("Renamed from docs/guide.md. That path stays on main.");
+  await page.goBack();
+  await act(page, "acceptproposal").click();
+  await confirm(page, "Put on main");
+  await expect(end(page)).toHaveText("On main", { timeout: 60_000 });
+  expect([entry.main("docs/guide.md"), entry.main("docs/handbook.md"), entry.main("docs/fresh.md")]).toEqual([GUIDE, null, short("Fresh")]);
+});
+
+test("something else changes a decided file: it is said, a person puts the proposed version back, then decides", async ({ page }) => {
+  const entry = T.Zinnia, made = entry.propose(rewrite("Alpha", "Bravo")), all = sent(page);
+  await open(page, entry, made, "", "File 1 of 2");
+  await accept(page, "File 2 of 2");
+  await accept(page, "end");
+  const alpha = path.join(roomOf(made), entry.scope, "docs/alpha.md"), bravo = path.join(roomOf(made), entry.scope, "docs/bravo.md");
+  fs.writeFileSync(alpha, "# Alpha\n\nSomething else wrote this.\n");
+  await page.reload();
+  await expect(end(page)).toHaveText("1 file left", { timeout: 40_000 });
+  await expect(results(page)).toHaveText(["Changed since your decision", "Accepted"]);
+  await expect(page.locator('[data-act="acceptproposal"]')).toHaveCount(0);
+  const before = all.length;
+  await page.locator(".finished-title a").first().click();
+  await expect(status(page)).toContainText("Changed since your decision.");
+  await expect(page.locator(".dep-notice")).toContainText("Something else changed this file on this device. That version cannot go on main.");
+  await expect(page.locator('[data-act="accept"]:enabled, [data-act="reject"]:enabled').filter({ visible: true })).toHaveCount(0);
+  await page.keyboard.press("a");
+  await page.waitForTimeout(300);
+  expect(all.length).toBe(before);
+  expect(fs.readFileSync(alpha, "utf8")).toContain("Something else wrote this.");
+  await page.getByRole("button", { name: "Put the proposed version back" }).filter({ visible: true }).first().click();
+  await expect(act(page, "accept")).toBeEnabled({ timeout: 40_000 });
+  expect(fs.readFileSync(alpha, "utf8")).toBe(short("Alpha", NEW));
+  expect(fs.readFileSync(bravo, "utf8")).toBe(short("Bravo", NEW));
+  await accept(page, "end");
+  await act(page, "acceptproposal").click();
+  await confirm(page, "Put on main");
+  await expect(end(page)).toHaveText("On main", { timeout: 60_000 });
+  expect(entry.main("docs/alpha.md")).toBe(short("Alpha", NEW));
+});
+
+test("the answer is lost while the gesture is still on its way: main is said only when it has it, once", async ({ page }) => {
+  allowed = [/ERR_FAILED|Load failed|Failed to load|network/i];
+  const entry = T.Yarrow, made = entry.propose(rewrite("Alpha")), commits = entry.commits(), all = sent(page);
+  await open(page, entry, made);
+  await accept(page, "end");
+  let late;
+  await page.route(/shared-context\/accept$/, async (route) => {
+    const request = route.request(), headers = await request.allHeaders(), data = request.postData();
+    late = () => page.request.fetch(request.url(), { method: "POST", headers: Object.fromEntries(Object.entries(headers).filter(([name]) => !name.startsWith(":") && name !== "content-length")), data });
+    await route.abort();
+  });
+  await act(page, "acceptproposal").click();
+  await confirm(page, "Put on main");
+  await expect(dialog(page)).toContainText("Main is not confirmed. The answer did not arrive. Nothing is sent again before it is verified.", { timeout: 60_000 });
+  await page.keyboard.press("Escape");
+  await expect(sub(page)).toContainText("main is not confirmed");
+  await undecidable(page);
+  expect(entry.commits()).toBe(commits);
+  // The server receives it now, and the person asks what became of it at the same time.
+  const arrived = late(); await page.waitForTimeout(50);
+  await act(page, "refreshstatus").click();
+  expect((await arrived).status()).toBe(200);
+  await expect(async () => { if (await act(page, "refreshstatus").count()) await act(page, "refreshstatus").click(); await expect(end(page)).toHaveText("On main", { timeout: 5_000 }); }).toPass({ timeout: 60_000 });
+  expect(all.filter((name) => name === "accept")).toHaveLength(1);
+  expect(entry.commits()).toBe(commits + 1);
+  expect(entry.main("docs/alpha.md")).toBe(short("Alpha", NEW));
+});
+
+test("two hundred files at a time: the screen says it, one gesture sends them, and the answer brings the list", async ({ page }) => {
+  const entry = T.Nettle, made = entry.propose(Object.fromEntries(Array.from({ length: 205 }, (_, i) => ["docs/more/page-" + String(i).padStart(3, "0") + ".md", "# Page " + i + "\n\nNew.\n"])));
+  const traffic = []; page.on("request", (request) => { if (/shared-context\/review-files$/.test(new URL(request.url()).pathname)) traffic.push(request.method()); });
+  await open(page, entry, made, "", "File 1 of 205");
+  await act(page, "stop").click();
+  await act(page, "select").click();
+  await expect(page.locator(".dep-notice")).toContainText("You can choose 200 files at a time.");
+  await expect(page.getByRole("checkbox")).toHaveCount(205);
+  await page.evaluate(() => { for (let i = 0; i < 203; i++) document.querySelectorAll('[role="checkbox"]')[i].click(); });
+  await expect(page.locator('[role="checkbox"][aria-checked="true"]')).toHaveCount(200);
+  await expect(page.locator('[role="checkbox"]:disabled')).toHaveCount(5);
+  // The second tap of a double tap, as soon as the window is there: it confirms nothing.
+  traffic.length = 0;
+  await act(page, "acceptselected").evaluate(async (button) => {
+    button.click();
+    for (let i = 0; i < 20; i++) { document.querySelector(".modal-window [data-ok]")?.click(); await new Promise(requestAnimationFrame); if (document.querySelector(".modal-window [data-ok]") && i > 5) break; }
+  });
+  await expect(dialog(page)).toContainText("Accept 200 selected files?");
+  await page.waitForTimeout(600);
+  expect(traffic).toEqual([]);
+  await confirm(page, "Accept");
+  await expect(results(page).filter({ hasText: "Accepted" })).toHaveCount(200, { timeout: 60_000 });
+  await expect(sub(page)).toContainText("200 accepted · 5 not decided");
+  expect(traffic, "the list is in the answer of the decision").toEqual(["POST"]);
+});
+
+test("a new project is decided, and taken back, as a whole", async ({ page }) => {
+  const entry = T.Umber, { proposal } = proposeSharedProject(entry.remote, { projectId: "orbit", title: "Orbit", path: "README.md", description: "Create the Orbit space." }), made = { branch: proposal.branch, head: proposal.head }, commits = entry.commits();
+  await open(page, entry, made, "", "File 1 of 2");
+  await expect(page.locator(".dep-notice").first()).toContainText("This proposal creates a project: its files are decided together.");
+  await page.locator(".dep-notice").getByRole("button", { name: "Select files" }).click();
+  await expect(page.locator('[role="checkbox"][aria-checked="true"]')).toHaveCount(2);
+  await act(page, "acceptselected").click();
+  await confirm(page, "Accept");
+  await expect(results(page)).toHaveText(["Accepted", "Accepted"]);
+  await page.getByRole("button", { name: /^Unreview / }).first().click();
+  await expect(act(page, "accept")).toBeVisible({ timeout: 40_000 });
+  await act(page, "stop").click();
+  await expect(results(page)).toHaveText(["Not decided", "Not decided"]);
   expect(entry.commits()).toBe(commits);
 });
