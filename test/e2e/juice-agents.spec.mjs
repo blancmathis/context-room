@@ -85,6 +85,20 @@ test("Atlas: its own files on top of the global ones", async ({ page }) => {
   await nothingSecret(page);
 });
 
+test("the list of projects cannot be read: each Agents screen says it, and Try again reads it", async ({ page }) => {
+  const failed = (url) => url.pathname === "/api/context-hub";
+  for (const [query, ready] of [["", ".agents-page .tokens-line"], ["&section=folder&file=apps/web", ".agents-page .tokens-line"], ["&agent=claude-code&skill=root:atlas-release", ".doc-h1"]]) {
+    await page.route(failed, (route) => route.fulfill({ status: 500, json: { error: "The list is not ready." } }));
+    await page.goto(hub.agents(hub.atlas.id, query));
+    await expect(page.locator("#main .notice-strip")).toContainText("Context Room could not be read. The list is not ready.", { timeout: 30_000 });
+    await expect(page.locator("#main .loading-note")).toHaveCount(0);
+    await page.unroute(failed);
+    await act(page, "again").click();
+    await expect(page.locator(ready)).toHaveText(query.includes("skill") ? "atlas-release" : /tokens at the start of each session/, { timeout: 30_000 });
+  }
+  problems = problems.filter((text) => !/status of 500/.test(text));
+});
+
 test("a skill opens as a small project, and the way back returns", async ({ page }, info) => {
   const phone = isPhone(info);
   await page.goto(hub.page(hub.atlas.id));

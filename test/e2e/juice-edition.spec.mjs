@@ -159,7 +159,10 @@ test("a long Markdown text: a key draws its own line again, and the page stays w
     full.innerHTML = engine.renderMarkdownLines(area.value, { sourceFaithful: true });
     const row = area.value.slice(0, area.selectionStart).split("\n").length - 1, cursor = [...layer.querySelectorAll(".md-cursor")].map((line) => Number(line.dataset.lineIndex));
     for (const line of layer.querySelectorAll(".md-cursor")) line.classList.remove("md-cursor");
-    return { text: layer.innerHTML === full.innerHTML, cursor: cursor.length === 1 && cursor[0] === row };
+    // The outline gives each heading its name after the drawing.
+    for (const line of layer.querySelectorAll("[data-heading-id]")) line.removeAttribute("data-heading-id");
+    const other = [...layer.children].findIndex((line, i) => line.outerHTML !== full.children[i]?.outerHTML);
+    return { text: other < 0 && layer.children.length === full.children.length ? true : [layer.children[other]?.outerHTML, full.children[other]?.outerHTML], cursor: cursor.length === 1 && cursor[0] === row };
   });
   const good = { text: true, cursor: true };
   await editor(page).evaluate((area) => { const at = area.value.indexOf("Line 1501 "); area.setSelectionRange(at, at); });

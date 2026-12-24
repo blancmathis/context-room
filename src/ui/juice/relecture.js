@@ -2,7 +2,7 @@
  * The rules (passages, recomposition, sending, decision) are those of the classic page: /assets/ui/review-core.mjs.
  * A decision always speaks of the exact version on screen; the server stays the only judge. */
 import { acceptKeepsDisk, buildExternalReviewBlocks, createReviewSaves, reviewDecision, reviewRiskSignals, settleReviewFlow, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
-import { $, act, api, ASSET, classic, cue, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, nameOf, NOTEBOOK, notLoaded, paint, partLost, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, talking, TALKS, toast, tools } from './socle.js';
+import { $, act, api, ASSET, classic, cue, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, nameOf, NOTEBOOK, notLoaded, paint, partLost, place, plural, problemOf, projectAt, refreshHub, reviewUrl, settle, sheet, talking, TALKS, toast, tools } from './socle.js';
 import { gone, hide, isDone, queue, series } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
@@ -578,7 +578,7 @@ const around = dir => {
 const ACTS = {
   discuss: () => talking().then(talk => talk.talkAbout(), notLoaded),
   accept: () => decide('accept'), reject: () => decide('reject'), later, passage: b => decide(b.dataset.verdict, b.dataset.block), undo,
-  stop: () => end('stopped'), prev: () => around(-1), next: () => around(1), nextpassage: () => stepTo(1), retry: b => retry(b.dataset.id), again: () => { data = null; draw(); void load(); },
+  stop: () => end('stopped'), prev: () => around(-1), next: () => around(1), nextpassage: () => stepTo(1), retry: b => retry(b.dataset.id), again: () => { if (!hub.value) { void refreshHub(); return; } data = null; draw(); void load(); },
   fold: b => { folded[b.dataset.fold] = !folded[b.dataset.fold]; drawChecks(); }, more: b => menu(b), continue: () => { flow.paused = true; keep(); },
   why: () => extra('why'), context: () => extra('context'), changes: () => extra('changes'), delete: () => extra('erase'),
   side: b => { sides?.show(b.dataset.side); drawBar(); }, source: () => aside(box, () => sides?.source()),
@@ -616,7 +616,7 @@ export function update() {
   if (now.review === 'end') { drawEnd(); return; }
   if (!now.file) return;
   spot = projectAt(now.project);
-  if (!hub.value && !at(now.project, now.file)) { paint($('[data-part="page"]', box), hub.error ? card('Context Room could not be read', esc(hub.error.message), '') : LOADING); settle(false); return; }
+  if (!hub.value && !at(now.project, now.file)) { paint($('[data-part="page"]', box), hub.error ? card('Context Room could not be read', esc(hub.error.message), button('btn-yellow', 'again', 'Try again')) : LOADING); settle(false); return; }
   const problem = spot ? problemOf(spot.project, spot.tree) || (isLocal(spot.project, spot.tree) ? '' : 'No local copy') : hub.value ? 'This project is not in Context Room any more' : '';
   const tree = spot?.tree.id || now.project;
   if (problem) { item = null; frame(card(esc(problem), 'Nothing can be reviewed here now.', link('btn-secondary', href(), 'Home'), now.file)); settle(true); return; }
