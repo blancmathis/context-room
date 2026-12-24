@@ -10073,7 +10073,7 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
 }
 
 export function materializeSharedReview(root, options = {}) {
-  const { proposal, expectedHead = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS, keepDecisions = false } = options;
+  const { proposal, expectedHead = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS } = options;
   const initialConnection = readSharedProjectConnection(root);
   if (initialConnection) authenticatedSharedGit(initialConnection.repository, push, timeoutMs);
   return withSharedRegistryLock(() => {
@@ -10085,26 +10085,24 @@ export function materializeSharedReview(root, options = {}) {
         { allowOffline: false, push, timeoutMs },
         { registryLockHeld: true, repositoryLockHeld: true },
       );
-      return materializeSharedReviewFromState(synced, { proposal, expectedHead, keepDecisions });
+      return materializeSharedReviewFromState(synced, { proposal, expectedHead });
     });
   });
 }
 
 export function materializeSharedRepositoryReview(repository, options = {}) {
-  const { proposal, expectedHead = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS, keepDecisions = false } = options;
+  const { proposal, expectedHead = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS } = options;
   const safeRemote = registeredRepositoryTransport(repository);
   authenticatedSharedGit(safeRemote, push, timeoutMs);
   return withSharedRepositoryCloneLock(safeRemote, () => {
     const synced = syncSharedRepositoryStateUnderLock(safeRemote, { allowOffline: false, push, timeoutMs });
-    return materializeSharedReviewFromState(synced, { proposal, expectedHead, keepDecisions });
+    return materializeSharedReviewFromState(synced, { proposal, expectedHead });
   });
 }
 
-/** `keepDecisions`: a room made on an older main stands while main touched none of its files. What the human decided in it stays. */
-function reusableSharedReview(synced, match, { keepDecisions = false } = {}) {
+function reusableSharedReview(synced, match) {
   const authorityRoot = path.join(sharedHome(), "review-authority");
   if (!fs.existsSync(authorityRoot)) return null;
-  const checkout = keepDecisions ? repositoryCheckout(synced.connection.repository) : "";
   const candidates = fs.readdirSync(authorityRoot)
     .filter((name) => /^[a-f0-9-]{36}\.json$/i.test(name))
     .map((name) => {
@@ -10117,7 +10115,7 @@ function reusableSharedReview(synced, match, { keepDecisions = false } = {}) {
       && review.repository === synced.connection.repository
       && review.proposal === match.branch
       && review.proposalHead === match.head
-      && (keepDecisions || review.baseRevision === synced.revision)
+      && review.baseRevision === synced.revision
     ))
     .sort((left, right) => String(right.createdAt || "").localeCompare(String(left.createdAt || "")));
   for (const candidate of candidates) {
@@ -10126,45 +10124,40 @@ function reusableSharedReview(synced, match, { keepDecisions = false } = {}) {
       if (!fs.existsSync(reviewRoot)) continue;
       const review = readSharedReview(reviewRoot, { repositoryLockHeld: true });
       if (tryGit(reviewRoot, ["rev-parse", "HEAD"]) !== review.baseRevision) continue;
-      if (keepDecisions) assertSharedReviewBaseCurrent(checkout, review, synced.revision, review.proposalChanges);
       const workspace = reviewWorkspaceChanges(reviewRoot, review.baseRevision);
       assertPathsInProposalScope(workspace.files, match);
       assertReviewWorkspaceFiles(reviewRoot, workspace.files);
-      return { reviewRoot, metadata: review, mainRevision: synced.revision, repositoryConfig: synced.repositoryConfig, reused: true };
+      return { reviewRoot, metadata: review, repositoryConfig: synced.repositoryConfig, reused: true };
     } catch {}
   }
   return null;
 }
 
-/** The change of a proposal, from the point where it left shared main. */
-const sharedProposalPatch = (checkout, baseRevision, proposalHead) => runGit(checkout, ["diff", "--binary", "--full-index", `${baseRevision}...${proposalHead}`, "--"], { encoding: null });
-
 const proposedRevisions = new Map(), PROPOSED_REVISION_LIFETIME = 60 * 60_000;
 
-/** What a review room holds before any decision: shared main with the change of the proposal.
- * It is the proposal itself while main did not move. After that main may have changed the same files: their proposed version holds both changes.
- * The patch that made the room makes it again here, so both always say the same. */
-export function sharedReviewProposedRevision(reviewRoot, { baseRevision, proposalHead }) {
-  if (runGit(reviewRoot, ["merge-base", baseRevision, proposalHead]).trim() === baseRevision) return proposalHead;
-  const key = [stableRoot(reviewRoot), baseRevision, proposalHead].join("\0"), known = proposedRevisions.get(key);
-  if (known && Date.now() - known.at < PROPOSED_REVISION_LIFETIME) return known.tree;
-  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "context-room-proposed-"));
-  try {
-    const git = (args, input) => {
-      const run = spawnSync("git", args, { cwd: reviewRoot, input, encoding: "utf8", env: { ...process.env, GIT_INDEX_FILE: path.join(temporary, "index") } });
-      if (run.status !== 0) throw new Error(run.stderr || "Unable to read the proposal on shared main");
-      return run.stdout.trim();
-    };
-    git(["read-tree", baseRevision]);
-    git(["apply", "--cached", "--whitespace=nowarn", "-"], sharedProposalPatch(reviewRoot, baseRevision, proposalHead));
-    const tree = git(["write-tree"]);
-    if (proposedRevisions.size >= 64) proposedRevisions.delete(proposedRevisions.keys().next().value);
-    proposedRevisions.set(key, { tree, at: Date.now() });
-    return tree;
-  } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
+/** Shared main with the change of a proposal, as Git merges them: the proposal itself while main did not move, else a tree. Null where both changed the same place.
+ * Git reads the three texts. A patch would look for the lines around a change, and can put it in another paragraph that has the same ones. */
+function sharedProposalTree(cwd, baseRevision, proposalHead) {
+  if (runGit(cwd, ["merge-base", baseRevision, proposalHead]).trim() === baseRevision) return proposalHead;
+  const run = spawnSync("git", ["merge-tree", "--write-tree", "--no-messages", baseRevision, proposalHead], { cwd, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+  if (run.status === 1) return null;
+  const tree = String(run.stdout || "").trim();
+  if (run.status !== 0 || !/^[a-f0-9]{40,64}$/.test(tree)) throw new Error(run.stderr || "Unable to merge the proposal with shared main");
+  return tree;
 }
 
-function materializeSharedReviewFromState(synced, { proposal, expectedHead = "", keepDecisions = false } = {}) {
+/** What a review room holds before any decision. The merge that made the room makes it again here, so both always say the same. */
+export function sharedReviewProposedRevision(reviewRoot, { baseRevision, proposalHead }) {
+  const key = [stableRoot(reviewRoot), baseRevision, proposalHead].join("\0"), known = proposedRevisions.get(key);
+  if (known && Date.now() - known.at < PROPOSED_REVISION_LIFETIME) return known.revision;
+  const revision = sharedProposalTree(reviewRoot, baseRevision, proposalHead);
+  if (!revision) throw sharedContextError("shared-proposal-conflict", "Shared main and this proposal changed the same place", { baseRevision, proposalHead });
+  if (proposedRevisions.size >= 64) proposedRevisions.delete(proposedRevisions.keys().next().value);
+  proposedRevisions.set(key, { revision, at: Date.now() });
+  return revision;
+}
+
+function materializeSharedReviewFromState(synced, { proposal, expectedHead = "" } = {}) {
   const match = listRemoteSharedProposals(synced, { requiredProposal: proposal }).find((item) => item.branch === proposal);
   if (!match) {
     const error = sharedContextError(
@@ -10176,20 +10169,19 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "",
     throw error;
   }
   assertActiveSharedProposalReviewState(match, "reviewed again");
-  if (match.hasConflict) {
-    throw terminalProposalError(
-      "shared-proposal-conflict",
-      "The proposal conflicts with the current shared main revision",
-      match.branch,
-      match.head,
-      { reviewStatus: match.reviewStatus, mainAdvancedBy: Math.max(0, Number(match.mainAdvancedBy) || 0) },
-    );
-  }
+  const conflict = () => terminalProposalError(
+    "shared-proposal-conflict",
+    "The proposal conflicts with the current shared main revision",
+    match.branch,
+    match.head,
+    { reviewStatus: match.reviewStatus, mainAdvancedBy: Math.max(0, Number(match.mainAdvancedBy) || 0) },
+  );
+  if (match.hasConflict) throw conflict();
   if (expectedHead) {
     const observedHead = safeRevision(expectedHead, "expected proposal head");
     if (match.head !== observedHead) throw staleSharedProposalError(match.branch, observedHead, match.head);
   }
-  const reusable = reusableSharedReview(synced, match, { keepDecisions });
+  const reusable = reusableSharedReview(synced, match);
   if (reusable) return reusable;
   const checkout = repositoryCheckout(synced.connection.repository);
   const proposalChanges = gitNameStatusChanges(checkout, synced.revision, match.head).map((change) => ({
@@ -10208,6 +10200,9 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "",
   assertSafeTreeEntries(checkout, synced.revision, policyPaths);
   assertSafeTreeEntries(checkout, match.head, policyPaths);
   assertReviewableChangedPaths(checkout, synced.revision, match.head, scopePaths);
+  const proposed = sharedProposalTree(checkout, synced.revision, match.head);
+  // Main can have moved a file of the proposal: its change would go to a path that nobody proposed.
+  if (!proposed || splitNull(runGit(checkout, ["diff", "--name-only", "--no-renames", "-z", synced.revision, proposed, "--"], { encoding: null })).some((filePath) => !scopePaths.includes(filePath))) throw conflict();
   const dependencyReviews = [];
   const proposalReviewFiles = changedFiles;
   const reviewRoot = path.join(repositoryCacheRoot(synced.connection.repository), "reviews", `${hashKey(proposal)}-${Date.now()}`);
@@ -10215,17 +10210,9 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "",
   try {
     runGit(checkout, ["worktree", "add", "--detach", reviewRoot, synced.revision], { stdio: ["ignore", "ignore", "pipe"] });
     worktreeCreated = true;
-    const applied = spawnSync("git", ["apply", "--whitespace=nowarn", "-"], { cwd: reviewRoot, input: sharedProposalPatch(checkout, synced.revision, match.head), encoding: "utf8" });
-    if (applied.status !== 0) {
-      // The lines around the change are not the same on main any more: Git can merge them, a room cannot be made from them.
-      throw terminalProposalError(
-        "shared-proposal-conflict",
-        "Shared main changed the same place since this proposal was made",
-        match.branch,
-        match.head,
-        { reviewStatus: match.reviewStatus, mainAdvancedBy: Math.max(0, Number(match.mainAdvancedBy) || 0), reason: String(applied.stderr || "").slice(0, 500) },
-      );
-    }
+    const patch = runGit(checkout, ["diff", "--binary", "--full-index", synced.revision, proposed, "--"], { encoding: null });
+    const applied = spawnSync("git", ["apply", "--whitespace=nowarn", "-"], { cwd: reviewRoot, input: patch, encoding: "utf8" });
+    if (applied.status !== 0) throw new Error(applied.stderr || "Unable to materialize proposal diff");
     const authorityId = randomUUID();
     const metadata = {
       version: 1,
@@ -10259,7 +10246,7 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "",
       proposal: match.branch,
       proposalHead: match.head,
     });
-    return { reviewRoot, metadata, mainRevision: synced.revision, repositoryConfig: synced.repositoryConfig };
+    return { reviewRoot, metadata, repositoryConfig: synced.repositoryConfig };
   } catch (error) {
     if (worktreeCreated) {
       try { runGit(checkout, ["worktree", "remove", "--force", reviewRoot], { stdio: ["ignore", "ignore", "ignore"] }); } catch {}

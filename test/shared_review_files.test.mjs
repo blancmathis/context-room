@@ -49,10 +49,10 @@ function fixture(t, more = () => {}, before = () => {}) {
 /** Somebody else puts a file on main. */
 const teammate = (room, rel, content) => { put(room.seed, rel, content); git(room.seed, "add", "."); git(room.seed, "commit", "-m", "Teammate"); git(room.seed, "push", "origin", "main"); };
 /** The proposal is opened again. */
-function reopen(room, options = {}) {
-  const opened = materializeSharedRepositoryReview(room.remote, { proposal: room.branch, expectedHead: room.head, ...options });
+function reopen(room) {
+  const opened = materializeSharedRepositoryReview(room.remote, { proposal: room.branch, expectedHead: room.head });
   if (opened.reviewRoot !== room.root) initializeContextRoomProject(opened.reviewRoot, { allowedPaths: ["projects/demo/"], watchAllow: ["projects/demo/"] });
-  return { ...room, root: opened.reviewRoot, mainRevision: opened.mainRevision, baseRevision: opened.metadata.baseRevision };
+  return { ...room, root: opened.reviewRoot };
 }
 /** A text of 60 lines where some lines say more. */
 const lines = (more = {}) => Array.from({ length: 60 }, (_, index) => "Line " + index + (more[index] || "")).join("\n\n") + "\n";
@@ -185,30 +185,36 @@ test("a file that main changed too is proposed with both changes, and no gesture
   assert.equal(listSharedRepositoryProposals(room.remote).proposals.some((item) => item.branch === room.branch), false, "it is not in the queue any more");
 });
 
-test("main moves on another file: the open review keeps its decisions, and goes on the new main", (t) => {
-  const start = fixture(t), file = DOCS + "pricing.md", mine = "# Pricing\n\nA seat costs 12.\n\nBilled each month.\n";
-  decide(start, "accept", [file], { correction: Buffer.from(mine).toString("base64") });
-  teammate(start, DOCS + "dot.svg", "<svg xmlns='http://www.w3.org/2000/svg'><g/></svg>");
-  const room = reopen(start, { keepDecisions: true });
-  assert.equal(room.root, start.root); assert.equal(room.mainRevision, git(start.remote, "rev-parse", "main")); assert.notEqual(room.baseRevision, room.mainRevision);
-  assert.equal(said(room)["pricing.md"], "accepted"); assert.equal(text(readSharedReviewFile(room.root, file).acceptedBase64), mine);
-  assert.notEqual(reopen(start).root, start.root, "nobody asked to keep it");
-  assert.equal(reopen(start, { keepDecisions: true }).mainRevision, room.mainRevision);
-  decide(room, "accept", readSharedReviewFiles(room.root).files.filter((item) => !item.decision).map((item) => item.path));
-  assert.equal(acceptSharedReview(room.root, { message: "Accept" }).accepted, true);
-  assert.equal(git(room.remote, "show", "main:" + file) + "\n", mine); assert.match(git(room.remote, "show", "main:" + DOCS + "dot.svg"), /<g\/>/);
+test("the change of a proposal goes where Git merges it, not where the lines around it look the same", (t) => {
+  const file = DOCS + "plans.md", plan = (name, price) => "## " + name + "\n\nFor a team.\n\nCosts " + price + ".\n\nBilled each month.\n\nAsk us.\n\n", start = fixture(t, (root) => put(root, file, plan("Basic", 12)), (root) => put(root, file, plan("Basic", 10)));
+  teammate(start, file, plan("Enterprise", 10) + plan("Basic", 10));
+  const room = reopen(start), both = plan("Enterprise", 10) + plan("Basic", 12);
+  assert.equal(text(readSharedReviewFile(room.root, file).afterBase64), both); assert.equal(fs.readFileSync(path.join(room.root, file), "utf8"), both);
+  // Two lines above the change is not the same place.
+  teammate(start, file, plan("Basic plan", 10));
+  assert.equal(text(readSharedReviewFile(reopen(start).root, file).afterBase64), plan("Basic plan", 12));
 });
 
-test("main moves on a file of the proposal: nothing decided before stands for it", (t) => {
+test("a proposal that does not go on main any more is refused as a conflict, and one that is there already has nothing left for it", (t) => {
   const file = DOCS + "long.md", start = fixture(t, (root) => put(root, file, lines({ 1: " proposed" })), (root) => put(root, file, lines()));
-  decide(start, "accept", [file, DOCS + "pricing.md"]);
-  teammate(start, file, lines({ 50: " from a teammate" }));
-  const room = reopen(start, { keepDecisions: true });
-  assert.notEqual(room.root, start.root); assert.deepEqual([said(room)["long.md"], said(room)["pricing.md"]], ["", ""]);
-  assert.throws(() => acceptSharedReview(start.root, { message: "Accept" }), "the old room does not go on main");
-  // Where the lines around the change are not the same any more, a person has to say what is right.
-  teammate(start, file, lines({ 0: " next to it", 50: " from a teammate" }));
-  assert.throws(() => reopen(start, { keepDecisions: true }), refused(409));
+  const conflict = (error) => error.code === "shared-proposal-conflict" && error.statusCode === 409;
+  teammate(start, file, lines({ 1: " proposed", 50: " from a teammate" }));
+  const room = reopen(start), both = lines({ 1: " proposed", 50: " from a teammate" });
+  assert.equal(fs.readFileSync(path.join(room.root, file), "utf8"), both);
+  decide(room, "accept", readSharedReviewFiles(room.root).files.map((item) => item.path));
+  teammate(start, file, lines({ 1: " something else" })); assert.throws(() => reopen(start), conflict);
+  // Moved by main: the change would go to a path nobody proposed.
+  git(start.seed, "mv", file, DOCS + "moved.md"); put(start.seed, DOCS + "moved.md", lines()); git(start.seed, "add", "."); git(start.seed, "commit", "-m", "Move"); git(start.seed, "push", "origin", "main");
+  assert.throws(() => reopen(start), conflict);
+});
+
+test("a picture that was accepted or rejected goes back to review", (t) => {
+  const png = (color) => Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42m" + color + "AAAAAElFTkSuQmCC", "base64"), before = png("NkYPhfDwAChwGA60e6kgAA"), after = png("P8z8BQDwAEhQGAhKmMIQAA");
+  const file = DOCS + "dot.png", room = fixture(t, (root) => put(root, file, after), (root) => put(root, file, before)), disk = () => fs.readFileSync(path.join(room.root, file));
+  for (const decision of ["accept", "reject"]) {
+    decide(room, decision, [file]); assert.equal(one(room, "dot.png").decision, decision + "ed"); assert.deepEqual(disk(), decision === "accept" ? after : before);
+    unreview(room, file); assert.equal(one(room, "dot.png").decision, ""); assert.deepEqual(disk(), after);
+  }
 });
 
 test("the old path of a renamed file is a part of its decision", (t) => {

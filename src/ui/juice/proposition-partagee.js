@@ -109,7 +109,7 @@ export function open(project, proposal, { repositoryId = '', head = '' } = {}) {
       const one = item(), state = one && contextRoomProposalReviewState(one), n = main(), status = hub.value?.sharedRepositories?.find(r => r.id === one?.repositoryId)?.status;
       return [
         status && status.online === false ? status.revision ? 'Shared is offline. Review and navigation use cached accepted main @' + String(status.revision).slice(0, 7) + '.' : 'Shared is offline and no accepted main snapshot is cached on this device.' : '',
-        n ? 'Main advanced by ' + plural(n, 'commit') + '.' + (state?.key === 'updated' && !last?.files.some(f => f.decision) ? ' ' + state.label + '.' : '') : '',
+        n ? 'Main advanced by ' + plural(n, 'commit') + '.' + (state?.key === 'updated' ? ' ' + state.label + '.' : '') : '',
       ].filter(Boolean);
     },
     /** A proposal that creates a project is decided as a whole. */
