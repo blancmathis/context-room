@@ -38,16 +38,20 @@
 .is-touch .breadcrumb-link { display: inline-flex; align-items: center; min-width: 40px; min-height: 44px; }
 .finished-row .finished-result { min-width: 62px; text-align: right; }
 .finished-title { font-weight: 500; color: var(--ink-white); }
-.finished-row button.quiet-btn { margin-left: auto; }
+.finished-row:has(> button.quiet-btn) { min-height: 54px; }
+.finished-row button.quiet-btn { margin-right: -12px; margin-left: auto; }
 .finished-row.is-changed { flex-wrap: wrap; }
 .is-changed .finished-title { flex: 1 1 180px; }
 .is-changed .finished-result { color: var(--state-red); }
 .is-proposal > .dep-notice { margin-bottom: 16px; }
 /* The question before a decision */
-:where(.modal-backdrop .ask-actions) > button { min-height: 36px; }
-.modal-backdrop .ask-actions > button { padding: 0 14px; }
-.modal-backdrop .ask-actions > [data-ok] { font-size: 13px; }
-.modal-backdrop .ask-actions > .yellow-btn { padding: 0 18px; font-weight: 600; }
+body:has(.pos-btn, .is-proposal) > .modal-backdrop .modal-body:has(> .ask-actions) { padding: 22px; }
+body:has(.pos-btn, .is-proposal) > .modal-backdrop .ask-title { margin-bottom: 10px; font-weight: 600; }
+body:has(.pos-btn, .is-proposal) > .modal-backdrop .ask-actions { gap: 10px; margin-top: 22px; }
+:where(body:has(.pos-btn, .is-proposal) > .modal-backdrop .ask-actions) > button { min-height: 36px; }
+body:has(.pos-btn, .is-proposal) > .modal-backdrop .ask-actions > button { padding: 0 14px; }
+body:has(.pos-btn, .is-proposal) > .modal-backdrop .ask-actions > [data-ok] { font-size: 13px; }
+body:has(.pos-btn, .is-proposal) > .modal-backdrop .ask-actions > .yellow-btn { padding: 0 18px; font-weight: 600; }
 /* Several files, one decision */
 .pick-file { display: inline-grid; flex-shrink: 0; place-items: center; width: 28px; height: 28px; margin-left: -6px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
 .is-touch .pick-file { width: 44px; height: 44px; margin-left: -14px; }
