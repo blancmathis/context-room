@@ -409,59 +409,15 @@ async function recover(mine, doc, here) {
   await edit(draft);
   if (draft && writing()) toast('Your unsaved text is back.');
 }
-/** Where a new skill of this level goes, for the agent on screen: a folder that is already there. */
-const NEW = { 'claude-code': ['.claude/skills'], codex: ['.agents/skills', '.codex/skills'], opencode: ['.opencode/skills', '.agents/skills', '.claude/skills'] };
-const placeOf = (list, here) => NEW[here.agent].map(want => list.folders.find(f => !f.readOnly && f.folderName === want && f.absolutePath === list.root + '/' + want)).find(Boolean) || null;
-async function newSkill() {
-  const here = spot(), clean = value => value.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-  // Global stays closed: its folders are the agent's own.
-  let level = here.project ? 'root' : 'global';
-  const folders = { global: null, root: null };
-  if (here.project) try { folders.root = placeOf(await api('/api/startup-skills', { project: here.id }), here); } catch (error) { toast('The skill folders could not be read. ' + error.message); return; }
-  const choice = (id, label) => '<button type="button" class="choice" role="radio" data-level="' + id + '"' + (folders[id] ? '' : ' disabled') + '>' + esc(label) + '</button>';
-  const win = await windowOf('open', { label: 'New skill', focus: folders[level] ? '#newSkillName' : '[data-close]', html: '<div class="modal-header"><h2 class="modal-title">New skill</h2><button type="button" class="kbd" data-close aria-label="Close">Esc</button></div><form class="modal-body new-skill"><label class="field-label is-first" for="newSkillName">Name</label>'
-    + '<input class="field mono" id="newSkillName" type="text" placeholder="e.g. release-check" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="newSkillFolder"><p class="field-note" id="newSkillFolder"></p><div class="field-label">Level</div><div class="choice-row" role="radiogroup" aria-label="Level">' + choice('global', 'Global') + (here.project ? choice('root', here.title) : '') + '</div>'
-    + '<p class="ask-error" role="alert"></p><div class="ask-actions"><button type="button" class="text-btn" data-close>Cancel</button><button type="submit" class="yellow-btn">Create skill</button></div></form>' });
-  if (!win) return;
-  const input = $('#newSkillName', win.box), said = $('.ask-error', win.box), ok = $('[type="submit"]', win.box);
-  const draw = () => {
-    const own = folders[level];
-    for (const one of win.box.querySelectorAll('[data-level]')) { const on = one.dataset.level === level; one.classList.toggle('is-on', on); one.setAttribute('aria-checked', String(on)); }
-    $('#newSkillFolder', win.box).textContent = own ? own.folderName + '/' + (clean(input.value) || 'name') + '/SKILL.md'
-      : level === 'root' ? here.title + ' has no ' + NEW[here.agent].join(' or ') + ' folder that Context Room can write in.' : 'Context Room does not create a global skill yet. Open a project, or ask your agent.';
-    ok.disabled = !own || win.busy;
-    said.textContent = '';
-  };
-  draw();
-  input.addEventListener('input', draw);
-  win.box.addEventListener('click', event => { const one = event.target.closest('[data-level]'); if (one) { level = one.dataset.level; draw(); } });
-  $('form', win.box).addEventListener('submit', async event => {
-    event.preventDefault();
-    const skill = clean(input.value), folder = folders[level];
-    if (win.busy || !folder) return;
-    const stop = message => { said.textContent = message; input.focus(); };
-    if (!skill) { stop('Enter a skill name using lowercase letters, numbers, or hyphens'); return; }
-    if (folder.skills.includes(skill)) { stop(skill + ' already exists here'); return; }
-    win.busy = true;
-    draw();
-    try {
-      // The numbers of the folders may have moved while this window was open.
-      const now = (await api('/api/startup-skills', { project: here.id })).folders.find(f => f.displayPath === folder.displayPath && !f.readOnly);
-      if (!now) throw gone();
-      if (now.skills.includes(skill)) throw new Error(skill + ' already exists here');
-      await api('/api/startup-skills/create', { method: 'POST', body: { folder: now.order, skill }, project: here.id });
-    } catch (error) { win.busy = false; draw(); stop(error.name === 'TypeError' ? 'Context Room does not answer. Nothing was created here.' : error.message); return; }
-    win.busy = false;
-    void windowOf('close');
-    if (!box) return;
-    const source = folder.folderName + '/' + skill + '/SKILL.md';
-    await Promise.all(['tools', 'files'].map(n => load(...READ[n](here))));
-    const item = itemsOf(entry(READ.tools(here)[0]).value?.skills, here, true).find(i => i.source === source);
-    if (!item) { toast('Created ' + skill + '.'); refresh(); return; }
-    wanted = source;
-    go(to({ skill: skillKey(item) }, here));
-  });
-}
+/** The window comes with the other « create » windows, on the first press. Once the skill is there, its page opens. */
+const newSkill = here => windowOf('create', 'skill', { here, made: async (skill, source) => {
+  if (!box) return;
+  await Promise.all(['tools', 'files'].map(n => load(...READ[n](here))));
+  const item = itemsOf(entry(READ.tools(here)[0]).value?.skills, here, true).find(i => i.source === source);
+  if (!item) { toast('Created ' + skill + '.'); refresh(); return; }
+  wanted = source;
+  go(to({ skill: skillKey(item) }, here));
+} });
 async function removeSkill() {
   const here = spot(), doc = subject(here), { item } = doc, folder = text.value.home.at, count = Math.max(1, inside((await api('/api/files', { project: here.id }).catch(() => null))?.files?.map(f => f.path) || [], item).length);
   void windowOf('ask', { title: 'Delete ' + item.name + '?', html: '<p class="file-path">' + esc(folder).replaceAll('/', '/<wbr>') + '</p>', ok: 'Delete skill', busy: 'Deleting…',
@@ -640,7 +596,7 @@ function act(name, target) {
   else if (name === 'more') openMenu(target, $('#agentsMenu', box));
   else if (name === 'copy path') { closeMenu({ focus: true }); const { where } = subject(here); void copy(where, 'Copied ' + where); }
   else if (name === 'edit') void edit();
-  else if (name === 'new skill') void newSkill();
+  else if (name === 'new skill') void newSkill(here);
   else if (name === 'create file') void createFile();
   else if (name === 'instructions on') void instructionsOn();
   else if (name === 'changes') { closeMenu({ focus: true }); void showChanges(); }
