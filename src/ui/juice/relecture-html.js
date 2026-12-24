@@ -7,7 +7,7 @@ import { htmlAnchorTarget, htmlPreviewDocument, htmlPreviewFrame, normalizedDocu
 import { mount as wireInteractions, opens, reveal } from '/assets/ui/html-interactions.mjs';
 import { LABEL, diffBlocks, drawFrames, extractBlocks, goTo, markAfter, placeOf, stepTo, toggleOld } from '/assets/ui/html-review.mjs';
 import { buildExternalReviewBlocks } from '/assets/ui/review-core.mjs';
-import { act, api, closeMenu, docUrl, esc, go, plural, toast } from './socle.js';
+import { act, api, closeMenu, docUrl, esc, go, keepClicks, plural, toast } from './socle.js';
 
 const fold = value => String(value ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const root = document.documentElement, wide = matchMedia('(min-width: 1181px)');
@@ -246,7 +246,7 @@ export function openReview(host, { id, file, d, staged, key, read = null, shown,
   const box = host.firstChild, pane = name => box.querySelector('[data-version="' + name + '"]');
   const make = (name, source) => ({ name, source, node: pane(name), stage: pane(name).lastChild, drawn: '', frame: null, doc: null, opening: {} });
   const now = make('after', away ? before : after), old = single ? null : make('before', before), both = old ? [old, now] : [now];
-  let gone = false, theme = '', told = false, leader = null, freed = 0, flash = 0, painted = null, hidden = '', dark = '', visible = new Set();
+  let gone = false, theme = '', told = false, leader = null, freed = 0, flash = 0, owed = 0, painted = null, hidden = '', dark = '', visible = new Set();
   const colour = name => getComputedStyle(host).getPropertyValue(name).trim();
   const mode = () => single || pref.mode === 'both' && !wide.matches ? 'after' : pref.mode, front = () => mode() === 'before' ? old : now;
 
@@ -315,6 +315,10 @@ export function openReview(host, { id, file, d, staged, key, read = null, shown,
       if (now.doc) for (const u of [...pref.open]) { toggleOld(view, u); toggleOld(view, u); }
     }
     goTo(side.frame, pref.place);
+    const late = side === now ? owed : 0;
+    if (side === now) { keepClicks(doc, 'crU'); owed = 0; }
+    for (let n = Math.abs(late); n; n -= 1) step(Math.sign(late));
+    if (late && told) changed();
     doc.addEventListener('scroll', () => follow(side), { passive: true });
     // The notice says what each version hides: the page is ready to be decided once both are there.
     if (!both.every(one => one.doc)) return;
@@ -371,7 +375,9 @@ export function openReview(host, { id, file, d, staged, key, read = null, shown,
     if (held && to !== from) to.frame.contentWindow.focus();
   }
   function step(dir) {
-    if (!view.total || !now.doc) return;
+    if (!view.total) return;
+    // The page is being drawn again: the step waits for it.
+    if (!now.doc) { owed += dir; return; }
     if (mode() === 'before') side('after');
     stepTo(view, dir, node => node && reveal(node));
     view.layer.classList.add('flash');

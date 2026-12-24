@@ -6,6 +6,7 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { writeDocReviewDecision } from "../../src/context_room.mjs";
 import { juiceHub } from "./juice-hub.mjs";
+import { isFault } from "./juice-noise.mjs";
 
 // The new page (/?ui=juice), reading screen: HTML pages, images and PDFs of a project, on real data.
 let hub, outside, visits = [];
@@ -20,7 +21,7 @@ test.afterAll(async () => { await hub?.close(); outside?.closeAllConnections(); 
 let problems;
 test.beforeEach(async ({ page }) => {
   problems = []; visits = [];
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(String(error)));
   page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob|about):/.test(request.url())) problems.push("outside: " + request.url()); });
 });

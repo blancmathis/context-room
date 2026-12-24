@@ -5,6 +5,7 @@ import { test, expect as quick } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { effectiveMemoryWebappSettings } from "../../src/context_room.mjs";
 import { juiceHub } from "./juice-hub.mjs";
+import { isFault } from "./juice-noise.mjs";
 
 // The start page and the full list of changes of the new page (/?ui=juice), with every decision they can take.
 // Each decision is checked on the server or on the disk, then once more with a version that is no longer the right one.
@@ -15,7 +16,7 @@ test.afterAll(async () => { await hub?.close(); });
 let problems, conflicts;
 const watch = (page) => {
   page.on("console", (message) => {
-    if (!["error", "warning"].includes(message.type())) return;
+    if (!isFault(message)) return;
     // A refused decision writes one line; the test says how many it expects.
     if (/status of 409/.test(message.text())) conflicts++;
     // WebKit says this when a page leaves before a read ends.

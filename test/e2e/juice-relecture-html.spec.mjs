@@ -8,6 +8,7 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { juiceHub } from "./juice-hub.mjs";
 import { hostile, htmlFiles } from "./juice-html-pages.mjs";
+import { isFault } from "./juice-noise.mjs";
 
 // The new page (/?ui=juice), review of a changed HTML page: the page as a page, what changed, and exact bytes on the disk.
 const words = "The next step starts only when the one before it has an answer. ".repeat(6);
@@ -66,7 +67,7 @@ test.afterAll(async () => { await hub?.close(); await new Promise((resolve) => o
 let problems, allowed;
 test.beforeEach(async ({ page }) => {
   problems = []; allowed = []; reached = [];
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(String(error)));
 });
 // The frame of the reading screen: its own content policy is what stops the scripts, and the browsers say so.
@@ -125,6 +126,35 @@ test("the page shows as a page: its changes are marked, browsed and compared, th
   expect(R.Maple.disk(FILE)).toBe(EXACT2);
   expect(sent.map((o) => o.name)).toEqual(["review-baseline", "review"]);
   expect(sent[1]).toMatchObject({ path: FILE, status: "verified", expectedContentHash: hash(EXACT2) });
+});
+
+test("a button that is drawn again under the finger keeps its click, a decision never", async ({ page }) => {
+  const sent = writes(page), count = page.locator(".step-pos").filter({ visible: true });
+  await open(page, R.Cedar);
+  await expect(tags(page)).toHaveText(["Added", "Changed", "Removed"]);
+  // Pressed, its part drawn again, then released.
+  const press = async (target, part) => {
+    const spot = await target.boundingBox();
+    await page.mouse.move(spot.x + spot.width / 2, spot.y + spot.height / 2);
+    await page.mouse.down();
+    await target.evaluate((node, name) => { const box = node.closest(name); box.innerHTML = box.innerHTML; }, part);
+    await page.mouse.up();
+  };
+  const next = page.locator('[data-step="1"]').filter({ visible: true }).first();
+  await next.click();
+  await expect(count).toHaveText("1 of 3");
+  await press(next, "[data-part]");
+  await expect(count).toHaveText("2 of 3");
+  await expect(tags(page).nth(1)).toBeInViewport();
+  await press(tags(page).nth(1), ".cr-layer");
+  await expect(tags(page).nth(1)).toHaveText("Before");
+  // The page itself is being drawn again: the step waits for it.
+  await page.evaluate(async () => { const root = document.documentElement; root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark"; await null; document.querySelector('[data-step="1"]').click(); });
+  await expect(count).toHaveText("3 of 3");
+  await press(act(page, "accept"), "[data-part]");
+  await page.waitForTimeout(500);
+  expect(sent).toEqual([]);
+  await expect(act(page, "accept")).toBeEnabled();
 });
 
 test("Reject brings back the accepted bytes, and only the server writes them", async ({ page }) => {
@@ -197,7 +227,7 @@ test("a page on one line shows each changed place, and no link of the page leave
 
 test("the pictures and the fonts of the project show in both versions", async ({ page }) => {
   // The page asks for one picture of the Internet: the policy of the frame stops it.
-  allowed.push(/wall\.png.*Content Security Policy/);
+  allowed.push(/wall\.png.*Content Security Policy|Content-Security-Policy.*wall\.png/);
   await open(page, R.Linden, "docs/pages/photos.html");
   for (const version of ["after", "before"]) {
     const near = frame(page, version).locator("#near");

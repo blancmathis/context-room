@@ -5,6 +5,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { juiceHub } from "./juice-hub.mjs";
 import { SECRET } from "./juice-agents.mjs";
+import { isFault } from "./juice-noise.mjs";
 
 // The new page (/?ui=juice), Agents: what Claude Code, Codex and OpenCode read, on real files of a temporary HOME.
 let hub;
@@ -13,7 +14,7 @@ test.afterAll(async () => { await hub?.close(); });
 
 let problems;
 const watch = (page) => {
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(String(error)));
   page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob):/.test(request.url())) problems.push("outside: " + request.url()); });
 };

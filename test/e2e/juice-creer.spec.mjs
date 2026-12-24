@@ -6,6 +6,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { registerContextHubSharedRepository, withContextHubProjectSharedRegistration } from "../../src/context_hub.mjs";
 import { connectSharedContext } from "../../src/shared_context.mjs";
 import { juiceHub } from "./juice-hub.mjs";
+import { isFault } from "./juice-noise.mjs";
 
 // The new page (/?ui=juice), the « create » windows: a document, a folder, a project, and what follows an add.
 // Everything is written in a temporary HOME; each refusal is one the real server gives.
@@ -24,7 +25,7 @@ test.afterAll(async () => { await hub?.close(); });
 
 let problems, allowed;
 const watch = (page) => {
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(String(error)));
   page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob):/.test(request.url())) problems.push("outside: " + request.url()); });
 };

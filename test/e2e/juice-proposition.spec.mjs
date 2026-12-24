@@ -5,6 +5,8 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { createLocalDocumentationProposal, submitLocalDocumentationProposal } from "../../src/context_room.mjs";
 import { juiceHub, slug } from "./juice-hub.mjs";
+import { isFault } from "./juice-noise.mjs";
+import { png } from "./juice-html-pages.mjs";
 
 // The new page (/?ui=juice), review of a proposal of a local agent: each decision is read again on the disk of a temporary Hub.
 const PLAN = ["# Release plan", "", "The team ships every second week.", "", "## Steps", "", "1. Freeze the branch.", "2. Run the checks.", "", "The build stays in the archive for a year.", "", "## Contacts", "", "Ask the release desk.", ""];
@@ -12,7 +14,7 @@ const plan = (first, second) => PLAN.map((line, i) => i === 2 && first ? "The te
 const short = (title, more = "") => "# " + title + "\n\nThis page says how " + title.toLowerCase() + " works.\n" + more;
 const NEW = "\nWritten again by an agent.\n";
 const docs = (...titles) => ({ before: Object.fromEntries(titles.map((title) => ["docs/" + slug(title) + ".md", short(title)])) });
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC", "base64");
+const PNG = png(10, 10);
 const STATUS = "# Status\n\n## Alpha\n\nThe alpha team keeps its notes in this part of the page.\n\n## Beta\n\nThe beta team writes one line for each release it makes.\n";
 const PAGE = (word) => "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>Guide</title></head><body><h1>Guide</h1><p>The guide is " + word + ".</p><script>try { top.hacked = 1; } catch {} document.body.dataset.ran = 1;</script></body></html>\n";
 const RULES = (delay, send) => "# Rules\n\n" + delay + "\n\n" + send + "\n";
@@ -30,7 +32,7 @@ test.afterAll(async () => { await hub?.close(); });
 
 let problems, allowed;
 const watch = (page) => {
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(String(error)));
 };
 test.beforeEach(async ({ page }) => { problems = []; allowed = []; watch(page); });

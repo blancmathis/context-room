@@ -6,10 +6,11 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { recordAcceptedDocumentAsset } from "../../src/document_assets.mjs";
 import { juiceHub } from "./juice-hub.mjs";
-import { htmlFiles } from "./juice-html-pages.mjs";
+import { htmlFiles, png } from "./juice-html-pages.mjs";
+import { isFault } from "./juice-noise.mjs";
 
 // The new page (/?ui=juice), every kind of file: a text is read and written, a picture, a PDF or a file without a preview is reviewed.
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC", "base64");
+const PNG = png(10, 10);
 const made = htmlFiles(""), WIDE = made["docs/pages/picture.png"], PDF = made["docs/pages/report.pdf"];
 /** The same document, other bytes: a reader ignores what follows its end. */
 const more = (bytes, n = 1) => Buffer.concat([bytes, Buffer.alloc(n, 10)]);
@@ -60,7 +61,7 @@ test.afterAll(async () => { await hub?.close(); });
 
 let problems, allowed;
 const watch = (page) => {
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(String(error)));
 };
 test.beforeEach(async ({ page }) => { problems = []; allowed = []; watch(page); });

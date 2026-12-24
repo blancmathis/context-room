@@ -4,6 +4,7 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { syntheticCodex } from "../fixtures/assistant.mjs";
 import { juiceHub } from "./juice-hub.mjs";
+import { isFault } from "./juice-noise.mjs";
 
 // The new page (/?ui=juice): the conversation with Codex about the document that is open. Codex is synthetic, and no microphone is opened.
 const text = (title) => "# " + title + "\n\nThe first paragraph is about the **blue** boat.\n\nThe second paragraph is about the red boat.\n\nThe third paragraph is about the green boat.\n" + Array.from({ length: 30 }, (_, i) => "\nStep " + (i + 1) + " says what happens next, in a sentence that is long enough to fill its line on a small screen.\n").join("");
@@ -27,7 +28,7 @@ test.afterEach(() => { expect(problems.filter((one) => !/due to access control c
 const expectedCut = () => { problems = problems.filter((one) => !/Failed to load resource|ERR_FAILED|409/.test(one)); };
 
 async function prepare(page) {
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(String(error)));
   page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob|about):/.test(request.url())) problems.push("outside: " + request.url()); });
   await page.addInitScript(() => {

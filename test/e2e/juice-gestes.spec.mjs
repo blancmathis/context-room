@@ -6,6 +6,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { createLocalDocumentationProposal } from "../../src/context_room.mjs";
 import { juiceHub } from "./juice-hub.mjs";
 import { SECRET } from "./juice-agents.mjs";
+import { isFault } from "./juice-noise.mjs";
 
 // The new page (/?ui=juice), the gestures the classic page had: none of them opens the classic page. A temporary Hub and a temporary HOME.
 let hub, draft;
@@ -22,7 +23,7 @@ test.afterAll(async () => { await hub?.close(); });
 
 let problems, allowed;
 const watch = (page) => {
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(String(error)));
   page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob):/.test(request.url())) problems.push("outside: " + request.url()); });
 };

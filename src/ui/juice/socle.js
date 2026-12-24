@@ -219,6 +219,22 @@ export function paint(box, html) {
   if (key) $('[data-key="' + CSS.escape(key) + '"]', box)?.focus({ preventScroll: true });
 }
 
+const DECIDES = /^(?:accept|reject|later|passage|next)$/;
+/** A button that is drawn again between the press and the release gets no click from the browser: the new one, same `name` and same place, takes it. A decision never does. */
+export function keepClicks(doc, name = 'key') {
+  let down = null;
+  const at = event => event.composedPath().find(node => node.dataset?.[name]);
+  doc.addEventListener('pointerdown', event => { const node = event.button ? null : at(event); down = node && { node, root: node.getRootNode(), url: location.href }; }, true);
+  doc.addEventListener('pointercancel', () => { down = null; }, true);
+  doc.addEventListener('pointerup', event => {
+    const was = down;
+    down = null;
+    if (!was || was.node.isConnected || was.url !== location.href || event.metaKey || event.ctrlKey || event.shiftKey || DECIDES.test(was.node.dataset.act)) return;
+    const value = was.node.dataset[name], now = was.root.elementFromPoint?.(event.clientX, event.clientY)?.closest('[data-' + name.replace(/[A-Z]/g, c => '-' + c.toLowerCase()) + ']');
+    if (now?.dataset[name] === value) now.click();
+  }, true);
+}
+
 // ---------- Menus ----------
 let menu = null;
 export const menuOpen = () => Boolean(menu);
@@ -584,6 +600,7 @@ async function start() {
   addEventListener('keydown', onKey);
   addEventListener('click', onClick);
   addEventListener('click', onBeat, true);
+  keepClicks(document);
   addEventListener('popstate', () => { tools?.away(); clearTimeout(scrollTimer); wanted = history.state?.scroll || 0; void show(); });
   addEventListener('pagehide', keepScroll);
   addEventListener('focus', present);

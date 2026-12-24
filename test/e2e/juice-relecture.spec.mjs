@@ -6,6 +6,7 @@ import zlib from "node:zlib";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { juiceHub } from "./juice-hub.mjs";
+import { isFault } from "./juice-noise.mjs";
 
 // The new page (/?ui=juice), review of a changed document: each guard of a decision, on real files of a temporary Hub.
 const PLAN = ["# Release plan", "", "The team ships every second week.", "", "## Steps", "", "1. Freeze the branch.", "2. Run the checks.", "", "The build stays in the archive for a year.", "", "## Contacts", "", "Ask the release desk.", ""];
@@ -55,7 +56,7 @@ test.afterAll(async () => { await hub?.close(); });
 
 let problems, allowed;
 const watch = (page) => {
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(String(error)));
 };
 test.beforeEach(async ({ page }) => { problems = []; allowed = []; watch(page); });

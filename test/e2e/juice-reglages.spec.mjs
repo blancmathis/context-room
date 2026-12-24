@@ -6,6 +6,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { inspectOwnerReviewScope } from "../../src/review_authority.mjs";
 import { readMemoryWebappSettings, readReviewGateSettings } from "../../src/context_room.mjs";
 import { juiceHub } from "./juice-hub.mjs";
+import { isFault } from "./juice-noise.mjs";
 
 // The new page (/?ui=juice), settings: each choice is applied at once, on real data.
 let hub;
@@ -14,7 +15,7 @@ test.afterAll(async () => { await hub?.close(); });
 
 let problems;
 const watch = (page) => {
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(String(error)));
   page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob):/.test(request.url())) problems.push("outside: " + request.url()); });
 };
@@ -224,7 +225,9 @@ test("somebody else writes in between: the choice is made again on the new state
 });
 
 test("Git protection: each action on and off, and the command to copy", async ({ page, context }, info) => {
-  if (info.project.name !== "webkit-desktop") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  // Only Chromium lets a test read the clipboard.
+  const reads = info.project.name.startsWith("chromium");
+  if (reads) await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const entry = hub.others.Kite;
   await open(page, entry.id, "git");
   for (const gate of ["commit", "push", "pull-request", "merge"]) await act(page, "gate " + gate).click();
@@ -233,7 +236,7 @@ test("Git protection: each action on and off, and the command to copy", async ({
   await expect(page.locator(".code-copy-bar")).toHaveCount(2);
   await act(page, "copy pull-request").click();
   await expect(page.locator("#toast")).toHaveText("Copied guard command");
-  if (info.project.name !== "webkit-desktop") expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("context-room guard --operation pull-request --profile strict");
+  if (reads) expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("context-room guard --operation pull-request --profile strict");
   await act(page, "gate commit").click();
   await act(page, "gate merge").click();
   await expect.poll(() => readReviewGateSettings(entry.folder).operations.toSorted()).toEqual(["pull-request", "push"]);

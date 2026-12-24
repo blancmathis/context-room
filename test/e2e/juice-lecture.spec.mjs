@@ -5,6 +5,7 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { juiceHub } from "./juice-hub.mjs";
 import { SYNC_CHANGE } from "./juice-pages.mjs";
+import { isFault } from "./juice-noise.mjs";
 
 // The new page (/?ui=juice), reading screen: one Markdown document of a project, on real data.
 let hub;
@@ -13,7 +14,7 @@ test.afterAll(async () => { await hub?.close(); });
 
 let problems;
 const watch = (page) => {
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(String(error)));
   page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob):/.test(request.url())) problems.push("outside: " + request.url()); });
 };
