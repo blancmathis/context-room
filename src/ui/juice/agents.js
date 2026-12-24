@@ -64,6 +64,7 @@ function get(name, here, where) {
 const isAgentFile = path => /(?:^|\/)(?:CLAUDE|AGENTS|SKILL)(?:\.[\w-]+)*\.md$/i.test(path) || /(?:^|\/)\.(?:claude|codex|agents|opencode)\//.test(path);
 /** Something changed on this device: what was read is read again, without a flash. A first answer still on its way is kept and shown, then asked again: a busy project changes faster than it answers. */
 export function refresh() {
+  if (leaving) return;
   const here = spot();
   if (writing()) void pen.check();
   for (const [key, own] of store) if (!key.startsWith(here.id + ' ') || !own.value && !own.running) store.delete(key); else if (own.value) own.asked = false; else own.late = true;
@@ -418,6 +419,13 @@ const newSkill = here => windowOf('create', 'skill', { here, made: async (skill,
   wanted = source;
   go(to({ skill: skillKey(item) }, here));
 } });
+/** From the order to delete until its answer, the Hub can already say that the project changed: the file that goes away is not read again. */
+let leaving = false;
+async function takeAway(url, body, here) {
+  leaving = true;
+  try { return await api(url, { method: 'POST', body, project: here.id }); } catch (error) { leaving = false; refresh(); throw error; }
+}
+function left(message, next) { leaving = false; toast(message); if (box) { go(next, { replace: true }); refresh(); } }
 async function removeSkill() {
   const here = spot(), doc = subject(here), { item } = doc, folder = text.value.home.at, count = Math.max(1, inside((await api('/api/files', { project: here.id }).catch(() => null))?.files?.map(f => f.path) || [], item).length);
   void windowOf('ask', { title: 'Delete ' + item.name + '?', html: '<p class="file-path">' + esc(folder).replaceAll('/', '/<wbr>') + '</p>', ok: 'Delete skill', busy: 'Deleting…',
@@ -426,8 +434,8 @@ async function removeSkill() {
       const home = await homeOf(doc, here);
       if (!home) throw gone();
       if (writing()) await pen.finish();
-      await api('/api/startup-skills/delete', { method: 'POST', body: { folder: home.folder, skill: home.skill }, project: here.id });
-      return () => { toast('Deleted ' + item.name); if (box) { go(to({ section: 'skills' }, here), { replace: true }); refresh(); } };
+      await takeAway('/api/startup-skills/delete', { folder: home.folder, skill: home.skill }, here);
+      return () => left('Deleted ' + item.name, to({ section: 'skills' }, here));
     } });
 }
 /** The instructions of every project: same window and same backup as the classic page. */
@@ -440,8 +448,8 @@ function removeFile() {
       if (!home) throw gone();
       // The save goes first: the backup keeps the last text, and nothing is written after the file is gone.
       if (writing()) await pen.finish();
-      const { backupPath } = await api('/api/startup-context/delete', { method: 'POST', body: { order: home.order }, project: here.id });
-      return () => { toast('Deleted ' + doc.title + (backupPath ? '. A backup is kept.' : '')); if (box) { go(to({}, here), { replace: true }); refresh(); } };
+      const { backupPath } = await takeAway('/api/startup-context/delete', { order: home.order }, here);
+      return () => left('Deleted ' + doc.title + (backupPath ? '. A backup is kept.' : ''), to({}, here));
     } });
 }
 async function createFile() {

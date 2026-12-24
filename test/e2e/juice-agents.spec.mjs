@@ -302,6 +302,29 @@ test("New skill: a clean name, a preview of the folder, then the text to write; 
   expect(fs.existsSync(onDisk(".agents/skills/release-check"))).toBe(false);
 });
 
+test("a skill that is being deleted is not read again, even when the Hub says that the project changed before it answers", async ({ page }) => {
+  const folder = onDisk(".agents/skills/short-lived");
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, "SKILL.md"), "---\nname: short-lived\ndescription: A skill for one test.\n---\n\n# Short lived\n");
+  await page.goto(hub.agents(hub.atlas.id, "&agent=codex&skill=" + encodeURIComponent("root:short-lived")));
+  await expect(page.locator(".doc-h1")).toHaveText("short-lived");
+  const asked = [];
+  await page.route("**/api/startup-skills/delete**", async (route) => {
+    const response = await route.fetch();
+    page.on("request", (request) => { if (/\/api\/((startup-skills|agent-files)\/)?file\?/.test(request.url())) asked.push(request.url()); });
+    // The page hears of the change here, as it does from the Hub, and the answer comes later.
+    await page.evaluate(async () => { const { name } = performance.getEntriesByType("resource").find((entry) => /juice\/agents\.js/.test(entry.name)); (await import(name)).refresh(); });
+    await page.waitForTimeout(1500);
+    await route.fulfill({ response });
+  });
+  await act(page, "more").click();
+  await act(page, "delete skill").click();
+  await page.getByRole("dialog", { name: "Delete short-lived?" }).getByRole("button", { name: "Delete skill" }).click();
+  await expect(page.locator(".agents-title")).toBeVisible();
+  await expect(sec(page, "skills")).not.toContainText("short-lived");
+  expect(asked).toEqual([]);
+});
+
 test("Create AGENTS.md and Turn on, in a project that has neither", async ({ page }) => {
   const tide = hub.others.Tide, file = path.join(tide.folder, "AGENTS.md");
   await page.goto(hub.agents(tide.id, "&agent=codex"));
@@ -546,7 +569,20 @@ test("settings changed on the disk, not valid, or read only: nothing is replaced
   expect(setting(two)).toEqual({ "sql-helper": "off" });
   // Read again: the folders do not agree on sql-helper, and the next gesture works, except where the file is read only.
   await act(page, "every skills").click();
-  await sec(page, "skills").getByRole("link", { name: "Choose for sql-helper: the folders differ" }).click();
+  // An answer can draw the list again while the link is pressed: the click is not lost.
+  const choose = sec(page, "skills").getByRole("link", { name: "Choose for sql-helper: the folders differ" });
+  // The answers of the first seconds move the list: the place is taken once it holds still.
+  let spot;
+  await expect(async () => {
+    await choose.scrollIntoViewIfNeeded({ timeout: 2000 });
+    spot = await choose.boundingBox();
+    await page.waitForTimeout(300);
+    expect(await choose.boundingBox()).toEqual(spot);
+  }).toPass();
+  await page.mouse.move(spot.x + spot.width / 2, spot.y + spot.height / 2);
+  await page.mouse.down();
+  await page.evaluate(() => { const part = document.querySelector('#main [data-part="page"]'); part.innerHTML = part.innerHTML; });
+  await page.mouse.up();
   await expect(page.locator("#main .notice-strip").filter({ hasText: "folders differ" })).toContainText("On in ~/.claude. Off in ~/.claude-team2, ~/.claude-team3.");
   fs.chmodSync(two, 0o444);
   await page.getByRole("button", { name: "Turn on in all 3" }).click();

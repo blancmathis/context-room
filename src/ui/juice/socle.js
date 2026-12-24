@@ -226,18 +226,20 @@ export function paint(box, html) {
 }
 
 const DECIDES = /^(?:accept|reject|later|passage|next)$/;
-/** A button that is drawn again between the press and the release gets no click from the browser: the new one, same `name` and same place, takes it. A decision never does. */
+/** A button or a link that is drawn again between the press and the release gets no click from the browser: the new one, same `name` (or same address) and same place, takes it. A decision never does. */
 export function keepClicks(doc, name = 'key') {
   let down = null;
-  const at = event => event.composedPath().find(node => node.dataset?.[name]);
-  doc.addEventListener('pointerdown', event => { const node = event.button ? null : at(event); down = node && { node, root: node.getRootNode(), url: location.href }; }, true);
+  // A link of a page under review leads nowhere: only our own links count.
+  const mark = node => node.dataset?.[name] || name === 'key' && node.localName === 'a' && node.getAttribute('href');
+  doc.addEventListener('pointerdown', event => { const node = event.button ? null : event.composedPath().find(mark); down = node && { node, root: node.getRootNode(), url: location.href }; }, true);
   doc.addEventListener('pointercancel', () => { down = null; }, true);
   doc.addEventListener('pointerup', event => {
     const was = down;
     down = null;
     if (!was || was.node.isConnected || was.url !== location.href || event.metaKey || event.ctrlKey || event.shiftKey || DECIDES.test(was.node.dataset.act)) return;
-    const value = was.node.dataset[name], now = was.root.elementFromPoint?.(event.clientX, event.clientY)?.closest('[data-' + name.replace(/[A-Z]/g, c => '-' + c.toLowerCase()) + ']');
-    if (now?.dataset[name] === value) now.click();
+    let now = was.root.elementFromPoint?.(event.clientX, event.clientY);
+    while (now && !mark(now)) now = now.parentElement;
+    if (now && mark(now) === mark(was.node)) now.click();
   }, true);
 }
 
