@@ -406,6 +406,33 @@ test("the Hub stops: nothing is lost, nothing is said to be saved", async ({ pag
   expect(R.Mulberry.disk(FILE)).toBe(GUIDE);
 });
 
+test("the queue of the Hub comes after the page: the reader stays at the same change", async ({ page }) => {
+  let late = true, read = false;
+  await page.route((url) => url.pathname === "/api/context-hub", async (route) => {
+    if (!late) { const response = await route.fetch(); await route.fulfill({ response }); read = true; return; }
+    const response = await route.fetch(), value = await response.json();
+    await route.fulfill({ response, json: { ...value, items: (value.items || []).filter((item) => item.projectId !== R.Cedar.id) } });
+  });
+  await page.addInitScript(() => { const Source = window.EventSource; window.EventSource = class extends Source { constructor(...rest) { super(...rest); window.live = this; } }; });
+  await page.goto(hub.read(R.Cedar.id, FILE, "&review=1"));
+  const count = page.locator(".step-pos").filter({ visible: true }), next = page.locator('[data-step="1"]').filter({ visible: true }).first();
+  await expect(tags(page)).toHaveText(["Added", "Changed", "Removed"]);
+  await next.click(); await next.click();
+  await expect(count).toHaveText("2 of 3");
+  const shown = page.locator('[data-version="after"] iframe'), first = await shown.elementHandle();
+  late = false;
+  await page.evaluate(() => window.live.dispatchEvent(new MessageEvent("runtime", { data: JSON.stringify({ type: "changed", cursor: Number.MAX_SAFE_INTEGER }) })));
+  // The list is read: the file has its place in the queue. The page on screen is the same one, not a second drawing of it.
+  await expect.poll(() => read, { timeout: 30_000 }).toBe(true);
+  await page.waitForTimeout(500);
+  await expect(act(page, "accept")).toBeEnabled({ timeout: 30_000 });
+  expect(await first.evaluate((node) => node.isConnected)).toBe(true);
+  expect((await shown.boundingBox()).height).toBeGreaterThan(200);
+  await expect(count).toHaveText("2 of 3");
+  await next.click();
+  await expect(count).toHaveText("3 of 3");
+});
+
 test("in each size and colour: nothing overflows, a finger can press, and the size of the module", async ({ page }, info) => {
   const sizes = new Map();
   page.on("response", async (response) => { if (/\/assets\//.test(response.url())) { const body = await response.body().catch(() => null); if (body) sizes.set(new URL(response.url()).pathname.split("/").pop(), zlib.brotliCompressSync(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } }).length); } });

@@ -8,8 +8,10 @@ export function notebookCacheKey({ serverId, accountId, deviceId, resourceId }) 
   for (const value of [serverId, accountId, deviceId, resourceId]) if (typeof value !== 'string' || !value || value.length > 200 || /[\x00-\x1f]/.test(value)) throw fault('notebook_cache_scope', 'An explicit server, account, device and resource are required.');
   return JSON.stringify([serverId, accountId, deviceId, resourceId]);
 }
+/** The notebook or its project is not there now, like on a disk that is not plugged in: it can come back, its work waits. */
+export const notebookAbsent = error => /^(notebook_missing|notebook_root_scope|context_hub_project_(unavailable|unreachable|not_found))$/.test(error?.code || '');
 /** A refusal that sending again cannot change. A page older than the Hub's last start is not one: its work goes after a reload. */
-const definitive = error => error.code !== 'review_authority_nonce_required' && [400, 403, 404, 409, 410, 413, 415, 422].includes(Number(error.status || error.statusCode));
+const definitive = error => error.code !== 'review_authority_nonce_required' && !notebookAbsent(error) && [400, 403, 404, 409, 410, 413, 415, 422].includes(Number(error.status || error.statusCode));
 const blank = () => ({ version: 0, metadata: {}, snapshot: null, operations: [] });
 
 /** A native journal delivers one ordered channel until the same IDB commit is acknowledged.
@@ -353,7 +355,7 @@ export class NotebookClient {
           if (snapshot.sequence < receipt.sequence) throw fault('notebook_receipt_stale', 'The scene response predates the confirmed operation.');
           await this.adopt(snapshot);
         } catch (error) {
-          const conflict = definitive(error) || error.code !== 'review_authority_nonce_required' && /object_conflict|location_conflict|external_conflict|scope|authority|revoked|expired/.test(error.code || '');
+          const conflict = definitive(error) || error.code !== 'review_authority_nonce_required' && !notebookAbsent(error) && /object_conflict|location_conflict|external_conflict|scope|authority|revoked|expired/.test(error.code || '');
           await this.mark(op.operationId, { state: conflict ? 'conflict' : op.receipt ? 'acknowledged' : 'uncertain', error: { code: error.code || 'network', message: error.message, details: error.details } });
           if (conflict) continue;
           throw error;

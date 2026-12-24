@@ -7,6 +7,8 @@ const make = (tag, text = '', className = '') => Object.assign(document.createEl
 const press = (text, work) => { const node = make('button', text, 'quiet-btn'); node.type = 'button'; node.addEventListener('click', work); return node; };
 /** Corrections that are not sent, by version of the file: another screen can open, they come back with the file. */
 const held = new Map();
+/** The file on screen looks again at what is held: a correction can come back when another version is already drawn. */
+let look = null;
 addEventListener('beforeunload', event => { if (held.size) event.preventDefault(); });
 
 /** Decided: the corrections of these versions are not kept any more. */
@@ -18,10 +20,10 @@ export function open(host, { project, proposal, file, key, names, editable, sing
   const family = key.slice(0, key.lastIndexOf('\n') + 1);
   const extension = extensionOf(file.path), ask = (url, { method, body } = {}) => api(url, { method, body, project }), scopeKey = JSON.stringify([location.origin, project, '', '']);
   const waits = [];
-  let gone = false, working = false, drawing = null, correction = editable && held.get(key) || '', shown = '', urls = [], readers = [];
+  let gone = false, working = false, drawing = null, correction = editable && held.get(key) || '', shown = '', urls = [], readers = [], thrown = Promise.resolve();
   const works = value => { working = value; for (const node of host.querySelectorAll('button, input')) node.disabled = value; busy(value); };
   /** The correction is kept as it is on screen. */
-  const note = content => { correction = content; if (content) held.set(key, content); else held.delete(key); changed(); };
+  const note = content => { correction = content; if (content) held.set(key, content); else held.delete(key); if (gone) look?.(); else changed(); };
   const clear = () => { urls.forEach(url => URL.revokeObjectURL(url)); readers.forEach(reader => reader?.destroy?.()); urls = []; readers = []; drawing = null; };
   const size = bytes => bytes.length.toLocaleString('en') + ' bytes. ';
   const grid = make('div', '', 'diff-grid proposal-versions'), tools = make('div', '', 'proposal-tools'), older = make('div', '', 'proposal-tools');
@@ -38,7 +40,7 @@ export function open(host, { project, proposal, file, key, names, editable, sing
         const sheet = readNote(bytes), drawn = drawNote(body, sheet, name);
         urls.push(drawn.url);
         if (mine) title?.(sheet.title);
-        if (free) body.append(press('Correct notebook', () => correctNote(sheet, { project, path: file.path, key: file.revision || key, use(content) { note(content); draw(); } }).catch(error => say(error.message, true))));
+        if (free) body.append(press('Correct notebook', () => thrown.then(() => correctNote(sheet, { project, path: file.path, key: file.revision || key, use(content) { note(content); draw(); } })).catch(error => say(error.message, true))));
         return drawn.ready;
       }).catch(error => { body.append(make('p', 'This notebook cannot be shown here. ' + error.message, 'diff-note')); }));
     } else if (pictureType(extension)) {
@@ -72,10 +74,12 @@ export function open(host, { project, proposal, file, key, names, editable, sing
     press(shown === k ? 'Hide it' : 'Show it', () => { shown = shown === k ? '' : k; draw(); }), press('Discard it', () => { held.delete(k); if (shown === k) shown = ''; draw(); }),
   ]));
   const draw = () => {
+    if (gone) return;
     clear(); strip();
     grid.replaceChildren(...(single ? [] : [version(names[0], file.beforeBase64, false)]), version(correction ? 'Your correction' : names[1], correction || file.afterBase64, true), ...(shown ? [version('Your correction, not saved', held.get(shown), true, false)] : []));
   };
   draw();
+  const again = look = () => { if (editable && !correction && held.has(key)) { correction = held.get(key); draw(); changed(); } else strip(); };
 
   // A picture drawn again in a working notebook, here or on the tablet.
   if (editable && !team && extension === 'png' && file.afterBase64 !== null) {
@@ -105,8 +109,12 @@ export function open(host, { project, proposal, file, key, names, editable, sing
     /** Every version is drawn, or says why it is not. */
     ready: Promise.all(waits),
     get dirty() { return Boolean(correction); }, content: () => correction,
-    undo() { note(''); draw(); },
-    close() { gone = true; clear(); host.replaceChildren(); },
+    undo() {
+      note(''); draw();
+      // The strokes of this correction are also in the cache of the sheet.
+      if (extension === 'crnb') thrown = import('/assets/ui/notebook-session.mjs').then(made => made.forgetNotebookReview(file.revision || key)).catch(() => {});
+    },
+    close() { gone = true; if (look === again) look = null; clear(); host.replaceChildren(); },
   };
 }
 

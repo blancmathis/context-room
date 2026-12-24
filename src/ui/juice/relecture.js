@@ -267,9 +267,10 @@ async function decide(verdict, block = '') {
 }
 /** The Hub writes the version that was on screen, or refuses; its answer closes the decision. */
 async function settleFile(i, d, verdict) {
-  const mended = verdict === 'accept' && item === i && versions?.dirty ? { contentBase64: versions.content() } : {};
+  // Another file can be on screen when the answer comes: only this correction is over.
+  const mine = versions, mended = verdict === 'accept' && item === i && mine?.dirty ? { contentBase64: mine.content() } : {};
   const answer = await api('/api/docqa/asset-decision', { method: 'POST', project: i.projectId, body: { path: i.path, decision: verdict === 'accept' ? 'accepted' : 'rejected', expectedRevision: d.hash, ...mended } });
-  if (mended.contentBase64) versions?.undo();
+  if (mended.contentBase64) mine.undo();
   flow.results[i.id] = verdict === 'accept' ? 'accepted' : 'changes'; flow.choice[i.id] = verdict === 'accept' ? 'accepted' : 'rejected';
   flow.hashes[i.id] = (verdict === 'accept' ? d.away : d.kind === 'added') ? '' : 'decided';
   flow.alone = false; flow.changed = ''; flow.stale = false;
@@ -326,6 +327,8 @@ function removeNew(i, d) {
     title: 'Remove ' + i.title + '?', text: 'It has no accepted version. Reject removes it from the project. A copy is kept in the project backups.', ok: 'Remove file', busy: 'Removing…',
     look: win => { $('[data-ok]', win.box).classList.add('is-danger'); },
     async run() {
+      // The list of the Hub can have come behind the question.
+      i = at(i.projectId, i.path) || i;
       if (d.asset) {
         try { await settleFile(i, d, 'reject'); } catch (error) { if (error.status === 409) { void load(); error.final = true; } throw error; }
         return () => { heard(); void follow(); moved(i, 'Rejected ' + i.title + '. The file is removed, a copy is kept.'); if (item === i && box) void load(); };
@@ -489,7 +492,7 @@ function draw() {
 
 /** An HTML page shows as a page, in a closed frame. It can be decided once that frame is on screen. */
 async function drawPage() {
-  const i = item, d = data, key = [i.id, d.hash, d.base, d.before.length, d.changes].join('\n'), page = $('[data-part="page"]', box);
+  const i = item, d = data, key = [i.projectId, i.path, d.hash, d.base, d.before.length, d.changes].join('\n'), page = $('[data-part="page"]', box);
   if (d.away && decided(i.id)) { frame('<p class="doc-empty">' + (flow.choice[i.id] === 'rejected' ? 'This page is back in the folder. Its removal is rejected.' : 'This file is removed. Its removal is accepted.') + '</p>'); drawBar(); settle(true); return; }
   if (sides?.key === key) { drawChecks(); drawBar(); settle(true); return; }
   frame('<!--' + drawn.length + shownAt + '-->');
@@ -502,7 +505,7 @@ async function drawPage() {
   if (!box || mine !== views) return;
   if (!made) { frame(card('This page could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), i.path)); settle(true); return; }
   sides = made.openReview($('.page-host', page), { id: i.projectId, file: i.path, d, staged: d.changes && staged(), key,
-    shown() { if (mine !== views) return; shownAt = performance.now(); drawn = i.id + '\n' + d.hash; drawChecks(); drawBar(); settle(true); }, changed() { if (mine === views) { drawChecks(); drawBar(); } } });
+    shown() { if (mine !== views) return; shownAt = performance.now(); drawn = item.id + '\n' + d.hash; drawChecks(); drawBar(); settle(true); }, changed() { if (mine === views) { drawChecks(); drawBar(); } } });
   // Nothing to see on the page: what changed is open at once.
   folded.unseen = sides.total > 0;
   drawChecks(); drawBar();
@@ -510,7 +513,7 @@ async function drawPage() {
 
 /** A picture, a PDF or a file without a preview: its accepted version and the one that waits, side by side. It can be decided once both are on screen. */
 async function drawFile() {
-  const i = item, d = data, done = decided(i.id), note = NOTEBOOK.test(i.path), page = $('[data-part="page"]', box), key = 'review\n' + i.id + '\n' + d.hash + (done ? ':done' : '');
+  const i = item, d = data, done = decided(i.id), note = NOTEBOOK.test(i.path), page = $('[data-part="page"]', box), key = 'review\n' + i.projectId + '\n' + i.path + '\n' + d.hash + (done ? ':done' : '');
   // The two pictures are the same: what waits is said in words.
   const f = d.file || {}, rights = mode => (mode & 0o777).toString(8), only = d.changes && !done && f.beforeBase64 && f.beforeBase64 === f.afterBase64 && f.beforeMode !== f.afterMode ? '<p class="diff-note">Only the permissions of this file changed: ' + rights(f.beforeMode) + ' → ' + rights(f.afterMode) + '.</p>' : '';
   if (d.away && (done || !d.changes)) { drawn = ''; frame('<p class="doc-empty">' + (done && flow.choice[i.id] === 'accepted' ? 'This file is removed. Its removal is accepted.' : 'This file is not in the project any more.') + '</p>'); drawBar(); settle(true); return; }
@@ -524,12 +527,12 @@ async function drawFile() {
   if (!box || mine !== views) return;
   if (!made) { frame(card('This file could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), i.path)); settle(true); return; }
   versions = made.open($('[data-part="asset"]', page), { project: i.projectId, file: { ...d.file, path: i.path }, key, names: ['Accepted', d.changes && !done ? 'Proposed' : 'In the project'], editable: Boolean(d.changes && !done && !d.away), single: !d.changes || note && d.kind === 'added', say: text => toast(text), busy(on) { tooling = on; drawBar(); }, changed() { drawBar(); },
-    title(name) { if (mine === views) $('.md-h1', page).textContent = i.title = name; } });
+    title(name) { if (mine === views) $('.md-h1', page).textContent = item.title = name; } });
   versions.key = key;
   settle(true);
   await versions.ready;
   if (mine !== views) return;
-  shownAt = performance.now(); drawn = i.id + '\n' + d.hash;
+  shownAt = performance.now(); drawn = item.id + '\n' + d.hash;
   drawBar();
 }
 
@@ -627,8 +630,21 @@ export function update() {
   const problem = spot ? problemOf(spot.project, spot.tree) || (isLocal(spot.project, spot.tree) ? '' : 'No local copy') : hub.value ? 'This project is not in Context Room any more' : '';
   const tree = spot?.tree.id || now.project;
   if (problem) { item = null; frame(card(esc(problem), 'Nothing can be reviewed here now.', link('btn-secondary', href(), 'Home'), now.file)); settle(true); return; }
-  const key = tree + '\n' + now.file, before = flow, one = enter(tree, now.file);
-  if (key === shown && item && before === flow) { item = one; drawBar(); return; }
+  const key = tree + '\n' + now.file, here = key === shown && item, before = flow;
+  // A decision is on its way: the series waits for it.
+  if (here && busy) { drawBar(); return; }
+  const taken = here && before?.alone && !decided(here.id), one = enter(tree, now.file);
+  if (here && before === flow) { item = one; drawBar(); return; }
+  if (taken && data && !data.error && !data.other) {
+    // The list of the Hub came after the file: it takes its place in the series, and its page is not drawn again.
+    if (NOTEBOOK.test(now.file)) one.title = here.title;
+    if (drawn) drawn = one.id + '\n' + data.hash;
+    files.set(one.id, data); flow.seen[one.id] = data.hash;
+    const name = $('.md-h1', box);
+    if (name?.textContent === here.title) name.textContent = one.title;
+    item = one; drawBar(); void load();
+    return;
+  }
   if (key === shown && item) { item = one; data = null; }
   shown = key; item = one; step = -1; folded = isPage(now.file) ? { unseen: 1, risk: 1, docs: 1 } : {}; busy = '';
   if (!leaving) flow.said = '';

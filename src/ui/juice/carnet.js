@@ -54,7 +54,7 @@ async function identity() {
     if (known) return { resourceId: known.id, title: known.title };
     const { listed } = await api('/api/context-hub/project-explorer?' + new URLSearchParams({ projectId: id, file }));
     return listed ? {} : null;
-  } catch (error) { if (error.name === 'TypeError' || error.status >= 500 || !error.status) return {}; throw error; }
+  } catch (error) { if (error.name === 'TypeError' || error.status >= 500 || !error.status) return { unsure: true }; throw error; }
 }
 async function open(mine) {
   wrong = null;
@@ -66,7 +66,9 @@ async function open(mine) {
     if (!found) { wrong = true; message('This notebook no longer exists. It may have been moved or deleted.', again); settle(true); return; }
     box.innerHTML = '';
     const space = spot?.project.space === 'notebooks', host = box;
-    const made = await openSheet(host, { project: id, projectName: space ? 'No project' : spot?.project.title || '', path: file, resourceId: found.resourceId, title: found.title || name(), image: found.image },
+    const made = await openSheet(host, { project: id, projectName: space ? 'No project' : spot?.project.title || '', path: file, resourceId: found.resourceId, unsure: found.unsure, title: found.title || name(),
+      // The picture goes on the sheet once, even if the notebook is opened again.
+      image() { const { image } = found; found.image = null; return image; } },
       { close: leave, discuss: ids => talking().then(talk => talk.talkAbout(ids)), changed: () => { if (!told) told = requestAnimationFrame(changed); } });
     if (mine !== asked) { void made.unmount(); return; }
     if (found === brought.value) brought.value = null;

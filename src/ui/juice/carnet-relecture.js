@@ -1,7 +1,7 @@
 /** Juice — a notebook that waits for a decision: a copy of its sheet, and its correction on the sheet itself. Nothing is decided here. */
 import { normalizeNotebookDocument } from '/assets/notebook_protocol.mjs';
 import { notebookSvg } from '/assets/notebook_render.mjs';
-import { $, sheet } from './socle.js';
+import { $, sheet, toast } from './socle.js';
 
 /** The notebook of these bytes; a file that is not one says why. */
 export const readNote = bytes => normalizeNotebookDocument(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
@@ -22,11 +22,22 @@ export function drawNote(body, note, name) {
 export async function correctNote(note, { project, path, key, use }) {
   const { openSheet } = await import('./feuille.js'), back = document.activeElement, app = $('.app'), layer = document.createElement('div');
   await sheet('carnet');
-  let made = null;
+  let made = null, over = false;
+  const life = new AbortController();
   document.body.append(layer);
   if (app) app.inert = true;
-  const leave = async () => { await made?.unmount(); layer.remove(); if (app) app.inert = false; if (back?.isConnected) back.focus({ preventScroll: true }); };
+  const leave = async () => {
+    if (over) return;
+    over = true; life.abort();
+    // The review answers at once: the last stroke is written behind it.
+    const end = made?.unmount();
+    layer.remove(); if (app) app.inert = false; if (back?.isConnected) back.focus({ preventScroll: true });
+    await end;
+  };
+  // Back in the browser: the review under the sheet goes away, the sheet too.
+  addEventListener('popstate', () => { if (made?.view?.pending) toast('Your correction is kept. Open this file again and choose Correct notebook.'); void leave(); }, { signal: life.signal });
   try {
     made = await openSheet(layer, { project, projectName: '', path, resourceId: note.id, title: note.title, correction: { document: note, key, use: async content => { await use(content); await leave(); } } }, { close: leave });
+    if (over) await made.unmount();
   } catch (error) { await leave(); throw error; }
 }

@@ -475,3 +475,175 @@ test("keyboard, names and 390 px: every control is reached, named and large enou
     expect(small).toEqual([]);
   }
 });
+
+/** A link of the app: the page stays, only its content changes. */
+const link = (page, url) => page.evaluate((href) => { const a = document.createElement("a"); a.href = href; a.textContent = "x"; (document.querySelector(".app") || document.body).append(a); a.click(); a.remove(); }, url);
+const WRITES = /\/api\/notebooks\/(mutate|batch)/;
+
+test("a change that was not applied stays told, and a stroke that waits is never « Saved »", async ({ page }) => {
+  const note = sheetOf(hub.notes, "Two truths"), n = () => objects(note.folder, note.id).length;
+  await go(page, note);
+  await choose(page, "box");
+  await page.context().setOffline(true);
+  if (await P(page, "closeObjectsBtn").isVisible()) await P(page, "closeObjectsBtn").click();
+  await P(page, "sheetCanvas").focus();
+  await page.keyboard.press("Shift+ArrowRight");
+  await waiting(page);
+  edit(note.folder, note.id, [{ kind: "patch", id: "box", expectedRevision: readNotebook(note.folder, note.id).document.objects[0].revision, patch: { width: 640 } }], "agent");
+  await page.context().setOffline(false);
+  await expect(P(page, "docMeta")).toContainText("1 change not applied", FIRST);
+  let free; const held = new Promise((resolve) => { free = resolve; });
+  await page.route(WRITES, async (route) => { await held; await route.continue().catch(() => {}); });
+  await tool(page, "ink").click(); await drag(page, [.1, .7], [.3, .72]);
+  await expect(P(page, "docMeta")).toContainText("Saving");
+  expect(n()).toBe(1);
+  free();
+  await expect.poll(n, FIRST).toBe(2);
+  await expect(P(page, "docMeta")).toContainText("1 change not applied");
+  await expect(P(page, "docMeta")).not.toContainText("Saved");
+  away();
+});
+
+test("the device refuses to keep a stroke: « Not saved », and the changes leave in a file", async ({ page }) => {
+  const note = sheetOf(hub.notes, "Full device");
+  await go(page, note);
+  await page.evaluate(() => { for (const name of ["put", "add"]) IDBObjectStore.prototype[name] = () => { throw new DOMException("full", "QuotaExceededError"); }; });
+  await tool(page, "ink").click(); await drag(page, [.1, .7], [.3, .72]);
+  await expect(P(page, "docMeta")).toContainText("Not saved");
+  await expect(P(page, "conflictBar")).toContainText("Your last changes could not be kept on this device.");
+  const [file] = await Promise.all([page.waitForEvent("download"), P(page, "conflictBar").getByRole("button", { name: "Save as a file" }).click()]);
+  expect(file.suggestedFilename()).toBe("context-room-notebook-recovery.json");
+  expect(fs.readFileSync(await file.path(), "utf8")).toContain('"ink"');
+  await expect(P(page, "conflictBar")).toBeHidden();
+  problems = problems.filter((text) => !/Quota|full/i.test(text));
+});
+
+test("the Mac cannot say whether a notebook exists: nothing is created", async ({ page }) => {
+  const posts = [], file = "docs/ghost.crnb";
+  await page.route((url) => /\/api\/(notebooks|context-hub\/project-explorer|project-explorer)$/.test(url.pathname), (route) => route.request().method() === "GET" ? route.fulfill({ status: 500, json: { error: "x" } }) : route.continue());
+  page.on("request", (request) => { if (request.method() === "POST" && /notebooks/.test(request.url())) posts.push(new URL(request.url()).pathname); });
+  await page.goto(hub.read(hub.notes.id, file));
+  await expect(page.getByText("Nothing was created.").filter({ visible: true }).first()).toBeVisible(FIRST);
+  expect(posts).toEqual([]);
+  expect(listNotebooks(hub.notes.folder).some((one) => one.path === file)).toBe(false);
+  problems = problems.filter((text) => !/500/.test(text));
+});
+
+test("a write that the Mac never answers does not hold the next notebook", async ({ page }) => {
+  const one = sheetOf(hub.notes, "Silent one"), two = sheetOf(hub.notes, "Silent two", [{ ...RECT, id: "second" }]);
+  await go(page, one);
+  let asked = 0; await page.route(WRITES, () => { asked++; });
+  await tool(page, "ink").click(); await drag(page, [.1, .7], [.3, .72]);
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await link(page, hub.read(two.project, two.file));
+  await expect(page.getByText("Silent two").filter({ visible: true }).first()).toBeVisible();
+  await opened(page);
+  // The stroke is on this device: it reaches the disk when the first notebook is opened again.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await link(page, hub.read(one.project, one.file));
+  await expect.poll(() => objects(one.folder, one.id).length, FIRST).toBe(2);
+  away();
+});
+
+test("the notebook, then its whole project, leave the Mac and come back: one bar, few requests, and the strokes arrive", async ({ page }) => {
+  const entry = hub.others.Kite, note = sheetOf(entry, "Gone"), store = path.join(note.folder, ".context-room/notebooks/v1/resources", note.id), n = () => objects(note.folder, note.id).length;
+  let calls = 0; page.on("request", (request) => { if (/\/api\/notebooks\/(mutate|batch|scene|receipt)/.test(request.url())) calls++; });
+  await go(page, note);
+  await page.evaluate(() => { window.said = []; const box = document.querySelector("#toast"); new MutationObserver(() => window.said.push(box.textContent)).observe(box, { childList: true, characterData: true, subtree: true }); });
+  await tool(page, "ink").click();
+  let there = 1;
+  for (const place of [store, note.folder]) {
+    fs.renameSync(place, place + ".away"); calls = 0;
+    try {
+      await drag(page, [.1, .1 + there / 5], [.3, .12 + there / 5]);
+      await expect(P(page, "conflictBar")).toContainText("This notebook is not on the Mac now. Your changes stay on this device.");
+      await expect(P(page, "docMeta")).toContainText("1 change waits for the Mac");
+      await page.waitForTimeout(5000);
+      expect(calls).toBeLessThan(12);
+    } finally { fs.renameSync(place + ".away", place); }
+    await expect.poll(n, { timeout: 45_000 }).toBe(++there);
+    await expect(P(page, "docMeta")).toContainText("Saved", FIRST);
+    await expect(P(page, "conflictBar")).toBeHidden();
+  }
+  expect(await page.evaluate(() => window.said.filter((text) => text.trim()))).toEqual([]);
+  problems = problems.filter((text) => !/40\d|Failed to load resource/.test(text));
+});
+
+const review = (note) => hub.read(note.project, note.file, "&review=1");
+const over = (page) => page.locator(".note-app.is-over"), inert = (page) => page.evaluate(() => document.querySelector(".app").inert);
+/** The copy of the sheet is drawn, with this many objects. */
+const copyOf = async (page, title, text) => { const shot = page.locator("figure.note-shot img").last(); await expect(shot).toHaveAttribute("alt", new RegExp(title + ", " + text)); await expect.poll(() => shot.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0); };
+
+test("Back during a correction leaves the sheet, and the correction is still there the next time", async ({ page }) => {
+  const note = fileOf(hub.notes, "Back out");
+  await page.goto(hub.page(hub.notes.id));
+  await expect(page.locator(".project-title")).toBeVisible(FIRST);
+  await link(page, review(note));
+  await page.getByRole("button", { name: "Correct notebook" }).click();
+  await expect(over(page).locator('[data-p="docMeta"]')).toContainText("Your correction");
+  await tool(page, "ink").click(); await drag(page, [.1, .1], [.3, .15]);
+  await expect(P(page, "docMeta")).toContainText("Your correction");
+  await page.goBack();
+  await expect(over(page)).toHaveCount(0);
+  await expect(page.locator(".project-title")).toBeVisible();
+  expect(await inert(page)).toBe(false);
+  await expect(page.locator("#toast")).toContainText("Your correction is kept.");
+  await link(page, review(note));
+  await page.getByRole("button", { name: "Correct notebook" }).click();
+  await expect(over(page).locator('[data-p="docMeta"]')).toContainText("Your correction");
+  await more(page, "menuObjectsBtn");
+  await expect(page.locator(".obj-row")).toHaveCount(2);
+  expect(onDisk(note).objects).toHaveLength(1);
+});
+
+test("× while the correction opens leaves nothing behind", async ({ page }) => {
+  await page.addInitScript(() => {
+    const add = EventTarget.prototype.addEventListener, off = EventTarget.prototype.removeEventListener, every = window.setInterval, stop = window.clearInterval;
+    window.leaving = new Set(); window.ticks = new Set();
+    EventTarget.prototype.addEventListener = function (type, listener, options) { if (this === window && type === "beforeunload") { window.leaving.add(listener); options?.signal && add.call(options.signal, "abort", () => window.leaving.delete(listener)); } return add.call(this, type, listener, options); };
+    EventTarget.prototype.removeEventListener = function (type, listener, options) { if (this === window && type === "beforeunload") window.leaving.delete(listener); return off.call(this, type, listener, options); };
+    window.setInterval = (...rest) => { const id = every(...rest); window.ticks.add(id); return id; };
+    window.clearInterval = (id) => { window.ticks.delete(id); stop(id); };
+  });
+  const note = fileOf(hub.notes, "Too fast"), left = () => page.evaluate(() => [window.leaving.size, window.ticks.size, document.querySelectorAll(".note-app").length, document.querySelector(".app").inert]);
+  await page.goto(review(note));
+  const button = page.getByRole("button", { name: "Correct notebook" });
+  await expect(button).toBeEnabled(FIRST);
+  await copyOf(page, "Too fast", "1 object$");
+  const before = await left();
+  await page.evaluate(() => { const open = IDBFactory.prototype.open, set = Object.getOwnPropertyDescriptor(IDBRequest.prototype, "onsuccess").set; IDBFactory.prototype.open = function (...rest) { const request = open.apply(this, rest); Object.defineProperty(request, "onsuccess", { set(run) { set.call(request, (event) => setTimeout(() => run.call(request, event), 2000)); } }); return request; }; });
+  await button.click();
+  await over(page).locator("[data-act=leave], [data-p=closeNotebookBtn]").filter({ visible: true }).first().click();
+  await expect(over(page)).toHaveCount(0);
+  await page.waitForTimeout(3500);
+  expect(await left()).toEqual(before);
+});
+
+test("the slow answer of one decision leaves the correction of the next file alone", async ({ page }, info) => {
+  const one = fileOf(hub.notes, "Slow one"), two = fileOf(hub.notes, "Slow two");
+  await page.goto(review(two)); await correct(page, info, "Slow two"); await copyOf(page, "Slow two", "2 objects$");
+  await link(page, review(one)); await copyOf(page, "Slow one", "1 object$");
+  let free; const held = new Promise((resolve) => { free = resolve; });
+  await page.route(/asset-decision/, async (route) => { await held; await route.continue(); });
+  await act(page, "accept").click();
+  await link(page, review(two)); await copyOf(page, "Slow two", "2 objects$");
+  const answer = page.waitForResponse(/asset-decision/);
+  free(); await (await answer).finished();
+  await page.waitForTimeout(500);
+  await copyOf(page, "Slow two", "2 objects$");
+  await expect(act(page, "uncorrect")).toBeVisible();
+  expect(onDisk(two).objects).toHaveLength(1);
+  await act(page, "accept").click();
+  await expect.poll(() => onDisk(two).objects.length).toBe(2);
+});
+
+test("« Undo correction » throws the strokes away: the next correction starts from the file", async ({ page }, info) => {
+  const note = fileOf(hub.notes, "Start again");
+  await page.goto(review(note)); await correct(page, info, "Start again");
+  await act(page, "uncorrect").click();
+  await copyOf(page, "Start again", "1 object$");
+  await page.getByRole("button", { name: "Correct notebook" }).click();
+  await expect(over(page).locator('[data-p="docMeta"]')).toContainText("Your correction");
+  await more(page, "menuObjectsBtn");
+  await expect(page.locator(".obj-row")).toHaveCount(1);
+});

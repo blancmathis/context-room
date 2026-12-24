@@ -138,8 +138,14 @@ export async function openSheet(host, about, on) {
   let title = about.title || about.path?.split('/').pop().replace(/\.crnb$/i, '') || 'Note';
   let session = null, surface = null, viewLink = null, view = null, saving = 0, busyAt = 0, sayTimer = 0, closed = false, editing = null, history_ = { undo: [], redo: [] }, unsent = 0, limit = 200, followed = null, known = null;
   // A Hub that has restarted takes no write from an older page: the page is loaded again, and the cache brings the changes back.
-  let restarted = false;
-  const failed = error => { if (closed || !error) return; if (error.code === 'review_authority_nonce_required') { restarted = true; say(); bars(); return; } toast(error.name === 'TypeError' ? 'The Mac does not answer. Your changes stay on this device.' : error.message); };
+  let restarted = false, lost = false, refusal = '';
+  const failed = error => {
+    if (closed || !error) return;
+    if (error.code === 'review_authority_nonce_required') { restarted = true; say(); bars(); return; }
+    // This device could not write: the bar says it as long as it is true.
+    if (session?.atRisk) { say(); bars(); if (!error.status) return; }
+    toast(error.name === 'TypeError' ? 'The Mac does not answer. Your changes stay on this device.' : error.message);
+  };
   const run = work => Promise.resolve(work).catch(failed);
 
   /** The engine sends one stroke in several parts: for the person it is one change. */
@@ -155,21 +161,24 @@ export async function openSheet(host, about, on) {
   // ---------- What the top says ----------
   function say() {
     el('docTitle').textContent = title;
-    const n = view?.pending || 0, where = coarse() ? 'On this tablet' : 'On this device';
-    const busy = view && !correction && !view.offline && !session.authBlocked && (saving || n && !view.conflicts.length);
+    const refused = view?.conflicts.length, where = coarse() ? 'On this tablet' : 'On this device';
+    const busy = view && !correction && !view.offline && !session.authBlocked && (saving || view.pending > refused);
     // « Saved » is said once it is true for a moment: one stroke goes in several parts.
     if (busy) busyAt = Date.now();
     clearTimeout(sayTimer);
     const still = busy || Date.now() - busyAt < 400;
     if (still && !busy) sayTimer = setTimeout(say, 420);
-    el('docMeta').textContent = [projectName, !view ? '' : correction ? 'Your correction' : session.authBlocked && !restarted ? 'Access lost, your changes stay here' : view.offline || restarted ? where + (unsent ? ' · ' + plural(unsent, 'change') + (unsent === 1 ? ' waits' : ' wait') + ' for the Mac' : '') : still ? 'Saving…' : 'Saved'].filter(Boolean).join(' · ');
+    el('docMeta').textContent = [projectName, !view ? '' : session.atRisk ? 'Not saved' : correction ? 'Your correction' : session.authBlocked && !restarted ? 'Access lost, your changes stay here' : view.offline || restarted ? where + (unsent ? ' · ' + plural(unsent, 'change') + (unsent === 1 ? ' waits' : ' wait') + ' for the Mac' : '') : still ? 'Saving…' : refused ? plural(changesOf(view.conflicts).length, 'change') + ' not applied' : 'Saved'].filter(Boolean).join(' · ');
   }
   function bars() {
     if (!view) return;
-    const n = changesOf(view.conflicts).length;
-    show('conflictBar', n || restarted);
-    el('seeConflictBtn').textContent = restarted ? 'Reload' : 'See them';
-    el('conflictBar').firstElementChild.textContent = restarted ? 'Context Room has restarted. Reload the page: your changes come back.' : n ? n + ' of your changes ' + (n === 1 ? 'was' : 'were') + ' not applied. Someone changed the same ' + (n === 1 ? 'object' : 'objects') + ' first.' : '';
+    const n = changesOf(view.conflicts).length, [text, action] = session.atRisk ? ['Your last changes could not be kept on this device. Save them as a file.', 'Save as a file']
+      : restarted ? ['Context Room has restarted. Reload the page: your changes come back.', 'Reload']
+      : lost ? ['This notebook is not on the Mac now. Your changes stay on this device.', 'Save as a file']
+      : n ? [n + ' of your changes ' + (n === 1 ? 'was' : 'were') + ' not applied. Someone changed the same ' + (n === 1 ? 'object' : 'objects') + ' first.', 'See them'] : [''], said = el('conflictBar').firstElementChild;
+    show('conflictBar', text);
+    if (action) el('seeConflictBtn').textContent = action;
+    if (said.textContent !== text) said.textContent = text;
     show('emptyMsg', !view.document.objects.length && !surface.gesture && !surface.finishingStrokes.size && !editing, 'is-visible');
     for (const name of ['undoBtn']) el(name).disabled = !history_.undo.length;
     for (const name of ['redoBtn', 'phoneRedoBtn']) el(name).disabled = !history_.redo.length;
@@ -353,10 +362,11 @@ export async function openSheet(host, about, on) {
   press('closeNotebookBtn', () => on.close());
   for (const name of ['discussBtn', 'phoneDiscussBtn', 'selDiscussBtn']) { press(name, discuss); if (!on.discuss) el(name).hidden = true; }
   for (const name of ['submitBtn', 'phoneSubmitBtn']) press(name, event => submit(event.currentTarget));
-  press('seeConflictBtn', event => restarted ? location.reload() : run(windowOf('conflicts', event.currentTarget)));
+  const rescue = () => run(session.exportRecovery(surface).then(() => { toast('Your local work is saved as a file.'); say(); bars(); }));
+  press('seeConflictBtn', event => session.atRisk ? rescue() : restarted ? location.reload() : lost ? rescue() : run(windowOf('conflicts', event.currentTarget)));
   press('menuExportBtn', () => run(windowOf('exportAs', el('moreMenuBtn'))));
   press('menuTabletBtn', () => run(windowOf('tablets', el('moreMenuBtn'))));
-  press('menuRecoverBtn', () => { closeMenu({ focus: true }); run(session.exportRecovery(surface).then(() => toast('Your local work is saved as a file.'))); });
+  press('menuRecoverBtn', () => { closeMenu({ focus: true }); rescue(); });
   press('menuObjectsBtn', () => { closeMenu(); openObjects(!panelOpen()); });
   press('closeObjectsBtn', () => openObjects(false));
   press('menuPresentBtn', () => { closeMenu(); run(present(true)); });
@@ -434,7 +444,7 @@ export async function openSheet(host, about, on) {
     closed = true; clearTimeout(sayTimer); clearTimeout(agent.quiet); clearTimeout(agent.back); clearTimeout(agent.said);
     closeMenu(); gone.abort(); delete document.documentElement.dataset.eink;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    const end = (async () => { await settling; if (surface) await surface.settle(); void viewLink?.close(); if (session) { await sendRest(); await session.stop()(); } surface?.dispose(); })().catch(() => {});
+    const end = (async () => { await settling; if (surface) await surface.settle(); void viewLink?.close(); if (session) { await sendRest(); await session.stop()(500); } surface?.dispose(); })().catch(() => {});
     node.remove();
     leaving = end; await end;
   }
@@ -446,7 +456,7 @@ export async function openSheet(host, about, on) {
   }
   const api_ = { node, unmount, get closed() { return closed; }, get session() { return session; }, get surface() { return surface; }, get view() { return view; }, get title() { return title; },
     /** Work that only this window holds: closing must say it first. */
-    get atRisk() { return Boolean(session?.failedLocalWork.length || surface?.failedStrokes.length); },
+    get atRisk() { return Boolean(session?.atRisk); },
     recover: () => session.exportRecovery(surface),
     get busy() { return Boolean(surface?.gesture || editing || saving); },
     settled: async () => { if (editing) await commit(); await surface.settle(); },
@@ -462,9 +472,12 @@ export async function openSheet(host, about, on) {
   await leaving;
   if (closed) return api_;
   const key = project === hubId() ? '' : project;
-  const opened = await openNotebookSession({ path: about.path, resourceId: about.resourceId, title, existing: true, scopeKey: JSON.stringify([location.origin, hubId(), key, '']),
+  /** What does not open leaves nothing behind it: no timer, no open cache. */
+  const orLeave = async error => { await unmount(); throw error; };
+  const opened = await openNotebookSession({ path: about.path, resourceId: about.resourceId, title, existing: true, unsure: about.unsure, scopeKey: JSON.stringify([location.origin, hubId(), key, '']),
     ...(correction ? { fixedSnapshot: correction.document, reviewKey: correction.key } : {}),
-    api: (url, options) => api(url, { ...options, project: key }) }, {
+    // A Mac that takes the request and never answers is a Mac that is away. A picture has the time to leave a tablet.
+    api: (url, options = {}) => api(url, { ...options, project: key, signal: AbortSignal.timeout?.(30_000 + Math.round((options.body?.length || 0) / 50)) }).catch(error => { throw error.name === 'TimeoutError' ? new TypeError('The Mac does not answer.') : error; }) }, {
     async change(next) {
       if (closed) return;
       const before = known; known = next.document; view = next; title = next.document.title || title;
@@ -474,11 +487,18 @@ export async function openSheet(host, about, on) {
       say(); bars(); choice();
       const { metadata, operations } = await session.client.state();
       if (closed) return;
-      history_ = metadata.gestureHistory || { undo: [], redo: [] }; unsent = changesOf(operations).length; say(); bars();
+      history_ = metadata.gestureHistory || { undo: [], redo: [] }; unsent = changesOf(operations.filter(one => one.state !== 'conflict')).length; say(); bars();
     },
-    error(error, source) { if (source === 'connection') { say(); if (error.status && error.status < 500) failed(error); } else failed(error); },
-    synced() { if (!closed) { say(); on.changed?.(); } },
-  });
+    error(error, source) {
+      if (closed) return;
+      if (source !== 'connection') { failed(error); return; }
+      lost = session.absent;
+      say(); bars();
+      // The same refusal comes back at each attempt: it is said once.
+      if (!lost && error.status < 500 && refusal !== error.message) { refusal = error.message; failed(error); }
+    },
+    synced(done) { if (closed) return; if (done && (lost || refusal)) { lost = false; refusal = ''; bars(); } say(); on.changed?.(); },
+  }).catch(orLeave);
   if (closed) { await opened.stop()(); return api_; }
   session = opened; title = session.title || title;
   surface = new SheetCanvas(canvas, { enqueue: session.enqueue, onSelection: choice, onText: at => run(write(at)), onInteraction: hands, onError: failed,
@@ -504,13 +524,14 @@ export async function openSheet(host, about, on) {
     eink(Boolean(late ? mark.on : metadata.eink)); if (late) keepEink(); ink(); tool('ink');
     node.classList.remove('is-loading'); show('loadingMsg', false, 'is-visible');
     if (metadata.view && !correction) { surface.view = { ...metadata.view }; surface.schedule(); } else surface.fit();
-    if (about.image) { await surface.run(session.addImage(about.image)); surface.fit(); }
+    const first = about.image?.();
+    if (first) { await surface.run(session.addImage(first)); surface.fit(); }
     if (metadata.textDraft) await write(metadata.textDraft); else {
       // The sheet takes the keyboard by itself on opening: its ring waits for a key.
       canvas.classList.add('is-handed'); canvas.focus({ preventScroll: true });
       for (const kind of ['keydown', 'blur']) canvas.addEventListener(kind, () => canvas.classList.remove('is-handed'), { once: true });
     }
     bars(); on.changed?.();
-  });
+  }).catch(orLeave);
   return api_;
 }
