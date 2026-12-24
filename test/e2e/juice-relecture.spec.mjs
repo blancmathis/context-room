@@ -422,6 +422,24 @@ test("every « Enter review » leads here, and the ⋯ menu", async ({ page }) =
   await expect(page.locator(".finished-h1")).toHaveText("Review stopped");
 });
 
+test("the windows of the ⋯ menu open at once, even when the Hub answers late", async ({ page }) => {
+  await review(page, R.Alder, "docs/bravo.md");
+  const held = [];
+  await page.route(/\/api\/(context-hub\/document-inspect|file\/diff)\?/, (route) => { held.push(route); });
+  const choose = async (name) => { await act(page, "more").click(); await page.locator("#moreMenu").getByRole("menuitem", { name }).click(); };
+  const shut = async () => { await dialog(page).getByRole("button", { name: "Close" }).click(); await expect(dialog(page)).toHaveCount(0); };
+  await choose("Context");
+  await expect(dialog(page)).toContainText("docs/bravo.md");
+  await expect.poll(() => held.length).toBe(1);
+  await shut();
+  await choose("Changes since last commit");
+  await expect(dialog(page)).toContainText("Reading the changes…");
+  await expect.poll(() => held.length).toBe(2);
+  for (const route of held.splice(0)) await route.continue();
+  await expect(dialog(page)).toContainText("no commit to compare");
+  await shut();
+});
+
 for (const theme of ["dark", "light"]) test("drawing, targets and contrast, " + theme, async ({ page }, info) => {
   await page.emulateMedia({ colorScheme: theme });
   await review(page, R.Linden, "docs/code.md");
