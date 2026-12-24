@@ -2,7 +2,7 @@
  * The rules (passages, recomposition, sending, decision) are those of the classic page: /assets/ui/review-core.mjs.
  * A decision always speaks of the exact version on screen; the server stays the only judge. */
 import { acceptKeepsDisk, buildExternalReviewBlocks, createReviewSaves, reviewDecision, reviewRiskSignals, settleReviewFlow, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
-import { $, act, api, ASSET, classic, cue, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, nameOf, NOTEBOOK, notLoaded, paint, partLost, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, talking, TALKS, toast, tools, when } from './socle.js';
+import { $, act, api, ASSET, classic, cue, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, nameOf, NOTEBOOK, notLoaded, paint, partLost, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, talking, TALKS, toast, tools } from './socle.js';
 import { gone, hide, isDone, queue, series } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
