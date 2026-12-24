@@ -383,6 +383,26 @@ test("a passage of a plain text is found by its own line", async ({ page }) => {
   await expect(pane(page).locator(".msg-quote")).toContainText("Line 321");
 });
 
+test("the bar of a selection comes back when the page stops moving, and not after Escape", async ({ page }, info) => {
+  await page.goto(hub.read(J.id, "docs/rows.txt"));
+  await expect(page.locator(".doc-title")).toBeVisible();
+  await pick(page, "Row 321 of the list");
+  await expect(bar(page)).toBeVisible();
+  const move = (by) => page.locator(".main-scroll").evaluate((node, by) => node.scrollBy(0, by), by);
+  await move(60);
+  if (!phone(info)) await expect(bar(page)).toBeHidden();
+  await expect(bar(page)).toBeVisible();
+  await move(3000);
+  await expect(bar(page)).toBeHidden();
+  await move(-3000);
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toBeHidden();
+  await move(60);
+  await page.waitForTimeout(600);
+  await expect(bar(page)).toBeHidden();
+});
+
 test("a marked passage opens a conversation of its own, and × comes back", async ({ page }) => {
   await open(page, "mark");
   await send(page, "First, a question."); codex.finish("First, an answer."); await settled(page);

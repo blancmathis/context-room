@@ -255,7 +255,7 @@ function chosen() {
 const wanted = () => prefs.value?.shortcuts?.codexReference ?? 'Mod+Shift+L';
 function drawBar() {
   const at = ready && !held && !menuOpen() ? chosen() : null, sight = $('.main-scroll').getBoundingClientRect();
-  if (!at || at.box.bottom < sight.top || at.box.top > sight.bottom) { hideBar(); return; }
+  if (!at || at.box.bottom < sight.top || at.box.top > sight.bottom) { hideBar(Boolean(at)); return; }
   paint(bar, (at.asks ? '<button type="button" class="quiet-btn" data-bar="discuss">Discuss</button><span class="sel-sep" aria-hidden="true"></span>' : '')
     + '<button type="button" class="quiet-btn" data-bar="codex">@ Codex' + (wanted() ? '<span class="kbd">' + esc(formatShortcutForPlatform(wanted())) + '</span>' : '') + '</button>');
   bar.hidden = false;
@@ -265,16 +265,18 @@ function drawBar() {
   // On a tablet, its own menu is above the selection.
   bar.style.top = Math.max(8, Math.min(touch.matches || over < 44 ? under : over, innerHeight - high - 8)) + 'px';
 }
-function hideBar() { clearTimeout(soon); bar.hidden = true; }
-let soon = 0, held = false;
+/** `scrolled`: it comes back with its text; anywhere else the person is done with it. */
+function hideBar(scrolled) { clearTimeout(soon); bar.hidden = true; back = scrolled === true; }
+let soon = 0, held = false, back = false;
 const later = (ms = 150) => { clearTimeout(soon); soon = setTimeout(drawBar, ms); };
 const choose = () => { if (!held) later(touch.matches ? 300 : 150); };
 document.addEventListener('selectionchange', choose);
 addEventListener('juice-select', choose);
 addEventListener('pointerdown', event => { if (bar.contains(event.target)) return; held = event.pointerType === 'mouse'; hideBar(); }, true);
 for (const name of ['pointerup', 'pointercancel']) addEventListener(name, () => { if (held) { held = false; later(20); } }, true);
-$('.main-scroll').addEventListener('scroll', () => { if (menu.classList.contains('is-open')) closeMenu(); if (!bar.hidden) { if (touch.matches) drawBar(); else hideBar(); } }, { passive: true });
-addEventListener('resize', hideBar);
+$('.main-scroll').addEventListener('scroll', () => { if (menu.classList.contains('is-open')) closeMenu(); if (touch.matches && !bar.hidden) drawBar(); else moved(); }, { passive: true });
+const moved = () => { if (back || !bar.hidden) { hideBar(true); later(); } };
+addEventListener('resize', moved);
 // The selection stays while its bar is pressed.
 bar.addEventListener('pointerdown', event => event.preventDefault());
 bar.addEventListener('mousedown', event => event.preventDefault());
