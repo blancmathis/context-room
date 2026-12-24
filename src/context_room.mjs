@@ -2331,6 +2331,21 @@ export function createStartupSkillFile(root = process.cwd(), folderOrder = 0, sk
   return readStartupSkillFile(root, normalizedOrder, requestedName, resolvedSettings);
 }
 
+/** The first skill of a project brings its folder: one of the folders where this project looks for skills, inside the project, never through a link. Gives the number of that folder. */
+export function ensureStartupSkillFolder(root = process.cwd(), folderName = "", { expectedRootIdentity = null } = {}) {
+  assertManagedProjectRootIdentity(root, expectedRootIdentity);
+  const settings = readMemoryWebappSettings(root, { expectedRootIdentity });
+  const config = normalizeStartupSkillSettings(settings.startupSkills);
+  const wanted = normalizeRelPath(String(folderName || "")).replace(/\/$/, "");
+  if (!config.enabled || !config.folderNames.includes(wanted) || wanted.startsWith("~")) throw sharedRequestError("This project does not look for skills in this folder", 400, "startup_skill_folder_unknown", { path: wanted });
+  const abs = path.join(path.resolve(root), wanted);
+  const find = () => listStartupSkillFolders(root, settings).find((folder) => !folder.readOnly && folder.absolutePath === abs);
+  if (!find()) createManagedProjectDirectories(root, abs, wanted, { expectedRootIdentity, mustCreateTarget: true });
+  const folder = find();
+  if (!folder) throw startupFilesystemEntryError(wanted, "startup skill folder is unsafe");
+  return folder.order;
+}
+
 export function deleteStartupSkill(root = process.cwd(), folderOrder = 0, skillName = "", settings = null, { expectedRootIdentity = null } = {}) {
   assertManagedProjectRootIdentity(root, expectedRootIdentity);
   const resolvedSettings = settings || readMemoryWebappSettings(root, { expectedRootIdentity });
@@ -27105,7 +27120,8 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/startup-skills") {
-    sendJson(res, 200, { folders: listStartupSkillFolders(root), root });
+    const config = normalizeStartupSkillSettings(readMemoryWebappSettings(root).startupSkills);
+    sendJson(res, 200, { folders: listStartupSkillFolders(root), names: config.enabled ? config.folderNames : [], root });
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/startup-hooks") {
@@ -27114,7 +27130,10 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   }
   if (req.method === "POST" && url.pathname === "/api/startup-skills/create") {
     const body = await readJsonBody(req);
-    sendJson(res, 200, createStartupSkillFile(root, body.folder, body.skill, null, { expectedRootIdentity }));
+    // A name instead of a number: the folder is not there yet. A bad skill name is refused before anything is written.
+    if (body.folderName) normalizeStartupSkillName(body.skill);
+    const folder = body.folderName ? ensureStartupSkillFolder(root, body.folderName, { expectedRootIdentity }) : body.folder;
+    sendJson(res, 200, createStartupSkillFile(root, folder, body.skill, null, { expectedRootIdentity }));
     return;
   }
   if (req.method === "POST" && url.pathname === "/api/startup-skills/delete") {

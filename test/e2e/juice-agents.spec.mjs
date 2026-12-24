@@ -444,6 +444,22 @@ test("a global file changed on the disk opens Compare, and nothing is replaced",
   problems = problems.filter((text) => !/409/.test(text));
 }));
 
+test("a project without a skill folder gets it with its first skill", async ({ page }) => {
+  const entry = hub.others.Pine, file = path.join(entry.folder, ".claude/skills/first-check/SKILL.md");
+  expect(fs.existsSync(path.join(entry.folder, ".claude"))).toBe(false);
+  await open(page, entry.id, "&agent=claude-code");
+  await act(page, "new skill").click();
+  const win = page.getByRole("dialog", { name: "New skill" });
+  await expect(win.locator("#newSkillName")).toBeFocused();
+  await win.locator("#newSkillName").fill("First check");
+  await expect(win.locator("#newSkillFolder")).toHaveText(".claude/skills/first-check/SKILL.md · the folder is created too");
+  await win.getByRole("button", { name: "Create skill" }).click();
+  await expect(page.locator(".doc-h1")).toHaveText("first-check");
+  await expect(editor(page)).toBeVisible();
+  expect(fs.readFileSync(file, "utf8")).toContain("name: first-check");
+  fs.rmSync(path.join(entry.folder, ".claude"), { recursive: true });
+});
+
 test("New skill and Delete stay closed for every project, and say it", async ({ page }) => {
   await open(page, "", "&agent=claude-code");
   await act(page, "new skill").click();

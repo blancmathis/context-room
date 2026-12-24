@@ -22,7 +22,6 @@
 
 .right-panel.is-page { position: fixed; top: 0; right: 0; bottom: 0; width: 296px; max-width: 100vw; padding: 20px 20px 24px; background: var(--bg-sidebar); border-left: 1px solid var(--line-divider); z-index: 60; visibility: hidden; transform: translateX(100%); transition: transform 200ms ease, visibility 0s 200ms; }
 .right-panel.is-page.is-open { visibility: visible; transform: none; transition: transform 200ms ease; box-shadow: -12px 0 36px rgba(0, 0, 0, 0.28); }
-.right-panel.is-page .panel-tab[aria-selected="true"] { border-bottom-color: var(--state-yellow); }
 .panel-backdrop.is-page.is-open { display: block; z-index: 55; }
 @media (min-width: 821px) { .panel-backdrop.is-page { left: 276px; } }
 

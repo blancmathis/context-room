@@ -400,6 +400,28 @@ test("older changes are cleaned up after a look at the list", async ({ page, con
   }
 });
 
+test("a long project name keeps its place, and the buttons stay on the screen", async ({ page }, info) => {
+  test.skip(info.project.name === "chromium-mobile", "windows of a computer and of a tablet");
+  await project(page, hub.atlas);
+  await expect(page.locator("#findBtn")).toBeVisible();
+  const same = await page.locator(".project-header").boundingBox();
+  for (const name of ["Refonte du site de la mairie 2026", "Refonte complète du site de la mairie, de ses archives et de tous les formulaires 2026", "Refonte".repeat(12)]) for (const width of [1440, 1100, 834]) {
+    await page.setViewportSize({ width, height: 900 });
+    const seen = await page.evaluate((name) => {
+      document.querySelector(".project-title").textContent = name;
+      document.querySelector("#findBtn .label-full").textContent = "Find in " + name;
+      const box = (one) => document.querySelector(one).getBoundingClientRect(), title = box(".project-title"), header = box(".project-header"), actions = box(".header-actions");
+      return { lines: Math.round(title.height / 33.6), inside: actions.right <= header.right + 1 && actions.left >= header.left - 1 && title.right <= header.right + 1, apart: actions.top >= title.bottom || actions.left >= title.right, wide: document.documentElement.scrollWidth <= innerWidth };
+    }, name);
+    expect(seen, name + " " + width).toMatchObject({ inside: true, apart: true, wide: true });
+    expect(seen.lines, name + " " + width).toBeLessThanOrEqual(width === 834 ? 4 : 3);
+  }
+  // A short name keeps the one line of the design.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await project(page, hub.atlas);
+  await expect.poll(async () => Math.round((await page.locator(".project-header").boundingBox())?.height)).toBe(Math.round(same.height));
+});
+
 test("both screens are readable in both colours", async ({ page }, info) => {
   desktopOnly(info);
   for (const colorScheme of ["light", "dark"]) for (const screen of [home, list, "select", "window"]) {

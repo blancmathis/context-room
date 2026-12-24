@@ -406,8 +406,9 @@ test("the bar of a selection comes back when the page stops moving, and not afte
   await pick(page, "Row 321 of the list");
   await expect(bar(page)).toBeVisible();
   const move = (by) => page.locator(".main-scroll").evaluate((node, by) => node.scrollBy(0, by), by);
+  await bar(page).evaluate((node) => { window.gone = 0; new MutationObserver(() => { if (node.hidden) window.gone++; }).observe(node, { attributeFilter: ["hidden"] }); });
   await move(60);
-  if (!phone(info)) await expect(bar(page)).toBeHidden();
+  if (!phone(info)) await expect.poll(() => page.evaluate(() => window.gone)).toBeGreaterThan(0);
   await expect(bar(page)).toBeVisible();
   await move(3000);
   await expect(bar(page)).toBeHidden();
@@ -416,8 +417,23 @@ test("the bar of a selection comes back when the page stops moving, and not afte
   await page.keyboard.press("Escape");
   await expect(bar(page)).toBeHidden();
   await move(60);
+  // The browser can tell the same selection again: it stays closed.
+  await page.evaluate(() => document.dispatchEvent(new Event("selectionchange")));
   await page.waitForTimeout(600);
   await expect(bar(page)).toBeHidden();
+  // Another passage has its bar.
+  await pick(page, "Row 322 of the list");
+  await expect(bar(page)).toBeVisible();
+});
+
+test("words chosen before the page knows its document get their bar", async ({ page }) => {
+  let free; const held = new Promise((done) => { free = done; });
+  await page.route(/\/juice\/parler\.js/, async (route) => { await held; await route.continue(); });
+  await page.goto(hub.read(J.id, "docs/rows.txt"), { waitUntil: "commit" });
+  await expect(page.locator("#docProse")).toContainText("Row 321 of the list");
+  await pick(page, "Row 321 of the list");
+  free();
+  await expect(bar(page)).toBeVisible();
 });
 
 test("a marked passage opens a conversation of its own, and × comes back", async ({ page }) => {

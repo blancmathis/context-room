@@ -79,6 +79,7 @@ import {
   buildDocQaReport,
   buildDocumentationGraph,
   createStartupSkillFile,
+  ensureStartupSkillFolder,
   createContextHubProject,
   createFolder,
   createMarkdownFile,
@@ -4208,6 +4209,27 @@ test("startup context observation preserves changes made before the first human 
     if (originalHome === undefined) delete process.env.HOME;
     else process.env.HOME = originalHome;
   }
+});
+
+test("the first skill of a project brings its folder, only where the project looks for skills and never through a link", () => {
+  const root = makeRoot(), outside = makeRoot();
+  fs.mkdirSync(path.join(root, "docs"), { recursive: true });
+  initializeContextRoomProject(root, { allowedPaths: ["docs/"], watchAllow: [] });
+  const configPath = path.join(root, CONFIG_FILE);
+  const configure = (startupSkills) => fs.writeFileSync(configPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(configPath, "utf8")), startupSkills }, null, 2) + "\n");
+  configure({ enabled: true, projectOnly: true, folderNames: [".claude/skills", ".agents/skills"] });
+  assert.throws(() => ensureStartupSkillFolder(root, ".codex/skills"), (error) => error.code === "startup_skill_folder_unknown");
+  assert.throws(() => ensureStartupSkillFolder(root, "../elsewhere"), (error) => error.code === "startup_skill_folder_unknown");
+  assert.equal(fs.existsSync(path.join(root, ".codex")), false);
+  const order = ensureStartupSkillFolder(root, ".claude/skills");
+  assert.equal(ensureStartupSkillFolder(root, ".claude/skills"), order);
+  createStartupSkillFile(root, order, "Release check");
+  assert.match(fs.readFileSync(path.join(root, ".claude/skills/release-check/SKILL.md"), "utf8"), /name: release-check/);
+  fs.symlinkSync(outside, path.join(root, ".agents"), "dir");
+  assert.throws(() => ensureStartupSkillFolder(root, ".agents/skills"));
+  assert.deepEqual(fs.readdirSync(outside), []);
+  configure({ enabled: false, projectOnly: true, folderNames: [".claude/skills"] });
+  assert.throws(() => ensureStartupSkillFolder(root, ".claude/skills"), (error) => error.code === "startup_skill_folder_unknown");
 });
 
 test("startup skills scanner lists configured skill folders from ancestors to root", () => {

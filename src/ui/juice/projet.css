@@ -4,9 +4,9 @@
 .review-strip.has-next { margin-bottom: 8px; }
 .project-inner { max-width: 820px; margin: 0 auto; }
 .mobile-back-link { display: none; align-items: center; gap: 5px; font-size: 13px; color: var(--ink-secondary); min-height: 44px; margin-bottom: 2px; }
-.project-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--line-divider); margin-bottom: 20px; }
+.project-header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 20px; padding-bottom: 20px; border-bottom: 1px solid var(--line-divider); margin-bottom: 20px; }
 .project-title-block { min-width: 0; }
-.project-title { font-size: 28px; font-weight: 600; color: var(--ink-white); line-height: 1.2; letter-spacing: -0.02em; }
+.project-title { font-size: 28px; font-weight: 600; color: var(--ink-white); line-height: 1.2; letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .project-subtitle { font-size: 13px; color: var(--ink-secondary); margin-top: 5px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .worktree-wrap { position: relative; display: inline-flex; align-items: center; }
 .worktree-btn { display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 12px; color: var(--ink-primary); padding: 2px 7px; border-radius: 5px; background: var(--bg-row); border: 1px solid var(--line-rule); transition: border-color 150ms ease, background 150ms ease; }
@@ -17,6 +17,7 @@
 .header-btn[aria-expanded="true"],
 .header-btn.is-active { border-color: var(--line-panel); background: var(--bg-hover); color: var(--ink-white); }
 .header-btn .label-short { display: none; }
+#findBtn .label-full { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
 .notice-card { background: var(--bg-row); border: 1px solid var(--line-row); border-radius: var(--radius-panel); padding: 16px 18px; margin-bottom: 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .notice-card.is-error { background: var(--state-red-bg); border-color: var(--state-red-border); }
 .notice-body { min-width: 0; flex: 1; }

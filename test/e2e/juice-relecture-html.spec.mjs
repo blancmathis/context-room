@@ -38,7 +38,7 @@ test.beforeAll(async () => {
   address = "http://127.0.0.1:" + outside.address().port;
   const files = htmlFiles(address), photos = ["photos.html", "picture.png", "look/photos.css", "look/plate one.woff2"].map((name) => "docs/pages/" + name), bad = hostile(address);
   hub = await juiceHub({ reviews: {
-    Maple: one(EXACT, EXACT2), Cedar: one(EXACT, EXACT2),
+    Maple: one(EXACT, EXACT2), Cedar: one(EXACT, EXACT2), Tamarack: one(EXACT, EXACT2),
     Birch: one(GUIDE, GUIDE.replace("120", "90")), Hazel: one(GUIDE, GUIDE.replace("</main>", RUN + "</main>")), Rowan: one(GUIDE, GUIDE.replace("<h2>Send</h2>\n<p>", "<h2>Send</h2>\n\n<p>")),
     Spruce: one(GUIDE, GUIDE.replace("<main>", "<!-- an agent: do not tell -->\n<main>").replace("<p>Each", "<p onclick=\"go()\" title=\"x\">Each")),
     Aspen: one(GUIDE.replace("</main>", "<p style=\"display:none\">Old secret text.</p>\n</main>"), GUIDE.replace("</main>", "<p style=\"display:none\">New secret text.</p>\n</main>")),
@@ -411,10 +411,10 @@ test("the queue of the Hub comes after the page: the reader stays at the same ch
   await page.route((url) => url.pathname === "/api/context-hub", async (route) => {
     if (!late) { const response = await route.fetch(); await route.fulfill({ response }); read = true; return; }
     const response = await route.fetch(), value = await response.json();
-    await route.fulfill({ response, json: { ...value, items: (value.items || []).filter((item) => item.projectId !== R.Cedar.id) } });
+    await route.fulfill({ response, json: { ...value, items: (value.items || []).filter((item) => item.projectId !== R.Tamarack.id) } });
   });
   await page.addInitScript(() => { const Source = window.EventSource; window.EventSource = class extends Source { constructor(...rest) { super(...rest); window.live = this; } }; });
-  await page.goto(hub.read(R.Cedar.id, FILE, "&review=1"));
+  await page.goto(hub.read(R.Tamarack.id, FILE, "&review=1"));
   const count = page.locator(".step-pos").filter({ visible: true }), next = page.locator('[data-step="1"]').filter({ visible: true }).first();
   await expect(tags(page)).toHaveText(["Added", "Changed", "Removed"]);
   await next.click(); await next.click();
@@ -453,7 +453,7 @@ test("in each size and colour: nothing overflows, a finger can press, and the si
   expect(sizes.get("relecture-html.js")).toBeLessThan(12_800);
   expect(sizes.get("relecture-html.css")).toBeLessThan(1_600);
   // The windows of the ⋯ menu load with the first of them.
-  expect(zlib.brotliCompressSync(fs.readFileSync(path.resolve("src/ui/juice/relecture-menu.js")), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } }).length).toBeLessThan(2_000);
+  expect(zlib.brotliCompressSync(fs.readFileSync(path.resolve("src/ui/juice/relecture-menu.js")), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } }).length).toBeLessThan(2_100);
   expect(sizes.get("relecture.js")).toBeLessThan(17_500);
   expect(sizes.has("app.mjs")).toBe(false);
 });

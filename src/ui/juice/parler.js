@@ -36,8 +36,8 @@ export function sync() {
     return;
   }
   now = next?.file ? next : null;
-  const wanted = now ? now.project + '\n' + now.file : '';
-  if (wanted !== key) {
+  const wanted = now ? now.project + '\n' + now.file : '', other = wanted !== key;
+  if (other) {
     key = wanted; facts = null; looked = ''; picked = [];
     hideBar();
     const ending = tool?.close(); tool = null;
@@ -49,7 +49,8 @@ export function sync() {
   if (talk) { talk.panel.inert = false; talk.render(); }
   lay();
   if (now && !talk && open) void show({ focus: false }); else if (now && !talk && !coming) void look();
-  if (!bar.hidden) drawBar();
+  // Words can be chosen before the page knows its document.
+  if (other || !bar.hidden) drawBar();
 }
 function away() { const old = leaving; leaving = null; if (old) void old.dispose().catch(() => {}); }
 /** The panel takes its place beside the text: the line being read stays under the eye. */
@@ -266,10 +267,12 @@ function chosen() {
 const wanted = () => prefs.value?.shortcuts?.codexReference ?? 'Mod+Shift+L';
 function drawBar() {
   const at = ready && !held && !menuOpen() ? chosen() : null, sight = $('.main-scroll').getBoundingClientRect();
+  if (at && at.start + '-' + at.end === refused) return;
+  refused = '';
   if (!at || at.box.bottom < sight.top || at.box.top > sight.bottom) { hideBar(Boolean(at)); return; }
   paint(bar, (at.asks ? '<button type="button" class="quiet-btn" data-bar="discuss">Discuss</button><span class="sel-sep" aria-hidden="true"></span>' : '')
     + '<button type="button" class="quiet-btn" data-bar="codex">@ Codex' + (wanted() ? '<span class="kbd">' + esc(formatShortcutForPlatform(wanted())) + '</span>' : '') + '</button>');
-  bar.hidden = false;
+  bar.hidden = false; drawn = at.start + '-' + at.end;
   const { left, right, top, bottom } = at.box, high = bar.offsetHeight, wide = bar.offsetWidth;
   const over = Math.max(top, sight.top) - high - 8, under = Math.min(bottom, sight.bottom) + (touch.matches ? 14 : 8);
   bar.style.left = Math.max(8, Math.min((left + right - wide) / 2, innerWidth - wide - 8)) + 'px';
@@ -279,11 +282,13 @@ function drawBar() {
 /** `scrolled`: it comes back with its text; anywhere else the person is done with it. */
 function hideBar(scrolled) { clearTimeout(soon); bar.hidden = true; back = scrolled === true; }
 let soon = 0, held = false, back = false;
+/** The passage of the bar, and the one that Escape closed: nothing brings it back before a new gesture. */
+let drawn = '', refused = '';
 const later = (ms = 150) => { clearTimeout(soon); soon = setTimeout(drawBar, ms); };
 const choose = () => { if (!held) later(touch.matches ? 300 : 150); };
 document.addEventListener('selectionchange', choose);
 addEventListener('juice-select', choose);
-addEventListener('pointerdown', event => { if (bar.contains(event.target)) return; held = event.pointerType === 'mouse'; hideBar(); }, true);
+addEventListener('pointerdown', event => { if (bar.contains(event.target)) return; held = event.pointerType === 'mouse'; refused = ''; hideBar(); }, true);
 for (const name of ['pointerup', 'pointercancel']) addEventListener(name, () => { if (held) { held = false; later(20); } }, true);
 $('.main-scroll').addEventListener('scroll', () => { if (menu.classList.contains('is-open')) closeMenu(); if (touch.matches && !bar.hidden) drawBar(); else moved(); }, { passive: true });
 const moved = () => { if (back || !bar.hidden) { hideBar(true); later(); } };
@@ -316,7 +321,7 @@ addEventListener('keydown', event => {
   if (event.isComposing || event.defaultPrevented) return;
   if (event.key === 'Escape') {
     if (menuOpen() || $('dialog[open]:not(.talk), .modal-backdrop.is-open')) return;
-    const took = !bar.hidden ? (hideBar(), true) : tool?.escape?.() || talk?.escape();
+    const took = !bar.hidden ? (hideBar(), refused = drawn, true) : tool?.escape?.() || talk?.escape();
     if (took) { event.preventDefault(); event.stopImmediatePropagation(); }
     return;
   }

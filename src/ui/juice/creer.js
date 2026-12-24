@@ -185,7 +185,7 @@ export function document_({ id, folder }) {
   };
   let listed = null;
   // A title without Latin letters gives no file name: the next free « new-document » takes it.
-  const names = new Set((docList(spot) || []).map(d => d.path.split('/').pop().toLowerCase()));
+  const names = new Set(files.map(d => d.path.split('/').pop().toLowerCase()));
   w.follow('title', 'file', name => { const made = markdownFileNameFromName(name); let free = made; for (let n = 2; made === 'new-document.md' && names.has(free); n++) free = 'new-document-' + n + '.md'; return free; });
   $('form', w.box).addEventListener('input', event => { if (event.target.name === 'id') event.target.dataset.own = event.target.value ? '1' : ''; paint(); });
   paint();
@@ -439,9 +439,10 @@ export function recovery({ id }) {
 }
 
 // ---------- A skill of an agent ----------
-/** Where a new skill of this level goes, for the agent on screen: a folder that is already there. */
+/** Where a new skill of this level goes, for the agent on screen: a folder that is already there, or the first one this project looks in, made with the skill. */
 const NEW = { 'claude-code': ['.claude/skills'], codex: ['.agents/skills', '.codex/skills'], opencode: ['.opencode/skills', '.agents/skills', '.claude/skills'] };
-const placeOf = (list, here) => NEW[here.agent].map(want => list.folders.find(f => !f.readOnly && f.folderName === want && f.absolutePath === list.root + '/' + want)).find(Boolean) || null;
+const placeOf = (list, here) => NEW[here.agent].map(want => list.folders.find(f => !f.readOnly && f.folderName === want && f.absolutePath === list.root + '/' + want)).find(Boolean)
+  || NEW[here.agent].filter(want => list.names?.includes(want)).map(want => ({ folderName: want, skills: [], made: true }))[0] || null;
 /** A skill of the agent on screen. `made` opens its page. */
 export async function skill({ here, made }) {
   const clean = value => value.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
@@ -457,8 +458,8 @@ export async function skill({ here, made }) {
   const draw = () => {
     const own = folders[level];
     for (const one of win.box.querySelectorAll('[data-level]')) { const on = one.dataset.level === level; one.classList.toggle('is-on', on); one.setAttribute('aria-checked', String(on)); }
-    $('#newSkillFolder', win.box).textContent = own ? own.folderName + '/' + (clean(input.value) || 'name') + '/SKILL.md'
-      : level === 'root' ? here.title + ' has no ' + NEW[here.agent].join(' or ') + ' folder that Context Room can write in.' : 'Context Room does not create a global skill yet. Open a project, or ask your agent.';
+    $('#newSkillFolder', win.box).textContent = own ? own.folderName + '/' + (clean(input.value) || 'name') + '/SKILL.md' + (own.made ? ' · the folder is created too' : '')
+      : level === 'root' ? here.title + ' does not look for skills in ' + NEW[here.agent].join(' or ') + '. Add this folder in Settings, Agents, « File and folder names ».' : 'Context Room does not create a global skill yet. Open a project, or ask your agent.';
     ok.disabled = !own || win.busy;
     said.textContent = '';
   };
@@ -476,10 +477,10 @@ export async function skill({ here, made }) {
     draw();
     try {
       // The numbers of the folders may have moved while this window was open.
-      const now = (await api('/api/startup-skills', { project: here.id })).folders.find(f => f.displayPath === folder.displayPath && !f.readOnly);
+      const list = await api('/api/startup-skills', { project: here.id }), now = folder.made ? placeOf(list, here) : list.folders.find(f => f.displayPath === folder.displayPath && !f.readOnly);
       if (!now) throw new Error('This folder is not in the list of skill folders any more.');
       if (now.skills.includes(name)) throw new Error(name + ' already exists here');
-      await api('/api/startup-skills/create', { method: 'POST', body: { folder: now.order, skill: name }, project: here.id });
+      await api('/api/startup-skills/create', { method: 'POST', body: { ...(now.made ? { folderName: now.folderName } : { folder: now.order }), skill: name }, project: here.id });
     } catch (error) { win.busy = false; draw(); stop(error.name === 'TypeError' ? 'Context Room does not answer. Nothing was created here.' : error.message); return; }
     win.busy = false;
     close();
