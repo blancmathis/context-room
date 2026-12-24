@@ -520,8 +520,9 @@ test("a reload before the save, and the file changed meanwhile: the choice is as
   await expect(status(page)).toHaveText("Not saved · Retry");
   fs.writeFileSync(one.full, before + "Theirs.\n");
   await page.reload();
-  await page.unroute("**/api/file/save-reviewed");
   await expect(page.locator(".disk-notice")).toBeVisible();
+  // Not before: the parts of the page are still on their way after the reload, and each one passes through the route.
+  await page.unroute("**/api/file/save-reviewed");
   await expect(editor(page)).toHaveValue(before + "Mine.\n");
   expect(one.disk()).toBe(before + "Theirs.\n");
 });
@@ -530,7 +531,7 @@ test("line ends of the file are kept", async ({ page }) => {
   const one = doc(hub.others.Pine, "Welcome"), text = one.disk().replace(/\n/g, "\r\n");
   fs.writeFileSync(one.full, text);
   // Accepted again by a save of the same text: the reader then opens it for writing.
-  await page.goto(hub.read(one.entry.id, one.file));
+  await read(page, one); // the page writes only once an answer has told it its project
   await socle(page, (m, { file, content, expectedContentHash, project }) => m.api("/api/file/save-reviewed", { method: "POST", body: { path: file, content, expectedContentHash }, project }), { file: one.file, content: text, expectedContentHash: hash(text), project: one.entry.id });
   await expect(async () => { await start(page, one); }).toPass({ timeout: 60_000 });
   await type(page, "Two\nlines");
@@ -541,7 +542,7 @@ test("line ends of the file are kept", async ({ page }) => {
 test("a file that mixes two kinds of line ends: only the line that is written changes", async ({ page }) => {
   const one = doc(hub.others.Pine, "Welcome"), text = one.disk().replace(/\r\n/g, "\n").split("\n").map((line, i, all) => i === all.length - 1 ? line : line + (i % 2 ? "\n" : "\r\n")).join("");
   fs.writeFileSync(one.full, text);
-  await page.goto(hub.read(one.entry.id, one.file));
+  await read(page, one); // the page writes only once an answer has told it its project
   await socle(page, (m, { file, content, expectedContentHash, project }) => m.api("/api/file/save-reviewed", { method: "POST", body: { path: file, content, expectedContentHash }, project }), { file: one.file, content: text, expectedContentHash: hash(text), project: one.entry.id });
   await expect(async () => { await start(page, one); }).toPass({ timeout: 60_000 });
   await type(page, "Two\nlines");
