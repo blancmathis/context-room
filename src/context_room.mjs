@@ -10553,6 +10553,109 @@ export function readSharedDocumentAsset(root, rel) {
     afterBase64: current.state === "absent" ? null : current.bytes.toString("base64") };
 }
 
+/** The files of an open Shared review, with the exact human decision of each one. */
+export function readSharedReviewFiles(root) {
+  const review = readSharedReview(root), manifest = deriveSharedReviewManifest(root, review);
+  return sharedReviewFileList(root, review, manifest, readDocReviewState(root, { readOnly: true }));
+}
+
+/** `resources` and `indexStates`: what a decision has just read again under its lock. */
+function sharedReviewFileList(root, review, manifest, state, resources = readSharedReviewResources(root, manifest), indexStates = gitIndexStatesForReviewPaths(root, manifest.files, resources)) {
+  return {
+    review, accepted: review.accepted || null, rejected: review.rejected || null, acceptedChangesRemain: sharedReviewChangesRemain(manifest, resources),
+    files: manifest.files.map((filePath) => {
+      const unit = manifest.units.get(filePath), { decision, changed } = sharedReviewFileState(root, review, unit, state, { resources, indexStates });
+      return { path: filePath, kind: sharedReviewChangeKind(unit), status: unit.status || "", fromPath: unit.fromPath || null, reviewKind: unit.reviewKind || "proposal-change", decision, ...(changed ? { changed } : {}) };
+    }),
+  };
+}
+
+/** The files of the review room as they are now. One that cannot be read safely is left out: it is not the proposed file any more. */
+function readSharedReviewResources(root, manifest) {
+  const resources = new Map();
+  for (const filePath of manifest.files) { try { resources.set(filePath, readSharedWorkspaceResource(root, filePath)); } catch { /* said by sharedReviewFileState */ } }
+  return resources;
+}
+
+/** Something the human kept differs from accepted main. */
+function sharedReviewChangesRemain(manifest, resources) {
+  return manifest.changes.filter((item) => item.reviewKind === "proposal-change").some((item) => !resources.has(item.path) || !workspaceResourceMatchesGit(resources.get(item.path), manifest.units.get(item.path).base));
+}
+
+/** One file of an open Shared review: accepted main, the proposal, and what the human kept. Reading it changes nothing. */
+export function readSharedReviewFile(root, rel) {
+  const review = readSharedReview(root), manifest = deriveSharedReviewManifest(root, review), unit = manifest.units.get(rel);
+  if (!unit) throw sharedRequestError("This file is outside the exact proposal.", 404, "shared_context_review_path_invalid");
+  const source = unit.base.state === "absent" && unit.status === "R" && unit.fromBase ? unit.fromBase : unit.base;
+  const { decision, changed, current } = sharedReviewFileState(root, review, unit, readDocReviewState(root, { readOnly: true })), masked = isMaskedAgentConfig(rel);
+  const side = (resource) => (resource.state === "absent" ? null : { hash: resource.contentHash, mode: resource.mode || resource.resourceMode });
+  const base64 = (resource) => (resource.state === "absent" ? null : masked ? Buffer.from(maskAgentConfigSecrets(rel, resource.bytes.toString("utf8"))).toString("base64") : resource.bytes.toString("base64"));
+  return {
+    path: rel, kind: sharedReviewChangeKind(unit), status: unit.status || "", fromPath: unit.fromPath || null, reviewKind: unit.reviewKind || "proposal-change", masked,
+    expectedProposalHead: review.proposalHead, revision: review.proposalHead, before: side(source), after: side(unit.head),
+    beforeBase64: base64(source), afterBase64: base64(unit.head), decision: decision ? { status: decision } : null, ...(changed ? { changed } : {}),
+    ...(decision === "accepted" && current.state === "present" ? { acceptedBase64: base64(current) } : {}),
+  };
+}
+
+/** A picture or a style that a page of the proposal shows, at the exact revision of one side. */
+export function readSharedReviewResource(root, rel, side) {
+  const review = readSharedReview(root), filePath = exactSharedReviewPath(rel);
+  if (!["before", "after"].includes(side)) throw sharedRequestError("Choose one side of the review.", 400, "review_side_invalid");
+  if (!(review.allowedPrefixes || []).some((prefix) => filePath === prefix || filePath.startsWith(prefix.endsWith("/") ? prefix : prefix + "/"))) throw sharedRequestError("This resource is outside the exact proposal.", 403, "asset_scope");
+  const resource = gitReviewResourceAtRevision(root, side === "before" ? review.baseRevision : review.proposalHead, filePath);
+  if (resource.state === "absent") throw sharedRequestError("This resource does not exist on that side.", 404, "asset_missing");
+  return resource.bytes;
+}
+
+const sharedReviewChangeKind = (unit) => (["A", "C"].includes(unit.status) ? "added" : unit.status === "D" ? "deleted" : "modified");
+
+/** The whole-file decision of the human still says exactly what the review room holds. */
+function sharedReviewReceiptFits(review, unit, receipt, current, from) {
+  return receipt?.version === 1
+    && receipt.authorityId === review.authorityId
+    && receipt.baseRevision === review.baseRevision
+    && receipt.proposalHead === review.proposalHead
+    && receipt.path === unit.path
+    && receipt.changeKind === (unit.reviewKind === "dependency-review" ? "dependency" : unit.status)
+    && (receipt.fromPath || null) === (unit.fromPath || null)
+    && JSON.stringify(receipt.result) === JSON.stringify(sharedReviewSnapshotDescriptor(current))
+    && (!from || JSON.stringify(receipt.fromResult) === JSON.stringify(sharedReviewSnapshotDescriptor(from)));
+}
+
+/** One file of the review room. `decision`: "accepted", "rejected", or "" while the human has not decided this exact version.
+ * `changed`: the file is not the one that was decided ("after-decision"), or not the proposed one ("before-decision"): nothing can be decided on it before a human puts the proposed version back. */
+function sharedReviewFileState(root, review, unit, state, { resources = null, indexStates = null } = {}) {
+  const entry = state.reviews?.[unit.path], verified = entry?.status === "verified", receipt = entry?.structuralReceipt;
+  let current = null, from = null;
+  try {
+    current = resources?.get(unit.path) || readSharedWorkspaceResource(root, unit.path);
+    // The old path of a renamed file goes with it. A copied file asks nothing of its source.
+    if (unit.status === "R") from = resources?.get(unit.fromPath) || readSharedWorkspaceResource(root, unit.fromPath);
+  } catch { return { entry, decision: "", changed: verified ? "after-decision" : "before-decision", current: null, from: null }; }
+  const indexState = indexStates ? indexStates.get(unit.path) : gitIndexStateForReviewPath(root, unit.path), found = { entry, decision: "", changed: "", current, from };
+  if (!verified) {
+    const proposed = workspaceResourceMatchesGit(current, unit.head) && (!from || workspaceResourceMatchesGit(from, unit.fromHead))
+      && gitIndexStateMatchesReviewedResource(indexState, { contentHash: current.contentHash, resourceState: current.state, resourceMode: current.resourceMode });
+    return proposed ? found : { ...found, changed: "before-decision" };
+  }
+  if (!sharedReviewEntryMatchesSnapshot(entry, current, indexState) || (receipt ? !sharedReviewReceiptFits(review, unit, receipt, current, from) : from && !workspaceResourceMatchesGit(from, unit.fromHead))) return { ...found, changed: "after-decision" };
+  // Saved in the document editor of the classic page: no receipt says how. The bytes do.
+  return { ...found, decision: receipt?.decision ? receipt.decision + "ed" : unit.reviewKind !== "dependency-review" && workspaceResourceMatchesGit(current, unit.base) ? "rejected" : "accepted" };
+}
+
+/** The text a human keeps of one proposed file: some changes refused, or words corrected. */
+function sharedTextCorrection(unit, bytes) {
+  const refuse = (message, code, status = 400) => { throw sharedRequestError(message, status, code, { path: unit.path }); };
+  if (unit.head.state !== "present" || unit.reviewKind === "dependency-review") refuse("Only a proposed text can be corrected.", "text_correction_scope");
+  if (/\.html?$/i.test(unit.path)) refuse("HTML is reviewed as a rendered page and edited by the agent.", "html_render_only");
+  if (isMaskedAgentConfig(unit.path)) refuse("This file holds masked values. Accept or reject it as a whole.", "text_correction_scope");
+  if (bytes.length > MAX_FILE_BYTES) refuse("Content is too large for the local context room", "text_correction_size", 413);
+  let text = "";
+  try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); new TextDecoder("utf-8", { fatal: true }).decode(unit.head.bytes); } catch { refuse("A text that is not UTF-8 is accepted or rejected as a whole.", "text_encoding_lost", 422); }
+  try { validateEditableContent(unit.path, text); } catch (error) { refuse(error.message, "text_correction_invalid"); }
+}
+
 function readSharedWorkspaceResource(root, relPath) {
   const filePath = exactSharedReviewPath(relPath);
   const absolute = path.join(path.resolve(root), ...filePath.split("/"));
@@ -10886,7 +10989,8 @@ function sharedReviewBatchConflict(message, details = {}) {
   return error;
 }
 
-export function writeSharedProposalFileBatchDecision(root, input = {}, { expectedRootIdentity = null } = {}) {
+/** `hosted`: the review of a hosted team, where only a drawing or a picture can be corrected. */
+export function writeSharedProposalFileBatchDecision(root, input = {}, { expectedRootIdentity = null, hosted = false } = {}) {
   const batchStartedAt = performance.now();
   const timing = { projection: 0, events: 0 };
   assertExactObjectKeys(input, ["expectedProposalHead", "decision", "files", "correction"], "Shared review batch");
@@ -10894,7 +10998,8 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
   if (!expectedProposalHead) throw sharedRequestError("expectedProposalHead is required", 400, "shared_context_proposal_head_required");
   if (!["accept", "reject"].includes(decision)) throw sharedRequestError("decision must be accept or reject", 400, "shared_context_review_batch_decision_required");
   if (!Array.isArray(files) || files.length === 0) throw sharedRequestError("At least one proposal file is required", 400, "shared_context_review_batch_files_required");
-  if (files.length > MAX_SHARED_REVIEW_BATCH_PATHS) throw sharedRequestError(`Too many proposal files selected (maximum ${MAX_SHARED_REVIEW_BATCH_PATHS})`, 400, "shared_context_review_batch_too_large");
+  const tooMany = (maximum) => { if (files.length > maximum) throw sharedRequestError(`Too many proposal files selected (maximum ${maximum})`, 400, "shared_context_review_batch_too_large"); };
+  tooMany(MAX_BATCH_REVIEW_PATHS);
   const requestedPaths = files.map((item) => {
     if (typeof item !== "string") throw sharedRequestError("Proposal review files must contain only canonical path strings", 400, "shared_context_review_batch_path_invalid");
     return exactSharedReviewPath(item);
@@ -10905,6 +11010,8 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
   assertManagedProjectRootIdentity(resolvedRoot, expectedRootIdentity);
   return withSharedReviewDecisionLock(resolvedRoot, (review, assertHeld) => {
     if (String(expectedProposalHead) !== review.proposalHead) throw sharedReviewBatchConflict("The reviewed proposal commit does not match this batch request", { expectedProposalHead, currentProposalHead: review.proposalHead });
+    // The files of a new project are one decision, whatever their number.
+    if (review.createsProject !== true) tooMany(MAX_SHARED_REVIEW_BATCH_PATHS);
     const manifest = deriveSharedReviewManifest(resolvedRoot, review);
     if (review.createsProject === true) {
       const requestedBundle = [...requestedPaths].sort((left, right) => left.localeCompare(right, "en"));
@@ -10959,8 +11066,10 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
 
     const desiredMutations = new Map();
     if (correction !== undefined) {
-      if (decision !== "accept" || requestedPaths.length !== 1 || !isDocumentAssetPath(requestedPaths[0]) || typeof correction !== "string") throw sharedRequestError("A drawing correction must target exactly one accepted asset.", 400, "asset_correction_scope");
+      if (hosted && !isDocumentAssetPath(requestedPaths[0])) throw sharedRequestError("A drawing correction must target exactly one accepted asset.", 400, "asset_correction_scope");
+      if (decision !== "accept" || requestedPaths.length !== 1 || typeof correction !== "string") throw sharedRequestError("A correction must target exactly one accepted file.", 400, "asset_correction_scope");
       const bytes = Buffer.from(correction, "base64");
+      if (!isDocumentAssetPath(requestedPaths[0])) sharedTextCorrection(prepared[0].unit, bytes);
       if (bytes.length > 20 * 1024 * 1024) throw sharedRequestError("Asset correction is too large.", 413, "asset_size");
       const source = prepared[0].unit.head;
       desiredMutations.set(requestedPaths[0], { ...source, state: "present", bytes, contentHash: createHash("sha256").update(bytes).digest("hex"), mode: source.state === "present" ? source.mode : "100644" });
@@ -11130,13 +11239,9 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
         accepted: review.accepted || null,
         rejected: review.rejected || null,
         reviewStatus: review.rejected ? "rejected" : review.accepted ? "accepted" : "in_review",
-        acceptedChangesRemain: manifest.changes
-          .filter((item) => item.reviewKind === "proposal-change")
-          .some((item) => !workspaceResourceMatchesGit(
-            batchControl.currentResources.get(item.path),
-            manifest.units.get(item.path).base,
-          )),
+        acceptedChangesRemain: sharedReviewChangesRemain(manifest, batchControl.currentResources),
       },
+      reviewFiles: sharedReviewFileList(resolvedRoot, review, manifest, batchControl.state, batchControl.currentResources, batchControl.gitIndexStates),
     };
     Object.defineProperty(result, SHARED_REVIEW_BATCH_TIMING, {
       value: {
@@ -11149,77 +11254,96 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
   }, { expectedRootIdentity });
 }
 
-export function writeSharedProposalFileUnreview(root, input = {}, { expectedRootIdentity = null } = {}) {
-  assertExactObjectKeys(input, ["expectedProposalHead", "path"], "Shared review unreview");
-  const { expectedProposalHead = "", path: requestedPath = "" } = input;
+/** The file waits again, in its proposed version. The files of a new project were decided together: they wait again together.
+ * `restore`: the same gesture on a file that something else changed in the review room. What was written there is replaced. */
+export function writeSharedProposalFileUnreview(root, input = {}, { expectedRootIdentity = null, hosted = false } = {}) {
+  assertExactObjectKeys(input, ["expectedProposalHead", "path", ...(hosted ? [] : ["restore"])], "Shared review unreview");
+  const { expectedProposalHead = "", path: requestedPath = "", restore } = input;
   if (!expectedProposalHead) throw sharedRequestError("expectedProposalHead is required", 400, "shared_context_proposal_head_required");
+  if (restore !== undefined && restore !== true) throw sharedRequestError("restore must be true or absent", 400, "shared_context_unreview_restore_invalid");
   const filePath = exactSharedReviewPath(requestedPath);
   const resolvedRoot = path.resolve(root);
   assertManagedProjectRootIdentity(resolvedRoot, expectedRootIdentity);
   return withSharedReviewDecisionLock(resolvedRoot, (review, assertHeld) => {
     if (String(expectedProposalHead) !== review.proposalHead) throw sharedReviewBatchConflict("The reviewed proposal commit does not match this unreview request", { expectedProposalHead, currentProposalHead: review.proposalHead });
     const manifest = deriveSharedReviewManifest(resolvedRoot, review);
-    const unit = manifest.units.get(filePath);
-    if (!unit) throw sharedRequestError(`Path is outside the exact proposal review manifest: ${filePath}`, 400, "shared_context_review_path_invalid");
+    if (!manifest.units.has(filePath)) throw sharedRequestError(`Path is outside the exact proposal review manifest: ${filePath}`, 400, "shared_context_review_path_invalid");
     const state = readDocReviewState(resolvedRoot);
-    const existing = state.reviews?.[filePath];
-    const receipt = existing?.structuralReceipt;
-    if (!currentSharedReviewEntryMatches(resolvedRoot, filePath, existing)
-      || receipt?.version !== 1
-      || receipt.authorityId !== review.authorityId
-      || receipt.baseRevision !== review.baseRevision
-      || receipt.proposalHead !== review.proposalHead
-      || receipt.path !== filePath
-      || receipt.changeKind !== (unit.reviewKind === "dependency-review" ? "dependency" : unit.status)
-      || (receipt.fromPath || null) !== (unit.fromPath || null)) {
-      throw sharedReviewBatchConflict(`Proposal file does not have an exact current whole-file decision: ${filePath}`, { path: filePath });
+    const paths = review.createsProject === true ? manifest.files : [filePath];
+    const indexStates = gitIndexStatesForReviewPaths(resolvedRoot, paths);
+    const found = paths.map((target) => ({ path: target, unit: manifest.units.get(target), ...sharedReviewFileState(resolvedRoot, review, manifest.units.get(target), state, { indexStates }) }));
+    if (restore) {
+      if (!found.some((item) => item.changed)) throw sharedReviewBatchConflict(`Proposal file did not change in the review room: ${filePath}`, { path: filePath });
+    } else {
+      const inexact = found.find((item) => item.changed || (item.path === filePath && !item.decision) || (hosted && item.decision && !item.entry.structuralReceipt));
+      if (inexact) throw sharedReviewBatchConflict(`Proposal file does not have an exact current whole-file decision: ${inexact.path}`, { path: inexact.path });
     }
-    const expectedCurrent = readSharedWorkspaceResource(resolvedRoot, filePath);
-    if (JSON.stringify(sharedReviewSnapshotDescriptor(expectedCurrent)) !== JSON.stringify(receipt.result)) throw sharedReviewBatchConflict(`Reviewed result changed before unreview: ${filePath}`, { path: filePath });
-    const initialResources = new Map([[filePath, expectedCurrent]]);
-    if (unit.fromPath) {
-      const fromCurrent = readSharedWorkspaceResource(resolvedRoot, unit.fromPath);
-      if (JSON.stringify(sharedReviewSnapshotDescriptor(fromCurrent)) !== JSON.stringify(receipt.fromResult)) throw sharedReviewBatchConflict(`Reviewed structural source changed before unreview: ${unit.fromPath}`, { path: unit.fromPath });
-      initialResources.set(unit.fromPath, fromCurrent);
+    const taken = found.filter((item) => item.decision || item.changed);
+    const initialResources = new Map(), desiredMutations = new Map();
+    for (const item of taken) {
+      initialResources.set(item.path, item.current || readSharedWorkspaceResource(resolvedRoot, item.path));
+      if (item.changed || item.unit.reviewKind !== "dependency-review") desiredMutations.set(item.path, item.unit.head);
+      if (item.unit.status !== "R") continue;
+      initialResources.set(item.unit.fromPath, item.from || readSharedWorkspaceResource(resolvedRoot, item.unit.fromPath));
+      desiredMutations.set(item.unit.fromPath, item.unit.fromHead);
     }
-    const desiredMutations = new Map();
-    if (unit.reviewKind !== "dependency-review") desiredMutations.set(filePath, unit.head);
-    if (unit.status === "R") desiredMutations.set(unit.fromPath, unit.fromHead);
     const stateFile = path.join(resolvedRoot, DOCQA_REVIEW_STATE);
     const ledgerFile = globalReviewLedgerPath(resolvedRoot);
-    const baselineFile = path.join(resolvedRoot, reviewBaselinePathFor(filePath));
-    const controlSnapshots = new Map([stateFile, ledgerFile, baselineFile].map((target) => [target, snapshotRegularFile(target, {
+    const baselineFiles = taken.map((item) => path.join(resolvedRoot, reviewBaselinePathFor(item.path)));
+    const controlSnapshots = new Map([stateFile, ledgerFile, ...baselineFiles].map((target) => [target, snapshotRegularFile(target, {
       managedRoot: reviewRollbackManagedRoot(resolvedRoot, target),
     })]));
     const workspaceSnapshots = new Map([...desiredMutations].map(([targetPath]) => {
       const absolute = path.join(resolvedRoot, ...targetPath.split("/"));
       return [absolute, snapshotRegularFile(absolute, { managedRoot: resolvedRoot })];
     }));
+    const batchControl = { state, ledger: readGlobalReviewLedger(resolvedRoot), ledgerChanged: false, gitIndexStates: indexStates };
+    let reviewFiles, docqa;
     try {
       assertHeld();
       for (const [targetPath, initial] of initialResources) {
         if (!workspaceResourceSnapshotMatches(initial, readSharedWorkspaceResource(resolvedRoot, targetPath))) throw sharedReviewBatchConflict(`Reviewed result changed during unreview: ${targetPath}`, { path: targetPath });
       }
-      const current = readReviewTrackedFile(resolvedRoot, filePath);
-      writeDocReviewDecision(resolvedRoot, filePath, {
-        status: "unverified",
-        expectedResourceState: expectedCurrent.state,
-        expectedResourceVersion: resourceVersionForReviewFile(resolvedRoot, filePath, current, existing),
-        expectedContentHash: expectedCurrent.contentHash,
-        providedDependencyVersions: {},
-        suppressEvent: true,
-        expectedRootIdentity,
-      });
+      for (const item of taken) {
+        if (item.changed) {
+          // The evidence is about bytes that are not there any more.
+          const key = globalReviewKeyFor(resolvedRoot, item.path);
+          delete state.reviews[item.path];
+          if (batchControl.ledger.reviews[key]) { delete batchControl.ledger.reviews[key]; batchControl.ledgerChanged = true; }
+          continue;
+        }
+        const current = readReviewTrackedFile(resolvedRoot, item.path);
+        writeDocReviewDecisionUnderLock(resolvedRoot, item.path, {
+          status: "unverified",
+          expectedResourceState: item.current.state,
+          expectedResourceVersion: resourceVersionForReviewFile(resolvedRoot, item.path, current, item.entry),
+          expectedContentHash: item.current.contentHash,
+          providedDependencyVersions: {},
+          suppressEvent: true,
+        }, current, batchControl);
+      }
+      writeDocReviewState(resolvedRoot, state);
+      if (batchControl.ledgerChanged) writeGlobalReviewLedger(resolvedRoot, batchControl.ledger);
       for (const desired of desiredMutations.values()) {
         assertHeld();
         applySharedWorkspaceResource(resolvedRoot, desired, { expectedRootIdentity });
       }
       assertHeld();
-      try { fs.unlinkSync(baselineFile); } catch (error) { if (error?.code !== "ENOENT") throw error; }
+      for (const baselineFile of baselineFiles) { try { fs.unlinkSync(baselineFile); } catch (error) { if (error?.code !== "ENOENT") throw error; } }
       for (const [targetPath, initial] of initialResources) {
         if (desiredMutations.has(targetPath)) continue;
         if (!workspaceResourceSnapshotMatches(initial, readSharedWorkspaceResource(resolvedRoot, targetPath))) throw sharedReviewBatchConflict(`Structural verification source changed during unreview: ${targetPath}`, { path: targetPath });
       }
+      const resources = readSharedReviewResources(resolvedRoot, manifest);
+      let nextIndexStates = gitIndexStatesForReviewPaths(resolvedRoot, manifest.files, resources);
+      // Something staged another version of the file: it would refuse every decision.
+      const staged = restore ? taken.filter((item) => item.changed && !gitIndexStateMatchesReviewedResource(nextIndexStates.get(item.path), { contentHash: item.unit.head.contentHash, resourceState: item.unit.head.state, resourceMode: item.unit.head.mode })) : [];
+      if (staged.length) {
+        execFileSync("git", ["reset", "-q", "HEAD", "--", ...staged.map((item) => gitLiteralPathspec(item.path))], { cwd: resolvedRoot, stdio: ["ignore", "ignore", "pipe"] });
+        nextIndexStates = gitIndexStatesForReviewPaths(resolvedRoot, manifest.files, resources);
+      }
+      reviewFiles = sharedReviewFileList(resolvedRoot, review, manifest, state, resources, nextIndexStates);
+      docqa = sharedReviewDocQaProjection(manifest, state, resources, nextIndexStates);
     } catch (error) {
       let rollbackErrors = [];
       try {
@@ -11245,8 +11369,11 @@ export function writeSharedProposalFileUnreview(root, input = {}, { expectedRoot
       }
       throw error;
     }
-    try { appendContextRoomEvent("review.decision", { ...contextRoomEventIdentity(resolvedRoot), resource: { path: filePath }, data: { status: "unverified", proposalHead: review.proposalHead } }); } catch {}
-    return { path: filePath, status: "unverified", proposalHead: review.proposalHead, restoredPaths: [...desiredMutations.keys()], reviewResultDigest: sharedReviewResultDigest(resolvedRoot, review) };
+    try {
+      const eventIdentity = contextRoomEventIdentity(resolvedRoot);
+      appendContextRoomEvents(taken.map((item) => ({ type: "review.decision", ...eventIdentity, resource: { path: item.path }, data: { status: "unverified", proposalHead: review.proposalHead } })));
+    } catch {}
+    return { path: filePath, status: "unverified", proposalHead: review.proposalHead, restoredPaths: [...desiredMutations.keys()], reviewResultDigest: sharedReviewResultDigest(resolvedRoot, review, { manifest, state }), docqa, reviewFiles };
   }, { expectedRootIdentity });
 }
 
@@ -26573,11 +26700,27 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     sendJson(res, 201, payload);
     return;
   }
+  if (req.method === "GET" && url.pathname.startsWith("/api/shared-context/review-file") && !hostedSharedProvider) {
+    if (!fs.existsSync(path.join(root, SHARED_REVIEW_CONFIG))) throw sharedRequestError("No Shared review is open in this project.", 409, "shared_review_not_open");
+    const rel = url.searchParams.get("path") || "";
+    if (url.pathname === "/api/shared-context/review-files") { sendJson(res, 200, readSharedReviewFiles(root)); return; }
+    if (url.pathname === "/api/shared-context/review-file") {
+      const review = readSharedReviewFile(root, rel);
+      const checks = /\.md$/i.test(rel) && review.after && !review.decision && !review.changed ? await documentChecksWithinGrace(documentChecksRun(root, { path: rel })) : { documentChecks: [] };
+      sendJson(res, 200, { ...review, ...checks });
+      return;
+    }
+    if (url.pathname === "/api/shared-context/review-file-resource") {
+      if (!/\.(?:png|jpe?g|webp|gif|avif|svg|css)$/i.test(rel)) throw sharedRequestError("This resource format is not rendered inline.", 400, "asset_format");
+      sendJson(res, 200, { mimeType: /\.css$/i.test(rel) ? "text/css" : projectVisualAssetMimeType(rel), data: readSharedReviewResource(root, rel, url.searchParams.get("side")).toString("base64") });
+      return;
+    }
+  }
   if (req.method === "POST" && url.pathname === "/api/shared-context/review-files") {
-    const body = await readJsonBody(req);
+    const body = await readJsonBody(req, { maxBytes: 30 * 1024 * 1024 });
     let result;
     try {
-      result = writeSharedProposalFileBatchDecision(root, body, { expectedRootIdentity });
+      result = writeSharedProposalFileBatchDecision(root, body, { expectedRootIdentity, hosted: Boolean(hostedSharedProvider) });
     } catch (error) {
       if (error.statusCode) throw error;
       throw sharedRequestError(error.message, 409, error.code || "shared_context_review_batch_failed");
@@ -26601,7 +26744,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const body = await readJsonBody(req);
     let result;
     try {
-      result = writeSharedProposalFileUnreview(root, body, { expectedRootIdentity });
+      result = writeSharedProposalFileUnreview(root, body, { expectedRootIdentity, hosted: Boolean(hostedSharedProvider) });
     } catch (error) {
       if (error.statusCode) throw error;
       throw sharedRequestError(error.message, 409, error.code || "shared_context_unreview_failed");
@@ -26613,7 +26756,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     }
     let responseState = {};
     try {
-      responseState = { docqa: buildSharedReviewDocQaReport(root, readSharedReview(root)), sharedContext: sharedContextUiState(root) };
+      responseState = { docqa: result.docqa, sharedContext: sharedContextUiState(root) };
     } catch (error) {
       responseState = { refreshRequired: true, refreshError: String(error?.message || error).slice(0, 500) };
     }

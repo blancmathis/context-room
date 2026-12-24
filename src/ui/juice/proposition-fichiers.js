@@ -13,8 +13,8 @@ addEventListener('beforeunload', event => { if (held.size) event.preventDefault(
 export const forget = start => { for (const key of held.keys()) if (key.startsWith(start)) held.delete(key); };
 
 /** The two versions side by side. `file`: the answer of the server; `key`: its version; `names`: the labels; `editable`: it waits for a decision;
- * `single`: nothing waits, only the version of the project is drawn; `say`: a sentence for the person; `busy`: a tool works, nothing can be decided; `changed`: the correction began or ended. */
-export function open(host, { project, proposal, file, key, names, editable, single, say, busy, changed }) {
+ * `team`: the proposal of a team, that no working notebook of this device can write; `single`: nothing waits, only the version of the project is drawn; `say`: a sentence for the person; `busy`: a tool works, nothing can be decided; `changed`: the correction began or ended. */
+export function open(host, { project, proposal, file, key, names, editable, single, team = false, say, busy, changed }) {
   const family = key.slice(0, key.lastIndexOf('\n') + 1);
   const extension = extensionOf(file.path), ask = (url, { method, body } = {}) => api(url, { method, body, project }), scopeKey = JSON.stringify([location.origin, project, '', '']);
   const waits = [];
@@ -72,7 +72,7 @@ export function open(host, { project, proposal, file, key, names, editable, sing
   draw();
 
   // A picture drawn again in a working notebook, here or on the tablet.
-  if (editable && extension === 'png' && file.afterBase64 !== null) {
+  if (editable && !team && extension === 'png' && file.afterBase64 !== null) {
     const label = make('label', 'Editable notebook path '), path = make('input'), notebook = notebookDrawing({ api: ask, scopeKey, file, proposal });
     path.type = 'text'; path.value = drawingPath(file.path); path.setAttribute('aria-label', 'Editable drawing notebook path');
     label.append(path);

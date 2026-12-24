@@ -9912,7 +9912,7 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
   const mainAcceptanceCandidates = sharedMainAcceptanceCandidateIndexes(synced, checkout);
   const mainAcceptanceByHead = sharedMainAcceptanceExactIndex(mainAcceptanceCandidates, reviewActivity, decisionIndex);
   const prefix = `refs/remotes/origin/${synced.repositoryConfig.proposalPrefix}`;
-  const output = tryGit(checkout, ["for-each-ref", "--format=%(refname:strip=3)%09%(objectname)%09%(committerdate:iso8601)%09%(authorname)%09%(authoremail)%09%(subject)", prefix]);
+  const output = tryGit(checkout, ["for-each-ref", "--format=%(refname:strip=3)%09%(objectname)%09%(committerdate:iso8601-strict)%09%(authorname)%09%(authoremail)%09%(subject)", prefix]);
   const current = output.split("\n").filter(Boolean).flatMap((line) => {
     const [branch, head, updatedAt, authorName, authorEmail, subject] = line.split("\t");
     try {
@@ -10552,10 +10552,18 @@ function refreshSharedDeliveryRefs(
   }
 }
 
+function workspaceEntryExists(root, filePath) {
+  return Boolean(fs.lstatSync(path.join(root, ...filePath.split("/")), { throwIfNoEntry: false }));
+}
+
 function reviewedAcceptanceState(reviewRoot, review, policy, requiredReviewFiles = review.proposalFiles || []) {
   const workspace = reviewWorkspaceChanges(reviewRoot, review.baseRevision);
   assertPathsInProposalScope(workspace.files, policy);
   const authorityFiles = new Set(review.proposalFiles || []);
+  // The exact proposal renames these files: the decision on the new path also covers the old one, only as removed.
+  for (const { status, fromPath, path: newPath } of gitNameStatusChanges(reviewRoot, review.baseRevision, review.proposalHead)) {
+    if (status === "R" && authorityFiles.has(newPath) && workspaceEntryExists(reviewRoot, newPath) && !workspaceEntryExists(reviewRoot, fromPath)) authorityFiles.add(fromPath);
+  }
   const unauthorizedFiles = workspace.files.filter((filePath) => !authorityFiles.has(filePath));
   if (unauthorizedFiles.length) {
     throw new Error(`Shared review workspace contains files outside its review authority: ${unauthorizedFiles.join(", ")}`);

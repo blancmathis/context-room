@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { acceptSharedReview, connectSharedContext, createSharedProposal, initializeSharedRepository, materializeSharedRepositoryReview, materializeSharedReview, proposeSharedProject, publishSharedProposal } from "../src/shared_context.mjs";
+import { createMemoryServer, initializeContextRoomProject, readSharedReviewFile, readSharedReviewFiles, readSharedReviewResource, writeSharedProposalFileBatchDecision, writeDocReviewDecision, writeSharedProposalFileUnreview } from "../src/context_room.mjs";
+
+const git = (cwd, ...args) => String(execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] })).trim();
+const put = (root, rel, content) => { const target = path.join(root, rel); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, content); };
+const text = (base64) => Buffer.from(base64, "base64").toString("utf8");
+const DOCS = "projects/demo/docs/";
+
+/** A team repository on the disk only, with one proposal that changes, adds, removes and renames a file. `more`: writes other files in it. */
+function fixture(t, more = () => {}) {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "shared-review-files-"))), keep = { HOME: process.env.HOME, CONTEXT_ROOM_SHARED_HOME: process.env.CONTEXT_ROOM_SHARED_HOME, CONTEXT_ROOM_HUB_HOME: process.env.CONTEXT_ROOM_HUB_HOME };
+  process.env.HOME = base; process.env.CONTEXT_ROOM_SHARED_HOME = path.join(base, ".context-room", "shared"); process.env.CONTEXT_ROOM_HUB_HOME = path.join(base, ".context-room", "hub");
+  t.after(() => { for (const [name, value] of Object.entries(keep)) if (value === undefined) delete process.env[name]; else process.env[name] = value; execFileSync("chmod", ["-R", "u+w", base]); fs.rmSync(base, { recursive: true, force: true }); });
+  const remote = path.join(base, "remote.git"), seed = path.join(base, "seed"), project = path.join(base, "project");
+  fs.mkdirSync(project);
+  git(base, "init", "--bare", "--initial-branch=main", remote); git(base, "clone", remote, seed);
+  const known = (root) => { git(root, "config", "user.email", "review@example.test"); git(root, "config", "user.name", "Review Test"); };
+  known(seed);
+  initializeSharedRepository(seed, { name: "Fixture" });
+  put(seed, "projects.json", JSON.stringify({ version: 1, projects: [{ id: "demo", title: "Demo" }] }, null, 2) + "\n");
+  put(seed, DOCS + "pricing.md", "# Pricing\n\nA seat costs 10.\n\nBilled each month.\n");
+  put(seed, DOCS + "old.md", "# Old\n\nNot true any more.\n");
+  put(seed, DOCS + "guide.md", "# Guide\n\nOne.\n\nTwo.\n\nThree.\n\nFour.\n");
+  put(seed, DOCS + "dot.svg", "<svg xmlns='http://www.w3.org/2000/svg'/>");
+  git(seed, "add", "."); git(seed, "commit", "-m", "Start"); git(seed, "push", "origin", "main");
+  initializeContextRoomProject(project, { title: "Demo", allowedPaths: ["README.md"], watchAllow: [] });
+  connectSharedContext(project, { repository: remote, projectId: "demo" });
+  const proposal = createSharedProposal(project, { title: "Clarify the pricing", branch: "proposal/demo/pricing" });
+  known(proposal.root);
+  put(proposal.root, DOCS + "pricing.md", "# Pricing\n\nA seat costs 12.\n\nBilled each year.\n");
+  put(proposal.root, DOCS + "new.md", "# New\n\nJust written.\n");
+  put(proposal.root, DOCS + "page.html", "<!doctype html><title>Page</title><p>Hello</p>\n");
+  fs.rmSync(path.join(proposal.root, DOCS + "old.md"));
+  fs.renameSync(path.join(proposal.root, DOCS + "guide.md"), path.join(proposal.root, DOCS + "handbook.md"));
+  more(proposal.root);
+  const head = publishSharedProposal(project, { proposal: proposal.branch }).head;
+  const root = materializeSharedReview(project, { proposal: proposal.branch, expectedHead: head }).reviewRoot;
+  initializeContextRoomProject(root, { allowedPaths: ["projects/demo/"], watchAllow: ["projects/demo/"] });
+  return { root, head, remote, base };
+}
+/** A proposal that creates a project: its catalog and its first document, nothing else. */
+function creation(t) {
+  const { remote } = fixture(t), made = proposeSharedProject(remote, { projectId: "orbit", title: "Orbit", path: "README.md", description: "Create the canonical Orbit documentation space." }), head = made.proposal.head;
+  const root = materializeSharedRepositoryReview(remote, { proposal: made.proposal.branch, expectedHead: head }).reviewRoot;
+  git(root, "config", "user.email", "review@example.test"); git(root, "config", "user.name", "Review Test");
+  return { root, head, remote, files: readSharedReviewFiles(root).files.map((file) => file.path) };
+}
+const decide = (room, decision, files, extra = {}) => writeSharedProposalFileBatchDecision(room.root, { expectedProposalHead: room.head, decision, files, ...extra });
+const unreview = (room, file, extra = {}) => writeSharedProposalFileUnreview(room.root, { expectedProposalHead: room.head, path: file, ...extra });
+const one = (room, name) => readSharedReviewFiles(room.root).files.find((file) => file.path === DOCS + name);
+const refused = (code) => (error) => error.statusCode === code;
+const said = (room) => Object.fromEntries(readSharedReviewFiles(room.root).files.map((file) => [file.path.slice(DOCS.length), file.decision]));
+
+test("the files of a Shared review say what changed and what the human decided", (t) => {
+  const room = fixture(t), listed = readSharedReviewFiles(room.root);
+  assert.equal(listed.review.proposalHead, room.head);
+  assert.deepEqual([listed.accepted, listed.rejected], [null, null]);
+  assert.deepEqual(Object.fromEntries(listed.files.map((file) => [file.path.slice(DOCS.length), [file.status, file.kind, file.decision]])), {
+    "handbook.md": ["R", "modified", ""], "new.md": ["A", "added", ""], "old.md": ["D", "deleted", ""], "page.html": ["A", "added", ""], "pricing.md": ["M", "modified", ""],
+  });
+  assert.equal(listed.files.find((file) => file.status === "R").fromPath, DOCS + "guide.md");
+  const pricing = readSharedReviewFile(room.root, DOCS + "pricing.md"), gone = readSharedReviewFile(room.root, DOCS + "old.md"), moved = readSharedReviewFile(room.root, DOCS + "handbook.md");
+  assert.match(text(pricing.beforeBase64), /costs 10/); assert.match(text(pricing.afterBase64), /costs 12/);
+  assert.equal(pricing.expectedProposalHead, room.head); assert.equal(pricing.decision, null);
+  assert.equal(gone.afterBase64, null); assert.match(text(gone.beforeBase64), /Not true/);
+  assert.equal(text(moved.beforeBase64), text(moved.afterBase64), "a renamed file is compared with the file it was");
+  assert.throws(() => readSharedReviewFile(room.root, DOCS + "dot.svg"), (error) => error.statusCode === 404);
+  assert.match(readSharedReviewResource(room.root, DOCS + "dot.svg", "before").toString(), /svg/);
+  assert.throws(() => readSharedReviewResource(room.root, "projects.json", "after"), (error) => error.statusCode === 403);
+  assert.throws(() => readSharedReviewResource(room.root, DOCS + "dot.svg", "both"), (error) => error.statusCode === 400);
+});
+
+test("a corrected text is accepted as the human wrote it, and Unreview gives the proposed text back", (t) => {
+  const room = fixture(t), file = DOCS + "pricing.md", mine = "# Pricing\n\nA seat costs 12.\n\nBilled each month.\n";
+  decide(room, "accept", [file], { correction: Buffer.from(mine).toString("base64") });
+  const kept = readSharedReviewFile(room.root, file);
+  assert.equal(kept.decision.status, "accepted"); assert.equal(text(kept.acceptedBase64), mine); assert.match(text(kept.afterBase64), /each year/);
+  assert.equal(said(room)["pricing.md"], "accepted");
+  writeSharedProposalFileUnreview(room.root, { expectedProposalHead: room.head, path: file });
+  assert.equal(said(room)["pricing.md"], "");
+  assert.equal(readSharedReviewFile(room.root, file).acceptedBase64, undefined);
+  assert.match(fs.readFileSync(path.join(room.root, file), "utf8"), /each year/);
+  decide(room, "reject", [DOCS + "old.md", DOCS + "new.md"]);
+  assert.deepEqual([said(room)["old.md"], said(room)["new.md"], said(room)["handbook.md"]], ["rejected", "rejected", ""]);
+});
+
+test("a correction is refused where the text cannot be corrected", (t) => {
+  const room = fixture(t), correction = Buffer.from("other\n").toString("base64"), code = (expected) => (error) => error.code === expected;
+  assert.throws(() => decide(room, "accept", [DOCS + "page.html"], { correction }), code("html_render_only"));
+  assert.throws(() => decide(room, "accept", [DOCS + "old.md"], { correction }), code("text_correction_scope"));
+  assert.throws(() => decide(room, "accept", [DOCS + "pricing.md"], { correction: Buffer.from([0xff, 0xfe, 0x41]).toString("base64") }), code("text_encoding_lost"));
+  assert.throws(() => decide(room, "accept", [DOCS + "pricing.md", DOCS + "new.md"], { correction }), (error) => error.statusCode === 400);
+  assert.throws(() => decide(room, "reject", [DOCS + "pricing.md"], { correction }), (error) => error.statusCode === 400);
+  assert.deepEqual([...new Set(Object.values(said(room)))], [""], "a refused correction decides nothing");
+});
+
+test("the review routes read the exact proposal and decide nothing", async (t) => {
+  const made = fixture(t), room = createMemoryServer({ root: made.root });
+  await new Promise((resolve) => room.server.listen(0, "127.0.0.1", resolve));
+  t.after(() => room.server.close());
+  const get = async (route) => { const response = await fetch("http://127.0.0.1:" + room.server.address().port + "/api/shared-context/" + route, { headers: { "x-context-room-project": room.projectId } }); return { status: response.status, body: await response.json() }; };
+  const list = await get("review-files"), file = await get("review-file?path=" + encodeURIComponent(DOCS + "pricing.md")), asset = await get("review-file-resource?side=after&path=" + encodeURIComponent(DOCS + "dot.svg"));
+  assert.equal(list.status, 200); assert.equal(list.body.files.length, 5);
+  assert.equal(file.status, 200); assert.ok(Array.isArray(file.body.documentChecks));
+  assert.equal(asset.body.mimeType, "image/svg+xml");
+  assert.equal((await get("review-file?path=" + encodeURIComponent(DOCS + "none.md"))).status, 404);
+  assert.equal((await get("review-file-resource?side=after&path=" + encodeURIComponent(DOCS + "pricing.md"))).status, 400);
+  assert.ok((await get("review-files")).body.files.every((one) => one.decision === ""));
+});
+
+test("a renamed file goes on main with its old path removed, and nothing else passes with it", (t) => {
+  const room = fixture(t), main = () => git(room.remote, "ls-tree", "-r", "--name-only", "main").split("\n").filter((file) => file.startsWith(DOCS)).map((file) => file.slice(DOCS.length)), before = main();
+  decide(room, "accept", readSharedReviewFiles(room.root).files.map((file) => file.path));
+  put(room.root, DOCS + "guide.md", "# Guide\n\nWritten behind the review.\n");
+  assert.throws(() => acceptSharedReview(room.root, { message: "Accept" }), /outside its review authority: projects\/demo\/docs\/guide\.md/);
+  assert.deepEqual(main(), before);
+  fs.rmSync(path.join(room.root, DOCS + "guide.md"));
+  assert.equal(acceptSharedReview(room.root, { message: "Accept" }).accepted, true);
+  assert.deepEqual(main(), ["dot.svg", "handbook.md", "new.md", "page.html", "pricing.md"]);
+});
+
+test("a file that something else changed says it, and comes back in its proposed version before it is decided", (t) => {
+  const room = fixture(t), file = DOCS + "pricing.md", there = () => fs.readFileSync(path.join(room.root, file), "utf8");
+  assert.throws(() => unreview(room, file), refused(409), "nothing was decided");
+  assert.throws(() => unreview(room, file, { restore: true }), refused(409), "nothing was changed");
+  assert.throws(() => unreview(room, file, { restore: false }), refused(400));
+  // After the decision.
+  decide(room, "accept", [file]);
+  put(room.root, file, "# Written by an agent\n");
+  assert.deepEqual([one(room, "pricing.md").decision, one(room, "pricing.md").changed], ["", "after-decision"]);
+  const read = readSharedReviewFile(room.root, file);
+  assert.deepEqual([read.decision, read.changed, read.acceptedBase64], [null, "after-decision", undefined]); assert.match(text(read.afterBase64), /costs 12/);
+  assert.throws(() => decide(room, "accept", [file]), refused(409)); assert.throws(() => unreview(room, file), refused(409));
+  assert.match(there(), /Written by an agent/, "nothing is put back without the gesture");
+  unreview(room, file, { restore: true });
+  assert.deepEqual([one(room, "pricing.md").decision, one(room, "pricing.md").changed], ["", undefined]); assert.match(there(), /costs 12/);
+  // Before any decision, and staged.
+  put(room.root, file, "# Staged by an agent\n"); git(room.root, "add", file); put(room.root, file, "# Pricing\n\nA seat costs 12.\n\nBilled each year.\n");
+  assert.equal(one(room, "pricing.md").changed, "before-decision");
+  unreview(room, file, { restore: true });
+  assert.equal(one(room, "pricing.md").changed, undefined);
+  // Removed, and replaced by a folder that cannot be a file.
+  fs.rmSync(path.join(room.root, DOCS + "new.md"));
+  assert.equal(one(room, "new.md").changed, "before-decision");
+  unreview(room, DOCS + "new.md", { restore: true });
+  decide(room, "accept", [file, DOCS + "new.md"]);
+  assert.deepEqual([said(room)["pricing.md"], said(room)["new.md"]], ["accepted", "accepted"]);
+});
+
+test("the old path of a renamed file is a part of its decision", (t) => {
+  const room = fixture(t), file = DOCS + "handbook.md", old = path.join(room.root, DOCS + "guide.md");
+  put(room.root, DOCS + "guide.md", "# Back\n");
+  assert.equal(one(room, "handbook.md").changed, "before-decision");
+  unreview(room, file, { restore: true }); assert.equal(fs.existsSync(old), false);
+  decide(room, "accept", [file]); assert.equal(one(room, "handbook.md").decision, "accepted");
+  put(room.root, DOCS + "guide.md", "# Back\n");
+  assert.deepEqual([one(room, "handbook.md").decision, one(room, "handbook.md").changed], ["", "after-decision"]);
+  unreview(room, file, { restore: true }); assert.equal(fs.existsSync(old), false);
+  decide(room, "reject", [file]); assert.equal(fs.existsSync(old), true); assert.equal(one(room, "handbook.md").decision, "rejected");
+  unreview(room, file); assert.equal(fs.existsSync(old), false); assert.equal(fs.existsSync(path.join(room.root, file)), true);
+});
+
+test("a decision answers with the list as it is now", (t) => {
+  const room = fixture(t), file = DOCS + "pricing.md", listed = () => { const { accepted, rejected, acceptedChangesRemain, files } = readSharedReviewFiles(room.root); return { accepted, rejected, acceptedChangesRemain, files }; };
+  const same = ({ reviewFiles: { accepted, rejected, acceptedChangesRemain, files } }) => assert.deepEqual({ accepted, rejected, acceptedChangesRemain, files }, listed());
+  same(decide(room, "accept", [file])); same(decide(room, "reject", [DOCS + "old.md", DOCS + "handbook.md"]));
+  put(room.root, DOCS + "new.md", "other\n");
+  same(unreview(room, file)); assert.equal(one(room, "new.md").changed, "before-decision");
+  same(unreview(room, DOCS + "new.md", { restore: true }));
+  same(decide(room, "reject", [file, DOCS + "new.md", DOCS + "page.html"]));
+  assert.equal(listed().acceptedChangesRemain, false);
+});
+
+test("a decision saved in the document editor of the classic page is taken back too", (t) => {
+  const room = fixture(t), file = DOCS + "pricing.md", saved = () => { const now = fs.readFileSync(path.join(room.root, file)); return writeDocReviewDecision(room.root, file, { status: "verified", expectedContentHash: createHash("sha256").update(now).digest("hex") }); };
+  saved();
+  assert.equal(one(room, "pricing.md").decision, "accepted");
+  assert.throws(() => writeSharedProposalFileUnreview(room.root, { expectedProposalHead: room.head, path: file }, { hosted: true }), refused(409), "a hosted team keeps the rule it had");
+  unreview(room, file);
+  assert.deepEqual([one(room, "pricing.md").decision, one(room, "pricing.md").changed], ["", undefined]);
+  decide(room, "accept", [file]);
+  assert.equal(one(room, "pricing.md").decision, "accepted");
+});
+
+test("a hosted team corrects a drawing and nothing else, as before", (t) => {
+  const room = fixture(t), file = DOCS + "pricing.md", correction = Buffer.from("other\n").toString("base64");
+  assert.throws(() => writeSharedProposalFileBatchDecision(room.root, { expectedProposalHead: room.head, decision: "accept", files: [file], correction }, { hosted: true }), (error) => error.code === "asset_correction_scope" && error.statusCode === 400);
+  assert.throws(() => writeSharedProposalFileUnreview(room.root, { expectedProposalHead: room.head, path: file, restore: true }, { hosted: true }), refused(400));
+  assert.equal(said(room)["pricing.md"], "");
+});
+
+test("a file with masked values is decided as a whole", (t) => {
+  const file = DOCS + ".mcp.json", room = fixture(t, (root) => put(root, file, JSON.stringify({ mcpServers: { one: { command: "one", env: { API_KEY: "sk-very-secret-value-1234567890" } } } }, null, 2) + "\n"));
+  const read = readSharedReviewFile(room.root, file);
+  assert.equal(read.masked, true); assert.doesNotMatch(JSON.stringify(read) + text(read.afterBase64), /very-secret/);
+  assert.throws(() => decide(room, "accept", [file], { correction: read.afterBase64 }), (error) => error.statusCode >= 400);
+  decide(room, "accept", [file]);
+  assert.match(fs.readFileSync(path.join(room.root, file), "utf8"), /very-secret/, "the real value is what is accepted");
+});
+
+test("200 files at a time, but a new project would be one decision whatever its number of files", (t) => {
+  const many = Array.from({ length: 201 }, (_, i) => DOCS + "many/page-" + i + ".md"), room = fixture(t, (root) => { for (const file of many) put(root, file, "# Page\n"); });
+  assert.throws(() => decide(room, "accept", many), (error) => error.code === "shared_context_review_batch_too_large" && /maximum 200/.test(error.message));
+  assert.equal(decide(room, "accept", many.slice(0, 200)).reviewFiles.files.filter((file) => file.decision === "accepted").length, 200);
+  // The rules of a proposal let a new project have two files today. The limit does not depend on that: the same room, read as a new project.
+  const { review, files } = readSharedReviewFiles(room.root), all = files.map((file) => file.path), kept = String(execFileSync("grep", ["-rl", "--include=*.json", '"authorityId": "' + review.authorityId, process.env.CONTEXT_ROOM_SHARED_HOME])).trim().split("\n");
+  for (const note of kept) { const value = JSON.parse(fs.readFileSync(note, "utf8")); if ("createsProject" in value) { fs.chmodSync(note, 0o600); fs.writeFileSync(note, JSON.stringify({ ...value, createsProject: true }, null, 2) + "\n"); } }
+  assert.equal(readSharedReviewFiles(room.root).review.createsProject, true);
+  unreview(room, many[0]);
+  assert.throws(() => decide(room, "accept", many), (error) => error.code === "shared_project_creation_review_partial");
+  assert.equal(decide(room, "accept", all).reviewFiles.files.filter((file) => file.decision === "accepted").length, 206);
+});
+
+test("a new project is accepted, taken back and put on main as a whole", (t) => {
+  const room = creation(t), first = "projects/orbit/docs/README.md", states = () => [...new Set(readSharedReviewFiles(room.root).files.map((file) => file.changed || file.decision))];
+  assert.equal(room.files.length, 2);
+  assert.throws(() => decide(room, "accept", room.files.slice(1)), (error) => error.code === "shared_project_creation_review_partial");
+  decide(room, "accept", room.files); assert.deepEqual(states(), ["accepted"]);
+  const back = unreview(room, first);
+  assert.deepEqual(states(), [""]); assert.equal(back.reviewFiles.files.length, room.files.length);
+  decide(room, "accept", room.files);
+  put(room.root, first, "# Changed\n");
+  assert.throws(() => unreview(room, "projects.json"), (error) => error.statusCode === 409 && error.message.includes(first), "another file changed: it is named, nothing is replaced");
+  assert.deepEqual(states().sort(), ["accepted", "after-decision"]);
+  unreview(room, first, { restore: true }); assert.deepEqual(states(), [""]);
+  decide(room, "accept", room.files);
+  assert.equal(acceptSharedReview(room.root, { message: "Accept" }).accepted, true);
+  assert.equal(git(room.remote, "ls-tree", "-r", "--name-only", "main", "projects/orbit/").split("\n").length, room.files.length - 1);
+});

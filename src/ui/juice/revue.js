@@ -1,8 +1,6 @@
 /** Juice — what waits for review: one model, drawn by the start page and by the full list. */
-import { api, classic, emit, esc, folderOf, hub, isAsset, keyOf, nameOf, plural, projects, proposalUrl, proposalsOf, remember, reviewUrl } from './socle.js';
+import { api, emit, esc, folderOf, gone, href, hub, isAsset, keyOf, nameOf, plural, projects, proposalUrl, proposalsOf, remember, reviewUrl } from './socle.js';
 
-/** Decided a moment ago (id → version): hidden until the Hub says the same. */
-export const gone = new Map();
 /** The same version can come back at once (an agent writes the refused text again): after a moment, only the Hub speaks. */
 export function hide(id, token) {
   if (!token) return;
@@ -55,7 +53,8 @@ export function queue() {
     if (String(at || '') > group.at) group.at = String(at);
   };
   for (const item of value.items || []) {
-    const key = item.projectKey || 'local:' + item.projectId, project = known.get(key);
+    // The proposal of a team belongs to the folders linked to it.
+    const keys = item.projectKeys?.length ? item.projectKeys : [item.projectKey || 'local:' + item.projectId], key = keys.find(k => known.has(k)) || keys[0], project = known.get(key);
     if (away.has(key) || (!project && all.has(key)) || CLOSED.has(item.reviewStatus)) continue;
     const projectName = project?.title || item.projectTitle || item.projectId || 'Project';
     if (item.type === 'local') {
@@ -84,7 +83,7 @@ export function queue() {
     add({
       id: item.id, token: item.revisionToken || item.head || '', kind: 'proposal', shared, project: key, projectName, tree: project?.id || item.projectId || '', title: item.title || 'Proposal', files, from: shared ? 'Shared' : item.type === 'local-asset' ? 'Notebook' : 'From an agent',
       stuck: item.reviewStatus === 'needs_changes', flag: item.reviewStatus === 'needs_changes' ? 'Changes requested' : '', left: settled ? Math.max(0, files - settled) : 0, begun: settled > 0 || item.reviewStatus === 'in_review',
-      url: item.type === 'local-proposal' ? proposalUrl(item) : seen?.url || classic({ view: 'proposal', project: item.projectId, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
+      url: item.type === 'local-proposal' ? proposalUrl(item) : seen?.url || href({ view: 'proposal', project: item.projectId, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
     }, project, item.updatedAt);
   }
   for (const id of gone.keys()) if (!here.has(id)) gone.delete(id);

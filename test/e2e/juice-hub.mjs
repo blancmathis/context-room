@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createContextRoomDeviceService, createLocalDocumentationProposal, createMemoryServer, initializeContextRoomProject, reduceWatchedPathsByAgent, removeWatchedPathByAgent, submitLocalDocumentationProposal, writeDocReviewDecision, writeGlobalContextRoomPreferences } from "../../src/context_room.mjs";
 import { contextHubHostRoot, registerContextHubProject, registerContextHubSharedRepository } from "../../src/context_hub.mjs";
-import { connectSharedContext, initializeSharedRepository } from "../../src/shared_context.mjs";
+import { connectSharedContext, createSharedProposal, initializeSharedRepository, publishSharedProposal } from "../../src/shared_context.mjs";
 import { removeNotebookSharedFixture } from "../fixtures/notebook_shared.mjs";
 import { atlasAgents, globalAgents } from "./juice-agents.mjs";
 import { htmlFiles } from "./juice-html-pages.mjs";
@@ -40,14 +40,16 @@ function body(title, html) {
  * `settings`: devices can connect, and two shared repositories exist; Harbor is connected to the first one.
  * `agents`: the agent files of the demo, for Global and for Atlas (juice-agents.mjs), in the temporary HOME.
  * `reviews`: projects of a test, `{ title: { before: {file: text}, after: {file: text, or null when it is removed}, readOnly, git } }`: `before` is accepted, `after` waits.
+ * `teams`: projects whose docs are in a repository of a team, on this disk only: `{ title: {file: text} }` is what main has.
  * `assistant`: a Codex of a test (syntheticCodex) and its `audio`; `mention` receives what « @ Codex » sends.
  * `pages`: the address the hostile page of Orbit tries to reach; HTML pages, an image and a PDF come with it (juice-html-pages.mjs). */
-export async function juiceHub({ port = 0, decisions = false, pages = "", settings = false, agents = false, reviews = {}, assistant = null } = {}) {
+export async function juiceHub({ port = 0, decisions = false, pages = "", settings = false, agents = false, reviews = {}, teams = {}, assistant = null } = {}) {
+  const git = settings || Object.keys(teams).length > 0;
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cr-juice-")));
   const previous = {};
   for (const key of ["HOME", "CONTEXT_ROOM_HUB_HOME", "CONTEXT_ROOM_SHARED_HOME", "CONTEXT_ROOM_REVIEW_AUTHORITY_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GIT_CONFIG_GLOBAL"]) {
     previous[key] = process.env[key];
-    process.env[key] = key === "GIT_CONFIG_GLOBAL" ? "/dev/null" : path.join(base, key === "CONTEXT_ROOM_SHARED_HOME" && settings ? "HOME/.context-room-shared" : key);
+    process.env[key] = key === "GIT_CONFIG_GLOBAL" ? "/dev/null" : path.join(base, key === "CONTEXT_ROOM_SHARED_HOME" && git ? "HOME/.context-room-shared" : key);
   }
   fs.mkdirSync(process.env.HOME, { recursive: true });
   if (agents) {
@@ -105,10 +107,10 @@ export async function juiceHub({ port = 0, decisions = false, pages = "", settin
   fs.writeFileSync(orbitSettings, JSON.stringify({ ...JSON.parse(fs.readFileSync(orbitSettings, "utf8")), readOnlyPaths: ["AGENTS.md"] }, null, 2) + "\n");
   fs.writeFileSync(path.join(others.Orbit.folder, "docs/engineering/new-page.md"), "# New page\n\nAn agent wrote this page. No human has read it yet.\n");
   // One project with two Git worktrees.
-  const git = (...args) => execFileSync("git", ["-C", others.Northstar.folder, "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", ...args], { stdio: "pipe" });
-  git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-q", "-m", "Start");
+  const northstar = (...args) => execFileSync("git", ["-C", others.Northstar.folder, "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", ...args], { stdio: "pipe" });
+  northstar("init", "-q", "-b", "main"); northstar("add", "-A"); northstar("commit", "-q", "-m", "Start");
   const branch = path.join(process.env.HOME, "Projects", "northstar-pricing");
-  git("worktree", "add", "-q", "-b", "pricing-page", branch);
+  northstar("worktree", "add", "-q", "-b", "pricing-page", branch);
   // Registered again now that it is a Git folder: this is what groups the two worktrees.
   others.Northstar.id = registerContextHubProject(others.Northstar.folder, { title: "Northstar" }).id;
   others.Northstar.branch = registerContextHubProject(branch, { title: "Northstar" }).id;
@@ -123,6 +125,7 @@ export async function juiceHub({ port = 0, decisions = false, pages = "", settin
   submitLocalDocumentationProposal(atlas.folder, proposal.id);
   const more = decisions ? decisionProjects({ project, change, paths }) : {};
   more.reviews = Object.fromEntries(Object.entries(reviews).map(([title, spec]) => [title, reviewProject(project, title, spec)]));
+  more.teams = Object.fromEntries(Object.entries(teams).map(([title, files]) => [title, teamProject(base, others[title] || project(title, {}), files)]));
   const globalPreferencesPath = path.join(base, "preferences.json");
   writeGlobalContextRoomPreferences({ appearance: { colorMode: "system" }, explorer: { computerRoot: process.env.HOME } }, globalPreferencesPath);
   const shared = settings ? [sharedRepository(base, "handbook", "Handbook", ["Harbor", "Atlas"]), sharedRepository(base, "lab", "Lab", [])] : [];
@@ -164,14 +167,14 @@ export async function juiceHub({ port = 0, decisions = false, pages = "", settin
       await deviceService?.close();
       for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
       // A scan still running can write here once more: try again.
-      if (settings) for (let tries = 0; fs.existsSync(base) && tries < 10; tries++) try { removeNotebookSharedFixture(base); } catch { await new Promise((resolve) => setTimeout(resolve, 300)); }
+      if (git) for (let tries = 0; fs.existsSync(base) && tries < 10; tries++) try { removeNotebookSharedFixture(base); } catch { await new Promise((resolve) => setTimeout(resolve, 300)); }
       await fs.promises.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
     },
   };
 }
 
 /** A team's repository on this disk: accepted docs for each project. */
-function sharedRepository(base, name, title, titles) {
+function sharedRepository(base, name, title, titles, files = {}) {
   const remote = path.join(base, name + ".git"), seed = path.join(base, name + "-seed"), git = (...args) => execFileSync("git", ["-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", ...args], { cwd: fs.existsSync(seed) ? seed : base, stdio: "pipe" });
   git("init", "-q", "--bare", "--initial-branch=main", remote); git("clone", "-q", remote, seed);
   initializeSharedRepository(seed, { name: title });
@@ -180,9 +183,39 @@ function sharedRepository(base, name, title, titles) {
     fs.mkdirSync(path.join(seed, "projects", slug(item), "docs"), { recursive: true });
     fs.writeFileSync(path.join(seed, "projects", slug(item), "docs/README.md"), "# " + item + "\n");
   }
+  for (const [file, text] of Object.entries(files)) putFile(path.join(seed, "projects", slug(titles[0]), file), text);
   git("add", "-A"); git("commit", "-q", "-m", "Start"); git("push", "-q", "origin", "main");
   registerContextHubSharedRepository(remote);
   return remote;
+}
+function putFile(full, text) {
+  if (text === null) { fs.rmSync(full); return; }
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, text);
+}
+
+/** A project connected to the repository of a team. What a test reads of a decision is the remote itself. */
+function teamProject(base, entry, files) {
+  const id = slug(entry.title), remote = sharedRepository(base, id + "-team", entry.title, [entry.title], files), scope = "projects/" + id + "/", seed = path.join(base, id + "-team-seed");
+  const run = (cwd, ...args) => String(execFileSync("git", ["-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", ...args], { cwd, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1e8 }));
+  connectSharedContext(entry.folder, { repository: remote, projectId: id });
+  entry.id = registerContextHubProject(entry.folder, { title: entry.title, shared: { repository: remote, projectId: id } }).id;
+  const branches = () => Object.fromEntries(run(remote, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads").trim().split("\n").map((line) => line.split(" ")));
+  return { ...entry, remote, scope, branches,
+    /** A file as main has it, null when main does not have it. */
+    main(file) { try { return run(remote, "show", "main:" + scope + file); } catch { return null; } },
+    commits: () => Number(run(remote, "rev-list", "--count", "--first-parent", "main")),
+    /** Somebody else changes main. */
+    advance(changes) { run(seed, "pull", "-q", "--ff-only", "origin", "main"); for (const [file, text] of Object.entries(changes)) putFile(path.join(seed, scope, file), text); run(seed, "add", "-A"); run(seed, "commit", "-q", "-m", "More"); run(seed, "push", "-q", "origin", "main"); },
+    /** An agent makes a proposal; `again` sends a newer version of it. */
+    propose(changes, { title = "Clarify the pricing page", description = "Says clearly what a seat costs and when it is billed.", name = slug(title) } = {}) {
+      const made = createSharedProposal(entry.folder, { title, description, branch: "proposal/" + id + "/" + name });
+      run(made.root, "config", "user.name", "Demo"); run(made.root, "config", "user.email", "demo@example.invalid");
+      let sent = false;
+      const send = (next) => { for (const [file, text] of Object.entries(next)) putFile(path.join(made.root, scope, file), text); const { head } = publishSharedProposal(entry.folder, { proposal: made.branch, ...(sent ? { description } : {}) }); sent = true; return head; };
+      const proposal = { title, branch: made.branch, root: made.root, head: send(changes), again(more) { return proposal.head = send(more); }, rename(from, to) { run(made.root, "mv", scope + from, scope + to); return proposal.head = send({}); } };
+      return proposal;
+    } };
 }
 
 function reviewProject(project, title, { before = {}, after = {}, readOnly = [], git = false }) {
