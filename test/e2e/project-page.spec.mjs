@@ -74,10 +74,10 @@ test("@layout the project page shows its docs first, then its own review, then s
     // « To review » holds this project only; « What agents load » stays closed until asked for.
     await expect.poll(() => page.evaluate(() => state.sharedProposalProject)).toBe(projectKey);
     await expect(page.locator("#contextHealthPanel")).toBeHidden();
-    // Files stays in the same place and the project name remains available as a tooltip.
+    // Files stays in the same place; the name of the project is the title of the list.
     const filesTab = page.locator('[data-global-explorer-mode="project"]');
     await expect(filesTab).toHaveText("Files");
-    await expect(filesTab).toHaveAttribute("title", "Atlas");
+    await expect(filesTab).toHaveAttribute("title", "Browse files and folders");
     await expect(page.locator("#globalExplorerScope strong")).toHaveText("Atlas");
     await expect(page.locator('[data-global-explorer-mode="projects"]')).toHaveAttribute("aria-label", "Back to projects");
 

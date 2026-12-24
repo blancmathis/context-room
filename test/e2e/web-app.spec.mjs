@@ -71,7 +71,8 @@ test('@pwa offline reconnect retains the original Hub route instead of opening t
     await expect(page).toHaveURL(url => url.origin === f.origin && url.searchParams.get('hub') === '1' && url.searchParams.get('view') === 'hub');
     const openExplorer = page.getByRole('button', { name: 'Open explorer', exact: true });
     if (await openExplorer.isVisible()) await openExplorer.click();
-    await expect(page.getByRole('button', { name: 'Projects', exact: true })).toBeVisible();
+    await expect(page.locator('#globalExplorerListLabel')).toHaveText('Projects');
+    await expect(page.locator('#globalExplorerListLabel')).toBeVisible();
     await page.goto(f.origin + '/offline.html');
     await expect(page.getByRole('link', { name: 'Reconnect to Context Room', exact: true })).toHaveAttribute('href', '/');
   } finally { await page.goto('about:blank'); await f.close(); }
@@ -83,8 +84,9 @@ test('@web cold-start offline entry uses the light theme, not the dark app defau
     await page.route(f.origin + '/', request => request.fulfill({ contentType: 'text/html', body: webEntryHtml(contextRoomWebAssetBundle()) }), { times: 1 });
     await page.goto(f.origin + '/');
     const colors = await page.evaluate(() => ({ entry: getComputedStyle(document.querySelector('.web-entry')).backgroundColor, text: getComputedStyle(document.querySelector('.web-entry')).color, body: getComputedStyle(document.body).backgroundColor }));
-    expect(colors.entry).toBe('rgb(247, 248, 246)');
-    expect(colors.body).toBe('rgb(247, 248, 246)');
+    // The warm paper of the app (515e8009).
+    expect(colors.entry).toBe('rgb(250, 249, 247)');
+    expect(colors.body).toBe('rgb(250, 249, 247)');
     expect(colors.text).not.toBe('rgb(255, 255, 255)');
   } finally { await page.goto('about:blank'); await f.close(); }
 });
