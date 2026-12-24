@@ -331,7 +331,7 @@ const submit = async (page, info) => { if (phone(info)) await more(page, "phoneS
 
 test("Submit for review asks first and accepts nothing; the proposal shows a copy, takes a correction, Accept writes the file", async ({ page }, info) => {
   const note = sheetOf(hub.notes, "For review"), at = path.join(note.folder, note.file);
-  const sent = () => listLocalProposals(note.folder, { readyOnly: true }).filter((one) => inspectLocalProposal(note.folder, one.id).files.some((entry) => entry.path === note.file));
+  const sent = () => listLocalProposals(note.folder, { readyOnly: true }).filter((one) => inspectLocalProposal(note.folder, one.id).changes.some((entry) => entry.path === note.file));
   await go(page, note);
   await submit(page, info);
   const win = page.getByRole("dialog", { name: "Submit this drawing for review?" });

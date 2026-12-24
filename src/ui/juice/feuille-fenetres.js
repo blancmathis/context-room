@@ -55,18 +55,18 @@ export async function submit(sheet, back) {
 
 /** What was changed elsewhere first. A row put away stays in the local recovery: nothing is lost. */
 export function conflicts(sheet, back) {
-  const { session } = sheet, list = session.view.conflicts, now = new Map(session.view.document.objects.map(object => [object.id, object]));
-  const line = conflict => {
-    const edits = conflict.request.edits || [], first = edits[0] || {}, mine = edits.find(edit => edit.object)?.object, other = now.get(first.id), shown = other || mine;
+  const { session } = sheet, list = sheet.changesOf(session.view.conflicts), now = new Map(session.view.document.objects.map(object => [object.id, object]));
+  const line = parts => {
+    const edits = parts[0].request.edits || [], first = edits[0] || {}, mine = edits.find(edit => edit.object)?.object, other = now.get(first.id), shown = other || mine;
     const sub = !other ? 'Deleted on another screen' : other.updatedBy?.kind === 'agent' ? 'Changed by Codex' : 'Changed on another screen';
-    return '<div class="choice-row is-still" data-op="' + esc(conflict.operationId) + '"><span>' + esc(shown ? objectName(shown) : 'Object') + (edits.length > 1 ? ' and ' + plural(edits.length - 1, 'other') : '') + '<span class="choice-sub">' + sub + '</span></span><button type="button" class="quiet-btn" data-keep>Keep in recovery only</button></div>';
+    return '<div class="choice-row is-still" data-op="' + esc(parts.map(part => part.operationId).join(' ')) + '"><span>' + esc(shown ? objectName(shown) : 'Object') + (edits.length > 1 ? ' and ' + plural(edits.length - 1, 'other') : '') + '<span class="choice-sub">' + sub + '</span></span><button type="button" class="quiet-btn" data-keep>Keep in recovery only</button></div>';
   };
   const win = open(sheet, plural(list.length, 'change') + ' not applied', '<p class="modal-note">Someone changed the same ' + (list.length === 1 ? 'object' : 'objects') + ' first. Your versions are kept in local recovery.</p><div class="choice-list">' + list.map(line).join('') + '</div>' + failure + '<div class="modal-actions"><button type="button" class="btn-yellow" data-close>Done</button></div>', back);
   win.body.querySelector('[data-close]').focus();
   win.body.addEventListener('click', async event => {
     const button = event.target.closest('[data-keep]'); if (!button) return;
     button.disabled = true;
-    try { await session.client.resolveConflict(button.closest('[data-op]').dataset.op, { discard: true }); button.textContent = 'Kept in recovery'; void session.sync(); }
+    try { for (const id of button.closest('[data-op]').dataset.op.split(' ')) await session.client.resolveConflict(id, { discard: true }); button.textContent = 'Kept in recovery'; void session.sync(); }
     catch (cause) { win.body.querySelector('.modal-error').textContent = reason(cause); button.disabled = false; }
   });
 }

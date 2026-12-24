@@ -524,7 +524,7 @@ async function drawFile() {
   if (!box || mine !== views) return;
   if (!made) { frame(card('This file could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), i.path)); settle(true); return; }
   versions = made.open($('[data-part="asset"]', page), { project: i.projectId, file: { ...d.file, path: i.path }, key, names: ['Accepted', d.changes && !done ? 'Proposed' : 'In the project'], editable: Boolean(d.changes && !done && !d.away), single: !d.changes || note && d.kind === 'added', say: text => toast(text), busy(on) { tooling = on; drawBar(); }, changed() { drawBar(); },
-    title(name) { if (mine === views) $('.md-h1', page).textContent = name; } });
+    title(name) { if (mine === views) $('.md-h1', page).textContent = i.title = name; } });
   versions.key = key;
   settle(true);
   await versions.ready;

@@ -10,7 +10,7 @@ const name = () => file.split('/').pop().replace(NOTEBOOK, '');
 const CROSS = '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>';
 /** The same page without a sheet: while it is looked for, or when there is none. */
 function message(text, more = '') {
-  box.innerHTML = '<div class="note-app is-page"><header class="top-bar"><div class="top-left"><button type="button" class="close-btn" data-act="leave" aria-label="Close notebook" title="Close notebook">' + CROSS + '</button><div class="doc-title-wrap"><span class="doc-title">' + esc(name()) + '</span></div></div></header>'
+  box.innerHTML = '<div class="note-app is-page"><header class="top-bar"><div class="top-left"><button type="button" class="close-btn" data-act="leave" aria-label="Close notebook" title="Close notebook">' + CROSS + '</button><div class="doc-title-wrap"><h1 class="doc-title">' + esc(name()) + '</h1></div></div></header>'
     + '<div class="sheet-area"><div class="sheet-center-msg is-visible" role="status"><span>' + esc(text) + '</span>' + more + '</div></div></div>';
 }
 
