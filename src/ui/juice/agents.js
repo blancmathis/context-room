@@ -385,7 +385,7 @@ async function edit(draft = null) {
   penKey = page.key;
   wanted = '';
   body.hidden = true;
-  await pen.open({ project: here.id, file: doc.path || doc.where, name: leaf(doc.where), box: $('[data-part="edit"]', box), scroller: $('.main-scroll'), render: texts.editorLines, redraw: update, done: written,
+  await pen.open({ project: here.id, file: doc.path || doc.where, name: leaf(doc.where), box: $('[data-part="edit"]', box), scroller: $('.main-scroll'), render: texts.editorLine, redraw: update, done: written,
     agent: value.agent && { find, read: async () => readHome(await find(), here) } }, draft || { text: value.content || '', hash: value.contentHash });
 }
 function written({ wrote }) {

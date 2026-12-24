@@ -404,7 +404,8 @@ export function createDocEditor(app) {
 
   // A scroll keeps the selection and the drawn lines: no work (M2).
   let cursorMark = "", cursorFirst = null;
-  function updateMarkdownEditorVisualSelection() {
+  // `drawn` is true after some lines were drawn again: a new line does not know yet that the cursor is on it.
+  function updateMarkdownEditorVisualSelection(drawn) {
     const editor = el("docEditor");
     const highlighter = el("docHighlighter");
     const caret = el("markdownEditorCaret");
@@ -416,7 +417,7 @@ export function createDocEditor(app) {
     // ⌘F shows the signs around a match (M5).
     const signs = focused || Boolean(state.editorFind?.element.contains(document.activeElement));
     const mark = signs + "," + editor.selectionStart + "," + editor.selectionEnd;
-    if (mark !== cursorMark || highlighter.firstElementChild !== cursorFirst) {
+    if (drawn === true || mark !== cursorMark || highlighter.firstElementChild !== cursorFirst) {
       cursorMark = mark; cursorFirst = highlighter.firstElementChild;
       const value = editor.value, from = value.slice(0, editor.selectionStart).split("\n").length - 1;
       const to = from + value.slice(editor.selectionStart, editor.selectionEnd).split("\n").length - 1;
