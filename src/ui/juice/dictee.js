@@ -36,7 +36,7 @@ export function open({ main, reach, subject, close }) {
     if (next === state) return;
     const first = !state; state = next;
     if (next === 'listening') { since = Date.now(); timer = setInterval(tick, 1000); } else { clearInterval(timer); since = 0; }
-    paint(box, next === 'listening' || next === 'starting' ? '<div class="dictate-row"><span><span class="level-meter" aria-hidden="true">' + '<span class="level-bar"></span>'.repeat(5) + '</span><span role="status">Listening…</span><span class="dictate-time">0:00</span></span>' + button('btn-secondary', 'finish', 'Finish') + '</div>'
+    paint(box, next === 'listening' || next === 'starting' ? '<div class="dictate-row"><span><span class="level-meter" aria-hidden="true">' + '<span class="level-bar"></span>'.repeat(5) + '</span><span role="status">' + (next === 'starting' ? 'Opening the microphone…' : 'Listening…') + '</span><span class="dictate-time">0:00</span></span>' + button('btn-secondary', 'finish', 'Finish') + '</div>'
       : next === 'writing' ? '<div class="dictate-row"><span role="status">Writing it down…</span></div>'
       : next === 'taken' ? '<div class="dictate-row"><span role="status">Another window uses the microphone.</span><span>' + button('quiet-btn', 'close', 'Close') + button('btn-secondary', 'takeover', 'Take over audio') + '</span></div>'
       : next === 'kept' ? '<div class="dictate-row"><span role="status">Your recording is kept.</span><span>' + button('quiet-btn', 'discard', 'Discard dictation') + button('btn-secondary', 'retry', 'Retry dictation') + '</span></div>'
