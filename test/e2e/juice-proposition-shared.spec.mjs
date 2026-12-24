@@ -459,13 +459,15 @@ test.describe(() => {
 });
 
 /** Changes what the page hears of this proposal in the list of the Hub. The states that need a broken repository are said this way. */
+const hearing = new WeakMap();
 const heard = async (page, made, patch) => {
-  await page.unroute(isHub).catch(() => {});
-  await page.route(isHub, async (route) => {
+  // One route for the whole test: taking it away while the Hub answers lets that answer go through as it is.
+  const here = hearing.has(page); hearing.set(page, patch);
+  if (!here) await page.route(isHub, async (route) => {
     if (route.request().method() !== "GET") return route.continue();
     const headers = { ...route.request().headers() }; delete headers["if-none-match"];
     const answer = await route.fetch({ headers }), value = await answer.json();
-    for (const item of value.items || []) if (item.branch === made.branch) Object.assign(item, patch);
+    for (const item of value.items || []) if (item.branch === made.branch) Object.assign(item, hearing.get(page));
     await route.fulfill({ response: answer, json: value });
   });
 };
