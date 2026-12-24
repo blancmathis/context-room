@@ -57,11 +57,9 @@ const shared = () => Boolean(source?.shared);
 /** The path the person reads: the one of the project. */
 const shown = path => source?.shown?.(path) ?? path;
 const home = () => spot?.project.title || 'the project';
-/** The list of the Hub may arrive after the proposal: the tab and an open menu then say the name of the project. */
+/** The list of the Hub may arrive after the proposal: the tab then says the name of the project, and drawBar the open menu. */
 function named() {
   if (file && place().review !== 'end') document.title = nameOf(file) + ' — ' + (own.title || 'Proposal') + ' — ' + home() + ' — Context Room';
-  const node = $('#fileMenu [data-part="home"]', box);
-  if (node) node.textContent = home();
 }
 
 // ---------- The proposal and its files, as the server knows them ----------
@@ -873,10 +871,10 @@ function drawEnd() {
 
 // ---------- The menus ----------
 /** Where the proposal comes from. The lists of the Hub may arrive after the menu is open. */
-const origin = () => '<span data-part="home">' + esc(home()) + '</span> · ' + esc([shared() ? 'Shared' : 'From an agent', own.at && when(own.at)].filter(Boolean).join(' · '));
+const origin = () => [home(), shared() ? 'Shared' : 'From an agent', own.at && when(own.at)].filter(Boolean).join(' · ');
 function filesMenu(target) {
   const list = all(), limit = Math.max(many, list.findIndex(f => f.path === file) + 1), node = $('#fileMenu', box), sign = f => { const result = resultOf(f); return f.decision ? '<span class="menu-item-side is-' + result + '">' + SAID[result] + '</span>' : '<span class="menu-item-side">' + (shared() ? KINDS[f.reviewKind === 'dependency-review' ? 'review' : f.status] || KINDS[f.kind] || '' : { added: 'New', deleted: 'Removed' }[f.kind] || '') + '<span class="pending-dot" role="img" aria-label="Awaiting review"></span></span>'; };
-  node.innerHTML = '<div class="file-menu-head"><div class="file-menu-title">' + esc(own.title) + '</div><div class="file-menu-sub">' + origin() + '</div>' + (own.why ? '<p class="file-menu-why">' + esc(own.why) + '</p>' : '') + '</div><div class="menu-divider"></div>'
+  node.innerHTML = '<div class="file-menu-head"><div class="file-menu-title">' + esc(own.title) + '</div><div class="file-menu-sub">' + esc(origin()) + '</div>' + (own.why ? '<p class="file-menu-why">' + esc(own.why) + '</p>' : '') + '</div><div class="menu-divider"></div>'
     + list.slice(0, limit).map(f => button('menu-item' + (f.path === file ? ' is-current' : ''), 'pick', '<span class="menu-item-title">' + esc(nameOf(f.path)) + '</span>' + sign(f), ' role="menuitem" title="' + esc(shown(f.path)) + '" data-path="' + esc(f.path) + '"' + (f.path === file ? ' aria-current="true"' : ''))).join('')
     + (list.length > limit ? button('menu-item', 'morefiles', '<span>Load more files</span><span class="menu-item-side">' + (list.length - limit) + ' remaining</span>', ' role="menuitem"') : '')
     + (waiting().length || shared() ? '<div class="menu-divider"></div>' + button('menu-item', 'rejectall', '<span>Reject the whole proposal…</span>', ' role="menuitem"') : '');
