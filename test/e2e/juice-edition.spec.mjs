@@ -361,6 +361,16 @@ test("a reload while the text waits for its save: the page that closes writes it
   await expect(page.locator("#docProse, #docHighlighter").filter({ visible: true })).toContainText("Not lost.");
 });
 
+test("the tab closes while the text waits for its save: it is written", async ({ page, context }) => {
+  const one = doc(hub.others["Sunday Studio"], "Glossary"), before = one.disk();
+  await start(page, one);
+  await type(page, "Closed tab.");
+  await expect(status(page)).toHaveText("Saving…");
+  await context.newPage();
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => one.disk()).toBe(before + "Closed tab.");
+});
+
 /** The last write of a page that closes does not leave: a machine that goes to sleep, a text too long for it. */
 const noFarewell = (page) => page.addInitScript(() => { const send = window.fetch; window.fetch = (url, options) => options?.keepalive ? Promise.reject(new TypeError("Failed to fetch")) : send(url, options); });
 

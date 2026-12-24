@@ -353,6 +353,7 @@ test("the owner's record is missing: nothing changes before a decision", async (
 });
 
 test("a device: the real code, cancelled on close, and a question before it leaves", async ({ page }) => {
+  await open(page, "", "preferences");
   await open(page, "", "devices");
   const answers = [];
   page.on("response", async (response) => { if (/\/api\/devices\/(pair-owner|cancel-pairing)$/.test(response.url())) answers.push({ url: response.url(), body: await response.json().catch(() => null) }); });

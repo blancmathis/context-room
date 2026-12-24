@@ -358,9 +358,10 @@ export function leave() {
     if (!done) toast(lost());
   });
 }
-const flush = closing => { for (const mine of [job, ...left.values()]) if (mine && !mine.conflict && mine.text !== mine.saved) void save(mine, { all: true, closing }); };
-addEventListener('pagehide', () => flush(true));
-document.addEventListener('visibilitychange', () => { if (document.hidden) flush(false); });
+const flush = () => { for (const mine of [job, ...left.values()]) if (mine && !mine.conflict && mine.text !== mine.saved) void save(mine, { all: true, closing: true }); };
+addEventListener('pagehide', flush);
+// A tab that closes in Firefox is hidden first, and only what leaves then arrives.
+document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
 // The browser asks only when this device could not keep the text.
 addEventListener('beforeunload', event => { if ([job, ...left.values()].some(mine => mine?.unkept)) event.preventDefault(); });
 

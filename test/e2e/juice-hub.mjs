@@ -145,6 +145,8 @@ export async function juiceHub({ port = 0, decisions = false, pages = "", settin
   };
   await start(port);
   const origin = "http://127.0.0.1:" + runtime.server.address().port;
+  // The first list of the Hub reads every project: a test does not pay for it.
+  await (await fetch(origin + "/api/context-hub")).arrayBuffer();
   return {
     home: process.env.HOME,
     base, origin, atlas, notes, fresh, empty, others, ...more, change, shared, deviceService,
