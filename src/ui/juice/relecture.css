@@ -191,7 +191,10 @@ body:has(.is-review-screen) > .modal-backdrop > .modal-window { margin: 0; }
 .proposal-pdf { display: flex; flex-direction: column; height: 70vh; }
 .proposal-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin: 8px 0; }
 .proposal-tools:empty { display: none; }
-.proposal-tools > span { font-size: 12px; color: var(--ink-secondary); }
+.proposal-tools > :is(span, label) { font-size: 12px; color: var(--ink-secondary); }
+.proposal-tools > label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.proposal-tools input[type="text"] { flex: 1; min-width: 0; width: 240px; height: 32px; padding: 0 10px; font-size: 12px; color: var(--ink-primary); background: var(--bg-search); border: 1px solid var(--line-rule); border-radius: var(--radius-btn); }
+.is-touch .proposal-tools input[type="text"] { height: 44px; font-size: 16px; }
 .proposal-diagram { min-width: 0; overflow: auto; }
 .proposal-diagram svg { max-width: 100%; height: auto; }
 @media (max-width: 820px) { .proposal-versions { grid-template-columns: minmax(0, 1fr); } }
