@@ -160,8 +160,10 @@ export const waitingIn = project => project.toReviewCount ?? project.localReview
 /** Pictures, PDFs and office files that wait in one folder: files of the review, not proposals. */
 export const assetsOf = id => (hub.value?.items || []).filter(item => isAsset(item) && item.projectId === id);
 export const isAsset = item => item.type === 'local-asset' && !NOTEBOOK.test(item.assetPath);
+/** Decided a moment ago (id → version): hidden until the Hub says the same. */
+export const gone = new Map();
 export function proposalsOf(project) {
-  return (hub.value?.items || []).filter(item => item.type !== 'local' && !isAsset(item) && (item.projectKeys?.length ? item.projectKeys.includes(keyOf(project)) : item.projectKey ? item.projectKey === keyOf(project) : item.projectId === project.id))
+  return (hub.value?.items || []).filter(item => item.type !== 'local' && !isAsset(item) && !(gone.has(item.id) && gone.get(item.id) === (item.revisionToken || item.head)) && (item.projectKeys?.length ? item.projectKeys.includes(keyOf(project)) : item.projectKey ? item.projectKey === keyOf(project) : item.projectId === project.id))
     .map(item => ({
       id: item.id, title: item.title || 'Proposal', files: item.fileCount ?? item.files?.length ?? 0, shared: !item.type.startsWith('local-'), notebook: item.type === 'local-asset',
       url: item.type === 'local-proposal' ? proposalUrl(item) : item.type === 'local-asset' ? classic({ project: item.projectId, view: 'file', file: item.assetPath })
@@ -301,7 +303,8 @@ function mount(module, name) {
   // A new box for each screen: what the last one listened to goes away with it.
   const box = $('#screen').cloneNode(false);
   $('#screen').replaceWith(box);
-  document.querySelectorAll('link[data-sheet]').forEach(link => { link.media = SHEETS[name]?.includes(link.dataset.sheet) ? 'all' : 'not all'; });
+  // On the sheet, not on the link: Safari reads a file again when the link changes, and draws the page without it meanwhile.
+  document.querySelectorAll('link[data-sheet]').forEach(link => { if (link.sheet) link.sheet.media.mediaText = SHEETS[name]?.includes(link.dataset.sheet) ? 'all' : 'not all'; });
   screen = module; screenName = name;
   screen.mount(box);
 }

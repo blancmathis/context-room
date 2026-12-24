@@ -655,7 +655,7 @@ const CHANGED = { 'after-decision': 'Changed since your decision', 'before-decis
 function status() {
   const result = decided();
   if (busy && busy !== 'tool') return { text: busy === 'terminal' ? 'Verifying…' : 'Saving…' };
-  if (strayed() && (!failure || failure.path === file)) return { bad: true, text: CHANGED[strayed()] + '.', act: own.asked ? '' : button('quiet-btn', 'unreview', BACK, ' data-key="unreview" data-path="' + esc(file) + '"') };
+  if (strayed() && (!failure || failure.path === file)) return { bad: true, text: CHANGED[strayed()] + '.' };
   if (failure) return { bad: true, text: unsaved(nameOf(failure.path)), why: failure.why, act: button('quiet-btn', 'retry', failure.reload ? 'Reload' : 'Retry', ' data-key="retry"' + (failure.reload || failure.path !== file || ready() ? '' : ' disabled')) };
   if (result === 'closed') return { text: own.said || 'Closed without a decision by you.' };
   if (result && shared()) return { text: 'You ' + result + ' this file.', act: own.asked ? '' : button('quiet-btn', 'unreview', 'Unreview', ' data-key="unreview" data-path="' + esc(file) + '"' + (source.together() ? ' title="All the files of this new project come back in review."' : '')) };
@@ -725,7 +725,7 @@ function drawChecks() {
   const mode = permissionsOf(d.got), seen = can ? sides?.notice() : null;
   paint(part, (clash === file ? notice('The file in your project changed after this proposal was made.', button('passage-btn', 'compare', 'Compare with current file', ' id="compareBtn" data-key="compare"')) : '')
     + (shared() ? source.notes().map(text => notice(esc(text))).join('') + (can && source.together() ? notice('This proposal creates a project: its files are decided together.', button('passage-btn', 'select', 'Select files', ' data-key="together"')) : '') + (d.got.status === 'R' && d.got.fromPath ? notice('Renamed from <strong>' + esc(shown(d.got.fromPath)) + '</strong>. ' + (result === 'rejected' ? 'That path stays on main.' : (result ? '' : 'If you accept, ') + (result ? 'That' : 'that') + ' path leaves main with this proposal.')) : '')
-      + (strayed() ? notice('Something else changed this file on this device. That version cannot go on main. If you put the proposed version back, it replaces what was written here. Then you decide.') : '')
+      + (strayed() ? notice('Something else changed this file on this device. That version cannot go on main. If you put the proposed version back, it replaces what was written here. Then you decide.', own.asked ? '' : button('passage-btn', 'unreview', BACK, ' data-key="unreview" data-path="' + esc(file) + '"')) : '')
       + (can && d.got.masked ? notice('This file holds masked values. It is accepted or rejected as a whole.') : '') + (dependent() ? notice('Dependency review. This file did not change; another file of this proposal changes what it relies on.') : '') : '')
     + (shared() ? '' : result ? notice('Read only. This decision is taken; it cannot be taken back here.') : own.over ? notice('This proposal is closed. Nothing can be decided here now.') : '')
     + (can && d.got.unseen ? notice('The agent did not have this file in its working copy. You compare the project file today with the agent\'s version.') : '')
@@ -1016,4 +1016,4 @@ export function refresh() {
   void relist().then(() => { if (from !== source || !box) return; if (file) { drawBar(); void load(); } else update(); });
 }
 /** The files of the proposal, on top of the side bar. */
-export const side = () => own && listed && !halted() ? { title: own.title, files: all().map(f => ({ title: nameOf(f.path), url: url(f.path), kind: f.kind, result: f.decision, on: f.path === file })) } : null;
+export const side = () => own && listed && !halted() && !(at.head && own.result?.head === at.head) ? { title: own.title, files: all().map(f => ({ title: nameOf(f.path), url: url(f.path), kind: f.kind, result: f.decision, on: f.path === file })) } : null;

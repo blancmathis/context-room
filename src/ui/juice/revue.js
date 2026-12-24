@@ -1,8 +1,6 @@
 /** Juice — what waits for review: one model, drawn by the start page and by the full list. */
-import { api, emit, esc, folderOf, href, hub, isAsset, keyOf, nameOf, plural, projects, proposalUrl, proposalsOf, remember, reviewUrl } from './socle.js';
+import { api, emit, esc, folderOf, gone, href, hub, isAsset, keyOf, nameOf, plural, projects, proposalUrl, proposalsOf, remember, reviewUrl } from './socle.js';
 
-/** Decided a moment ago (id → version): hidden until the Hub says the same. */
-export const gone = new Map();
 /** The same version can come back at once (an agent writes the refused text again): after a moment, only the Hub speaks. */
 export function hide(id, token) {
   if (!token) return;

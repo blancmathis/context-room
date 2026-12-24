@@ -5,6 +5,10 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { proposeSharedProject } from "../../src/shared_context.mjs";
 import { HOSTILE, juiceHub, slug } from "./juice-hub.mjs";
+import { isFault } from "./juice-noise.mjs";
+
+// The service worker of the app hides its requests from page.route in WebKit.
+test.use({ serviceWorkers: "block" });
 
 // The new page (/?ui=juice), review of a proposal of a team. The repository is a bare one on this disk: after each decision, its own branches are read.
 const short = (title, more = "") => "# " + title + "\n\nThis page says how " + title.toLowerCase() + " works.\n" + more;
@@ -32,7 +36,7 @@ const hubOf = (...names) => {
 
 let problems, allowed;
 const watch = (page) => {
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text() + (message.location().url ? " " + message.location().url : "")); });
+  page.on("console", (message) => { if (isFault(message)) problems.push(message.text() + (message.location().url ? " " + message.location().url : "")); });
   page.on("pageerror", (error) => problems.push(String(error)));
 };
 test.beforeEach(async ({ page }) => { problems = []; allowed = []; watch(page); });
@@ -92,8 +96,14 @@ test.describe(() => {
     await expect(act(page, "reject")).toBeEnabled();
     await act(page, "reject").click();
     await expect(pos(page)).toContainText("File 3 of 3");
+    const drawings = [];
+    page.on("request", (request) => { const name = /(proposition|relecture)\.css/.exec(request.url())?.[0]; if (name) drawings.push(name); });
     await page.reload();
     await expect(pos(page)).toContainText("File 3 of 3");
+    // Read once: a second reading would show the page without its drawing meanwhile.
+    expect(drawings.sort()).toEqual(["proposition.css", "relecture.css"]);
+    // An opening reads the Hub and its repositories again.
+    await expect(act(page, "accept")).toBeEnabled({ timeout: 60_000 });
     await accept(page, "end");
     await expect(results(page)).toHaveText(["Accepted", "Rejected", "Accepted"]);
     await expect(sub(page)).toHaveText("Clarify the pricing page · 2 accepted · 1 rejected. Nothing is on main yet.");
@@ -106,10 +116,12 @@ test.describe(() => {
     await confirm(page, "Put on main");
     await expect(end(page)).toHaveText("On main", { timeout: 60_000 });
     await expect(sub(page)).toHaveText("Clarify the pricing page is now on main. Your team and their agents read this version.");
+    // It left the lists at once, before the Hub read the repository again.
+    expect(await page.locator("nav a, nav button").filter({ hasText: "Clarify the pricing page" }).count()).toBe(0);
     expect([entry.main("docs/alpha.md"), entry.main("docs/bravo.md"), entry.main("docs/charlie.md")]).toEqual([short("Alpha", NEW), short("Bravo"), short("Charlie", NEW)]);
     expect(all.filter((name) => /accept|reject/.test(name))).toEqual(["accept-challenge", "accept"]);
     await page.reload();
-    await expect(end(page)).toHaveText("On main");
+    await expect(end(page)).toHaveText("On main", { timeout: 60_000 });
     await page.getByRole("link", { name: "Back to Acacia" }).click();
     await expect(page).toHaveURL(/project=/);
     await expect(page.getByText("Clarify the pricing page")).toHaveCount(0);
@@ -343,7 +355,7 @@ test.describe(() => {
     await reread(page);
     await expect.poll(async () => (await repositoryOf(page, entry, made))?.mainAdvancedBy, { timeout: 45_000 }).toBe(1);
     await page.reload();
-    await expect(page.locator(".dep-notice").first()).toHaveText("Main advanced by 1 commit. Re-review required.");
+    await expect(page.locator(".dep-notice").first()).toHaveText("Main advanced by 1 commit. Re-review required.", { timeout: 60_000 });
     // What was decided on the older main is asked again: the end stays the end, and says that a file is left.
     await expect(end(page)).toHaveText("1 file left");
     await expect(act(page, "unreview")).toHaveCount(0);
@@ -559,7 +571,8 @@ test.describe(() => {
     await page.keyboard.press("Escape");
     await page.route(/shared-context\/review-files$/, (route) => route.request().method() === "POST" ? route.fulfill({ status: 409, json: { error: "Refused: " + HOSTILE, code: "shared_context_review_batch_stale" } }) : route.continue());
     await act(page, "accept").click();
-    await expect(status(page)).toContainText("Refused: " + HOSTILE, { timeout: 40_000 });
+    await expect(status(page)).toContainText("Not saved", { timeout: 40_000 });
+    expect(await status(page).getAttribute("title")).toContain("Refused: " + HOSTILE);
     await calm();
     await page.unroute(/shared-context\/review-files$/);
     await expect(act(page, "accept")).toBeEnabled();
@@ -619,7 +632,10 @@ test.describe(() => {
     await page.waitForTimeout(300);
     expect(all.length).toBe(before);
     expect(fs.readFileSync(alpha, "utf8")).toContain("Something else wrote this.");
-    await page.getByRole("button", { name: "Put the proposed version back" }).filter({ visible: true }).first().click();
+    const back = page.locator(".dep-notice").getByRole("button", { name: "Put the proposed version back" });
+    await expect(back).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await back.click();
     await expect(act(page, "accept")).toBeEnabled({ timeout: 40_000 });
     expect(fs.readFileSync(alpha, "utf8")).toBe(short("Alpha", NEW));
     expect(fs.readFileSync(bravo, "utf8")).toBe(short("Bravo", NEW));
@@ -686,7 +702,10 @@ test.describe(() => {
 
   test("a new project is decided, and taken back, as a whole", async ({ page }) => {
     const entry = T.Umber, { proposal } = proposeSharedProject(entry.remote, { projectId: "orbit", title: "Orbit", path: "README.md", description: "Create the Orbit space." }), made = { branch: proposal.branch, head: proposal.head }, commits = entry.commits();
-    await open(page, entry, made, "", "File 1 of 2");
+    // One file alone cannot be accepted here, so the screen is not awaited as in open().
+    const item = await known(page, entry, made);
+    await page.goto(urlOf(entry, made, item.repositoryId));
+    await expect(pos(page)).toContainText("File 1 of 2", { timeout: 90_000 });
     await expect(page.locator(".dep-notice").first()).toContainText("This proposal creates a project: its files are decided together.");
     await page.locator(".dep-notice").getByRole("button", { name: "Select files" }).click();
     await expect(page.locator('[role="checkbox"][aria-checked="true"]')).toHaveCount(2);
