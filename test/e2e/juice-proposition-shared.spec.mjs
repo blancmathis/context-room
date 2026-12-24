@@ -12,7 +12,7 @@ const NEW = "\nWritten again by an agent.\n", file = (title) => "docs/" + slug(t
 const docs = (...titles) => Object.fromEntries(titles.map((title) => [file(title), short(title)]));
 const rewrite = (...titles) => Object.fromEntries(titles.map((title) => [file(title), short(title, NEW)]));
 const PLAN = (first, second) => "# Plan\n\nThe team ships every " + (first ? "single" : "second") + " week.\n\n## Steps\n\nFreeze the branch, then run the checks.\n\nThe build stays in the archive for " + (second ? "two years" : "a year") + ".\n\n## Contacts\n\nAsk the release desk.\n";
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC", "base64");
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFElEQVR42mNI2VLxnxjMMKqQvgoBoaD/3Wq9qyAAAAAASUVORK5CYII=", "base64");
 const many = Array.from({ length: 45 }, (_, i) => "Page " + String(i + 1).padStart(2, "0"));
 const GUIDE = "# Guide\n\nOne long line.\n\nTwo long lines.\n\nThree long lines.\n";
 const SERVERS = (one, two = one) => JSON.stringify({ mcpServers: { first: { command: one }, second: { command: two, env: { API_KEY: "sk-very-secret-value-1234567890" } } } }, null, 2) + "\n";
@@ -333,9 +333,11 @@ test("main moved, then conflicts: it is said, and nothing can be decided", async
   await expect.poll(async () => (await repositoryOf(page, entry, made))?.mainAdvancedBy, { timeout: 45_000 }).toBe(1);
   await page.reload();
   await expect(page.locator(".dep-notice").first()).toHaveText("Main advanced by 1 commit. Re-review required.");
-  // What was decided on the older main is asked again.
-  await expect(act(page, "accept")).toBeEnabled({ timeout: 90_000 });
+  // What was decided on the older main is asked again: the end stays the end, and says that a file is left.
+  await expect(end(page)).toHaveText("1 file left");
   await expect(act(page, "unreview")).toHaveCount(0);
+  await page.getByRole("link", { name: "Continue", exact: true }).click();
+  await expect(act(page, "accept")).toBeEnabled({ timeout: 90_000 });
   entry.advance({ "docs/alpha.md": short("Alpha", "\nAnother end.\n") });
   await reread(page);
   await expect.poll(async () => (await repositoryOf(page, entry, made))?.hasConflict, { timeout: 45_000 }).toBe(true);
@@ -418,7 +420,7 @@ test("each state is clean for a screen reader, fits a phone, and its targets are
 });
 
 test("the Hub stops during a decision: it is said, nothing is invented", async ({ page }) => {
-  allowed = [/ERR_|Failed to load|Load failed|network|EventSource|connect/i];
+  allowed = [/ERR_|Failed to load|Load(ing)? failed|network|EventSource|connect/i];
   const entry = T.Tansy, made = entry.propose(rewrite("Alpha")), commits = entry.commits();
   await open(page, entry, made);
   await hub.stop();
