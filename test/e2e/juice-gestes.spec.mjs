@@ -68,14 +68,21 @@ const command = async (page, data) => {
   return id;
 };
 
+/** The places the page showed. A place is marked for less than two seconds: a busy computer can look too late. */
+const marks = async (page) => {
+  await page.evaluate(() => { window.marked = []; new MutationObserver((all) => { for (const { target } of all) if (target.matches("#docProse .is-highlighted")) window.marked.push(target.textContent); }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] }); });
+  return (text) => expect.poll(() => page.evaluate(() => window.marked.join("\n")), { timeout: 20_000 }).toContain(text);
+};
+
 test("an agent opens a file, at its place, then the settings: always in this page, and once", async ({ page }) => {
   const file = hub.path("Atlas", "Known limits");
   await open(page, hub.atlas.id);
+  const marked = await marks(page);
   const id = await command(page, { view: "file", projectId: hub.atlas.id, path: file, target: { type: "text", value: "runs again every 30" } });
   await expect.poll(() => param(page, "file")).toBe(file);
   await juice(page);
   await expect(toast(page)).toContainText("The agent opened");
-  await expect(page.locator("#docProse .is-highlighted")).toContainText("runs again every 30");
+  await marked("runs again every 30");
   // The same request again changes nothing, also after a reload.
   await page.goto(hub.page(hub.atlas.id));
   await expect(page.locator(".project-title")).toBeVisible();
@@ -95,9 +102,10 @@ test("the place an agent asks for is shown, also when the reading page is slow t
   const file = hub.path("Atlas", "Known limits");
   await page.route("**/juice/lecture.js*", async (route) => { await new Promise((done) => setTimeout(done, 1500)); await route.continue(); });
   await open(page, hub.atlas.id);
+  const marked = await marks(page);
   await command(page, { view: "file", projectId: hub.atlas.id, path: file, target: { type: "text", value: "runs again every 30" } });
   await expect.poll(() => param(page, "file")).toBe(file);
-  await expect(page.locator("#docProse .is-highlighted")).toContainText("runs again every 30", { timeout: 15_000 });
+  await marked("runs again every 30");
 });
 
 test("an agent never takes the page from someone who writes: Later, then Go, and the text is kept", async ({ page }, info) => {
