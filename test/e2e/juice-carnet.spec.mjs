@@ -312,7 +312,7 @@ test("Submit for review asks first; a review shows a copy, a correction goes bac
   await win.getByRole("button", { name: "Cancel" }).click();
   await expect(win).toBeHidden();
   await ask();
-  await win.getByRole("button", { name: "Submit for review" }).click();
+  await win.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(page.locator("#toast")).toContainText("Submitted. It waits in Awaiting review.");
   expect(JSON.parse(bytes()).objects).toEqual(JSON.parse(frozen).objects);
 

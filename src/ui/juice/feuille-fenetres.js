@@ -27,10 +27,10 @@ const reason = error => error.name === 'TypeError' ? 'The Mac does not answer. N
 export async function submit(sheet, back) {
   const { session, surface, projectName } = sheet, intent = (await session.client.state()).metadata.submissionIntent;
   let to = intent?.scope || 'local', target = null;
-  const row = (id, name, sub) => '<button type="button" class="choice-row" role="radio" data-to="' + id + '"><span>' + name + '<span class="choice-sub">' + esc(sub) + '</span></span><span class="choice-mark" aria-hidden="true"></span></button>';
+  const row = (id, name, sub) => '<button type="button" class="choice-row" role="radio" data-to="' + id + '"><span>' + name + (sub ? '<span class="choice-sub">' + esc(sub) + '</span>' : '') + '</span><span class="choice-mark" aria-hidden="true"></span></button>';
   const win = open(sheet, 'Submit this drawing for review?', '<h2 class="modal-ask">Submit this drawing for review?</h2><p class="modal-note">A copy of the sheet as it is now goes to Awaiting review. You can keep drawing.</p><div class="choice-list" role="radiogroup" aria-label="Where it goes">'
-    + row('local', 'This project', projectName) + row('shared', 'Shared with the team', session.capabilities.sharedSubmission ? 'Checking the shared folder…' : projectName + ' is not a shared project')
-    + '</div>' + failure + '<div class="modal-actions"><button type="button" class="quiet-btn" data-close>Cancel</button><button type="button" class="btn-yellow" data-send>Submit for review</button></div>', back, { header: false });
+    + row('local', 'This project') + row('shared', 'Shared with the team', session.capabilities.sharedSubmission ? 'Checking the shared folder…' : projectName + ' is not a shared project')
+    + '</div>' + failure + '<div class="modal-actions"><button type="button" class="quiet-btn" data-close>Cancel</button><button type="button" class="btn-yellow" data-send>Submit</button></div>', back, { header: false });
   const rows = [...win.body.querySelectorAll('[data-to]')], send = win.body.querySelector('[data-send]'), error = win.body.querySelector('.modal-error');
   const mark = () => { for (const item of rows) { const chosen = item.dataset.to === to; item.classList.toggle('is-selected', chosen); item.setAttribute('aria-checked', String(chosen)); item.tabIndex = chosen ? 0 : -1; item.querySelector('.choice-mark').textContent = chosen ? '✓' : ''; } };
   const allow = (item, able) => { item.disabled = !able; };

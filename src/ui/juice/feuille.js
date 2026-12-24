@@ -169,8 +169,8 @@ export async function openSheet(host, about, on) {
     show('selectionBar', chosen.length && !moving && !editing);
     if (chosen.length) {
       const boxes = chosen.map(object => notebookObjectBounds(object, surface.byId)), left = Math.min(...boxes.map(b => b.x)), right = Math.max(...boxes.map(b => b.x + b.width)), top = Math.min(...boxes.map(b => b.y));
-      const width = wrap.clientWidth, bar = el('selectionBar');
-      bar.style.left = Math.max(110, Math.min(width - 110, (left + right) / 2 * scale + x)) + 'px';
+      const width = wrap.clientWidth, bar = el('selectionBar'), half = Math.min(width / 2, bar.offsetWidth / 2 + 8);
+      bar.style.left = Math.max(half, Math.min(width - half, (left + right) / 2 * scale + x)) + 'px';
       bar.style.top = Math.max(12, Math.min(wrap.clientHeight - 130, top * scale + y - (coarse() ? 60 : 46))) + 'px';
     }
     if (editing) { field.style.left = Math.max(4, Math.min(wrap.clientWidth - 150, editing.x * scale + x)) + 'px'; field.style.top = Math.max(4, editing.y * scale + y - 18) + 'px'; }
@@ -476,7 +476,11 @@ export async function openSheet(host, about, on) {
     node.classList.remove('is-loading'); show('loadingMsg', false, 'is-visible');
     if (metadata.view && !correction) { surface.view = { ...metadata.view }; surface.schedule(); } else surface.fit();
     if (about.image) { await surface.run(session.addImage(about.image)); surface.fit(); }
-    if (metadata.textDraft) await write(metadata.textDraft); else canvas.focus({ preventScroll: true });
+    if (metadata.textDraft) await write(metadata.textDraft); else {
+      // The sheet takes the keyboard by itself on opening: its ring waits for a key.
+      canvas.classList.add('is-handed'); canvas.focus({ preventScroll: true });
+      for (const kind of ['keydown', 'blur']) canvas.addEventListener(kind, () => canvas.classList.remove('is-handed'), { once: true });
+    }
     bars(); on.changed?.();
   });
   return api_;
