@@ -5,7 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { listContextHubProjects, registerContextHubProject } from "../src/context_hub.mjs";
 import { createContextHubProject, createFolder, createMarkdownFile, createMemoryServer, initializeContextRoomProject } from "../src/context_room.mjs";
-import { contextHubProjectSharedRecovery, contextHubSharedRecoveryOperationLabel, documentIdForUiPath, documentIdProblem, markdownCreateBody, markdownFileNameFromName, slugifyUiId } from "../src/ui/create.mjs";
+import { contextHubProjectSharedRecovery, contextHubSharedRecoveryOperationLabel } from "../src/ui/shared-recovery.mjs";
+import { documentIdForUiPath, documentIdProblem, markdownCreateBody, markdownFileNameFromName, slugifyUiId } from "../src/ui/create.mjs";
 
 // What the « create » windows of /?ui=juice stand on: the names both pages give, and what the server never does.
 const makeProject = (t) => {

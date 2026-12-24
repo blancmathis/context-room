@@ -3,7 +3,7 @@ import fs from "node:fs";
 // The classic page has one inline script: it gets the shared Markdown renderer, the shared save and review rules, the shared HTML
 // preview, the sounds, the shortcuts, the rules of the review scope, those of a new document and the guide of the agent commands as text. Read from the file, never with toString():
 // a loader may rewrite the function.
-const [markdownRendererSource, docSaveSource, htmlPreviewSource, soundsSource, shortcutsSource, reviewScopeSource, reviewCoreSource, createSource, agentCliGuideSource, sharedProposalSource] = ["markdown", "doc-save", "html-preview", "sounds", "shortcuts", "review-scope", "review-core", "create", "agent-cli-guide", "shared-proposal"].map((name) => fs.readFileSync(new URL("./" + name + ".mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1]);
+const [markdownRendererSource, docSaveSource, htmlPreviewSource, soundsSource, shortcutsSource, reviewScopeSource, reviewCoreSource, createSource, agentCliGuideSource, sharedProposalSource, sharedRecoverySource] = ["markdown", "doc-save", "html-preview", "sounds", "shortcuts", "review-scope", "review-core", "create", "agent-cli-guide", "shared-proposal", "shared-recovery"].map((name) => fs.readFileSync(new URL("./" + name + ".mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1]);
 
 export function isReviewProposal(item) {
   return item.type === "shared" || item.type === "local-proposal";
@@ -5787,6 +5787,7 @@ function contextHubProjectMatchesSource(project) {
   return project?.mode === "shared" || Boolean(project?.shared);
 }
 
+${sharedRecoverySource}
 ${createSource}
 
 function contextHubGlobalSharedRecoveries(projects = state.contextHub?.projects || []) {

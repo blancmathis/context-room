@@ -428,7 +428,7 @@ function frameAs(paged) {
 function drawPage(view, top) {
   const asset = ASSET.test(file), locked = view.state === 'readonly', [before, after] = neighbours(), body = $('#docProse');
   body.hidden = true; body.dataset.of = ''; body.replaceChildren();
-  surface ||= (asset ? pages.openAsset : pages.openHtml)($('.page-surface', box), { id, file, home: moreButton, openId, ...(asset && !locked && isLocal(spot.project, spot.tree) && !problemOf(spot.project, spot.tree) ? { annotate: ({ path, title, file: image }) => import('./carnets.js').then(module => module.make(id, { path, title, image })), existingPaths: () => new Set((docList(spot) || []).map(doc => doc.path)) } : {}),
+  surface ||= (asset ? pages.openAsset : pages.openHtml)($('.page-surface', box), { id, file, home: moreButton, openId, at: () => !locked && spot,
     openPath: (path, fragment, fresh) => leave(docUrl(id, path) + fragment, fresh),
     changed: what => { draw(); if (what && finding) search(); } });
   surface.zoom(chosen() / SIZES[0]);

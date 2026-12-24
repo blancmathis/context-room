@@ -6,7 +6,7 @@ import contextRoomVisualDocumentStyles, { inlineLinkedStyles } from '/assets/ui/
 import { htmlAnchorTarget, htmlDocumentHeadings, htmlPreviewDocument, htmlPreviewFrame, htmlPreviewZoom, normalizedDocumentLinkPath, showHtmlTarget, wireHtmlFrame } from '/assets/ui/html-preview.mjs';
 import { mount as wireInteractions, reveal } from '/assets/ui/html-interactions.mjs';
 import { acceptedVersion, interactiveFrame, runnable } from '/assets/ui/html-scripts.mjs';
-import { $, api, closeMenu, esc, place, toast } from './socle.js';
+import { $, api, closeMenu, docList, esc, isLocal, place, problemOf, toast } from './socle.js';
 
 const fold = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const root = document.documentElement;
@@ -232,7 +232,9 @@ export function outlineMenu(menu, heads) {
 }
 
 /** An image or a PDF: the viewer of the classic page, as it is. */
-export function openAsset(host, { id, file, annotate, existingPaths }) {
+export function openAsset(host, { id, file, at }) {
+  // A picture is annotated in a new notebook of its project, when this device can write there.
+  const spot = at(), notes = spot && isLocal(spot.project, spot.tree) && !problemOf(spot.project, spot.tree) ? { annotate: ({ path, title, file: image }) => import('./carnets.js').then(module => module.make(id, { path, title, image })), existingPaths: () => new Set((docList(at() || spot) || []).map(doc => doc.path)) } : {};
   let viewer = null, shown = null, gone = false;
   async function mount(asset) {
     viewer?.destroy(); viewer = null;
@@ -240,7 +242,7 @@ export function openAsset(host, { id, file, annotate, existingPaths }) {
     if (!asset.dataUrl) { failed('The visual asset could not be decoded safely.'); return; }
     try {
       const { mountDocumentViewer } = await import('/assets/ui/document-viewer.mjs');
-      if (!gone && shown === asset.contentHash) viewer = mountDocumentViewer(host, { asset, path: file, projectId: id, annotate, existingPaths, retry: () => mount(asset) });
+      if (!gone && shown === asset.contentHash) viewer = mountDocumentViewer(host, { asset, path: file, projectId: id, ...notes, retry: () => mount(asset) });
     } catch { if (!gone) failed('The viewer could not be loaded.'); }
   }
   return {

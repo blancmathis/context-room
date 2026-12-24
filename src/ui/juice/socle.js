@@ -1,7 +1,7 @@
 /** Juice — base of the new page: addresses, API, data, live events, keyboard, menus, theme and touch.
  * Every screen is a module with mount(box), update(), unmount(), and optional find() and escape(). */
 import { documentLabel, folderLabel } from '/assets/document-library.mjs';
-import { contextHubProjectSharedRecovery } from '/assets/ui/create.mjs';
+import { contextHubProjectSharedRecovery } from '/assets/ui/shared-recovery.mjs';
 
 const root = document.documentElement;
 export const $ = (selector, box = document) => box.querySelector(selector);
@@ -140,12 +140,6 @@ export function projects({ hidden = false } = {}) {
     .sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)) || byName(a.title || a.id, b.title || b.id));
 }
 export const keyOf = p => p.projectKey || 'local:' + p.id;
-/** The notebooks of a folder, once they are read. */
-let notes;
-export function notesIn(id) {
-  notes ||= import('./carnets.js').then(module => { notes = module; emit(); }, () => { notes = 0; });
-  return notes.notesOf?.(id).list || [];
-}
 /** The place of the notes without a project: never shown as a project. */
 export const spaceOf = () => (hub.value?.projects || []).find(p => p.space === 'notebooks');
 export function projectAt(id) {

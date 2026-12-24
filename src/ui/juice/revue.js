@@ -1,5 +1,12 @@
 /** Juice — what waits for review: one model, drawn by the start page and by the full list. */
-import { NOTEBOOK, api, emit, esc, folderOf, gone, href, hub, isAsset, keyOf, nameOf, notesIn, plural, projects, proposalUrl, proposalsOf, remember, reviewUrl, spaceOf } from './socle.js';
+import { NOTEBOOK, api, emit, esc, folderOf, gone, href, hub, isAsset, keyOf, nameOf, plural, projects, proposalUrl, proposalsOf, remember, reviewUrl, spaceOf } from './socle.js';
+
+/** The notebooks of a folder, once they are read. */
+let notes;
+export function notesIn(id) {
+  notes ||= import('./carnets.js').then(module => { notes = module; emit(); }, () => { notes = 0; });
+  return notes.notesOf?.(id).list || [];
+}
 
 /** The same version can come back at once (an agent writes the refused text again): after a moment, only the Hub speaks. */
 export function hide(id, token) {

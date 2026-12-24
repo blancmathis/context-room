@@ -1,35 +1,12 @@
-/** What both pages (the classic one and /?ui=juice) follow to create a document, and to name what waits after a project is added.
+/** What both pages (the classic one and /?ui=juice) follow to create a document.
  *
  *   slugifyUiId          a title as a file or folder name.
  *   documentIdForUiPath  the document ID a path gives, until a person writes another one.
- *   contextHubProjectSharedRecovery, contextHubSharedRecoveryOperationLabel
- *                        the Shared update of a project that stopped halfway, and its name.
  *
  * The functions between the two region marks call nothing outside: the classic page (app.mjs) reads this file and writes that
  * text in its own script. The names of the files are only for the form of a new document: new-document.mjs and the new page import them.
  */
 // #region create
-function contextHubProjectSharedRecovery(project) {
-  const candidates = [
-    ...(Array.isArray(project?.sharedRecoveries) ? project.sharedRecoveries : []),
-    project?.sharedRecovery,
-    ...(Array.isArray(project?.worktrees) ? project.worktrees.map((worktree) => worktree?.sharedRecovery) : []),
-  ];
-  return candidates.find((recovery) => (
-    recovery?.status === "recovery-required"
-    && String(recovery.transactionId || "").trim()
-    && String(recovery.projectId || "").trim()
-    && String(recovery.logicalProjectId || "").trim()
-  )) || null;
-}
-
-function contextHubSharedRecoveryOperationLabel(recovery) {
-  const operation = String(recovery?.operation || "").trim().toLowerCase();
-  if (operation === "connect") return "Connect project";
-  if (operation === "disconnect") return "Disconnect project";
-  return operation ? operation.replace(/[-_]+/g, " ") : "Shared context update";
-}
-
 function slugifyUiId(value) {
   return String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
 }
@@ -43,7 +20,7 @@ function documentIdForUiPath(relPath = "") {
 }
 // #endregion
 
-export { slugifyUiId, documentIdForUiPath, contextHubProjectSharedRecovery, contextHubSharedRecoveryOperationLabel };
+export { slugifyUiId, documentIdForUiPath };
 
 export function markdownFileNameFromName(name) {
   const raw = String(name || "").trim().replace(/\.md$/i, "");

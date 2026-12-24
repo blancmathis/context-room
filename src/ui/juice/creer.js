@@ -1,6 +1,7 @@
 /** Juice — the « create » windows: a document, a folder, a project, and the update that stopped halfway.
  * The server creates and refuses. A refusal stays in the window, with what was typed; a file that exists is never replaced. */
-import { contextHubProjectSharedRecovery, contextHubSharedRecoveryOperationLabel, documentIdForUiPath, documentIdProblem, markdownCreateBody, markdownFileNameFromName, slugifyUiId } from '/assets/ui/create.mjs';
+import { contextHubProjectSharedRecovery, contextHubSharedRecoveryOperationLabel } from '/assets/ui/shared-recovery.mjs';
+import { documentIdForUiPath, documentIdProblem, markdownCreateBody, markdownFileNameFromName, slugifyUiId } from '/assets/ui/create.mjs';
 import { $, act, api, docList, docsOf, docUrl, esc, folderOf, foldersIn, fresh, go, href, hub, hubId, onData, place, projectAt, projects, refreshHub, remember, spaceOf, toast, when } from './socle.js';
 import { close, open, reason } from './actions.js';
 import { make, notesOf, waits } from './carnets.js';
