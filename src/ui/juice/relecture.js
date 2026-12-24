@@ -2,7 +2,7 @@
  * The rules (passages, recomposition, sending, decision) are those of the classic page: /assets/ui/review-core.mjs.
  * A decision always speaks of the exact version on screen; the server stays the only judge. */
 import { acceptKeepsDisk, buildExternalReviewBlocks, createReviewSaves, reviewDecision, reviewRiskSignals, settleReviewFlow, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
-import { $, ASSET, NOTEBOOK, act, api, classic, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, nameOf, paint, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, talking, TALKS, toast, tools, when } from './socle.js';
+import { $, ASSET, NOTEBOOK, act, api, classic, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, nameOf, notLoaded, paint, partLost, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, talking, TALKS, toast, tools, when } from './socle.js';
 import { gone, hide, isDone, queue, series } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
@@ -490,7 +490,7 @@ async function drawPage() {
   const mine = views;
   drawChecks(); drawBar();
   let made;
-  try { [made] = await Promise.all([import('./relecture-html.js'), sheet('relecture-html')]); } catch { /* said below */ }
+  try { [made] = await Promise.all([import('./relecture-html.js'), sheet('relecture-html')]); } catch { partLost(); }
   if (!box || mine !== views) return;
   if (!made) { frame(card('This page could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), i.path)); settle(true); return; }
   sides = made.openReview($('.page-host', page), { id: i.projectId, file: i.path, d, staged: d.changes && staged(), key,
@@ -512,7 +512,7 @@ async function drawFile() {
   page.innerHTML = '<article class="md-doc is-wide"><h1 class="md-h1">' + esc(i.title) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(i.path).replaceAll('/', '/<wbr>') + '</span>' + (d.kind === 'added' && d.changes ? '<span class="md-dot">·</span><span class="md-new">This file is new</span>' : '')
     + button('quiet-icon-btn md-mobile-more', 'more', '⋯', ' aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div>' + only + '<div data-part="asset"></div></article>';
   drawBar();
-  const mine = views, made = await import('./proposition-fichiers.js').catch(() => null);
+  const mine = views, made = await import('./proposition-fichiers.js').catch(partLost);
   if (!box || mine !== views) return;
   if (!made) { frame(card('This file could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), i.path)); settle(true); return; }
   versions = made.open($('[data-part="asset"]', page), { project: i.projectId, file: { ...d.file, path: i.path }, key, names: ['Accepted', d.changes && !done ? 'Proposed' : 'In the project'], editable: false, single: !d.changes, say: text => toast(text), busy() {}, changed() {} });
@@ -550,7 +550,7 @@ function menu(target) {
 /** What the menu opens is in its own file. */
 const extra = name => aside(box, async () => {
   const i = item, d = data;
-  try { await (await import('./relecture-menu.js'))[name](i, d, () => dropped(i)); } catch { toast('Not loaded. Check the connection and try again.'); }
+  try { await (await import('./relecture-menu.js'))[name](i, d, () => dropped(i)); } catch { notLoaded(); }
 });
 /** Deleted from the menu. */
 function dropped(i) {
@@ -573,7 +573,7 @@ const around = dir => {
   if (i) open(i); else if (dir > 0 && flow.items.length > 1) end('finished');
 };
 const ACTS = {
-  discuss: () => talking().then(talk => talk.talkAbout(), () => toast('Not loaded. Check the connection and try again.')),
+  discuss: () => talking().then(talk => talk.talkAbout(), notLoaded),
   accept: () => decide('accept'), reject: () => decide('reject'), later, passage: b => decide(b.dataset.verdict, b.dataset.block), undo,
   stop: () => end('stopped'), prev: () => around(-1), next: () => around(1), nextpassage: () => stepTo(1), retry: b => retry(b.dataset.id), again: () => { data = null; draw(); void load(); },
   fold: b => { folded[b.dataset.fold] = !folded[b.dataset.fold]; drawChecks(); }, more: b => menu(b), continue: () => { flow.paused = true; keep(); },

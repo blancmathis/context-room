@@ -8918,6 +8918,15 @@ export function undoProjectDocumentAsset(root, rel, { undoId } = {}) {
   return withDocReviewEvidenceLock(root, () => undoDocumentAssetAcceptance(root, rel, { undoId, canWrite: (file) => canReviewDocumentAsset(root, file) }));
 }
 
+// An accepted version only knows whether a file is executable, as Git does. The other permissions are those of the file
+// on disk (664 where the umask is 002, 600 for a private note): a proposal that said 644 could never be accepted.
+function proposalBaseMode(root, rel, accepted) {
+  const file = fs.lstatSync(path.join(root, rel), { throwIfNoEntry: false }), onDisk = file?.isFile() ? file.mode & 0o777 : null;
+  if (!accepted) return onDisk ?? 0o644;
+  const mode = Number.parseInt(accepted, 8) & 0o777;
+  return onDisk !== null && onDisk & 0o200 && Boolean(onDisk & 0o111) === Boolean(mode & 0o111) ? onDisk : mode;
+}
+
 function acceptedLocalProposalFiles(root, settings) {
   const acceptedReviews = readDocReviewState(root, { readOnly: true }).reviews;
   const candidates = new Set([
@@ -8931,8 +8940,7 @@ function acceptedLocalProposalFiles(root, settings) {
     if (entry?.status !== "verified" && entry?.acceptedVersion?.status !== "verified") continue;
     const base = readReviewBaseFile(root, rel, { readOnly: true });
     if (!base.available || base.changeKind === "added") continue;
-    files.push({ path: rel, content: base.baseContent,
-      mode: base.baselineMode ? Number.parseInt(base.baselineMode, 8) & 0o777 : fs.existsSync(path.join(root, rel)) ? fs.statSync(path.join(root, rel)).mode & 0o777 : 0o644 });
+    files.push({ path: rel, content: base.baseContent, mode: proposalBaseMode(root, rel, base.baselineMode) });
   }
   for (const asset of readProjectDocumentAssets(root, { acceptedOnly: true })) {
     if (asset.before) files.push({ path: asset.path, content: asset.before.bytes, mode: asset.before.mode });

@@ -157,6 +157,22 @@ test("the line being read stays in place, on the way in and on the way out", asy
   expect(Math.abs(await at("#docProse") - inside)).toBeLessThan(40);
 });
 
+test("the file is deleted on disk while someone writes: it does not come back without a choice", async ({ page }) => {
+  allowed = [/404|409/];
+  const one = doc(hub.others.Tide, "Glossary"), before = one.disk();
+  await start(page, one);
+  await type(page, "Written by me.\n");
+  fs.unlinkSync(one.full);
+  await expect(page.locator(".disk-notice")).toContainText("This file was deleted on disk. Keep your edits to write it again.", { timeout: 20_000 });
+  await type(page, "And more.\n");
+  await page.waitForTimeout(2500);
+  expect(fs.existsSync(one.full)).toBe(false);
+  await expect(status(page)).toHaveText("Not saved");
+  await page.locator(".disk-notice").getByRole("button", { name: /Keep/ }).click();
+  await expect(status(page)).toHaveText("Saved");
+  expect(one.disk()).toBe(before + "Written by me.\nAnd more.\n");
+});
+
 test("the file changes on disk while someone writes: nothing is written, and Compare joins the two", async ({ page }) => {
   allowed = [/409/];
   const one = doc(hub.others.Forma, "Welcome"), before = one.disk(), sent = writes(page);

@@ -1,7 +1,7 @@
 /** Juice — reading screen: one Markdown document, its outline, its context, find in page and the ⋯ menu.
  * Writing, Delete and Revert live in edition.js, loaded on the first use. The graph opens the classic page at the same file. Discuss is in parler.js: a Markdown, HTML or .txt file only, as on the server.
  * An HTML page, an image or a PDF fills this same screen: its surface is in page-html.js, loaded with the first one. Its text is not edited here, as in the classic page: it is only shown, and run on request. */
-import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, nameOf as labelOf, openMenu, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, talking, TALKS, toast, when } from './socle.js';
+import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, nameOf as labelOf, notLoaded, openMenu, partLost, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, talking, TALKS, toast, when } from './socle.js';
 import { about, DIAGRAM, dress, engine, IMAGE, isTwin, leaf, plainLine, plainLineAt, prose, reach } from './texte.js';
 import { queue } from './revue.js';
 
@@ -115,7 +115,7 @@ export function update() {
 }
 function loadPages() {
   pages = {};
-  void Promise.all([import('./page-html.js'), sheet('page-html'), sheet('viewer')]).then(([module]) => { pages = module; }, error => { pages = { error }; }).then(() => { if (isPage(file)) draw(); });
+  void Promise.all([import('./page-html.js'), sheet('page-html'), sheet('viewer')]).then(([module]) => { pages = module; }, error => { pages = { error }; partLost(); }).then(() => { if (isPage(file)) draw(); });
 }
 function closeSurface() { surface?.destroy(); surface = null; }
 /** Something changed on this device: the same file is read again, without a flash. */
@@ -194,7 +194,6 @@ function verdict() {
 const writing = () => Boolean(pen?.isOpen());
 const writer = async () => { [pen] = await Promise.all([import('./edition.js'), sheet('edition')]); return pen; };
 const editable = () => Boolean(!isPage(file) && said && !said.fixed && !said.card && page && !page.text.error);
-const notLoaded = () => toast('Not loaded. Check the connection and try again.');
 async function edit({ at = where(), offset = null, draft = null } = {}) {
   if (opening || writing() || !draft && !editable()) return;
   const key = shown, name = titleOf(prose(page.text.content || '').outline);

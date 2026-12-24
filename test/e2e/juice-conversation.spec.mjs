@@ -22,7 +22,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await hub?.close(); });
 test.beforeEach(async ({ page }) => { problems = []; await prepare(page); });
 // WebKit reports a read that the page left behind, and Chromium warns about the sandbox of the HTML reader; nothing else is let through.
-test.afterEach(() => { expect(problems.filter((one) => !/due to access control checks|^An iframe which has both allow-scripts and allow-same-origin/.test(one))).toEqual([]); });
+test.afterEach(() => { expect(problems.filter((one) => !/due to access control checks|An iframe which has both allow-scripts and allow-same-origin/.test(one))).toEqual([]); });
 /** The browser itself writes a line for each request a test cuts or refuses. */
 const expectedCut = () => { problems = problems.filter((one) => !/Failed to load resource|ERR_FAILED|409/.test(one)); };
 

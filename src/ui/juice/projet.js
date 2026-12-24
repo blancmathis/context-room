@@ -6,9 +6,10 @@ const CHEVRON = size => '<svg width="' + size + '" height="' + size + '" viewBox
 const LOUPE = (size, style = '') => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + style + '><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>';
 const SORTS = [['folder', 'By folder'], ['date', 'By date'], ['reading', 'Reading order']];
 const FEW = 12, MANY = 120;
-let box, part, shown = '', spot = null, list = null, finding = false, query = '', folds = {}, all = new Set(), sort = 'folder', everyNotice = false;
+let box, part, shown = '', spot = null, list = null, finding = false, query = '', folds = {}, all = new Set(), sort = 'folder', everyNotice = false, open = false;
 
 export function mount(target) {
+  open = true;
   box = target.appendChild(document.createElement('div'));
   box.innerHTML = '<div class="project-inner" id="projectInner"><div data-part="top"></div><div data-part="find"></div><div data-part="list"></div></div><div class="menu-popover is-fixed" id="docRowMenu" role="menu" aria-label="Document options"></div>';
   part = name => $('[data-part="' + name + '"]', box);
@@ -22,9 +23,11 @@ export function mount(target) {
 }
 /** The project shown while its folder could not be read. */
 let away = '';
-export function unmount() { shown = ''; spot = null; }
+export function unmount() { open = false; shown = ''; spot = null; }
 
 export function update() {
+  // A late answer never writes over the screen that came next.
+  if (!open) return;
   const at = place();
   spot = projectAt(at.project);
   const id = spot ? spot.tree.id : at.project;

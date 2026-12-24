@@ -1,7 +1,7 @@
 /** Juice — Agents: what the three agents read, for every project (Global) or for one project on top of it. Instructions,
  * skills, MCP servers, hooks, their cost in tokens and what to check. A skill opens as a small project: its files take the
  * place of the sidebar. A command, an address or a key of a hook or of an MCP server never comes here: the Hub keeps them. */
-import { $, act as windowOf, api, began, copy, closeMenu, emit, esc, go, href, isLocal, leaveSettings, onData, openMenu, paint, place, plural, problemOf, projectAt, projects, hub, remember, settle, sheet, toast } from './socle.js';
+import { $, act as windowOf, api, began, copy, closeMenu, emit, esc, go, href, isLocal, leaveSettings, notLoaded, onData, openMenu, paint, partLost, place, plural, problemOf, projectAt, projects, hub, remember, settle, sheet, toast } from './socle.js';
 import { agentsAgain } from './barre.js';
 import { queue } from './revue.js';
 
@@ -332,7 +332,7 @@ async function edit(draft = null) {
   const page = text, here = spot(), doc = subject(here);
   if (opening || writing() || !page?.value?.write) return;
   opening = true;
-  try { texts ||= await import('./texte.js'); await writer(); } catch { toast('Not loaded. Check the connection and try again.'); return; } finally { opening = false; }
+  try { texts ||= await import('./texte.js'); await writer(); } catch { notLoaded(); return; } finally { opening = false; }
   // The text can have been read again meanwhile: the same file, its last version.
   if (!box || text?.key !== page.key || !text.value?.write) return;
   const { value } = text, find = async () => { const home = await doorOf(doc, here); if (!home) throw gone(); return home; };
@@ -353,7 +353,7 @@ function written({ wrote }) {
 /** A text of this file that no save confirmed comes back; a new file opens ready to write. */
 async function recover(mine, doc, here) {
   const file = doc.path || doc.where, start = 'context-room:juice-draft:' + here.id + '\n' + file + '\n', fresh = wanted === doc.where;
-  if (!texts) { try { texts = await import('./texte.js'); } catch { return; } emit(); }
+  if (!texts) { try { texts = await import('./texte.js'); } catch { partLost(); return; } emit(); }
   let draft = null;
   try { if (!writing() && Object.keys(localStorage).some(key => key.startsWith(start))) draft = await (await writer()).draftOf(here.id, file, mine.value.content || ''); } catch { /* private window */ }
   if (text !== mine || !draft && !fresh) return;
@@ -470,7 +470,7 @@ function drawText(doc, here) {
   const at = doc.path || doc.where;
   if (value.dataUrl || IMAGE.test(at)) return set(value.dataUrl ? '<div class="image-view"><img alt="' + esc(leaf(at)) + '" src="' + esc(value.dataUrl) + '"></div>' : note('This image cannot be shown here.'));
   if (!TEXT.test(at)) return set(code(value.content || ''));
-  if (!texts) { void import('./texte.js').then(module => { texts = module; emit(); }, () => toast('Not loaded. Check the connection and try again.')); return; }
+  if (!texts) { void import('./texte.js').then(module => { texts = module; emit(); }, notLoaded); return; }
   const sign = text.key + '\n' + value.contentHash;
   if (body.dataset.sign === sign && body.dataset.kind === 'prose') return;
   Object.assign(body.dataset, { kind: 'prose', sign, html: '' });

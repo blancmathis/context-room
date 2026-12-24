@@ -547,20 +547,30 @@ function createReviewSaves({ api, currentFlow, settle, idle, lost }) {
     const byProject = new Map();
     for (const record of records) byProject.set(record.projectId || "", [...(byProject.get(record.projectId || "") || []), record]);
     const missing = [];
-    for (const [projectId, group] of byProject) {
+    // A slow Hub can still be writing a decision: it is called lost at the third read only.
+    const confirm = async (projectId, group, pauses = [1500, 4000]) => {
       let queue = null;
       try {
         queue = (await api("/api/docqa", projectId ? { targetProjectId: projectId } : undefined))?.queue || [];
       } catch {}
+      const later = [];
       for (const record of group) {
+        // Settled or decided again while this waited.
+        if (!record.requestId.startsWith("orphan:") && !read().some((entry) => entry.requestId === record.requestId)) continue;
         const live = queue?.find((entry) => entry.path === record.path) || null;
         const decided = live?.review?.current && (record.status ? live.review.status === record.status : ["verified", "needs_changes"].includes(live.review.status));
+        const newer = live && !decided && live.currentHash && live.currentHash !== record.expectedContentHash;
         let failure = null;
         if (!queue) failure = "could not be confirmed; check the review queue";
-        else if (live && !decided) failure = live.currentHash && live.currentHash !== record.expectedContentHash ? "a newer version is waiting" : "the decision did not reach Context Room";
-        if (!finish({ ...record, status: record.status || live?.review?.status || "verified" }, failure) && failure) missing.push(record.path);
+        else if (live && !decided) failure = newer ? "a newer version is waiting" : "the decision did not reach Context Room";
+        if (failure && !newer && pauses.length) later.push(record);
+        else if (!finish({ ...record, status: record.status || live?.review?.status || "verified" }, failure) && failure) missing.push(record.path);
       }
-    }
+      if (!later.length) return;
+      await new Promise((done) => window.setTimeout(done, pauses[0]));
+      await confirm(projectId, later, pauses.slice(1));
+    };
+    await Promise.all([...byProject].map(([projectId, group]) => confirm(projectId, group)));
     if (missing.length) lost("Not saved · " + missing.length + " review decision" + (missing.length === 1 ? "" : "s") + " from your last visit · they stay in the review queue: " + missing.join(", "));
   }
   return saves;

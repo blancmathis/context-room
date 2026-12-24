@@ -3,7 +3,7 @@
  * Nothing is said to be decided before the server answers. */
 import { buildExternalReviewBlocks, reviewRiskSignals, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
 import { bytesOf, extensionOf, isDiagram, isOpaque, lineEndingOf, permissionsOf, pictureType, textOf } from '/assets/ui/proposal-media.mjs';
-import { $, act, classic, closeMenu, docUrl, emit, esc, follow, go, href, hub, nameOf, paint, place, plural, projectAt, settle, sheet, talking, TALKS, toast, when } from './socle.js';
+import { $, act, classic, closeMenu, docUrl, emit, esc, follow, go, href, hub, nameOf, notLoaded, paint, partLost, place, plural, projectAt, settle, sheet, talking, TALKS, toast, when } from './socle.js';
 import { hide } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, pieces, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
@@ -584,7 +584,7 @@ function draw() {
   settle(true);
 }
 async function drawDiagram() {
-  const mine = views, module = await import('./proposition-fichiers.js').catch(() => null), host = box && $('[data-part="diagram"]', box);
+  const mine = views, module = await import('./proposition-fichiers.js').catch(partLost), host = box && $('[data-part="diagram"]', box);
   if (module && host && mine === views) module.diagrams(host, [[namesOf()[0], data.before], [namesOf()[1], now()]].filter(([, text]) => text));
 }
 /** An HTML page shows as a page, in a closed frame. It can be decided once that frame is on screen. */
@@ -596,7 +596,7 @@ async function drawPage() {
   const mine = views;
   drawChecks(); drawBar();
   let made;
-  try { [made] = await Promise.all([import('./relecture-html.js'), sheet('relecture-html')]); } catch { /* said below */ }
+  try { [made] = await Promise.all([import('./relecture-html.js'), sheet('relecture-html')]); } catch { partLost(); }
   if (!box || mine !== views) return;
   if (!made) { frame(card('This page could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), path)); settle(true); return; }
   const changes = buildExternalReviewBlocks(d.before, mineText).filter(b => b.kind === 'change').length;
@@ -616,7 +616,7 @@ async function drawAsset() {
   drawn = '';
   const mine = views;
   drawChecks(); drawBar();
-  const made = await import('./proposition-fichiers.js').catch(() => null);
+  const made = await import('./proposition-fichiers.js').catch(partLost);
   if (!box || mine !== views) return;
   if (!made) { frame(card('This file could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), path)); settle(true); return; }
   const kept = decided() === 'accepted' && (d.got.acceptedBase64 || own.mine[path]?.media);
@@ -667,7 +667,7 @@ function menu(target) {
 }
 const extra = name => aside(box, async () => {
   const path = file, d = data;
-  try { await (await import('./relecture-menu.js'))[name]({ projectId: at.project, projectTitle: home(), path, title: nameOf(path) }, d, () => { void follow(); void load(); }); } catch { toast('Not loaded. Check the connection and try again.'); }
+  try { await (await import('./relecture-menu.js'))[name]({ projectId: at.project, projectTitle: home(), path, title: nameOf(path) }, d, () => { void follow(); void load(); }); } catch { notLoaded(); }
 });
 
 // ---------- Gestures ----------
@@ -691,7 +691,7 @@ function whole(verdict) {
 }
 const discard = target => { const n = Number(target.dataset.n), text = own.lost[file]?.[n]; if (text === undefined) return; drop(own, file, text); delete folded['lost' + n]; keep(); drawChecks(); };
 const ACTS = {
-  discuss: () => talking().then(talk => talk.talkAbout(), () => toast('Not loaded. Check the connection and try again.')),
+  discuss: () => talking().then(talk => talk.talkAbout(), notLoaded),
   accept: () => whole('accept'), reject: () => whole('reject'), discard, later, passage, undocorrection: undoCorrection, retry, compare, files: filesMenu, more: menu,
   stop: () => end('stopped'), prev: () => around(-1), next: () => around(1), nextpassage: () => stepTo(1), pick: b => { const path = b.dataset.path; closeMenu({ focus: true }); if (path !== file) move(path); }, rejectall: rejectRest,
   again: () => { data = null; listError = null; if (!listed) { update(); void begin(); return; } draw(); void load(); }, fold: b => { const key = b.dataset.fold; folded[key] = !folded[key]; drawChecks(); },

@@ -1,5 +1,5 @@
 /** Juice — the decisions a human takes on what waits for review, each one in a small window. The server stays the only judge. */
-import { $, api, closeMenu, emit, esc, folderOf, follow, hub, keyOf, nameOf, plural, place, pressed, projects, refreshHub, sheet, sidebar, toast, when } from './socle.js';
+import { $, api, closeMenu, emit, esc, folderOf, follow, hub, keyOf, nameOf, notLoaded, plural, place, pressed, projects, refreshHub, sheet, sidebar, toast, when } from './socle.js';
 import { hide, queue, tick } from './revue.js';
 
 const MOST = 200; // items of one batch, as on the server
@@ -447,6 +447,6 @@ export async function hideProject(project, hidden) {
 /** The « create » windows, loaded on the first use. */
 export async function create(name, about = {}) {
   let windows;
-  try { [windows] = await Promise.all([import('./creer.js'), sheet('creer')]); } catch { toast('Not loaded. Check the connection and try again.'); return; }
+  try { [windows] = await Promise.all([import('./creer.js'), sheet('creer')]); } catch { notLoaded(); return; }
   return windows[name](about);
 }
