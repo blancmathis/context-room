@@ -4368,7 +4368,10 @@ test("global Explorer context actions stay scoped to the selected local project"
   });
   assert.equal(staleSave.status, 409);
 
-  const watchResponse = await request({ action: "watch-folder", path: "docs/context-menu", mode: "recursive-live" });
+  const staleFolder = await request({ action: "watch-folder", path: "docs/context-menu", mode: "recursive-live", expectedRevision: "stale" });
+  assert.equal(staleFolder.status, 409);
+  assert.equal((await staleFolder.json()).code, "context_hub_project_settings_stale");
+  const watchResponse = await request({ action: "watch-folder", path: "docs/context-menu", mode: "recursive-live", expectedRevision: settingsPayload.revision });
   assert.equal(watchResponse.status, 200);
   assert.equal(readMemoryWebappSettings(targetRoot).watchRules.some((rule) => rule.path.replace(/\/$/, "") === "docs/context-menu"), true);
 

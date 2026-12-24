@@ -48,6 +48,23 @@ test("a change is always shown: list numbers, and any text after last_verified",
   assert.equal(changes("last_verified: 2026-01-01\n", "last_verified: 2026-02-02\n").length, 1);
 });
 
+test("a long text keeps its changes apart, and each decision gives the exact text", () => {
+  // Blank lines and "- done" come many times: only the lines that are alone hold the two sides together.
+  const lines = Array.from({ length: 6000 }, (_, i) => i % 5 === 1 ? "" : i % 5 === 3 ? "- done" : "Line " + i + " says one thing.");
+  const next = lines.flatMap((line, i) => i % 50 !== 10 ? [line] : i % 100 === 10 ? [line + " And more."] : i % 150 ? [] : [line, "New after " + i + "."]);
+  const before = lines.join("\n") + "\n", after = next.join("\n") + "\n", from = Date.now(), found = changes(before, after);
+  assert.equal(found.length, 120);
+  assert.ok(Date.now() - from < 3000, "6 000 lines take " + (Date.now() - from) + " ms");
+  assert.ok(found.every((block) => block.rows.length <= 2));
+  assert.equal(made(before, after, found.map(() => "reject")), before);
+  assert.equal(made(before, after, found.map(() => "accept")), after);
+  const one = made(before, after, found.map((_, i) => i === 60 ? "accept" : "reject"));
+  assert.equal(changes(before, one).length, 1);
+  assert.equal(changes(one, after).length, 119);
+  // Two long texts with nothing in common stay one change.
+  assert.equal(changes(lines.map((line, i) => "a" + i).join("\n"), lines.map((line, i) => "b" + i).join("\n")).length, 1);
+});
+
 test("the last line break comes from the text that keeps the last line", () => {
   const before = "# A\n\none\n\ntwo\n", after = "# A\n\nONE\n\nTWO";
   assert.equal(made(before, after, ["accept", "reject"]), "# A\n\nONE\n\ntwo\n");
@@ -79,9 +96,11 @@ test("a decision carries the version that was read, or there is none", () => {
 
 test("the queue sends one decision at a time, base first, and keeps what got no answer", async (t) => {
   const store = () => { const map = new Map(); return { getItem: (key) => map.get(key) ?? null, setItem: (key, value) => map.set(key, value), removeItem: (key) => map.delete(key) }; };
-  const window = globalThis.window = { localStorage: store(), sessionStorage: store(), setTimeout: () => 0, clearTimeout() {} };
+  const window = globalThis.window = { localStorage: store(), sessionStorage: store(), setTimeout: (work) => timers.push(work), clearTimeout() {} };
   t.after(() => { delete globalThis.window; });
-  const calls = [], settled = [], lost = [];
+  const calls = [], settled = [], lost = [], timers = [];
+  // The pauses between two reads pass at once.
+  const reconcile = async () => { let over = false; timers.length = 0; const work = saves.reconcile().finally(() => { over = true; }); while (!over) { for (const next of timers.splice(0)) next(); await new Promise(setImmediate); } return work; };
   let answer = async () => ({});
   const flow = { startedAt: "s", items: [{ id: "a", path: "a.md", projectId: "p" }, { id: "b", path: "b.md", projectId: "p" }], results: { a: "saving", b: "saving" }, failures: [] };
   const saves = core.createReviewSaves({
@@ -107,12 +126,31 @@ test("the queue sends one decision at a time, base first, and keeps what got no 
   await saves.queue(decide("b"));
   assert.deepEqual(outbox(), ["b.md"], "no answer: the decision stays written");
   answer = async () => ({ queue: [{ path: "b.md", currentHash: "h", review: { current: false } }] });
-  await saves.reconcile();
-  assert.deepEqual([flow.results.b, outbox()], ["failed", []]);
+  let reads = calls.length;
+  await reconcile();
+  assert.deepEqual([flow.results.b, outbox(), calls.length - reads], ["failed", [], 3], "a decision is called lost at the third read");
+
+  // The decision was on its way when the page loaded again: the server has it at the second read.
+  answer = async () => { throw new TypeError("Failed to fetch"); };
+  flow.results.b = "saving";
+  await saves.queue(decide("b"));
+  let read = 0;
+  answer = async () => { if (!read++) throw new TypeError("Failed to fetch"); return { queue: [{ path: "b.md", currentHash: "h", review: read > 2 ? { current: true, status: "verified" } : { current: false } }] }; };
+  await reconcile();
+  assert.deepEqual([flow.results.b, outbox(), read], ["accepted", [], 3]);
+
+  // A newer text is said at once.
+  answer = async () => { throw new TypeError("Failed to fetch"); };
+  flow.results.b = "saving";
+  await saves.queue(decide("b"));
+  answer = async () => ({ queue: [{ path: "b.md", currentHash: "other", review: { current: false } }] });
+  reads = calls.length;
+  await reconcile();
+  assert.deepEqual([flow.results.b, flow.failures.at(-1).message, calls.length - reads], ["failed", "a newer version is waiting", 1]);
 
   answer = async () => ({ queue: [] });
   flow.results.b = "saving";
-  await saves.reconcile();
+  await reconcile();
   assert.equal(flow.results.b, "accepted", "the server has it: nothing is asked again");
   assert.deepEqual(lost, []);
 });

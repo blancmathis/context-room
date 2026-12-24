@@ -1,7 +1,7 @@
 /** Juice — reading screen: one Markdown document, its outline, its context, find in page and the ⋯ menu.
  * Writing, Delete and Revert live in edition.js, loaded on the first use. The graph opens the classic page at the same file. Discuss is in parler.js: a Markdown, HTML or .txt file only, as on the server.
  * An HTML page, an image or a PDF fills this same screen: its surface is in page-html.js, loaded with the first one. Its text is not edited here, as in the classic page: it is only shown, and run on request. */
-import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, nameOf as labelOf, openMenu, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, talking, TALKS, toast, when } from './socle.js';
+import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, nameOf as labelOf, notLoaded, openMenu, partLost, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, talking, TALKS, toast, when } from './socle.js';
 import { about, DIAGRAM, dress, engine, IMAGE, isTwin, leaf, plainLine, plainLineAt, prose, reach } from './texte.js';
 import { queue } from './revue.js';
 import { canHold, make } from './carnets.js';
@@ -25,12 +25,14 @@ const PENCIL = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stro
 const narrow = matchMedia('(max-width: 1120px)');
 let box, panel, shade, part, scroller, shown = '', spot = null, id = '', file = '', list = null;
 let page = null, facts = null, diff = null, order = null, reads = 0, started = false;
-let mode = 'outline', tab = 'details', opened = {}, finding = false, query = '', exact = false, hits = [], hit = 0, arrived = '', said = null, stuck = false;
+let mode = 'outline', tab = 'details', opened = {}, looked = '', finding = false, query = '', exact = false, hits = [], hit = 0, arrived = '', said = null, stuck = false;
 let pen = null, opening = false, press = null;
 /** `pages`: the module of the pages, or why it did not load. `surface`: the page on screen, if it is one. */
 let pages = null, surface = null;
 /** The templates of the project, read the first time one of its documents is empty. */
 let templates = { id: '', list: [], busy: false };
+/** What an agent points to here: `notes`, and the module that shows a place (pointer.js). */
+let notes = [], pointer = null, pointing = null;
 
 const link = (kind, url, text, more = '') => '<a class="' + kind + '" href="' + esc(url) + '"' + more + '>' + text + '</a>';
 const button = (kind, act, text, more = '') => '<button type="button" class="' + kind + '" data-act="' + act + '"' + more + '>' + text + '</button>';
@@ -41,7 +43,7 @@ const old = (more = {}) => classic({ project: id, view: 'file', file, ...more })
 
 export function mount(target) {
   box = target;
-  box.innerHTML = '<div class="doc-container" id="docContainer"><div data-part="top"></div><div data-part="head"></div><div data-part="find"></div><div class="page-surface" hidden></div><article class="prose" id="docProse"></article><div data-part="edit"></div><div data-part="foot"></div></div>'
+  box.innerHTML = '<div class="doc-container" id="docContainer"><div data-part="top"></div><div data-part="head"></div><div data-part="notes"></div><div data-part="find"></div><div class="page-surface" hidden></div><article class="prose" id="docProse"></article><div data-part="edit"></div><div data-part="foot"></div></div>'
     + '<div class="menu-popover is-fixed" id="moreMenu" role="menu" aria-label="Document options"></div><div class="menu-popover is-fixed" id="tocMenu" role="dialog" aria-label="On this page"></div><dialog class="modal-window" id="readingModal" aria-label="Text size"></dialog>';
   part = name => $('[data-part="' + name + '"]', box);
   shade = document.createElement('div');
@@ -67,6 +69,7 @@ export function mount(target) {
   box.addEventListener('keydown', event => {
     if (event.target.id === 'findInput' && event.key === 'Enter') { event.preventDefault(); step(event.shiftKey ? -1 : 1); }
   });
+  panel.addEventListener('input', event => { if (event.target.id === 'metaSearch') { looked = event.target.value; $('#metaSearch + .disclosure-body', panel).textContent = metadata(); } });
   // Context: the arrows go from one tab to the next.
   panel.addEventListener('keydown', event => {
     if (!event.target.matches('[role=tab]') || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
@@ -105,8 +108,8 @@ export function update() {
     pen?.leave();
     closeSurface();
     shown = key; id = spot ? spot.tree.id : at.project; file = at.file; about(id, file);
-    page = facts = diff = said = null; started = false; reads++;
-    mode = 'outline'; tab = 'details'; opened = {}; finding = false; query = ''; hits = []; hit = 0; arrived = '';
+    page = facts = diff = said = null; notes = []; started = false; reads++;
+    mode = 'outline'; tab = 'details'; opened = {}; looked = ''; finding = false; query = ''; hits = []; hit = 0; arrived = '';
     hold();
   }
   if (isPage(file) && !pages) loadPages();
@@ -116,7 +119,7 @@ export function update() {
 }
 function loadPages() {
   pages = {};
-  void Promise.all([import('./page-html.js'), sheet('page-html'), sheet('viewer')]).then(([module]) => { pages = module; }, error => { pages = { error }; }).then(() => { if (isPage(file)) draw(); });
+  void Promise.all([import('./page-html.js'), sheet('page-html'), sheet('viewer')]).then(([module]) => { pages = module; }, error => { pages = { error }; partLost(); }).then(() => { if (isPage(file)) draw(); });
 }
 function closeSurface() { surface?.destroy(); surface = null; }
 /** Something changed on this device: the same file is read again, without a flash. */
@@ -153,8 +156,10 @@ async function load() {
   void later(ask('/api/docs/navigation'), value => { order = !value.error && value.index ? (value.sequence || []).map(doc => doc.path) : null; });
   if (asset) facts = { error: true };
   if (isBare(text.error)) void later(ask('/api/context-hub/document-inspect?' + new URLSearchParams({ path: file, projectId: id, locationId: id })), value => { if (page.text === text) text.size = value.document?.size; });
-  if (asset || text.error || text.exists === false) return;
-  void later(ask('/api/file/diff' + q), value => { diff = value.error ? null : value; });
+  if (text.error || text.exists === false) return;
+  void later(ask('/api/agent/annotations' + q).then(async value => { const left = (value.annotations || []).filter(note => !note.resolved); if (left.length) await point(); return left; }).catch(() => notes), value => { notes = value; });
+  if (asset) return;
+  void later(ask('/api/file/diff' + q), value => { diff = value.error ? false : value; });
   void later(ask('/api/context-hub/document-inspect?' + new URLSearchParams({ path: file, projectId: id, locationId: id })), value => { facts = value; });
 }
 
@@ -195,7 +200,6 @@ function verdict() {
 const writing = () => Boolean(pen?.isOpen());
 const writer = async () => { [pen] = await Promise.all([import('./edition.js'), sheet('edition')]); return pen; };
 const editable = () => Boolean(!isPage(file) && said && !said.fixed && !said.card && page && !page.text.error);
-const notLoaded = () => toast('Not loaded. Check the connection and try again.');
 async function edit({ at = where(), offset = null, draft = null } = {}) {
   if (opening || writing() || !draft && !editable()) return;
   const key = shown, name = titleOf(prose(page.text.content || '').outline);
@@ -256,6 +260,28 @@ function drawEditing() {
   settle(true);
 }
 
+// ---------- What an agent points to ----------
+const point = () => pointing ||= Promise.all([import('./pointer.js'), sheet('pointer')]).then(([module]) => { pointer = module; }, error => { pointing = null; throw error; });
+/** Undefined: this file is not drawn yet. False: the place is not in it. */
+export function arrive(want) {
+  if (stuck) return true;
+  if (!said || place().file !== file || want.lines && diff === null && !said.asset) return undefined;
+  if (!pointer) { void point().catch(() => {}); return undefined; }
+  if (want.lines && changed()) openPanel('changes');
+  return want.lines && !want.target || pointer.show(want, { box, scroller, content: writing() ? pen.text() : said.content, pen: writing() && pen, surface, title: said.title });
+}
+const drawNotes = () => paint(part('notes'), notes.length && pointer ? pointer.notesHtml(notes) : '');
+async function resolveNote(noteId, target) {
+  const key = shown;
+  target.disabled = true;
+  const written = await pointer.resolve(id, file, noteId);
+  target.disabled = false;
+  if (!written || key !== shown) return;
+  notes = notes.filter(note => note.id !== noteId);
+  drawNotes();
+  ($('[data-act="note-resolve"]', box) || $('#main')).focus({ preventScroll: true });
+}
+
 // ---------- Page ----------
 const titleOf = outline => list?.find(d => d.path === file)?.title || outline.find(h => h.level === 1)?.text || leaf(file);
 const sections = (outline, title) => {
@@ -302,7 +328,7 @@ function draw() {
     said = null; stuck = stop !== LOADING;
     document.title = title + ' — Context Room';
     paint(part('top'), '<div class="top-line">' + top + '</div>');
-    paint(box, stop); paint(part('find'), ''); paint(part('foot'), ''); paint(body, '');
+    paint(box, stop); paint(part('notes'), ''); paint(part('find'), ''); paint(part('foot'), ''); paint(body, '');
     body.hidden = true;
     mode = 'outline'; hold(); paint(panel, '');
     settle(stop !== LOADING);
@@ -318,7 +344,7 @@ function draw() {
     + (view.card ? '<div class="review-waiting-card"><div><div class="review-waiting-title">' + view.card.title + '</div><div class="review-waiting-sub">' + view.card.sub + '</div></div>' + link('btn-yellow', reviewUrl(id, file), 'Enter review') + '</div>' : '')
     + '<div class="mobile-actions">' + (fixed || view.card ? '' : button('btn-secondary', 'edit', 'Edit', ' data-key="edit"')) + (locked ? '' : talkAs('btn-secondary')) + moreAs('btn-secondary') + '</div>'
     + (heads.length ? '<div class="mobile-toc"><button type="button" class="mobile-toc-btn" data-act="toc" data-key="toc" aria-expanded="' + Boolean(opened.toc) + '"><span>On this page</span><span aria-hidden="true">▾</span></button><div class="mobile-toc-list' + (opened.toc ? ' is-open' : '') + '">' + contents(heads) + '</div></div>' : ''));
-  paint(part('find'), findBar());
+  drawNotes(); paint(part('find'), findBar());
 
   body.hidden = false;
   const html = (isMarkdown() ? view.content?.trim() : view.content) ? text.html : nothingYet();
@@ -395,7 +421,7 @@ function drawPage(view, top) {
   paint(part('top'), '<div class="app-line">' + top + '<div class="app-controls">' + (surface.canRun() ? button('quiet-btn', 'run', 'Run JavaScript', ' data-key="run"') : '')
     + (asset ? '' : button('quiet-btn', 'headings', 'On this page', ' id="tocBtn" aria-haspopup="dialog" aria-expanded="false" data-key="headings"')) + (locked ? '' : talkAs('quiet-btn')) + moreAs('quiet-icon-btn') + '</div></div>');
   paint(part('head'), view.card ? '<div class="review-bar"><div class="review-bar-text"><strong>' + view.card.title + '</strong><span>' + view.card.sub + '</span></div>' + link('btn-yellow', reviewUrl(id, file), 'Enter review') + '</div>' : '');
-  paint(part('find'), findBar()); paint(part('foot'), '');
+  drawNotes(); paint(part('find'), findBar()); paint(part('foot'), '');
   drawPanel();
   settle(true);
   surface.land();
@@ -419,15 +445,24 @@ const row = (label, value, mono = '', after = '') => '<div class="kv-row"><div c
 const quiet = text => '<p class="panel-note">' + text + '</p>';
 const section = (title, html) => '<div class="right-section"><h2 class="right-heading">' + title + '</h2>' + html + '</div>';
 const VERIFIED = { accepted: 'Accepted version', dependency: 'Accepted version', waiting: 'A change is waiting for review', new: 'Not accepted yet', unwatched: 'Not watched', readonly: 'Read only', unknown: 'No accepted version known' };
+/** What the metadata says, one line for each value: « key.key: value ». */
+const flat = (value, at = '') => value && typeof value === 'object' && Object.keys(value).length ? Object.entries(value).flatMap(([key, next]) => flat(next, at ? at + '.' + key : key)) : [at + ': ' + (typeof value === 'string' ? value : JSON.stringify(value))];
+const folded = text => String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function metadata() {
+  const raw = facts.metadata?.raw || {}, asked = folded(looked.trim());
+  if (!Object.keys(raw).length) return 'No metadata.';
+  return asked ? flat(raw).filter(line => folded(line).includes(asked)).join('\n') || 'Nothing found.' : JSON.stringify(raw, null, 2);
+}
+const each = (values, none = 'None') => [...new Set(values.filter(Boolean))].map(esc).join('<br>') || none;
 function details() {
-  const issues = facts?.health || [], profile = facts?.profiles?.[0]?.profile, wait = facts ? 'Not available' : 'Reading…';
-  const fold = (key, title, text) => '<button type="button" class="disclosure-btn" data-act="fold" data-fold="' + key + '" data-key="fold-' + key + '" aria-expanded="' + Boolean(opened[key]) + '"><span>' + title + '</span><span aria-hidden="true">▸</span></button>' + (opened[key] ? '<pre class="disclosure-body" tabindex="0">' + esc(text) + '</pre>' : '');
+  const issues = facts?.health || [], wait = facts ? 'Not available' : 'Reading…';
+  const fold = (key, title, text, head = '') => '<button type="button" class="disclosure-btn" data-act="fold" data-fold="' + key + '" data-key="fold-' + key + '" aria-expanded="' + Boolean(opened[key]) + '"><span>' + title + '</span><span aria-hidden="true">▸</span></button>' + (opened[key] ? head + '<pre class="disclosure-body" tabindex="0">' + esc(text) + '</pre>' : '');
   return row('Path', esc(file).replaceAll('/', '/<wbr>'), ' is-mono', button('quiet-btn copy-path', 'copy', 'Copy path'))
     + row('Verified', VERIFIED[said.state])
     + row('Dependencies', !facts || facts.error ? wait : facts.trust?.dependencyFreshness === 'needs-review' ? 'A document it depends on has changed' : dependencies().length ? 'Up to date' : 'None')
-    + row('Profile', !facts || facts.error ? wait : esc(profile?.id || 'None')) + row('Document ID', !facts || facts.error ? wait : esc(facts.identities?.[0]?.value || 'None'), facts?.identities?.[0] ? ' is-mono' : '')
+    + row(facts?.profiles?.length > 1 ? 'Profiles' : 'Profile', !facts || facts.error ? wait : each((facts.profiles || []).map(p => p.profile?.id))) + row(facts?.identities?.length > 1 ? 'Document IDs' : 'Document ID', !facts || facts.error ? wait : each((facts.identities || []).map(i => i.value)), facts?.identities?.[0] ? ' is-mono' : '')
     + row('Health', !facts || facts.error ? wait : issues.length ? issues.map(i => esc(i.message || i.type)).join('<br>') : 'No issue')
-    + (facts && !facts.error ? fold('all', 'All metadata', Object.keys(facts.metadata?.raw || {}).length ? JSON.stringify(facts.metadata.raw, null, 2) : 'No metadata.') + fold('raw', 'Raw source', (facts.metadata?.sources || []).map(s => s.raw).filter(Boolean).join('\n\n') || 'No metadata.') : '');
+    + (facts && !facts.error ? fold('all', 'All metadata', metadata(), Object.keys(facts.metadata?.raw || {}).length ? '<input class="find-input meta-search" id="metaSearch" type="search" value="' + esc(looked) + '" placeholder="Search keys or values…" aria-label="Search metadata keys or values" autocomplete="off" autocapitalize="off" spellcheck="false" data-key="meta-search">' : '') + fold('raw', 'Raw source', (facts.metadata?.sources || []).map(s => s.raw).filter(Boolean).join('\n\n') || 'No metadata.') : '');
 }
 const dependencies = () => (facts?.relations || []).filter(r => r.type === 'depends-on');
 function panelTab() {
@@ -647,13 +682,13 @@ function sizes() {
 
 // ---------- Menu and clicks ----------
 function more(target) {
-  const menu = $('#moreMenu', box), { before, after, locked } = said, entry = (act, text, after = '') => button('menu-item', act, '<span>' + text + '</span>' + after, ' role="menuitem"');
+  const menu = $('#moreMenu', box), { before, after, locked } = said, known = list?.find(d => d.path === file), entry = (act, text, after = '') => button('menu-item', act, '<span>' + text + '</span>' + after, ' role="menuitem"');
   const page = (doc, text) => doc ? link('menu-item', docUrl(id, doc.path), text, ' role="menuitem"') : '';
   const line = '<div class="menu-divider"></div>';
   // Between a phone and a wide window, no Edit button has a place: it is here, for a keyboard and for who does not tap the text.
   menu.innerHTML = (narrow.matches && innerWidth > 820 && editable() ? entry('edit', isMarkdown() ? 'Edit document' : 'Edit file') : '') + entry('context', 'Context') + link('menu-item', classic({ project: id, view: 'graph', file }), 'Local graph', ' role="menuitem"') + line
     + (said.asset ? '' : entry('find', 'Find in page', '<span class="kbd">/</span>') + entry('sizes', 'Text size')) + (changed() ? entry('changes', 'Changes since last commit') : '') + (surface?.hasScripts() ? line + entry('source', 'View HTML and JavaScript') : '')
-    + (before || after ? line + page(before, 'Previous file') + page(after, 'Next file') : '') + (locked ? '' : line + entry('delete', 'Delete…'));
+    + (before || after ? line + page(before, 'Previous file') + page(after, 'Next file') : '') + (locked ? '' : line + (known ? entry('watch', known.watched ? 'Stop watching' : 'Watch this file') : '') + entry('delete', 'Delete…'));
   drop(target, menu);
 }
 function drop(target, menu) {
@@ -694,10 +729,13 @@ function onClick(event) {
     discuss: () => talking().then(talk => talk.discuss(target), notLoaded),
     copy: () => copy(file, 'Path copied'), 'copy-full': () => copy(/^[~/]/.test(file) ? file : spot.tree.root.replace(/\/$/, '') + '/' + file, 'Path copied'), 'page-up': () => turn(-1), 'page-down': () => turn(1),
     edit: () => void edit(), template: () => void fill(target.dataset.template),
+    watch: () => { closeMenu({ focus: true }); const { title, watched } = list.find(d => d.path === file), at = [id, file, title], here = location.href; import('./portee.js').then(s => watched ? s.stopWatching(...at, false, () => location.href === here) : s.watchFile(...at), notLoaded); },
     delete: () => { closeMenu(); moreButton()?.focus({ preventScroll: true }); writer().then(p => p.remove({ project: id, file, done: () => { void docsOf(id).load(); go(href({ project: id }), { replace: true }); } }), notLoaded); },
     revert: () => { writer().then(p => p.revert({ project: id, file, revision: diff.revision, done: answer => { if (answer.deleted) { go(href({ project: id }), { replace: true }); return; } diff = null; closePanel(); void load(); } }), notLoaded); },
     run: () => surface.run(said.title), source: () => { closeMenu(); surface.source(said.title); },
     headings: () => { const menu = $('#tocMenu', box); pages.outlineMenu(menu, said.heads); drop(target, menu); if (menu.classList.contains('is-open')) $('input', menu)?.focus({ preventScroll: true }); },
+    'note-go': () => { const note = notes.find(n => n.id === target.dataset.id); if (note && pointer.show({ target: { type: note.targetType, value: note.target } }, { box, scroller, content: writing() ? pen.text() : said.content, pen: writing() && pen, surface, title: said.title }) === false) toast('This place is not in the document any more.'); },
+    'note-resolve': () => void resolveNote(target.dataset.id, target),
     retry: () => { if (pages?.error) loadPages(); void refreshHub(); if (spot) { void docsOf(id).load(); if (started) void load(); } },
   }[act];
   if (run) run();

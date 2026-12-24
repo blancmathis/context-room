@@ -13,7 +13,7 @@
 .notebook-dialog button[aria-pressed=true], .notebook-dialog button[aria-current=true] { outline: 2px solid var(--accent, #67c6d3); outline-offset: -3px; background: var(--surface-card-hover, #353f43); }
 .notebook-dialog :focus-visible { outline: 3px solid var(--accent, #67c6d3); outline-offset: 2px; }
 .notebook-toolbar { display: flex; gap: 6px; padding: 10px 14px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--line, #777); }
-.notebook-toolbar label { display: inline-flex; gap: 6px; align-items: center; font: 12px/1.4 system-ui, sans-serif; }
+.notebook-toolbar label { display: inline-flex; gap: 6px; align-items: center; font: 12px/1.4 system-ui, sans-serif; background: var(--panel-strong, #202628); }
 .notebook-toolbar input[type=color] { width: 44px; padding: 4px; }
 .notebook-toolbar input[type=range] { width: 85px; padding-inline: 0; }
 .notebook-workspace { display: flex; min-height: 120px; flex: 1; overflow: hidden; position: relative; }

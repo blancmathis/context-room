@@ -5459,7 +5459,7 @@ function memoryDeletionManifest(root, relPaths = [], { expectedRootIdentity = nu
   const plan = planMemoryPathDeletions(root, relPaths, { expectedRootIdentity, readOnly: true });
   return {
     paths: plan.targets.map((target) => target.requestPath),
-    items: plan.targets.map((target) => ({ path: target.requestPath, expectedRevision: memoryDeletionTargetRevision(target) })),
+    items: plan.targets.map((target) => ({ path: target.requestPath, expectedRevision: memoryDeletionTargetRevision(target), files: target.files.length })),
   };
 }
 
@@ -8918,6 +8918,15 @@ export function undoProjectDocumentAsset(root, rel, { undoId } = {}) {
   return withDocReviewEvidenceLock(root, () => undoDocumentAssetAcceptance(root, rel, { undoId, canWrite: (file) => canReviewDocumentAsset(root, file) }));
 }
 
+// An accepted version only knows whether a file is executable, as Git does. The other permissions are those of the file
+// on disk (664 where the umask is 002, 600 for a private note): a proposal that said 644 could never be accepted.
+function proposalBaseMode(root, rel, accepted) {
+  const file = fs.lstatSync(path.join(root, rel), { throwIfNoEntry: false }), onDisk = file?.isFile() ? file.mode & 0o777 : null;
+  if (!accepted) return onDisk ?? 0o644;
+  const mode = Number.parseInt(accepted, 8) & 0o777;
+  return onDisk !== null && onDisk & 0o200 && Boolean(onDisk & 0o111) === Boolean(mode & 0o111) ? onDisk : mode;
+}
+
 function acceptedLocalProposalFiles(root, settings) {
   const acceptedReviews = readDocReviewState(root, { readOnly: true }).reviews;
   const candidates = new Set([
@@ -8931,8 +8940,7 @@ function acceptedLocalProposalFiles(root, settings) {
     if (entry?.status !== "verified" && entry?.acceptedVersion?.status !== "verified") continue;
     const base = readReviewBaseFile(root, rel, { readOnly: true });
     if (!base.available || base.changeKind === "added") continue;
-    files.push({ path: rel, content: base.baseContent,
-      mode: base.baselineMode ? Number.parseInt(base.baselineMode, 8) & 0o777 : fs.existsSync(path.join(root, rel)) ? fs.statSync(path.join(root, rel)).mode & 0o777 : 0o644 });
+    files.push({ path: rel, content: base.baseContent, mode: proposalBaseMode(root, rel, base.baselineMode) });
   }
   for (const asset of readProjectDocumentAssets(root, { acceptedOnly: true })) {
     if (asset.before) files.push({ path: asset.path, content: asset.before.bytes, mode: asset.before.mode });
@@ -24441,7 +24449,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const juice = url.searchParams.get("ui") === "juice" && requestRuntimeProfile === "local";
     sendHtml(
       res,
-      juice ? juicePage({ promptNonce: promptMutationNonce, ownerNonce: ownerMutationNonce })
+      juice ? juicePage({ promptNonce: promptMutationNonce, ownerNonce: ownerMutationNonce, reviewPolicy: HUMAN_REVIEW_DECISION_POLICY.instruction })
         : contextRoomWebAssetBundle(promptMutationNonce, ownerMutationNonce, requestRuntimeProfile).html,
       { frameAncestorPorts, method: req.method },
     );
@@ -25790,6 +25798,9 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       ) };
       signTargetedWatchChange(project.root, (scope) => ({ ...scope, watchAllow: appendUniquePath(scope.watchAllow || [], relPath) }), { actor: "human-ui" });
     } else if (action === "watch-folder") {
+      if (body.expectedRevision && body.expectedRevision !== contextHubProjectSettingsResponse(project, { preferencesPath: globalPreferencesPath }).revision) {
+        throw sharedRequestError("Project settings changed before this save", 409, "context_hub_project_settings_stale");
+      }
       result = writeFolderWatchRule(project.root, { path: body.path, mode: body.mode }, { expectedRootIdentity: project.rootIdentity, signAs: "human-ui" });
     } else if (action === "create-markdown") {
       result = createMarkdownFile(project.root, {

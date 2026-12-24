@@ -116,7 +116,7 @@ export function document_({ id, folder }) {
   const places = new Map(files.filter(d => d.folder && !OUT.test(d.folder)).map(d => [d.folder, d.place]));
   if (away) places.set('docs', folderOf('docs/x'));
   if (folder && !places.has(folder)) places.set(folder, folderOf(folder + '/x'));
-  const known = [...places.keys()].sort(), start = folder || known.find(path => places.get(path) === 'Overview') || known.find(path => /^docs(\/|$)/.test(path)) || known[0] || '';
+  const known = [...places.keys()].sort(), start = folder ?? (known.find(path => places.get(path) === 'Overview') || known.find(path => /^docs(\/|$)/.test(path)) || known[0] || '');
   const list = () => [...[...places].sort((a, b) => a[1].localeCompare(b[1], 'en')), ...(away ? [] : [['', 'Project root']]), ['+', 'New folder…']];
   let templates = [], on = '';
   const where = () => {
@@ -210,12 +210,13 @@ export function document_({ id, folder }) {
   }).catch(() => {});
 }
 
-export function folder({ id }) {
+/** `within`: the folder it goes in; docs/ when none is named. */
+export function folder({ id, within = 'docs' }) {
   const spot = spotOf(id);
   if (!spot) return;
-  const { tree } = spot, path = () => 'docs/' + (slugifyUiId(w.val('name')) || '…');
+  const { tree } = spot, path = () => within + '/' + (slugifyUiId(w.val('name')) || '…');
   const w = show({
-    title: 'New folder', about: tree.id, ok: 'Create folder', busy: 'Creating…', html: field('Name', text('name', { hint: 'e.g. Research' })) + saves('Creates'),
+    title: 'New folder', about: tree.id + ' ' + within, ok: 'Create folder', busy: 'Creating…', html: field('Name', text('name', { hint: 'e.g. Research' })) + saves('Creates'),
     async send() {
       const made = path();
       if (!slugifyUiId(w.val('name'))) refuse(w.val('name') ? 'The folder name needs letters or numbers.' : 'Give the folder a name.', 'name');

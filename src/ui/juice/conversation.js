@@ -420,7 +420,8 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
     },
     /** Escape: first what is open in the panel. */
     escape() { if (dialog) { dialog.close(); return true; } if (view !== 'chat') { show('chat'); return true; } if (panel.hidden || !panel.contains(document.activeElement)) return false; hide(true); return true; },
-    async dispose() { stopData(); dialog?.close(); mac.dispose(); await engine.dispose(); panel.remove(); },
+    // The panel goes at once: the engine saves the draft and closes the voice after it, which can take a while.
+    async dispose() { stopData(); dialog?.close(); mac.dispose(); const over = engine.dispose(); panel.remove(); await over; },
   };
   box.append(panel);
   run(engine.preview.refresh());

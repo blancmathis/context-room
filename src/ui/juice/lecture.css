@@ -37,7 +37,7 @@
 .find-btn.is-close { margin-left: auto; }
 .find-count { font-size: 11px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 ::highlight(juice-find) { background-color: var(--highlight-bg); }
-::highlight(juice-find-now) { background-color: #f8d51c; color: #111111; }
+::highlight(juice-find-now), ::highlight(juice-place) { background-color: #f8d51c; color: #111111; }
 
 /* Below the text */
 .page-buttons-bar { display: flex; justify-content: space-between; position: sticky; bottom: 0; z-index: 5; margin-top: 24px; padding: 10px 0; background: var(--bg-canvas); border-top: 1px solid var(--line-divider); }
@@ -78,6 +78,7 @@
 .copy-path { height: 22px; margin-top: 2px; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
 .copy-path:hover { background: transparent; }
 .disclosure-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 9px 0; border: 0; border-top: 1px solid var(--line-divider); background: transparent; color: var(--ink-secondary); font: inherit; font-size: 12px; line-height: normal; text-align: left; cursor: pointer; }
+.meta-search { width: 100%; margin: 0 0 8px; }
 .disclosure-btn:hover { color: var(--ink-white); }
 .disclosure-btn[aria-expanded="true"] > :last-child { transform: rotate(90deg); }
 .disclosure-body { max-height: 320px; margin: 0 0 10px; overflow: auto; font-family: var(--font-mono); font-size: 11px; line-height: 1.5; color: var(--ink-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }

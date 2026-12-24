@@ -1,10 +1,10 @@
 /** Juice — talking with the agent about the document that is open: the Discuss menu, the « Conversation » pill, the bar over a selection and « @ Codex ».
  * This file is light and comes with the page. The panel (conversation.js), the dictation bar (dictee.js) and the marks (marquer.js) come on the first use. */
 import { formatShortcutForPlatform, keyboardShortcutFromEvent } from '/assets/ui/shortcuts.mjs';
-import { $, api, closeMenu, copy, esc, hubId, menuOpen, openMenu, paint, place, prefs, sheet, stay, subject, toast } from './socle.js';
+import { $, api, closeMenu, copy, esc, hubId, menuOpen, notLoaded, openMenu, paint, place, prefs, sheet, stay, subject, toast } from './socle.js';
 
 const WORKING = ['queued', 'starting', 'running', 'stopping'], LOST = 'Not loaded. Check the connection and try again.';
-const failed = error => { if (!error.status) console.error(error); toast(error.status ? error.message : LOST); };
+const failed = error => { if (!error.status) console.error(error); if (/import/i.test(error.message)) notLoaded(); else toast(error.status ? error.message : LOST); };
 const app = $('.app'), main = $('#main'), touch = matchMedia('(pointer: coarse)');
 const add = (tag, id, cls) => { const node = document.createElement(tag); node.id = id; node.className = cls; node.hidden = true; app.append(node); return node; };
 const pill = add('button', 'talkPill', 'reopen-btn'), menu = add('div', 'talkMenu', 'menu-popover is-fixed'), bar = add('div', 'selectionBar', 'selection-bar talk');
