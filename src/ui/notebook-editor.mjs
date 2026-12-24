@@ -1,12 +1,9 @@
-import { NotebookClient, IndexedNotebookStorage, adoptNotebookCacheAliases, notebookBrowserIdentity, notebookHttpTransport } from '../notebook_client.mjs';
-import { normalizeNotebookDocument, notebookPath, NOTEBOOK_VERSION } from '../notebook_protocol.mjs';
-import { notebookSvg, notebookBounds, notebookPdf } from '../notebook_render.mjs';
-import { notebookSceneBounds, notebookAgentChanges, notebookFollowViewport } from '../notebook_geometry.mjs';
+import { notebookAgentChanges, notebookFollowViewport } from '../notebook_geometry.mjs';
 import { NotebookCanvas } from './notebook-canvas.mjs';
+import { openNotebookSession } from './notebook-session.mjs';
 import { NotebookViewLink } from './notebook-views.mjs';
 import { prepareVoiceAudio } from './assistant.mjs';
 import { notebookViewportPreview } from './assistant-observation.mjs';
-import { safeFileBase } from './file-names.mjs';
 
 export function notebookElement(tag, text = '', className = '') { const node = document.createElement(tag); node.textContent = text; if (className) node.className = className; return node; }
 /** A touch screen (BOOX, phones) opens its keyboard on any focused text field: leave the field alone there. */
@@ -15,60 +12,22 @@ export function showNotebookDialog(dialog, field, fallback) {
   dialog.showModal(); field.focus();
 }
 export function notebookStyles() { if (document.getElementById('context-room-notebook-style')) return; const link = document.createElement('link'); link.id = 'context-room-notebook-style'; link.rel = 'stylesheet'; link.href = '/assets/ui/notebook.css'; document.head.append(link); }
-import { notebookDownload } from './notebook-download.mjs';
 import { pairingShareNodes } from './pairing-share.mjs';
 export { notebookDownload } from './notebook-download.mjs';
-export function notebookBase64(bytes) { let text = ''; for (let offset = 0; offset < bytes.length; offset += 8192) text += String.fromCharCode(...bytes.subarray(offset, offset + 8192)); return btoa(text); }
+export { notebookBase64 } from './notebook-session.mjs';
 const button = (label, callback, className = '') => { const node = notebookElement('button', label, className); node.type = 'button'; if (callback) node.addEventListener('click', callback); return node; };
-async function metadata(storage, key, update) { for (let n = 0; n < 8; n++) { const state = await storage.read(key); try { await storage.commit(key, state.version, { metadata: update(state.metadata) }); return; } catch (error) { if (error.code !== 'notebook_cache_conflict') throw error; } } throw new Error('The local notebook cache is busy.'); }
-
-/** api and scopeKey must be captured from the exact project/location BEFORE navigation can change. */
-// Exports are named by the notebook's title; the path may be an identifier.
-function exportFileBase(title) { return safeFileBase(title); }
-
-export async function openNotebookEditor({ api, path, resourceId, title, scopeKey, fixedSnapshot = null, reviewKey = '', onCorrection, onSubmitted = () => {}, onClosed = () => {}, onInteraction = () => {}, onConversation, initialImage, initialImageBackground = false, createOnly = false, newId, beforePresent, offlineCapabilities = null, cacheServerId = '', browserDeviceId = document.querySelector('meta[name="context-room-browser-device"]')?.content || '' } = {}) {
-  notebookStyles(); if (path) notebookPath(path);
-  const storage = new IndexedNotebookStorage(), browserId = await notebookBrowserIdentity(storage);
-  const request = (url, options = {}) => api(url, { ...options, headers: { ...options.headers, 'x-context-room-notebook-client': browserId } });
-  const capKey = '@notebook-capabilities:' + String(scopeKey || location.origin) + (browserDeviceId ? ':pairing:' + browserDeviceId : '');
-  let capabilities, offlineError = null;
-  try {
-    capabilities = await request('/api/notebooks/capabilities');
-    if (capabilities.protocolVersion !== NOTEBOOK_VERSION || !capabilities.serverId) throw new Error('This server does not support the current notebook protocol.');
-    await metadata(storage, capKey, () => ({ capabilities }));
-  } catch (error) {
-    capabilities = offlineCapabilities || (await storage.read(capKey)).metadata.capabilities; offlineError = error;
-    if (!capabilities) { await storage.close(); throw new Error('Load this exact location once while connected before using its notebook cache. ' + error.message); }
-  }
-  // One request per 16 operations: a stroke otherwise waits a round trip per operation on a tablet link.
-  const actor = capabilities.actor || { kind: 'human', id: browserId }, transport = notebookHttpTransport(request, actor, { batch: Array.isArray(capabilities.operations) && capabilities.operations.includes('batch') });
-  const accountId = reviewKey ? 'review:' + reviewKey : capabilities.accountId || 'local-owner';
-  await adoptNotebookCacheAliases(storage, { capabilities, accountId, deviceId: browserId });
-  const entries = await storage.list();
-  const owned = (entry, serverId) => { try { const [server, account, device] = JSON.parse(entry.key); return server === serverId && account === accountId && device === browserId; } catch { return false; } };
-  const sameResource = entry => resourceId ? entry.snapshot.resourceId === resourceId : entry.snapshot.locator.path === path;
-  // A chosen recovery cache that could not move (a newer cache holds the current key) opens as itself.
-  const serverId = cacheServerId && cacheServerId !== capabilities.serverId && (capabilities.serverIdAliases || []).includes(cacheServerId)
-    && entries.some(entry => owned(entry, cacheServerId) && sameResource(entry)) ? cacheServerId : capabilities.serverId;
-  const matches = entries.filter(entry => owned(entry, serverId));
-  const cached = matches.find(sameResource);
-  let snapshot = fixedSnapshot, createOffline = false;
-  if (fixedSnapshot) {
-    const document = normalizeNotebookDocument(fixedSnapshot);
-    snapshot = { protocolVersion: NOTEBOOK_VERSION, resourceId: document.id, document, locator: { path, revision: reviewKey }, sequence: 0, revision: document.revision, tombstones: {}, accepted: false };
-  } else if (!offlineError) {
-    try { snapshot = resourceId ? await transport.scene(resourceId) : await transport.open({ protocolVersion: NOTEBOOK_VERSION, id: cached?.snapshot.resourceId || newId || crypto.randomUUID(), path, title: title || path.split('/').pop().replace(/\.crnb$/i, ''), ...(createOnly ? { createOnly: true } : {}) }); }
-    catch (error) { offlineError = error; }
-  }
-  if (!snapshot && cached) snapshot = cached.snapshot;
-  if (!snapshot) {
-    if (!path || offlineError?.status && offlineError.status < 500) { await storage.close(); throw offlineError || new Error('This notebook has not been cached.'); }
-    resourceId ||= crypto.randomUUID(); createOffline = true;
-  } else { resourceId = snapshot.resourceId; path = snapshot.locator.path; }
-  if (beforePresent && !beforePresent(snapshot)) { await storage.close(); throw Object.assign(new Error('The display request changed before the notebook was ready.'), { code: 'device_navigation_cancelled' }); }
-  const scope = { serverId, accountId, deviceId: browserId, resourceId };
+export async function openNotebookEditor({ api, reviewKey = '', onCorrection, onSubmitted = () => {}, onClosed = () => {}, onInteraction = () => {}, onConversation, initialImage, initialImageBackground = false, ...options } = {}) {
+  notebookStyles();
+  const session = await openNotebookSession({ api, reviewKey, ...options }, { change: next => render(next), error: (error, source) => fail(error, source),
+    synced: done => {
+      // Automatic recovery retires only the connection alert. A successful
+      // flush cannot establish that a separate local edit or export succeeded.
+      if (done && errorSource === 'connection') { errorBox.textContent = ''; errorSource = ''; }
+      renderStatus();
+    } });
+  const { path, resourceId, scope, scopeKey, browserDeviceId, capabilities, client, request, failedLocalWork, enqueue, sync } = session;
   const dialog = notebookElement('dialog', '', 'notebook-dialog'); dialog.setAttribute('aria-label', reviewKey ? 'Correct notebook: ' + path : 'Notebook: ' + path);
-  const header = notebookElement('header'), heading = notebookElement('div', '', 'notebook-heading'), name = notebookElement('h2', snapshot?.document.title || title || 'Notebook');
+  const header = notebookElement('header'), heading = notebookElement('div', '', 'notebook-heading'), name = notebookElement('h2', session.title || 'Notebook');
   const pathLabel = notebookElement('p', path, 'notebook-path'); heading.append(name, pathLabel); header.append(heading);
   const closeButton = button('Close notebook', () => close()); header.append(closeButton);
   const notice = notebookElement('p', reviewKey ? 'Correction of this frozen review only. Later working gestures are not included. Use the correction, then decide this file in the review.' : 'Working scene — not accepted documentation. Autosave and drawing never accept agent changes.', 'notebook-notice');
@@ -81,8 +40,8 @@ export async function openNotebookEditor({ api, path, resourceId, title, scopeKe
   const statusRow = notebookElement('footer', '', 'notebook-state'), status = notebookElement('p'), zoomLabel = notebookElement('p', '100%'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); statusRow.append(status, zoomLabel);
   const errorBox = notebookElement('p', '', 'notebook-error'); errorBox.setAttribute('role', 'alert'); const conflicts = notebookElement('div', '', 'notebook-conflicts');
   dialog.append(header, notice, tools, actions, workspace, conflicts, errorBox, statusRow); document.body.append(dialog); dialog.showModal();
-  let view, client, surface, viewLink, closed = false, closing = false, syncing = false, saving = 0, timer, objectsTimer, textForm = null, lastConflictKey = '', authBlocked = false;
-  const failedLocalWork = [], cleanup = new AbortController();
+  let view, surface, viewLink, closed = false, closing = false, saving = 0, objectsTimer, textForm = null, lastConflictKey = '';
+  const cleanup = new AbortController();
   document.addEventListener('context-room-assistant-progress', event => {
     if (event.detail?.scopeKey !== scopeKey || event.detail.resourceId !== resourceId || reviewKey) return;
     surface?.setAgentPen(event.detail.progress); if (event.detail.progress) void sync();
@@ -91,12 +50,6 @@ export async function openNotebookEditor({ api, path, resourceId, title, scopeKe
   let errorSource = '';
   const fail = (error, source = 'local') => { if (!closed) { errorSource = source; errorBox.textContent = error.message || String(error); } };
   const run = work => Promise.resolve(work).catch(fail);
-  const enqueue = async (edits, options) => {
-    const retained = { edits: structuredClone(edits), options: structuredClone(options || {}) };
-    try { const receipt = await client.enqueue(edits, options); void sync(); return receipt; }
-    catch (error) { failedLocalWork.push({ ...retained, error: error.message }); throw error; }
-  };
-  client = new NotebookClient({ storage, transport, scope, actor, onChange: render });
   let followButton = null, followNote = null, followPrevious = null;
   const stopFollowing = () => { if (followButton?.getAttribute('aria-pressed') !== 'true') return; followButton.setAttribute('aria-pressed', 'false'); followNote.textContent = 'You took back the view.'; };
   const interact = event => { if (!event?.target?.closest?.('[data-follow-agent]')) stopFollowing(); viewLink?.interaction(); onInteraction({ resourceId, path }); };
@@ -107,7 +60,7 @@ export async function openNotebookEditor({ api, path, resourceId, title, scopeKe
   const stopView = button('Stop view sharing / following', () => run(viewLink.release())); stopView.hidden = true;
   statusRow.append(viewState, stopView);
   viewLink = new NotebookViewLink({ request, surface,
-    target: projectId => view && !view.offline && !authBlocked ? { projectId, resourceId, path: view.locator.path, locationRevision: view.locator.revision } : null,
+    target: projectId => view && !view.offline && !session.authBlocked ? { projectId, resourceId, path: view.locator.path, locationRevision: view.locator.revision } : null,
     busy: () => Boolean(surface.gesture || textForm || saving || !view || view.offline || view.pending),
     changed: state => { if (state.mode === 'follow') stopFollowing(); if (followButton) followButton.disabled = state.mode === 'follow'; viewState.textContent = state.text; viewState.hidden = !state.text; stopView.hidden = state.mode === 'independent'; dialog.dataset.viewMode = state.mode; } });
   for (const node of [header, tools, actions, inspector]) {
@@ -145,7 +98,7 @@ export async function openNotebookEditor({ api, path, resourceId, title, scopeKe
     followNote = notebookElement('p', '', 'notebook-follow-state'); followNote.setAttribute('aria-live', 'polite'); statusRow.append(followNote); actions.append(followButton);
   }
   if (!reviewKey && !globalThis.ContextRoomNativeOwner && capabilities.reviewAuthority !== 'unavailable') actions.append(button('Connect tablet', () => run(connectTablet())));
-  const eink = button('E-ink contrast', () => { dialog.classList.toggle('notebook-eink'); eink.setAttribute('aria-pressed', String(dialog.classList.contains('notebook-eink'))); run(client.change(state => ({ metadata: { ...state.metadata, eink: dialog.classList.contains('notebook-eink') } }))); }); eink.setAttribute('aria-pressed', 'false'); actions.append(eink);
+  const eink = button('E-ink contrast', () => { dialog.classList.toggle('notebook-eink'); eink.setAttribute('aria-pressed', String(dialog.classList.contains('notebook-eink'))); run(session.setMetadata({ eink: dialog.classList.contains('notebook-eink') })); }); eink.setAttribute('aria-pressed', 'false'); actions.append(eink);
   const fingerLabel = notebookElement('label', 'Finger draws'), finger = document.createElement('input'); finger.type = 'checkbox'; finger.addEventListener('change', () => surface.fingerInk = finger.checked); fingerLabel.prepend(finger); actions.append(fingerLabel);
   const submitScope = document.createElement('select'); submitScope.setAttribute('aria-label', 'Notebook proposal destination');
   for (const [value, label] of [['local', 'Local proposal'], ['shared', 'Shared proposal']]) { const option = document.createElement('option'); option.value = value; option.textContent = label; option.disabled = value === 'shared' && !capabilities.sharedSubmission; submitScope.append(option); }
@@ -155,9 +108,7 @@ export async function openNotebookEditor({ api, path, resourceId, title, scopeKe
     sharedDestination = null; destinationNote.hidden = submitScope.value !== 'shared';
     if (destinationNote.hidden) return;
     destinationNote.textContent = 'Loading the connected Shared destination…';
-    const response = await request('/api/notebooks/shared-target?resourceId=' + encodeURIComponent(resourceId));
-    if (response.resourceId !== resourceId || !response.target?.repositoryIdentity || !response.target?.repositoryPath) throw new Error('The exact Shared destination is unavailable. Your notebook remains local.');
-    sharedDestination = response.target;
+    sharedDestination = await session.sharedTarget();
     destinationNote.textContent = 'Shared: ' + sharedDestination.repositoryName + ' › ' + sharedDestination.projectTitle + ' › ' + sharedDestination.documentPath + '. This publishes a proposal for human review.';
   }
   submitScope.addEventListener('change', () => run(inspectSharedDestination()));
@@ -177,7 +128,7 @@ export async function openNotebookEditor({ api, path, resourceId, title, scopeKe
         if (textForm) { textForm.querySelector('textarea').value += (originalText?.trim() ? '\n' : '') + text; await textForm.persistDraft(); }
         else await editText({ x: (canvas.clientWidth / 2 - surface.view.x) / surface.view.scale, y: (canvas.clientHeight / 2 - surface.view.y) / surface.view.scale, text });
       } } : null;
-      await onConversation({ kind: 'notebook', resourceId, path, revision: view.revision, locationRevision: view.locator.revision, selection: [...surface.selection] }, {
+      await onConversation({ kind: 'notebook', ...session.binding(surface.selection) }, {
         parent: dialog, mode, dictationTarget, voiceActivation, captureSource: original => {
           if (closed || original.resourceId !== resourceId || original.locationRevision !== view.locator.revision || original.path !== path) return undefined;
           if (document.body.classList.contains('context-room-native-conversation')) return null;
@@ -313,10 +264,10 @@ export async function openNotebookEditor({ api, path, resourceId, title, scopeKe
   }
   function renderStatus() {
     if (!view || closed) return;
-    const origin = reviewKey ? 'Review correction saved on this device' : authBlocked ? 'Access unavailable; local work remains recoverable' : view.status === 'conflict' ? 'Conflict — local operations retained' : view.pending ? `Saved locally · ${view.pending} operation(s) awaiting the Mac` : view.offline ? 'Cached locally · Mac unavailable' : 'Confirmed by the Mac';
-    retry.textContent = authBlocked || view.status === 'conflict' || view.pending || view.offline ? 'Reconnect' : 'Sync now';
+    const origin = reviewKey ? 'Review correction saved on this device' : session.authBlocked ? 'Access unavailable; local work remains recoverable' : view.status === 'conflict' ? 'Conflict — local operations retained' : view.pending ? `Saved locally · ${view.pending} operation(s) awaiting the Mac` : view.offline ? 'Cached locally · Mac unavailable' : 'Confirmed by the Mac';
+    retry.textContent = session.authBlocked || view.status === 'conflict' || view.pending || view.offline ? 'Reconnect' : 'Sync now';
     status.textContent = saving ? 'Saving this gesture to the device…' : origin + ` · scene r${view.revision} · ${view.document.objects.length} objects`;
-    submit.disabled = Boolean(saving || failedLocalWork.length || view.conflicts?.length || !reviewKey && (view.pending || view.offline || authBlocked));
+    submit.disabled = Boolean(saving || failedLocalWork.length || view.conflicts?.length || !reviewKey && (view.pending || view.offline || session.authBlocked));
     dialog.dataset.saveState = saving ? 'saving' : view.status; dialog.dataset.resourceId = resourceId; dialog.dataset.sceneRevision = String(view.revision);
   }
   async function render(next) {
@@ -335,88 +286,34 @@ export async function openNotebookEditor({ api, path, resourceId, title, scopeKe
       for (const op of next.conflicts || []) { const row = notebookElement('article'); row.append(notebookElement('span', 'Retained operation ' + op.operationId + ': ' + (op.error?.message || 'A newer change prevents this edit.')), button('Keep in recovery only', () => run(client.resolveConflict(op.operationId, { discard: true }).then(() => sync())))); conflicts.append(row); }
     }
   }
-  async function sync(explicit = false) {
-    if (reviewKey || closed || syncing || authBlocked && !explicit) return;
-    syncing = true;
-    try {
-      if (explicit) { const cap = await request('/api/notebooks/capabilities'); if (cap.serverId !== scope.serverId && !cap.serverIdAliases?.includes(scope.serverId) || !reviewKey && (cap.accountId || 'local-owner') !== scope.accountId) throw new Error('A different canonical location answered. The old cache is retained.'); authBlocked = false; }
-      await client.flush();
-      // Automatic recovery retires only the connection alert. A successful
-      // flush cannot establish that a separate local edit or export succeeded.
-      if (errorSource === 'connection') { errorBox.textContent = ''; errorSource = ''; }
-    } catch (error) { if ([401, 403, 410].includes(error.status)) authBlocked = true; if (explicit || error.code && !['network'].includes(error.code)) fail(error, 'connection'); }
-    finally { syncing = false; renderStatus(); }
-  }
   async function editText({ x, y, object, text = object?.text || '' }) {
     if (textForm) { textForm.querySelector('textarea').focus(); return; }
     const form = textForm = notebookElement('form', '', 'notebook-text-form'), label = notebookElement('label', object ? 'Edit selected text' : 'Text draft'), input = document.createElement('textarea'); input.value = text; input.setAttribute('aria-label', 'Notebook text draft'); label.append(input); form.append(label);
     const target = { x, y, object: object ? structuredClone(object) : null };
-    const persist = () => { const text = input.value; return client.exclusive(() => client.change(state => ({ metadata: { ...state.metadata, textDraft: { ...target, text } } }))); };
+    const persist = () => session.saveTextDraft({ ...target, text: input.value });
     form.persistDraft = persist;
     input.addEventListener('input', () => run(persist()));
-    const cancel = button('Cancel text', () => run(client.exclusive(() => client.change(state => ({ metadata: { ...state.metadata, textDraft: null } }))).then(() => { form.remove(); textForm = null; canvas.focus(); })));
+    const cancel = button('Cancel text', () => run(session.saveTextDraft(null).then(() => { form.remove(); textForm = null; canvas.focus(); })));
     const add = button(object ? 'Update text' : 'Add text', null, 'notebook-primary'); add.type = 'submit'; form.append(add, cancel); stage.append(form); input.focus(); await persist();
     form.addEventListener('submit', event => { event.preventDefault(); run((async () => {
-      if (!input.value.trim()) return; const id = object?.id || crypto.randomUUID();
+      if (!input.value.trim()) return;
       add.disabled = true; cancel.disabled = true; input.readOnly = true;
-      try { await enqueue([object ? { kind: 'patch', id, expectedRevision: object.revision, patch: { text: input.value } } : { kind: 'put', id, expectedRevision: 0, object: { id, type: 'text', x, y, text: input.value, color: surface.brush.color, fontSize: 20 } }], { gestureId: crypto.randomUUID() });
-      await client.exclusive(() => client.change(state => ({ metadata: { ...state.metadata, textDraft: null } }))); form.remove(); textForm = null; surface.select([id]); canvas.focus();
+      try { const id = await session.putText({ object, x, y, text: input.value, color: surface.brush.color });
+      form.remove(); textForm = null; surface.select([id]); canvas.focus();
       } finally { add.disabled = false; cancel.disabled = false; input.readOnly = false; }
     })()); });
   }
   async function addImage(file, { background = false } = {}) {
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 12 * 1024 * 1024) throw new Error('Choose a PNG, JPEG or WebP image no larger than 12 MiB. The original is unchanged.');
-    const bitmap = await createImageBitmap(file); const size = { width: bitmap.width, height: bitmap.height }; bitmap.close(); if (size.width * size.height > 16_000_000) throw new Error('This image exceeds the 16 million pixel rendering limit.');
-    const bytes = new Uint8Array(await file.arrayBuffer()), digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), assetId = [...digest].map(value => value.toString(16).padStart(2, '0')).join('');
-    const asset = { mimeType: file.type, data: notebookBase64(bytes), assetId };
-    try { await client.enqueueAsset(asset); } catch (error) { failedLocalWork.push({ asset, error: error.message }); throw error; }
-    const id = crypto.randomUUID(), scale = Math.min(1, 800 / size.width, 600 / size.height);
-    // A background keeps its pixel size at (0, 0), locked, and the view fits it; a picked image is a movable 800 x 600 object.
-    const placed = background ? { x: 0, y: 0, width: size.width, height: size.height, locked: true } : { x: (40 - surface.view.x) / surface.view.scale, y: (40 - surface.view.y) / surface.view.scale, width: size.width * scale, height: size.height * scale };
-    await enqueue([{ kind: 'put', id, expectedRevision: 0, object: { id, type: 'image', asset: assetId, ...placed } }], { gestureId: crypto.randomUUID() });
+    // A background fills the view; a picked image is a movable 800 x 600 object.
+    const id = await session.addImage(file, background ? null : { x: (40 - surface.view.x) / surface.view.scale, y: (40 - surface.view.y) / surface.view.scale });
     if (background) surface.fit(); else surface.select([id]);
   }
-  async function exportRecovery() {
-    await surface.settle().catch(() => {}); const recovery = await client.exportRecovery();
-    await notebookDownload(JSON.stringify({ ...recovery, failedLocalWork, failedStrokes: surface.failedStrokes, inProgress: surface.gesture?.stroke.recovery() || surface.failedStroke || null }, null, 2), 'context-room-notebook-recovery.json');
-    status.textContent = 'Recovery export requested. Keep the file before closing unsaved work.';
-  }
-  async function exportDrawing(format) {
-    await surface.settle(); const current = (await client.view()).document, base = exportFileBase(current.title) || path.split('/').pop().replace(/\.crnb$/i, '');
-    if (format === 'crnb') return notebookDownload(JSON.stringify(normalizeNotebookDocument(current)) + '\n', base + '.crnb', 'application/vnd.context-room.notebook+json');
-    const svg = notebookSvg(current);
-    if (format === 'svg') return notebookDownload(svg, base + '.svg', 'image/svg+xml');
-    const image = new Image(), url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-    try {
-      image.src = url; await image.decode(); const b = notebookBounds(current), scale = Math.min(1, 16384 / b.width, 16384 / b.height, Math.sqrt(16_000_000 / (b.width * b.height)));
-      const output = document.createElement('canvas'); output.width = Math.max(1, Math.ceil(b.width * scale)); output.height = Math.max(1, Math.ceil(b.height * scale)); output.getContext('2d').drawImage(image, 0, 0, output.width, output.height);
-      const pdf = format === 'pdf', blob = await new Promise(resolve => pdf ? output.toBlob(resolve, 'image/jpeg', .92) : output.toBlob(resolve, 'image/png'));
-      if (!blob) throw new Error((pdf ? 'PDF' : 'PNG') + ' export failed; editable source remains available.');
-      const bytes = await blob.arrayBuffer();
-      if (!pdf) await notebookDownload(bytes, base + '.png', 'image/png');
-      else await notebookDownload(notebookPdf({ jpeg: new Uint8Array(bytes), width: output.width, height: output.height, title: current.title || base }).buffer, base + '.pdf', 'application/pdf');
-    }
-    finally { URL.revokeObjectURL(url); }
-  }
+  async function exportRecovery() { await session.exportRecovery(surface); status.textContent = 'Recovery export requested. Keep the file before closing unsaved work.'; }
+  async function exportDrawing(format) { await surface.settle(); await session.exportDrawing(format); }
   async function submitScene() {
     await surface.settle(); if (textForm) throw new Error('Add or cancel the text draft before preparing the reviewed scene.');
-    const current = await client.view(); if (current.conflicts.length || failedLocalWork.length) throw new Error('Resolve or export retained conflicts before submitting.');
-    if (reviewKey) { await onCorrection?.(notebookBase64(new TextEncoder().encode(JSON.stringify(normalizeNotebookDocument(current.document)) + '\n'))); await close(); return; }
-    if (current.pending || current.offline || authBlocked) throw new Error('Wait for a canonical receipt before submitting this exact scene.');
-    // Persist the submission id BEFORE transmission. An uncertain response resumes this same intent.
-    const state = await client.state(); let intent = state.metadata.submissionIntent;
-    if (!intent) {
-      if (submitScope.value === 'shared' && !sharedDestination) throw new Error('Wait for the exact Shared destination before submitting.');
-      intent = { protocolVersion: NOTEBOOK_VERSION, resourceId, operationId: crypto.randomUUID(), expectedRevision: current.revision, locationRevision: current.locator.revision, scope: submitScope.value, title: current.document.title };
-      if (intent.scope === 'shared') intent.target = structuredClone(sharedDestination);
-      await client.change(value => ({ metadata: { ...value.metadata, submissionIntent: intent } }));
-    } else if (intent.scope !== submitScope.value) {
-      throw new Error('A previous submission is awaiting its receipt. Select its original ' + intent.scope + ' destination to resume it.');
-    }
-    const receipt = await transport.post('submit', intent);
-    if (receipt.status !== 'submitted' || receipt.resourceId !== resourceId) throw new Error('No valid submission receipt was received. Its original request is retained.');
-    await client.change(value => ({ metadata: { ...value.metadata, submissionIntent: null, lastSubmission: receipt } }));
-    status.textContent = 'Frozen revision submitted to the existing review queue. No file has been accepted.'; await onSubmitted(receipt); await client.refresh();
+    if (reviewKey) { await onCorrection?.(await session.correction()); await close(); return; }
+    await session.submit({ destination: submitScope.value, target: sharedDestination, accepted: async receipt => { status.textContent = 'Frozen revision submitted to the existing review queue. No file has been accepted.'; await onSubmitted(receipt); } });
   }
   async function close() {
     if (closed || closing) return; closing = true; let proceed = false;
@@ -426,9 +323,8 @@ export async function openNotebookEditor({ api, path, resourceId, title, scopeKe
       await viewLink.close(); if (presentation) await setPresentation(false);
       proceed = true;
     } finally { if (!proceed) closing = false; }
-    closed = true; clearInterval(timer); clearTimeout(objectsTimer); cleanup.abort(); client.close(); surface.dispose(); dialog.close(); dialog.remove(); document.dispatchEvent(new CustomEvent('context-room-notebook-closed', { detail: { dialog } })); await onClosed();
-    // Keep the connection alive until in-flight durable operations settle; cache contents are never deleted.
-    await client.serial; await Promise.resolve(client.flushing).catch(() => {}); await storage.close();
+    closed = true; const settled = session.stop(); clearTimeout(objectsTimer); cleanup.abort(); surface.dispose(); dialog.close(); dialog.remove(); document.dispatchEvent(new CustomEvent('context-room-notebook-closed', { detail: { dialog } })); await onClosed();
+    await settled();
   }
   dialog.addEventListener('cancel', event => { event.preventDefault(); run(presentation ? setPresentation(false) : close()); });
   dialog.addEventListener('keydown', event => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !['INPUT', 'TEXTAREA'].includes(event.target.tagName)) { event.preventDefault(); run(replayGesture(event.shiftKey ? 'redo' : 'undo')); } });
@@ -436,19 +332,14 @@ export async function openNotebookEditor({ api, path, resourceId, title, scopeKe
   window.addEventListener('online', () => void sync(), { signal: cleanup.signal });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void sync(); else run(viewLink.release()); }, { signal: cleanup.signal });
   try {
-    if (createOffline) await client.createOffline({ path, title: title || path.split('/').pop().replace(/\.crnb$/i, '') });
-    else if (!cached || !reviewKey) await client.initialize(snapshot);
-    else await client.notify();
-    if (offlineError && !reviewKey) { await client.change(state => ({ metadata: { ...state.metadata, offline: true } })); authBlocked = [401, 403, 410].includes(offlineError.status); fail(offlineError, 'connection'); await client.notify(); }
-    if (!reviewKey) await client.change(state => ({ metadata: { ...state.metadata, reopen: { version: 1, scopeKey, browserDeviceId, capabilities: serverId === capabilities.serverId ? capabilities : { ...capabilities, serverId }, transport: capabilities.reviewAuthority === 'unavailable' ? 'drawing' : 'owner' } } }));
-    const saved = await client.state(); if (saved.metadata.view) surface.view = saved.metadata.view;
-    if (saved.metadata.eink) { dialog.classList.add('notebook-eink'); eink.setAttribute('aria-pressed', 'true'); }
-    if (saved.metadata.textDraft) await editText(saved.metadata.textDraft);
-    renderObjects(); surface.schedule(); canvas.focus();
-    if (initialImage) await addImage(initialImage, { background: initialImageBackground });
-    timer = setInterval(() => { if (document.visibilityState === 'visible') void sync(); }, 900);
-    void sync();
-    const editor = { dialog, client, surface, scope, scopeKey, browserDeviceId, path, resourceId, close, releaseView: () => viewLink.release(), busy: () => Boolean(surface.gesture || textForm || saving), binding: () => ({ resourceId, path, revision: view.revision, locationRevision: view.locator.revision, selection: [...surface.selection], working: true }) };
+    await session.begin(async saved => {
+      if (saved.metadata.view) surface.view = saved.metadata.view;
+      if (saved.metadata.eink) { dialog.classList.add('notebook-eink'); eink.setAttribute('aria-pressed', 'true'); }
+      if (saved.metadata.textDraft) await editText(saved.metadata.textDraft);
+      renderObjects(); surface.schedule(); canvas.focus();
+      if (initialImage) await addImage(initialImage, { background: initialImageBackground });
+    });
+    const editor = { dialog, client, surface, scope, scopeKey, browserDeviceId, path, resourceId, close, releaseView: () => viewLink.release(), busy: () => Boolean(surface.gesture || textForm || saving), binding: () => ({ ...session.binding(surface.selection), working: true }) };
     document.dispatchEvent(new CustomEvent('context-room-notebook-opened', { detail: editor }));
     return editor;
   } catch (error) { fail(error); return { dialog, client, surface, close, error, busy: () => true }; }
