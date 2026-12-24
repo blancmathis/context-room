@@ -23,7 +23,7 @@ let picked = [];
 sheet('parler').then(() => { ready = true; draw(); drawBar(); }, () => {});
 
 const load = () => import('./conversation.js').then(module => { panel = module; return module; });
-const scopeOf = project => JSON.stringify([location.origin, hubId(), project === hubId() ? '' : project, '']);
+export const scopeOf = project => JSON.stringify([location.origin, hubId(), project === hubId() ? '' : project, '']);
 export const linesOf = ({ startLine, endLine }) => startLine === endLine ? 'line ' + startLine : 'lines ' + startLine + '–' + endLine;
 
 // ---------- The page changes ----------

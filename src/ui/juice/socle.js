@@ -19,7 +19,7 @@ export function remember(key, value) {
 
 // ---------- The only two globals: the tablet application reads them ----------
 window.state = { ownerMutationNonce: $('meta[name="context-room-owner-nonce"]')?.content || '' };
-window.openContextRoomNativeConversation = async () => { throw new Error('This conversation opens in the classic view: open the notebook there.'); };
+window.openContextRoomNativeConversation = target => import('./tablette.js').then(module => module.openNative(target), () => { notLoaded(); throw new Error('The conversation did not load. Open it again.'); });
 
 // ---------- Addresses ----------
 const WORKSPACE = /^[A-Za-z0-9_-]{8,120}$/;
