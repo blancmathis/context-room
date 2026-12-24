@@ -1,5 +1,5 @@
 /** What a human reviews in a project: the rules shared by the classic page, its checklist (scope-picker.mjs) and the
- * new page (/?ui=juice). The classic page reads the text between the two region marks in its own script (app.mjs).
+ * new page (ui/juice). The classic page reads the text between the two region marks in its own script (app.mjs).
  * `watchAllow` is a list of files and folders ("docs/"); `watchRules` narrows a folder. The longest path wins. */
 const WATCH_RULE_MODES = ['recursive-live', 'recursive-current', 'direct-current', 'direct-live'];
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');

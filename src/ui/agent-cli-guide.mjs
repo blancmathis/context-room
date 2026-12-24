@@ -1,4 +1,4 @@
-/** The guide of the agent commands, for the classic page and the new one (/?ui=juice).
+/** The guide of the agent commands, for the classic page and the new one (ui/juice).
  * The classic page reads the text between the two region marks in its own script (app.mjs). */
 // #region agent cli guide
 /** `instruction`: what an agent never decides, as the server writes it (review_authority.mjs). */

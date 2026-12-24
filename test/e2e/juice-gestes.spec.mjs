@@ -11,7 +11,7 @@ import { isFault } from "./juice-noise.mjs";
 // WebKit answers what a service worker lets through without asking page.route.
 test.use({ serviceWorkers: "block" });
 
-// The new page (/?ui=juice), the gestures the classic page had: none of them opens the classic page. A temporary Hub and a temporary HOME.
+// The new page, the gestures the classic page had: none of them opens the classic page. A temporary Hub and a temporary HOME.
 let hub, draft;
 test.beforeAll(async () => {
   test.setTimeout(300_000);
@@ -44,7 +44,7 @@ const item = (page, name) => page.locator(".menu-popover.is-open").getByRole("me
 const row = (page, title) => page.locator(".doc-row").filter({ has: page.locator('.doc-title[title="' + title + '"]') });
 const folder = (page, name) => page.locator(".folder-line").filter({ has: page.locator('.folder-head[data-folder="' + name + '"]') });
 const bar = (page) => page.getByRole("region", { name: "Request of the agent" });
-const juice = async (page) => { expect(param(page, "ui")).toBe("juice"); await expect(page.locator("#main")).toBeVisible(); };
+const juice = async (page) => { expect(param(page, "ui")).toBeNull(); await expect(page.locator("#screen")).toBeAttached(); await expect(page.locator("#main")).toBeVisible(); };
 const open = async (page, id) => { await page.goto(hub.page(id)); await expect(page.locator(".project-title")).toBeVisible(); await expect(page.locator(".doc-row").first()).toBeVisible({ timeout: 30_000 }); };
 const read = async (page, entry, title) => { const file = hub.path(entry.title, title); await page.goto(hub.read(entry.id, file)); await expect(page.locator("#docProse .markdown-line:not(.blank)").last()).toBeVisible({ timeout: 30_000 }); return file; };
 const scope = (entry) => JSON.stringify((({ watchAllow, watchRules }) => ({ watchAllow, watchRules }))(JSON.parse(fs.readFileSync(entry.configPath, "utf8"))));
@@ -171,7 +171,7 @@ test("⌘K, « To review »: the file opens in its review", async ({ page }, inf
   const found = page.locator("#goto").locator("a", { hasText: "SKILL.md" }).first();
   await expect(found).toBeVisible();
   const to = new URL(await found.getAttribute("href"), hub.origin).searchParams;
-  expect([to.get("ui"), to.get("project"), Boolean(to.get("review"))]).toEqual(["juice", hub.atlas.id, true]);
+  expect([to.get("ui"), to.get("project"), Boolean(to.get("review"))]).toEqual([null, hub.atlas.id, true]);
   await found.click();
   await expect.poll(() => param(page, "review")).toBeTruthy();
   expect(param(page, "file")).toBe(to.get("file"));

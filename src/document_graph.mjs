@@ -23,7 +23,8 @@ function rejectLayoutRequests(error, worker = null) {
 
 function ensureLayoutWorker() {
   if (layoutWorker) return layoutWorker;
-  const worker = new Worker(new URL("./document_graph_layout_worker.mjs", import.meta.url));
+  // The graph of a project is built in a process started with --input-type: a worker that inherits this flag does not start.
+  const worker = new Worker(new URL("./document_graph_layout_worker.mjs", import.meta.url), { execArgv: [] });
   worker.on("message", (message = {}) => {
     const request = layoutRequests.get(message.id);
     if (!request) return;

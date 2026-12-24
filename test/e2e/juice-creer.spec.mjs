@@ -13,7 +13,7 @@ test.use({ serviceWorkers: "block" });
 // A route that still waits for the Hub when a test ends is not a fault of that test.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
-// The new page (/?ui=juice), the « create » windows: a document, a folder, a project, and what follows an add.
+// The new page, the « create » windows: a document, a folder, a project, and what follows an add.
 // Everything is written in a temporary HOME; each refusal is one the real server gives.
 const expect = quick.configure({ timeout: 30_000 });
 let hub, codexFile;

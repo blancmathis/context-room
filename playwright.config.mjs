@@ -1,5 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// The specs of the classic page open it at the plain address; those of the new page (juice-*) ask for it in their Hub.
+process.env.CONTEXT_ROOM_CLASSIC_PAGE = "1";
+
 export default defineConfig({
   testDir: "./test/e2e",
   globalSetup: "./test/e2e/global-setup.mjs",

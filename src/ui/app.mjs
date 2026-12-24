@@ -6099,10 +6099,15 @@ function globalProjectExplorerEntryMatchesFilter(entry, filter) {
   return filter === "watched" ? !!entry.watchState : !entry.watchState;
 }
 
+// Someone who chose the classic page (/?ui=classic) stays in it.
+function classicHomeUrl() {
+  const target = new URL(window.location.origin + "/?hub=1");
+  if (CONTEXT_ROOM_QUERY.get("ui") === "classic") target.searchParams.set("ui", "classic");
+  return target;
+}
+
 function workspaceProjectHref(projectId, filePath = "", { fresh = false } = {}) {
-  const target = new URL(window.location.origin + "/");
-  target.searchParams.set("hub", "1");
-  target.searchParams.set("workspace", state.workspaceId);
+  const target = classicHomeUrl();
   target.searchParams.set("project", projectId);
   target.searchParams.set("workspace", fresh ? createWorkspaceId() : state.workspaceId);
   if (filePath) {
@@ -10375,8 +10380,7 @@ async function openContextHubProject(projectId, options = {}, requestedGeneratio
     }
     return;
   }
-  const target = new URL(window.location.origin + "/");
-  target.searchParams.set("hub", "1");
+  const target = classicHomeUrl();
   if (state.workspaceId) target.searchParams.set("workspace", state.workspaceId);
   target.searchParams.set("project", targetProjectId);
   const review = options.reviewTarget || (options.filePath ? { path: options.filePath } : null);
@@ -11228,6 +11232,22 @@ function canonicalHostedHubUrl() {
   return url;
 }
 
+// The server marks a visit (startPage in juice/page.mjs): only this place is for the classic page, the next one opens in the new page.
+const GUEST_VIEW = document.documentElement.hasAttribute("data-guest") ? CONTEXT_ROOM_QUERY.get("view") || "hub" : "";
+let guestAsked = "";
+function guestPlace(url) {
+  const query = url.searchParams, view = query.get("view") || "hub";
+  return [view, ...(view === "settings" ? [normalizeSettingsSectionId(query.get("settings"))] : ["hub", "file"].includes(view) ? [query.get("project"), query.get("file")] : [])].join("|");
+}
+function guestLeaves(url) {
+  if (!GUEST_VIEW || url.searchParams.get("view") === "graph" || document.body.classList.contains("app-booting")) return false;
+  if (state.contextHubView === "codex-prompts") return true;
+  if (guestPlace(url) === state.guestPlace) return false;
+  url.searchParams.delete("ui");
+  if (guestAsked !== url.href) assignWorkspaceLocation(guestAsked = url.href);
+  return true;
+}
+
 function syncWorkspaceUrl({ push = false } = {}) {
   if (!state.workspaceId || state.workspaceApplyingHistory) return;
   if (IS_HOSTED_REVIEW) {
@@ -11305,6 +11325,7 @@ function syncWorkspaceUrl({ push = false } = {}) {
   } else {
     ["graphScope", "graphDepth", "graphLayers", "graphTypes", "graphRelations", "graphNode", "graphUnresolved", "graphOrphans", "graphArrows", "graphCamera"].forEach((key) => url.searchParams.delete(key));
   }
+  if (guestLeaves(url)) return;
   if (url.href === window.location.href) {
     state.workspaceSyncedUrl = url.href;
     return;
@@ -14564,6 +14585,11 @@ function finishInitialBoot() {
   document.querySelector(".app")?.removeAttribute("inert");
   // A deep link by alias (project=shared:orphan) resolved during boot, when the URL is left alone: write the exact id now.
   const urlProject = new URL(window.location.href).searchParams.get("project");
+  if (GUEST_VIEW) {
+    const here = new URL(window.location.href);
+    if (urlProject && state.activeProjectLocationId) here.searchParams.set("project", state.activeProjectLocationId);
+    state.guestPlace = guestPlace(here);
+  }
   if (urlProject && state.activeProjectLocationId && urlProject !== state.activeProjectLocationId && state.workspaceIdentityReady) syncWorkspaceUrl();
   el("bootScreen")?.setAttribute("aria-hidden", "true");
   if (IS_HOSTED_HUB) setStatus("ready");
@@ -20468,6 +20494,7 @@ async function openGraphNode(node) {
     return;
   }
   if (node.path && node.source !== "shared-main" && !node.missing && !["destination"].includes(node.kind)) {
+    if (GUEST_VIEW) { assignWorkspaceLocation(workspaceProjectHref(state.activeProjectLocationId, node.path)); return; }
     await loadFiles({ navigation: true });
     await selectFile(node.path);
   }
@@ -26403,7 +26430,9 @@ el("deleteSelected").addEventListener("click", () => deletePaths([...state.selec
 window.addEventListener("pagehide", handleWorkspacePageHide);
 window.addEventListener("pagehide", reviewFlowSaves.flush);
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted) resumeWorkspaceRuntime();
+  // Back from the new page: what this page last showed is not the place of its address.
+  if (event.persisted && guestAsked) window.location.reload();
+  else if (event.persisted) resumeWorkspaceRuntime();
   reviewFlowSaves.reconcile().catch(() => {});
 });
 document.addEventListener("visibilitychange", () => {

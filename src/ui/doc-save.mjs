@@ -1,4 +1,4 @@
-/** What both pages (the classic one and /?ui=juice) follow to save a text file without losing or overwriting anything.
+/** What both pages (the classic one and the new one) follow to save a text file without losing or overwriting anything.
  *
  *   fileSaveRequest   the request of one save. It always carries the version of the file the text was made from: without
  *                     it, no save. The server then writes the file, moves the accepted base and records the decision, in

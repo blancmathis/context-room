@@ -10,7 +10,7 @@ import { atlasAgents, globalAgents } from "./juice-agents.mjs";
 import { htmlFiles } from "./juice-html-pages.mjs";
 import { HOSTILE_PAGE, READING_PAGE, READING_RULES, READ_ONLY, SYNC, SYNC_CHANGE, SYNC_ORDER } from "./juice-pages.mjs";
 
-// A temporary Hub with the names of the design's demo site (Atlas, Field Notes, …), for the new page (/?ui=juice).
+// A temporary Hub with the names of the design's demo site (Atlas, Field Notes, …), for the new page.
 // The real ~/.context-room and the Hub on 4319 are never read.
 const ATLAS = {
   Guide: ["Start here*", "How a change travels*", "What stays on your device*", "Find*"],
@@ -42,8 +42,9 @@ function body(title, html) {
  * `reviews`: projects of a test, `{ title: { before: {file: text}, after: {file: text, or null when it is removed}, readOnly, git } }`: `before` is accepted, `after` waits.
  * `teams`: projects whose docs are in a repository of a team, on this disk only: `{ title: {file: text} }` is what main has.
  * `assistant`: a Codex of a test (syntheticCodex) and its `audio`; `mention` receives what « @ Codex » sends.
+ * `home`: « / » alone leads to the start page, as in the application of the Mac.
  * `pages`: the address the hostile page of Orbit tries to reach; HTML pages, an image and a PDF come with it (juice-html-pages.mjs). */
-export async function juiceHub({ port = 0, decisions = false, pages = "", settings = false, agents = false, reviews = {}, teams = {}, assistant = null } = {}) {
+export async function juiceHub({ port = 0, decisions = false, pages = "", settings = false, agents = false, reviews = {}, teams = {}, assistant = null, home = false } = {}) {
   const git = settings || Object.keys(teams).length > 0;
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cr-juice-")));
   const previous = {};
@@ -137,7 +138,7 @@ export async function juiceHub({ port = 0, decisions = false, pages = "", settin
   await deviceService?.listen();
   let runtime = null;
   const start = async (at) => {
-    runtime = createMemoryServer({ root: hostRoot, registerInHub: false, globalPreferencesPath, deviceService, ...(assistant ? { codexReferenceInsert: assistant.mention,
+    runtime = createMemoryServer({ root: hostRoot, registerInHub: false, landOnHubHome: home, classicPage: false, globalPreferencesPath, deviceService, ...(assistant ? { codexReferenceInsert: assistant.mention,
       assistantOptions: { root: path.join(base, "private-assistant"), audio: assistant.audio, providerFactory: assistant.providerFactory, sessionRoots: async (project) => [fs.realpathSync(project)], openUrl: async (url) => { assistant.opened?.push(url); } } } : {}) });
     await new Promise((resolve) => runtime.server.listen(at, "127.0.0.1", resolve));
   };
@@ -155,11 +156,11 @@ export async function juiceHub({ port = 0, decisions = false, pages = "", settin
     base, origin, atlas, notes, fresh, empty, others, ...more, change, shared, deviceService,
     get runtime() { return runtime; },
     path: (title, doc) => paths.get(title + "/" + doc),
-    list: origin + "/?ui=juice&hub=1&view=changes",
-    settings: (id, name = "", query = "") => origin + "/?ui=juice&hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=settings&settings=" + name + query,
-    agents: (id = "", query = "") => origin + "/?ui=juice&hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=agents" + query,
-    page: (id, query = "") => origin + "/?ui=juice&hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=hub" + query,
-    read: (id, file, query = "") => origin + "/?ui=juice&hub=1&project=" + encodeURIComponent(id) + "&view=file&file=" + encodeURIComponent(file) + query,
+    list: origin + "/?hub=1&view=changes",
+    settings: (id, name = "", query = "") => origin + "/?hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=settings&settings=" + name + query,
+    agents: (id = "", query = "") => origin + "/?hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=agents" + query,
+    page: (id, query = "") => origin + "/?hub=1" + (id ? "&project=" + encodeURIComponent(id) : "") + "&view=hub" + query,
+    read: (id, file, query = "") => origin + "/?hub=1&project=" + encodeURIComponent(id) + "&view=file&file=" + encodeURIComponent(file) + query,
     // The Hub stops, and comes back at the same address.
     stop, start: () => start(new URL(origin).port),
     async close() {

@@ -12,7 +12,7 @@ test.use({ serviceWorkers: "block" });
 // A route that still waits for the Hub when a test ends is not a fault of that test.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
-// The new page (/?ui=juice), writing in a Markdown document: each guard of a save, on real files of a temporary Hub.
+// The new page, writing in a Markdown document: each guard of a save, on real files of a temporary Hub.
 let hub;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub(); });
 test.afterAll(async () => { await hub?.close(); });

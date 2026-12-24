@@ -1,4 +1,4 @@
-/** What both pages (the classic one and /?ui=juice) follow to create a document.
+/** What both pages (the classic one and the new one) follow to create a document.
  *
  *   slugifyUiId          a title as a file or folder name.
  *   documentIdForUiPath  the document ID a path gives, until a person writes another one.

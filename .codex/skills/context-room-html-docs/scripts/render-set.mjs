@@ -162,7 +162,7 @@ try {
       report[name] = report[name] || {};
       try {
         await page.setViewportSize({ width, height: 1400 });
-        await page.goto(origin + "/?hub=1&project=" + encodeURIComponent(pid) + "&view=file&file=" + encodeURIComponent("docs/guide/" + f));
+        await page.goto(origin + "/?ui=classic&hub=1&project=" + encodeURIComponent(pid) + "&view=file&file=" + encodeURIComponent("docs/guide/" + f));
         await page.waitForSelector("iframe.html-preview-frame", { timeout: 30000 });
         await page.waitForFunction(() => typeof state === "undefined" || !state.openingFilePath, null, { timeout: 30000 }).catch(() => {});
         await page.waitForTimeout(1200);

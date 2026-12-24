@@ -59,7 +59,7 @@ const SETTINGS = { project: 'shared', 'shared-contexts': 'shared', hub: 'project
 function addressOf({ view, path, projectId, proposal, settingsSection }) {
   const found = projectId ? projectAt(projectId) : null, project = found?.tree.id || '';
   if (projectId && !found && view !== 'proposal') throw new Error('The agent asked for a project that is not in Context Room.');
-  if (view === 'graph' || view === 'codex-prompts' || /^(?:codex-prompts|advanced-extensions)$/.test(settingsSection)) return classic({ project, view: view === 'graph' ? view : 'settings', file: path, settings: view === 'graph' ? '' : 'codex-prompts' });
+  if (view === 'graph' || view === 'codex-prompts' || /^(?:codex-prompts|advanced-extensions)$/.test(settingsSection)) return classic(view === 'graph' ? { project, view, graphScope: path ? 'local' : project && 'project', file: path } : { project, view: 'settings', settings: 'codex-prompts' });
   if (view === 'proposal') return href({ project: project || projectId, view, proposal });
   if (view === 'settings') return href({ project, view, settings: SETTINGS[settingsSection] || settingsSection });
   if (view === 'project-manager') return href({ project, view: 'settings', settings: 'projects' });
@@ -87,7 +87,7 @@ function play(command) {
   } catch (error) { toast(error.message); } finally { release(); }
 }
 /** The page is drawn a little later. Someone who moves in it meanwhile keeps their place. */
-async function arrive({ view, path, projectId, target, highlight, search, filters }) {
+export async function arrive({ view, path, projectId, target, highlight, search, filters }) {
   const want = path ? { target, flash: highlight !== false, lines: view === 'diff' } : { search, folder: filters?.[0] || '' };
   if (!path && !want.search && !want.folder) return;
   const from = Date.now(), project = projectAt(projectId)?.tree.id || '';

@@ -30,17 +30,19 @@ export function place() {
   const q = new URLSearchParams(location.search);
   return { project: q.get('project') || '', view: q.get('view') || (q.get('settings') ? 'settings' : 'hub'), file: q.get('file') || '', proposal: q.get('proposal') || '', settings: q.get('settings') || '', review: q.get('review') || '', agent: q.get('agent') || '', section: q.get('section') || '', skill: q.get('skill') || '', repositoryId: q.get('repositoryId') || '', proposalHead: q.get('proposalHead') || '' };
 }
-function address(juice, next) {
-  const q = new URLSearchParams(juice ? { ui: 'juice', hub: '1' } : { hub: '1' });
+function address(base, next) {
+  const q = new URLSearchParams({ ...base, hub: '1' });
   q.set('workspace', next.workspace || workspaceId);
   for (const [name, value] of Object.entries(next)) if (name !== 'workspace' && value) q.set(name, value);
   if (next.project && !next.view) q.set('view', 'hub');
   return '/?' + q;
 }
 /** Address inside the new page. */
-export const href = (next = {}) => address(true, next);
-/** Same place in the classic page, for what the new page does not show yet. */
-export const classic = (next = {}) => address(false, next);
+export const href = (next = {}) => address({}, next);
+/** Same place in the classic page, for what the new page does not show yet. The next place opens here again. */
+export const classic = (next = {}) => address({ ui: 'visit' }, next);
+/** Only the classic page draws these: the same places as in startPage (page.mjs). */
+const elsewhere = q => ['graph', 'codex-prompts'].includes(q.get('view')) || q.get('view') === 'settings' && /^(?:codex-prompts|advanced-extensions)$/.test(q.get('settings') || '');
 /** A drawing sheet: it has its own screen. */
 export const NOTEBOOK = /\.crnb$/i;
 /** The files a conversation can be about, as on the server (assistant_sources.mjs). */
@@ -49,7 +51,21 @@ export const TALKS = /\.(?:md|markdown|txt|html?)$/i;
 export const ASSET = /\.(?:png|jpe?g|gif|webp|avif|svg|pdf|docx|xlsx|pptx)$/i;
 export const docUrl = (project, file) => href({ project, view: 'file', file });
 export const reviewUrl = (project, file) => href({ project, view: 'file', file, review: 1 });
-const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes', 'settings', 'agents', 'file'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'proposal' && url.searchParams.get('proposal'));
+const isJuice = ({ origin, pathname, searchParams: q }) => origin === location.origin && pathname === '/' && q.get('hub') === '1' && ['', 'juice'].includes(q.get('ui') || '') && !elsewhere(q)
+  && (['', 'hub', 'changes', 'settings', 'agents', 'file'].includes(q.get('view') || '') || q.get('view') === 'proposal' && Boolean(q.get('proposal')));
+/** The first address of a window, with the names this page uses. Links of the classic page, of the agents and old favourites stay good. */
+function arrival(url) {
+  const q = url.searchParams, view = q.get('view') || '', was = { search: q.get('search') || '', filters: [q.get('folder') || ''], create: view === 'new-doc' };
+  q.delete('ui'); q.set('hub', '1');
+  if (elsewhere(q)) return null;
+  if (view === 'project-manager') { q.set('view', 'settings'); q.set('settings', 'projects'); }
+  else if (view === 'diff') q.set('view', 'file');
+  else if (view === 'explorer' && !q.get('project')) q.set('project', (q.get('explorerProject') || '').replace(/^local:/, ''));
+  if (!isJuice(url) || q.get('view') === 'file' && !q.get('file')) q.set('view', 'hub');
+  if (!q.get('project')) q.delete('project');
+  for (const name of ['search', 'folder', 'explorer', 'explorerProject', 'explorerDir', 'explorerView']) q.delete(name);
+  return was;
+}
 
 // ---------- API ----------
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -405,6 +421,7 @@ export function leaveSettings() {
 export function go(target, { replace = false } = {}) {
   const url = new URL(target, location.href);
   if (!isJuice(url)) { keepScroll(); location.assign(url); return; }
+  url.searchParams.delete('ui');
   if (url.href === location.href) { sidebar(false); return; }
   if (!replace) keepScroll();
   wanted = 0;
@@ -526,8 +543,9 @@ async function register({ required = false } = {}) {
 function present() { clearTimeout(presenceTimer); presenceTimer = setTimeout(() => register().catch(() => {}), 300); }
 async function pair() {
   const asked = new URLSearchParams(location.hash.slice(1)), token = asked.get('pair');
-  if (!token) return;
+  if (!token && !asked.get('session') && !asked.get('label')) return;
   history.replaceState(history.state, '', location.pathname + location.search);
+  if (!token) { session = { sessionId: (asked.get('session') || '').slice(0, 200), label: (asked.get('label') || '').slice(0, 120) }; return register({ required: true }); }
   try {
     const answer = await api('/api/workspaces/pair', { method: 'POST', body: { workspaceId, token } });
     session = { sessionId: answer.workspace?.sessionId || asked.get('session') || '', label: answer.workspace?.label || asked.get('label') || '' };
@@ -602,8 +620,8 @@ function connect() {
 
 // ---------- Start ----------
 async function start() {
-  const asked = new URL(location.href);
-  if (!isJuice(asked)) { asked.searchParams.delete('ui'); location.replace(asked); return; }
+  const asked = new URL(location.href), was = arrival(asked);
+  if (!was) { location.replace(asked); return; }
   asked.searchParams.set('workspace', workspaceId);
   history.scrollRestoration = 'manual';
   wanted = history.state?.scroll || 0;
@@ -627,7 +645,7 @@ async function start() {
   $('#mobileSearchBtn').onclick = openGoto;
   $('#sidebarBackdrop').onclick = () => sidebar(false);
   onData(() => screen?.update());
-  void refreshHub().then(present);
+  const known = refreshHub().then(present);
   void readSettings();
   const [bar, finder] = await Promise.all([import('./barre.js'), import('./goto.js')]).catch(() => []);
   if (!bar) { mount(UNREAD, ''); return; }
@@ -637,6 +655,8 @@ async function start() {
   await show();
   connect();
   setInterval(() => { if (!document.hidden && source?.readyState !== EventSource.OPEN) refresh(); }, 60_000);
+  if (was.create && place().project) void known.then(() => act('create', 'document_', { id: place().project }));
+  if (place().view === 'hub' && (was.search || was.filters[0])) void known.then(() => import('./commande.js')).then(module => module.arrive({ ...was, projectId: place().project })).catch(() => {});
   await register({ required: true }).then(pair).then(readCommand).catch(() => {});
   import('/assets/ui/perso-reload.mjs').catch(() => {});
 }

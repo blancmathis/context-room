@@ -1,5 +1,5 @@
 /** The Shared update of a project that stopped halfway, and its name. The classic page (app.mjs) writes the text between the
- * two marks in its own script, as for create.mjs; every screen of /?ui=juice needs it, so it stays small and alone. */
+ * two marks in its own script, as for create.mjs; every screen of the new page needs it, so it stays small and alone. */
 // #region recovery
 function contextHubProjectSharedRecovery(project) {
   const candidates = [

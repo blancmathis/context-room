@@ -12,7 +12,7 @@ test.use({ serviceWorkers: "block" });
 // A route that still waits for the Hub when a test ends is not a fault of that test.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
-// The new page (/?ui=juice), reading screen: one Markdown document of a project, on real data.
+// The new page, reading screen: one Markdown document of a project, on real data.
 let hub;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub(); });
 test.afterAll(async () => { await hub?.close(); });
@@ -51,7 +51,7 @@ test("a waiting change: the accepted text is read, and never the pending one", a
   await expect(page.locator("#docProse .doc-figure img")).toHaveJSProperty("complete", true);
   expect(await page.locator("#docProse .doc-figure img").evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
   const enter = page.locator(".review-waiting-card a"), target = new URL(await enter.getAttribute("href"), hub.origin);
-  expect([target.searchParams.get("ui"), target.searchParams.get("review")]).toEqual(["juice", "1"]);
+  expect([target.searchParams.get("ui"), target.searchParams.get("review")]).toEqual([null, "1"]);
   expect(target.searchParams.get("file")).toBe(SYNC_FILE);
   await enter.click();
   await page.waitForURL((url) => url.searchParams.get("review") === "1" && url.searchParams.get("file") === "docs/engineering/offline-sync.md");
@@ -160,7 +160,7 @@ test("the sidebar, the project page and Go to open this screen, for a text and f
   desktopOnly(info);
   await page.goto(hub.page(hub.atlas.id));
   await expect(page.locator(".doc-row").first()).toBeVisible();
-  const inside = (url) => url.searchParams.get("ui") === "juice" && url.searchParams.get("view") === "file";
+  const inside = (url) => !url.searchParams.has("ui") && url.searchParams.get("view") === "file";
   await page.locator(".doc-row", { hasText: "Data model" }).first().locator("a").first().click();
   await page.waitForURL(inside);
   // The address changes first: the rows of the project page (also .doc-title) stay until the reader is there.
@@ -228,7 +228,7 @@ test("sections and links: outline, address, document ID, and Back finds the plac
   await page.locator("#docProse a", { hasText: "by name" }).click();
   await expect(page.locator(".doc-title")).toHaveText("Reading rules");
   expect(param(page, "file")).toBe(RULES);
-  expect(param(page, "ui")).toBe("juice");
+  expect(param(page, "ui")).toBeNull();
 });
 
 test("Context: details, links and dependencies, with the keyboard", async ({ page }, info) => {

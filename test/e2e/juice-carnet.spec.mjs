@@ -11,7 +11,7 @@ import { isFault } from "./juice-noise.mjs";
 // WebKit answers what a service worker lets through without asking page.route.
 test.use({ serviceWorkers: "block" });
 
-// The notebook of the new page (/?ui=juice), in temporary projects. Every write is read again on the disk.
+// The notebook of the new page, in temporary projects. Every write is read again on the disk.
 // A drawing is kept in the notebook store of its project; its .crnb file is written only when a person accepts it in review.
 let hub, count = 0;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub({ pages: "http://127.0.0.1:9" }); });
@@ -366,7 +366,7 @@ test("Submit for review asks first and accepts nothing; the proposal shows a cop
   expect(sent()).toHaveLength(1);
   expect(fs.existsSync(at)).toBe(false);
   const [proposal] = sent();
-  await page.goto(hub.origin + "/?ui=juice&hub=1&project=" + encodeURIComponent(note.project) + "&view=proposal&proposal=" + encodeURIComponent(proposal.id) + "&file=" + encodeURIComponent(note.file));
+  await page.goto(hub.origin + "/?hub=1&project=" + encodeURIComponent(note.project) + "&view=proposal&proposal=" + encodeURIComponent(proposal.id) + "&file=" + encodeURIComponent(note.file));
   await expect(act(page, "accept")).toBeEnabled({ timeout: 30_000 });
   await correct(page, info, "For review");
   expect(fs.existsSync(at)).toBe(false);

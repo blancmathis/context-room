@@ -10,7 +10,7 @@ test.use({ serviceWorkers: "block" });
 // A route that still waits for the Hub when a test ends is not a fault of that test.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
-// The new page (/?ui=juice): start page, frame, sidebar, « Go to » and project page, on real data.
+// The new page: start page, frame, sidebar, « Go to » and project page, on real data.
 let hub;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub(); });
 test.afterAll(async () => { await hub?.close(); });
@@ -109,7 +109,7 @@ test("the project page shows the real project and leads to its review", async ({
   await expect(page.locator(".pending-tag")).toHaveCount(4);
   await expect(page.locator(".doc-row.is-unwatched")).toHaveCount(3);
   const enter = page.locator(".enter-review-btn").first(), target = new URL(await enter.getAttribute("href"), hub.origin);
-  expect(target.searchParams.get("ui")).toBe("juice");
+  expect(target.searchParams.get("ui")).toBeNull();
   await enter.click();
   await page.waitForURL((url) => url.searchParams.get("review") === "1" && url.searchParams.get("view") === "file");
   await expect(page.locator("#reviewProse")).toBeVisible();
@@ -134,7 +134,7 @@ test("Go to: the keyboard finds a project and a document", async ({ page }, info
   await expect(page.locator(".search-result-item").first()).toContainText("Orbit");
   await page.keyboard.press("Enter");
   await expect(page.locator(".project-title")).toHaveText("Orbit");
-  expect(param(page, "ui")).toBe("juice");
+  expect(param(page, "ui")).toBeNull();
   await page.keyboard.press("ControlOrMeta+k");
   await input.fill("glossary");
   await expect(page.locator(".search-group-label", { hasText: "Documents" })).toBeVisible();

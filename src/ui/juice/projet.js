@@ -95,7 +95,7 @@ function header(docs) {
     + (list ? '<button type="button" class="header-btn' + (finding ? ' is-active' : '') + '" id="findBtn" data-act="find" data-key="find" aria-expanded="' + finding + '">' + LOUPE(13) + '<span class="label-full">Find in ' + esc(project.title) + '</span><span class="label-short">Find</span></button>' : '')
     + (docs || proposes(project) ? '<button type="button" class="header-btn" id="addDocBtn" data-act="new-doc" data-key="new-doc"><span class="label-full">+ Add document</span><span class="label-short">+ Add</span></button>' : '')
     + '<button type="button" class="header-btn" id="manageBtn" data-act="manage" data-key="manage" aria-haspopup="menu" aria-expanded="false">Manage</button><div class="menu-popover align-right" id="manageMenu" role="menu" aria-label="Manage">'
-    + (holds ? '<button type="button" class="menu-item" role="menuitem" data-act="notebooks">Notebooks<span></span></button>' : '') + (docs ? item('Document graph', classic({ project: id, view: 'graph' })) + '<button type="button" class="menu-item" role="menuitem" data-act="new-folder">New folder…</button>' : '') + '<div class="menu-divider"></div>'
+    + (holds ? '<button type="button" class="menu-item" role="menuitem" data-act="notebooks">Notebooks<span></span></button>' : '') + (docs ? item('Document graph', classic({ project: id, view: 'graph', graphScope: 'project' })) + '<button type="button" class="menu-item" role="menuitem" data-act="new-folder">New folder…</button>' : '') + '<div class="menu-divider"></div>'
     + item('Review settings', href({ project: id, view: 'settings', settings: 'review' })) + (tree.root ? '<button type="button" class="menu-item" role="menuitem" data-act="copy-root">Copy path</button>' : '')
     + '<a class="menu-item" role="menuitem" target="_blank" rel="noopener" href="' + esc(href({ project: id, workspace: crypto.randomUUID() })) + '" data-act="window">Open in new workspace</a><div class="menu-divider"></div>' + '<button type="button" class="menu-item" role="menuitem" data-act="hide">' + (isHidden(project) ? 'Put back in the Projects list' : 'Hide from the Projects list') + '</button>' + '</div></div></div>';
 }
@@ -322,7 +322,7 @@ const pinEntry = path => entry('pin', pins().some(isPin(path)) ? 'Unpin from pro
 function rowMenu(row, x, y) {
   const { path } = row.dataset, doc = list.find(d => d.path === path);
   if (!doc) return;
-  dropMenu($('.row-more-btn', row), { path, label: 'Document options', html: link('menu-item" role="menuitem', openUrl(path), 'Open') + link('menu-item" role="menuitem', classic({ project: shown, view: 'graph', file: path }), 'Open local graph') + entry(doc.watched ? 'unwatch' : 'watch', doc.watched ? 'Stop watching' : 'Watch this file')
+  dropMenu($('.row-more-btn', row), { path, label: 'Document options', html: link('menu-item" role="menuitem', openUrl(path), 'Open') + link('menu-item" role="menuitem', classic({ project: shown, view: 'graph', graphScope: 'local', file: path }), 'Open local graph') + entry(doc.watched ? 'unwatch' : 'watch', doc.watched ? 'Stop watching' : 'Watch this file')
     + pinEntry(path) + entry('copy-path', 'Copy path') + LINE + entry('delete', 'Delete…') }, x, y);
 }
 /** The documents of a folder, those of its own folders included. */

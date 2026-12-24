@@ -7,7 +7,7 @@ import { isFault } from "./juice-noise.mjs";
 // WebKit answers what a service worker lets through without asking page.route.
 test.use({ serviceWorkers: "block" });
 
-// The tablet application draws a notebook itself and asks the new page (/?ui=juice) for the conversation about it.
+// The tablet application draws a notebook itself and asks the new page for the conversation about it.
 // The application is played by `window.ContextRoomNativeOwner`, with the calls that OwnerWorkspace.java makes.
 const codex = syntheticCodex();
 let hub, note, problems;
@@ -34,7 +34,7 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => { expect(problems.filter((one) => !/due to access control checks/.test(one))).toEqual([]); });
 
-const home = async (page) => { await page.goto(hub.origin + "/?ui=juice"); await expect(page.locator("#main")).toBeVisible(); await page.waitForFunction(() => typeof window.openContextRoomNativeConversation === "function" && Boolean(state.ownerMutationNonce)); };
+const home = async (page) => { await page.goto(hub.origin + "/?hub=1"); await expect(page.locator("#main")).toBeVisible(); await page.waitForFunction(() => typeof window.openContextRoomNativeConversation === "function" && Boolean(state.ownerMutationNonce)); };
 /** What the application runs, word for word. */
 const ask = (page, target = note) => page.evaluate((target) => window.openContextRoomNativeConversation(target).catch((error) => ContextRoomNativeOwner.conversationState({ error: String(error.message) })), target);
 const leave = (page) => page.evaluate(() => window.setContextRoomNativeConversationView?.(false));

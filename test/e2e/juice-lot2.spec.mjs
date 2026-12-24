@@ -10,7 +10,7 @@ import { isFault } from "./juice-noise.mjs";
 // WebKit answers what a service worker lets through without asking page.route.
 test.use({ serviceWorkers: "block" });
 
-// The start page and the full list of changes of the new page (/?ui=juice), with every decision they can take.
+// The start page and the full list of changes of the new page, with every decision they can take.
 // Each decision is checked on the server or on the disk, then once more with a version that is no longer the right one.
 let hub;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub({ decisions: true }); });
@@ -31,7 +31,7 @@ const watch = (page) => {
 test.beforeEach(({ page }) => { problems = []; conflicts = 0; watch(page); });
 test.afterEach(() => { expect(problems).toEqual([]); });
 
-const home = async (page) => { await page.goto(hub.origin + "/?ui=juice&hub=1"); await expect(page.locator("#fullReviewListLink")).toContainText("across"); };
+const home = async (page) => { await page.goto(hub.origin + "/?hub=1"); await expect(page.locator("#fullReviewListLink")).toContainText("across"); };
 const list = async (page) => { await page.goto(hub.list); await expect(page.locator("#selectBtn")).toBeVisible(); await expect(page.locator(".state-card, .waiting-card")).toHaveCount(0); };
 const project = async (page, entry) => { await page.goto(hub.page(entry.id)); await expect(page.locator(".project-title")).toHaveText(entry.title); };
 const row = (page, title) => page.locator(".review-item-row", { hasText: title }).first();
@@ -65,7 +65,7 @@ const refused = async (page, text) => {
 };
 const select = async (page, ...titles) => { await page.locator("#selectBtn").click(); for (const title of titles) await row(page, title).click(); await expect(page.locator(".select-count")).toHaveText(titles.length + " selected"); };
 
-for (const [name, open] of [["start page", "/?ui=juice&hub=1"], ["full list", ""]]) test("a project that could not be read is named, and Check again reads it once more: " + name, async ({ page }) => {
+for (const [name, open] of [["start page", "/?hub=1"], ["full list", ""]]) test("a project that could not be read is named, and Check again reads it once more: " + name, async ({ page }) => {
   let broken = true, asked = 0;
   await page.route((url) => url.pathname === "/api/context-hub", async (route) => {
     const response = await route.fetch(), value = await response.json(), kite = value.projects.find((one) => one.id === hub.others.Kite.id);
@@ -91,11 +91,11 @@ test("the start page shows what waits, and leads to it", async ({ page }, info) 
   await home(page);
   await expect(page.locator(".resume-title")).toHaveText("Glossary");
   const last = new URL(await page.locator(".resume-card").getAttribute("href"), hub.origin).searchParams;
-  expect([last.get("ui"), last.get("view"), last.get("file")]).toEqual(["juice", "file", hub.path("Atlas", "Glossary")]);
+  expect([last.get("ui"), last.get("view"), last.get("file")]).toEqual([null, "file", hub.path("Atlas", "Glossary")]);
   await expect(page.locator(".proposal-row, .proposal-block .review-group > *")).not.toHaveCount(0);
   await expect(page.locator("#screen")).toContainText("Rewrite the sync guide");
   const north = group(page, "Northstar"), enter = new URL(await north.locator(".enter-review-btn").getAttribute("href"), hub.origin);
-  expect([enter.searchParams.get("ui"), enter.searchParams.get("view"), enter.searchParams.get("review")]).toEqual(["juice", "file", "1"]);
+  expect([enter.searchParams.get("ui"), enter.searchParams.get("view"), enter.searchParams.get("review")]).toEqual([null, "file", "1"]);
   if (info.project.name === "chromium-mobile") {
     await expect(north.locator(".review-item-row")).toHaveCount(0);
     await north.locator("button.review-group-left").tap();

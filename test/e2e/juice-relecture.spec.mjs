@@ -13,7 +13,7 @@ test.use({ serviceWorkers: "block" });
 // A route that still waits for the Hub when a test ends is not a fault of that test.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
-// The new page (/?ui=juice), review of a changed document: each guard of a decision, on real files of a temporary Hub.
+// The new page, review of a changed document: each guard of a decision, on real files of a temporary Hub.
 const PLAN = ["# Release plan", "", "The team ships every second week.", "", "## Steps", "", "1. Freeze the branch.", "2. Run the checks.", "", "The build stays in the archive for a year.", "", "## Contacts", "", "Ask the release desk.", ""];
 const plan = (first, second) => PLAN.map((line, i) => i === 2 && first ? "The team ships every single week." : i === 9 && second ? "The build stays in the archive for two years." : line).join("\n");
 const short = (title, more = "") => "# " + title + "\n\nThis page says how " + title.toLowerCase() + " works.\n" + more;
@@ -398,7 +398,7 @@ test("every « Enter review » leads here, and the ⋯ menu", async ({ page }) =
   const file = "docs/bravo.md";
   await page.goto(hub.read(R.Alder.id, file));
   await page.locator(".review-waiting-card a").click();
-  await expect(page).toHaveURL(/ui=juice.*review=1/);
+  await expect(page).toHaveURL(/\/\?hub=1.*review=1/);
   await expect(act(page, "accept")).toBeEnabled();
   await page.goto(hub.page(R.Alder.id));
   await page.locator(".review-strip a.enter-review-btn").click();

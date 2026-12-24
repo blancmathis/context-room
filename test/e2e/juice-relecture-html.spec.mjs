@@ -13,7 +13,7 @@ import { isFault } from "./juice-noise.mjs";
 // WebKit answers what a service worker lets through without asking page.route.
 test.use({ serviceWorkers: "block" });
 
-// The new page (/?ui=juice), review of a changed HTML page: the page as a page, what changed, and exact bytes on the disk.
+// The new page, review of a changed HTML page: the page as a page, what changed, and exact bytes on the disk.
 const words = "The next step starts only when the one before it has an answer. ".repeat(6);
 const html = (body, head = "") => "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Guide</title>" + head + "</head><body>\n<main>\n" + body + "</main>\n</body></html>\n";
 const STYLE = "<style>h1{color:rgb(1, 120, 90)}</style>", RUN = "<script>window.top.hacked=1</script>";
@@ -257,7 +257,7 @@ test("a hostile page runs nothing and reaches nothing, accepted or proposed", as
     }
     await page.waitForTimeout(600);
     expect(await page.evaluate(() => window.hacked)).toBeUndefined();
-    expect(page.url()).toContain("ui=juice");
+    expect(page.url()).not.toContain("ui=");
   }
   expect(reached).toEqual([]);
 });

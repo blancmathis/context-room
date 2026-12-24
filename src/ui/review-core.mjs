@@ -1,4 +1,4 @@
-/** What both pages (the classic one and /?ui=juice) follow to review a changed file.
+/** What both pages (the classic one and the new one) follow to review a changed file.
  *
  *   buildExternalReviewBlocks    the whole file, cut in passages: « context » is the same in both texts, « change » is not.
  *                                `decisions` says what was decided on each change: "accept" or "reject".

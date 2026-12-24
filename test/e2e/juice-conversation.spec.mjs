@@ -11,7 +11,7 @@ test.use({ serviceWorkers: "block" });
 // A route that still waits for the Hub when a test ends is not a fault of that test.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
-// The new page (/?ui=juice): the conversation with Codex about the document that is open. Codex is synthetic, and no microphone is opened.
+// The new page: the conversation with Codex about the document that is open. Codex is synthetic, and no microphone is opened.
 const text = (title) => "# " + title + "\n\nThe first paragraph is about the **blue** boat.\n\nThe second paragraph is about the red boat.\n\nThe third paragraph is about the green boat.\n" + Array.from({ length: 30 }, (_, i) => "\nStep " + (i + 1) + " says what happens next, in a sentence that is long enough to fill its line on a small screen.\n").join("");
 const NAMES = ["talk", "draft", "lost", "unsure", "accept", "reject", "select", "dictate", "mark", "draw", "options", "next-a", "next-b", "tabs", "place", "share", "voice", "audio", "keys", "size", "failed", "again", "leave", "taken", "taken-too", "silent", "late"];
 const ROWS = Array.from({ length: 500 }, (_, i) => "Row " + (i + 1) + " of the list").join("\r\n") + "\r\n";

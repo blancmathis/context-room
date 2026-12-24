@@ -1,4 +1,4 @@
-/** The one Markdown renderer of Context Room, for the classic page and the new one (/?ui=juice).
+/** The one Markdown renderer of Context Room, for the classic page and the new one (ui/juice).
  * It works line by line: every source line gives one element that carries `data-line-index` (from 0) and
  * `data-line-number` (from 1), and the Markdown signs stay in the text. Editing, review and conversations rely on it.
  *

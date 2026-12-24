@@ -107,7 +107,7 @@ test("@perf the unchanged workbench meets its hot runtime budgets", async ({ pag
   // Brotli size of the whole script (244606 on 20c6254; 262 883 on 1e18c35, 259 601 after R7 moved the editor core out); the old 200 kB limit only ever saw 304 revalidations.
   // Raised 260 000 -> 263 000 on 2026-11-11 for the review-scope notice (S5a, PR #149): main was 259 335, this branch measures 261 009 after trimming the notice.
   // R12-prep raised it to 263 600 for one PR; R12 removes the Files view (-1 034) and sets it back to 263 000.
-  // 263 203 on 2026-12-23 with the save rules and the HTML preview shared with /?ui=juice. The served script lost its comment
+  // 263 203 on 2026-12-23 with the save rules and the HTML preview shared with the new page. The served script lost its comment
   // lines the same day (the same code, compared with esbuild) and measures 247 149. Limit about 1 % above.
   expect(jsBytes).toBeLessThan(249_500);
   // Hub doc links (PR #158) load on demand, out of the main budget. Served without compression: measure its brotli

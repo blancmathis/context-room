@@ -13,7 +13,7 @@ test.use({ serviceWorkers: "block" });
 // A route that still waits for the Hub when a test ends is not a fault of that test.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
-// The new page (/?ui=juice), review of a proposal of a local agent: each decision is read again on the disk of a temporary Hub.
+// The new page, review of a proposal of a local agent: each decision is read again on the disk of a temporary Hub.
 const PLAN = ["# Release plan", "", "The team ships every second week.", "", "## Steps", "", "1. Freeze the branch.", "2. Run the checks.", "", "The build stays in the archive for a year.", "", "## Contacts", "", "Ask the release desk.", ""];
 const plan = (first, second) => PLAN.map((line, i) => i === 2 && first ? "The team ships every single week." : i === 9 && second ? "The build stays in the archive for two years." : line).join("\n");
 const short = (title, more = "") => "# " + title + "\n\nThis page says how " + title.toLowerCase() + " works.\n" + more;
@@ -53,7 +53,7 @@ function propose(entry, files, { title = "Rewrite the guide", description = "The
 const put = (made, files) => { for (const [file, text] of Object.entries(files)) { const full = path.join(made.editRoot, file); if (text === null) fs.rmSync(full); else { fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, text); } } };
 const rewrite = (...titles) => Object.fromEntries(titles.map((title) => ["docs/" + slug(title) + ".md", short(title, NEW)]));
 const phone = (info) => info.project.name === "chromium-mobile";
-const urlOf = (made, file = "") => hub.origin + "/?ui=juice&hub=1&project=" + encodeURIComponent(made.project) + "&view=proposal&proposal=" + encodeURIComponent(made.id) + (file ? "&file=" + encodeURIComponent(file) : "");
+const urlOf = (made, file = "") => hub.origin + "/?hub=1&project=" + encodeURIComponent(made.project) + "&view=proposal&proposal=" + encodeURIComponent(made.id) + (file ? "&file=" + encodeURIComponent(file) : "");
 const act = (page, name) => page.locator('[data-act="' + name + '"]').filter({ visible: true }).first();
 const status = (page) => page.locator(".review-status").filter({ visible: true });
 const passages = (page) => page.locator(".diff-passage");
@@ -618,7 +618,7 @@ test("keyboard, the menus, and a decided file that is read only", async ({ page 
 });
 
 test("every way in opens this screen", async ({ page }, info) => {
-  const href = /^(?=.*[?&]ui=juice)(?=.*[?&]view=proposal)(?=.*[?&]proposal=local-)/, name = "Rewrite the sync guide";
+  const href = /^(?!.*[?&]ui=)(?=.*[?&]view=proposal)(?=.*[?&]proposal=local-)/, name = "Rewrite the sync guide";
   await page.goto(hub.page(""));
   await expect(page.locator('a.enter-review-btn[aria-label*="' + name + '"]')).toHaveAttribute("href", href, { timeout: 60_000 });
   await page.goto(hub.list);

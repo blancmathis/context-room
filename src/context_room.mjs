@@ -4,7 +4,7 @@ import { webAppResponse, versionWebSource } from './web_app.mjs';
 import { assertProjectWriter, inspectProjectWriter } from './writer_authority.mjs';
 import { inspectLocalAudio } from './local_audio_diagnostics.mjs';
 import { renderAppShell } from "./ui/app.mjs";
-import { juicePage } from "./ui/juice/page.mjs";
+import { juicePage, startPage } from "./ui/juice/page.mjs";
 import { handleNotebookHttp, isNotebookMutation } from "./notebook_http.mjs";
 import { AssistantRuntime, handleAssistantHttp, assistantStorageRoot } from "./assistant_runtime.mjs";
 import { previewCodexProjectImport, applyCodexProjectImport } from "./codex_catalog.mjs";
@@ -22201,6 +22201,8 @@ export function createMemoryServer({
   frameAncestorPorts = [],
   persistentDocumentGraphLayout = false,
   landOnHubHome = false,
+  // The tests of the classic page open it at the plain address.
+  classicPage = process.env.CONTEXT_ROOM_CLASSIC_PAGE === "1",
   remoteAccess = null,
   verifiedAcceptanceFlashes = null,
   beforeManagedControlMutation = null,
@@ -22954,6 +22956,7 @@ export function createMemoryServer({
         verifiedAcceptanceFlashes: acceptanceFlashStore,
         frameAncestorPorts: trustedFrameAncestorPorts,
         landOnHubHome,
+        classicPage,
         requestIdentity,
         runtimeProfile: runtimeRequestProfile,
         hostedReviewProjectId: remoteReview?.metadata?.projectId || "",
@@ -23951,6 +23954,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   ownerMutationNonce = "",
   expectedRootIdentity = null,
   landOnHubHome = false,
+  classicPage = false,
   beforeManagedControlMutation = null,
   contextHubAbandonSharedRecovery = abandonContextHubSharedTransaction,
   contextHubAbandonInvalidSharedRecovery = abandonInvalidContextHubSharedTransaction,
@@ -24590,12 +24594,12 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       res.end();
       return;
     }
-    // The new page lives beside the old one until every screen has moved.
-    const juice = url.searchParams.get("ui") === "juice" && requestRuntimeProfile === "local";
+    const page = requestRuntimeProfile === "local" ? startPage(url.searchParams, { classicPage }) : "classic";
+    const classic = () => contextRoomWebAssetBundle(promptMutationNonce, ownerMutationNonce, requestRuntimeProfile).html;
     sendHtml(
       res,
-      juice ? juicePage({ promptNonce: promptMutationNonce, ownerNonce: ownerMutationNonce, reviewPolicy: HUMAN_REVIEW_DECISION_POLICY.instruction })
-        : contextRoomWebAssetBundle(promptMutationNonce, ownerMutationNonce, requestRuntimeProfile).html,
+      page === "new" ? juicePage({ promptNonce: promptMutationNonce, ownerNonce: ownerMutationNonce, reviewPolicy: HUMAN_REVIEW_DECISION_POLICY.instruction })
+        : page === "guest" ? classic().replace("<html ", "<html data-guest ") : classic(),
       { frameAncestorPorts, method: req.method },
     );
     return;

@@ -1,4 +1,4 @@
-/** Keyboard shortcuts as text ("Mod+Shift+L"), for the classic page and the new one (/?ui=juice).
+/** Keyboard shortcuts as text ("Mod+Shift+L"), for the classic page and the new one (ui/juice).
  * The classic page reads the text between the two region marks in its own script (app.mjs). */
 // #region shortcuts
 function isMacPlatform() {

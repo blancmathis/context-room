@@ -1247,6 +1247,12 @@ test("Document Graph API returns a versioned accepted project graph and a bounde
   assert.ok(projectGraph.nodes.some((node) => node.path === "docs/index.md"));
   assert.ok(projectGraph.edges.some((edge) => edge.type === "references"));
 
+  // As the page asks for it: with the places of the nodes, computed by a worker of the process that builds the graph.
+  const placedResponse = await fetch(base + "/api/context-hub/document-graph?scope=project&allowStale=1");
+  const placedGraph = await placedResponse.json();
+  assert.equal(placedResponse.status, 200, JSON.stringify(placedGraph));
+  assert.ok(placedGraph.nodes.length && placedGraph.nodes.every((node) => Number.isFinite(node.position?.x) && Number.isFinite(node.position?.y)));
+
   const localResponse = await fetch(base + "/api/context-hub/document-graph?scope=local&path=docs/index.md&depth=1&layout=0&allowStale=1");
   const localGraph = await localResponse.json();
   assert.equal(localResponse.status, 200);

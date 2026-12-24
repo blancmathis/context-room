@@ -1,4 +1,4 @@
-/** The sounds of Context Room, for the classic page and the new one (/?ui=juice).
+/** The sounds of Context Room, for the classic page and the new one (ui/juice).
  * The classic page reads the text between the two region marks in its own script (app.mjs). */
 let contextRoomInteractionVariant = 0;
 let contextRoomReverbImpulse = null;

@@ -705,7 +705,7 @@ function more(target) {
   const page = (doc, text) => doc ? link('menu-item', docUrl(id, doc.path), text, ' role="menuitem"') : '';
   const line = '<div class="menu-divider"></div>';
   // Where no Edit button is on screen, it is here: for a keyboard, and for who does not tap the text.
-  menu.innerHTML = (ready() && !locked && ![...document.querySelectorAll('[data-act="edit"]')].some(b => b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden') ? entry('edit', isMarkdown() ? 'Edit document' : 'Edit file') : '') + entry('context', 'Context') + link('menu-item', classic({ project: id, view: 'graph', file }), 'Local graph', ' role="menuitem"') + line
+  menu.innerHTML = (ready() && !locked && ![...document.querySelectorAll('[data-act="edit"]')].some(b => b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden') ? entry('edit', isMarkdown() ? 'Edit document' : 'Edit file') : '') + entry('context', 'Context') + link('menu-item', classic({ project: id, view: 'graph', graphScope: 'local', file }), 'Local graph', ' role="menuitem"') + line
     + (said.asset ? '' : entry('find', 'Find in page', '<span class="kbd">/</span>') + entry('sizes', 'Text size')) + (changed() ? entry('changes', 'Changes since last commit') : '') + (surface?.hasScripts() ? line + entry('source', 'View HTML and JavaScript') : '')
     + (before || after ? line + page(before, 'Previous file') + page(after, 'Next file') : '') + (locked ? '' : line + (known ? entry('watch', known.watched ? 'Stop watching' : 'Watch this file') : '') + entry('delete', 'Delete…'));
   drop(target, menu);

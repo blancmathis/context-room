@@ -11,7 +11,7 @@ import { isFault } from "./juice-noise.mjs";
 // WebKit answers what a service worker lets through without asking page.route.
 test.use({ serviceWorkers: "block" });
 
-// The new page (/?ui=juice), reading screen: HTML pages, images and PDFs of a project, on real data.
+// The new page, reading screen: HTML pages, images and PDFs of a project, on real data.
 let hub, outside, visits = [];
 test.beforeAll(async () => {
   test.setTimeout(300_000);
@@ -64,7 +64,7 @@ test("a page fills the reading zone, with its own look", async ({ page }) => {
 });
 
 test("a page shows the pictures and the fonts of its project, and nothing of the web", async ({ page }) => {
-  for (const at of [hub.read(orbit().id, P + "photos.html"), hub.read(orbit().id, P + "photos.html").replace("ui=juice&", "")]) {
+  for (const at of [hub.read(orbit().id, P + "photos.html"), hub.read(orbit().id, P + "photos.html").replace("/?", "/?ui=classic&")]) {
     await page.goto(at);
     await expect(frame(page).locator("h1")).toHaveText("Photos");
     await expect.poll(() => page.locator("iframe.html-preview-frame").evaluate(async (node) => {
@@ -110,7 +110,7 @@ test("a waiting change: the accepted page is read, and Enter review opens it in 
   await expect(page.locator(".review-bar")).toContainText("You are reading the accepted version.");
   await expect(frame(page).locator("body")).not.toContainText("twice as long");
   const enter = new URL(await page.getByRole("link", { name: "Enter review" }).getAttribute("href"), hub.origin);
-  expect([enter.searchParams.get("ui"), enter.searchParams.get("file")]).toEqual(["juice", file]);
+  expect([enter.searchParams.get("ui"), enter.searchParams.get("file")]).toEqual([null, file]);
 });
 
 test("links are followed in place, and Back and Forward find the place again", async ({ page }) => {
@@ -125,7 +125,7 @@ test("links are followed in place, and Back and Forward find the place again", a
   await expect.poll(() => page.evaluate(() => history.state?.at?.frame)).toBe(420);
   await frame(page).locator("a", { hasText: "results" }).evaluate((link) => link.click());
   await expect(frame(page).locator("h1")).toHaveText("Live counter");
-  expect([place(page).searchParams.get("file"), place(page).searchParams.get("ui"), place(page).hash]).toEqual([LIVE, "juice", "#results"]);
+  expect([place(page).searchParams.get("file"), place(page).searchParams.get("ui"), place(page).hash]).toEqual([LIVE, null, "#results"]);
   await page.goBack();
   await expect(frame(page).locator("h1")).toHaveText("Field guide");
   await expect.poll(() => top(page)).toBe(420);

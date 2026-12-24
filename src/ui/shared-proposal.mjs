@@ -1,4 +1,4 @@
-/** What both pages (the classic one and /?ui=juice) follow for the proposal of a team.
+/** What both pages (the classic one and the new one) follow for the proposal of a team.
  *
  *   contextRoomProposalIsOpenable, contextRoomProposalBlockedState   can it be reviewed now, and why not.
  *   contextRoomProposalOpenFailure      what a refusal of the server means: another version, a conflict, closed, to repair…

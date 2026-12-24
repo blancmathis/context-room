@@ -13,7 +13,7 @@ test.use({ serviceWorkers: "block" });
 // A route that still waits for the Hub when a test ends is not a fault of that test.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
-// The new page (/?ui=juice), settings: each choice is applied at once, on real data.
+// The new page, settings: each choice is applied at once, on real data.
 let hub;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub({ settings: true }); });
 test.afterAll(async () => { await hub?.close(); });
@@ -160,7 +160,7 @@ test("a setting changed in the classic page is kept, and shown on return", async
   desktopOnly(info);
   await open(page, "", "appearance");
   const classic = await context.newPage();
-  await classic.goto(hub.origin + "/?hub=1&view=settings&settings=preferences");
+  await classic.goto(hub.origin + "/?ui=classic&hub=1&view=settings&settings=preferences");
   await expect(classic.locator("#showHiddenFiles")).toBeAttached({ timeout: 30_000 });
   await classic.evaluate(() => { const box = document.querySelector("#showHiddenFiles"); box.closest("details")?.setAttribute("open", ""); box.click(); });
   await classic.locator("#saveSettings").click();

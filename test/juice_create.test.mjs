@@ -8,7 +8,7 @@ import { createContextHubProject, createFolder, createMarkdownFile, createMemory
 import { contextHubProjectSharedRecovery, contextHubSharedRecoveryOperationLabel } from "../src/ui/shared-recovery.mjs";
 import { documentIdForUiPath, documentIdProblem, markdownCreateBody, markdownFileNameFromName, slugifyUiId } from "../src/ui/create.mjs";
 
-// What the « create » windows of /?ui=juice stand on: the names both pages give, and what the server never does.
+// What the « create » windows of the new page stand on: the names both pages give, and what the server never does.
 const makeProject = (t) => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cr-create-")));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));

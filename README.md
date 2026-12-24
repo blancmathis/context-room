@@ -47,6 +47,8 @@ node bin/context-room.mjs doctor --root .
 
 The CLI entry point is `bin/context-room.mjs`; the main implementation is `src/context_room.mjs`.
 
+The plain address of the Hub opens the interface of `src/ui/juice/`. The classic one (`src/ui/app.mjs`) stays at `/?ui=classic&hub=1`, and still shows the document graph and the Codex Prompt Center.
+
 ## Perso channel (your own build, daily)
 
 Run your own pushed commit without waiting for CI. Agents just commit on the long-lived branch `perso`: a post-commit hook pushes and deploys it by itself, and an open Hub page reloads itself (no PR per change, no manual step). Install the hook once per clone: `make perso-hook` (`scripts/perso-hook-install.sh`). It runs `scripts/perso-auto.sh` in the background, one run at a time, latest commit wins; the log is `$PERSO_HOME/perso.log` (`live in N s` or `FAILED`). `make perso` stays as the manual fallback. Publishing to others stays PR `perso` → `main`, CI, merge, only when Mathis asks.

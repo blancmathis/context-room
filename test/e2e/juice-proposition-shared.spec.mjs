@@ -10,7 +10,7 @@ import { isFault } from "./juice-noise.mjs";
 // The service worker of the app hides its requests from page.route in WebKit.
 test.use({ serviceWorkers: "block" });
 
-// The new page (/?ui=juice), review of a proposal of a team. The repository is a bare one on this disk: after each decision, its own branches are read.
+// The new page, review of a proposal of a team. The repository is a bare one on this disk: after each decision, its own branches are read.
 const short = (title, more = "") => "# " + title + "\n\nThis page says how " + title.toLowerCase() + " works.\n" + more;
 const NEW = "\nWritten again by an agent.\n", file = (title) => "docs/" + slug(title) + ".md";
 const docs = (...titles) => Object.fromEntries(titles.map((title) => [file(title), short(title)]));
@@ -50,7 +50,7 @@ const reread = (page) => page.evaluate(async () => {
   const answer = await fetch("/api/context-hub/refresh", { method: "POST", headers: { "content-type": "application/json", "x-context-room-project": project, "x-context-room-owner-nonce": window.state.ownerMutationNonce }, body: "{}" });
   if (!answer.ok) throw new Error(await answer.text());
 });
-const urlOf = (entry, made, repositoryId, at = "") => hub.origin + "/?ui=juice&hub=1&project=" + encodeURIComponent(entry.id) + "&view=proposal&proposal=" + encodeURIComponent(made.branch) + "&repositoryId=" + encodeURIComponent(repositoryId) + "&proposalHead=" + made.head + (at ? "&file=" + encodeURIComponent(entry.scope + at) : "");
+const urlOf = (entry, made, repositoryId, at = "") => hub.origin + "/?hub=1&project=" + encodeURIComponent(entry.id) + "&view=proposal&proposal=" + encodeURIComponent(made.branch) + "&repositoryId=" + encodeURIComponent(repositoryId) + "&proposalHead=" + made.head + (at ? "&file=" + encodeURIComponent(entry.scope + at) : "");
 const act = (page, name) => page.locator('[data-act="' + name + '"]').filter({ visible: true }).first();
 const status = (page) => page.locator(".review-status").filter({ visible: true });
 const dialog = (page) => page.locator(".modal-window").filter({ visible: true }).first();
@@ -62,7 +62,7 @@ const results = (page) => page.locator(".finished-result");
 const known = async (page, entry, made) => {
   let item; const here = async () => Boolean(item = await repositoryOf(page, entry, made));
   await expect.poll(here, { timeout: 15_000 }).toBe(true).catch(async () => {
-    await page.goto(hub.origin + "/?ui=juice&hub=1"); await page.waitForFunction(() => window.state?.ownerMutationNonce);
+    await page.goto(hub.origin + "/?hub=1"); await page.waitForFunction(() => window.state?.ownerMutationNonce);
     await reread(page); await expect.poll(here, { timeout: 60_000 }).toBe(true);
   });
   return item;
@@ -378,7 +378,7 @@ test.describe(() => {
     await known(page, entry, made);
     await page.goto(hub.page(entry.id));
     await page.locator("#screen").getByRole("link", { name: /Shorter pages/ }).first().click();
-    await expect(page).toHaveURL(/ui=juice.*proposal=proposal%2Frowan/);
+    await expect(page).toHaveURL(/\/\?hub=1.*proposal=proposal%2Frowan/);
     await expect(act(page, "accept")).toBeEnabled({ timeout: 40_000 });
     await page.goto(hub.list);
     await page.locator('#screen a[href*="proposal%2Frowan"]').first().click();

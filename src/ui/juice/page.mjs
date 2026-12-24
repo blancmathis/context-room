@@ -1,4 +1,4 @@
-/** Juice — start page of the new interface (`/?ui=juice`). The old page stays in app.mjs. */
+/** Juice — start page of the new interface, the one of the plain address. The classic page stays in app.mjs, at `/?ui=classic`. */
 import { versionWebSource } from '../../web_app.mjs';
 
 const ICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='16' height='32' rx='4' fill='%23e8ed7c'/%3E%3Crect x='13' width='3' height='32' fill='%23e8ed7c'/%3E%3Crect x='16' width='16' height='32' rx='4' fill='%23f7cf26'/%3E%3Crect x='16' width='3' height='32' fill='%23f7cf26'/%3E%3Cpath d='M11 11 6 16l5 5M21 11l5 5-5 5' fill='none' stroke='%23111' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
@@ -13,6 +13,18 @@ const FIRST_PAINT = `(() => {
   root.dataset.theme = mode === 'light' || mode === 'dark' ? mode : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   root.classList.toggle('is-touch', matchMedia('(pointer: coarse)').matches);
 })();`;
+
+/** Which page answers at « / » of this Mac: "new", "classic", or "guest": the classic page for one place that the new one does not draw yet
+ * (app.mjs, guestLeaves: the next place opens in the new page again). `ui=juice` is the address the new page had before. */
+export function startPage(query, { classicPage = false } = {}) {
+  const ui = query.get('ui') || '', view = query.get('view') || '';
+  if (ui === 'juice') return 'new';
+  if (ui === 'classic' || query.get('hub') !== '1') return 'classic';
+  if (ui === 'visit') return 'guest';
+  if (classicPage) return 'classic';
+  // The same places as « elsewhere » in socle.js.
+  return ['graph', 'codex-prompts'].includes(view) || view === 'settings' && /^(?:codex-prompts|advanced-extensions)$/.test(query.get('settings') || '') ? 'guest' : 'new';
+}
 
 // The tablet application writes into « <head> »: keep the tag exactly like this.
 export function juicePage({ promptNonce = '', ownerNonce = '', reviewPolicy = '' } = {}) {
@@ -37,7 +49,7 @@ export function juicePage({ promptNonce = '', ownerNonce = '', reviewPolicy = ''
 <div class="app">
   <header class="mobile-bar">
     <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Open project sidebar" aria-controls="sidebar" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
-    <a class="brand" id="mobileBrand" href="/?ui=juice&amp;hub=1" aria-label="Context Room Home">${LOGO}<span class="brand-name">Context Room</span></a>
+    <a class="brand" id="mobileBrand" href="/?hub=1" aria-label="Context Room Home">${LOGO}<span class="brand-name">Context Room</span></a>
     <button class="mobile-search-btn" id="mobileSearchBtn" type="button" aria-label="Go to"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg></button>
   </header>
   <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
