@@ -2,7 +2,7 @@
  * Writing, Delete and Revert live in edition.js, loaded on the first use. The graph opens the classic page at the same file. Discuss is in parler.js: a Markdown, HTML or .txt file only, as on the server.
  * An HTML page, an image or a PDF fills this same screen: its surface is in page-html.js, loaded with the first one. Its text is not edited here, as in the classic page: it is only shown, and run on request. */
 import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, nameOf as labelOf, notLoaded, openMenu, partLost, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, talking, TALKS, toast, when } from './socle.js';
-import { about, DIAGRAM, dress, engine, IMAGE, isTwin, leaf, plainLine, plainLineAt, prose, reach } from './texte.js';
+import { about, DIAGRAM, dress, editorLine, engine, IMAGE, isTwin, leaf, plainLine, plainLineAt, prose, reach } from './texte.js';
 import { queue } from './revue.js';
 
 const SIZES = [17, 18, 20, 22, 24, 26];
@@ -227,7 +227,7 @@ async function edit({ at = where(), offset = null, draft = null } = {}) {
     await writer();
     if (key !== shown || !page) return;
     finding = false; hits = []; mode = 'outline'; unmark(); closeMenu();
-    await pen.open({ project: id, file, name, box: part('edit'), scroller, render: isMarkdown() && (text => engine.renderMarkdownLines(text, { sourceFaithful: true })), redraw: draw, done }, draft || { text: page.text.content, hash: page.text.contentHash }, { at, offset });
+    await pen.open({ project: id, file, name, box: part('edit'), scroller, render: isMarkdown() && editorLine, redraw: draw, done }, draft || { text: page.text.content, hash: page.text.contentHash }, { at, offset });
   } catch { notLoaded(); } finally { opening = false; }
 }
 /** Back to reading, at the line that was on screen. */

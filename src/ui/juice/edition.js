@@ -169,26 +169,27 @@ export const isOpen = () => Boolean(job);
 export const text = () => job.source.value;
 /** What the disk has, and what is written here with the line ends of the file. */
 export const saved = () => ({ content: job.saved, hash: job.hash }), live = () => job.text;
-/** A text without a layout: only the lines that changed are drawn again, so a long file stays quick. */
-function drawPlain(layer, was, now) {
+const PLAIN = (line, i) => '<div class="markdown-line" data-line-index="' + i + '">' + esc(line) + '</div>';
+/** Only the lines that changed are drawn again, so a long file stays quick. `was`: what is drawn, one entry per line; a code fence changes the lines after it, so its state is part of the entry. */
+function drawLines(layer, was, value, render) {
+  let fence = false;
+  const now = value.split('\n').map(line => { const edge = render !== PLAIN && /^\s*(```|~~~)/.test(line), code = fence || edge; if (edge) fence = !fence; return (code ? '`' : ' ') + line; });
   const most = Math.min(was.length, now.length);
   let head = 0, tail = 0;
   while (head < most && was[head] === now[head]) head++;
   while (tail < most - head && was[was.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
-  const lines = [...layer.children], fresh = document.createDocumentFragment();
-  for (let i = head; i < now.length - tail; i++) {
-    const line = document.createElement('div');
-    line.className = 'markdown-line';
-    line.dataset.lineIndex = i;
-    line.textContent = now[i];
-    fresh.append(line);
-  }
-  layer.insertBefore(fresh, lines[was.length - tail] || null);
+  const lines = [...layer.children], fresh = document.createElement('template');
+  fresh.innerHTML = now.slice(head, now.length - tail).map((entry, i) => render(entry.slice(1), head + i, entry[0] === '`')).join('');
+  layer.insertBefore(fresh.content, lines[was.length - tail] || null);
   for (const line of lines.slice(head, was.length - tail)) line.remove();
-  if (was.length !== now.length) for (let i = 1; i <= tail; i++) lines[was.length - i].dataset.lineIndex = now.length - i;
+  if (was.length !== now.length) for (let i = 1; i <= tail; i++) {
+    const { dataset } = lines[was.length - i];
+    dataset.lineIndex = now.length - i;
+    if (dataset.lineNumber) dataset.lineNumber = now.length - i + 1;
+  }
   return now;
 }
-/** `host`: { project, file, name, box, scroller, render, redraw, done }. Without `render`, the text has no layout. `start`: the text on screen, or a draft; `at`: the line to keep in place; `offset`: the caret. */
+/** `host`: { project, file, name, box, scroller, render, redraw, done }. `render(line, index, inFence)` draws one line; without it, the text has no layout. `start`: the text on screen, or a draft; `at`: the line to keep in place; `offset`: the caret. */
 export async function open(host, { text: content, saved = content, hash, sent = [], key = '' }, { at = null, offset = null } = {}) {
   if (job) return;
   const before = left.get(place(host.project, host.file));
@@ -204,7 +205,7 @@ export async function open(host, { text: content, saved = content, hash, sent = 
     + '<textarea class="markdown-editor-input" id="docEditor" aria-label="Text of ' + esc(mine.name) + '" spellcheck="false" autocomplete="off"></textarea><div class="markdown-editor-caret" id="markdownEditorCaret" hidden></div></div>';
   const area = mine.area = $('#docEditor', mine.box), layer = mine.layer = $('#docHighlighter', mine.box);
   let drawn = [];
-  const draw = () => { if (mine.render) layer.innerHTML = mine.render(area.value); else drawn = drawPlain(layer, drawn, area.value.split('\n')); mine.core?.updateMarkdownEditorVisualSelection(); };
+  const draw = () => { drawn = drawLines(layer, drawn, area.value, mine.render || PLAIN); mine.core?.updateMarkdownEditorVisualSelection(true); };
   let frame = 0;
   area.value = shown;
   draw();

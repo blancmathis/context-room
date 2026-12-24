@@ -2,7 +2,7 @@
  * skills, MCP servers, hooks, their cost in tokens and what to check. A skill opens as a small project: its files take the
  * place of the sidebar. The lists never show a command, an address or a key of a hook or of an MCP server: the text of a hook
  * is shown only when its file is opened. One folder of a project has its own page: what an agent has when it works there. */
-import { $, act as windowOf, api, began, closeMenu, copy, emit, esc, go, href, hub, isLocal, leaveSettings, notLoaded, openMenu, paint, partLost, place, plural, problemOf, projectAt, projects, remember, settle, sheet, toast } from './socle.js';
+import { $, act as windowOf, api, began, closeMenu, copy, emit, esc, go, href, hub, isLocal, leaveSettings, notLoaded, openMenu, paint, partLost, place, plural, problemOf, projectAt, projects, refreshHub, remember, settle, sheet, toast } from './socle.js';
 import { agentsAgain } from './barre.js';
 import { queue } from './revue.js';
 
@@ -20,11 +20,11 @@ const open = new Set(), every = new Set(), folders = new Set();
 
 // ---------- Where we are ----------
 function spot() {
-  const at = place(), found = projectAt(at.project), cut = at.skill.indexOf(':');
+  const at = place(), found = projectAt(at.project), cut = at.skill.indexOf(':'), lost = Boolean(!hub.value && hub.error);
   // Global has no project of its own: the first one that can be read is only the door to the device files.
   const tree = at.project ? found?.tree : projects().find(p => isLocal(p, p) && !problemOf(p));
   return { id: tree?.id || '', project: at.project, title: found?.project.title || (at.project ? 'Project' : 'Global'), agent: at.agent in AGENTS ? at.agent : remember('agent') || 'claude-code', file: at.file, section: at.section,
-    level: cut > 0 ? at.skill.slice(0, cut) : '', skill: cut > 0 ? at.skill.slice(cut + 1) : '', wrong: found ? isLocal(found.project, found.tree) ? problemOf(found.project, found.tree) : 'No copy on this device' : at.project && hub.value ? 'This project is not in the list' : !tree && hub.value ? 'Add a project first: Context Room reads the agent files through it.' : '' };
+    level: cut > 0 ? at.skill.slice(0, cut) : '', skill: cut > 0 ? at.skill.slice(cut + 1) : '', wrong: found ? isLocal(found.project, found.tree) ? problemOf(found.project, found.tree) : 'No copy on this device' : at.project && hub.value ? 'This project is not in the list' : !tree && hub.value ? 'Add a project first: Context Room reads the agent files through it.' : lost ? 'Context Room could not be read. ' + hub.error.message : '', lost };
 }
 /** Address of this screen; the rest of the page uses it too. */
 export const agentsUrl = ({ project = '', agent = '', section = '', skill = '', file = '' } = {}) => href({ project, view: 'agents', agent, section, skill, file });
@@ -36,7 +36,10 @@ function entry(key) { if (!store.has(key)) store.set(key, { value: null, error: 
 async function load(key, read) {
   const own = entry(key), at = began();
   own.asked = true;
+  own.running = (own.running || 0) + 1;
   try { const value = await read(); if (at >= own.at) Object.assign(own, { at, value, error: null }); } catch (error) { if (at >= own.at) own.error = error; }
+  own.running--;
+  if (own.late) { own.late = false; own.asked = false; }
   if (box) emit();
 }
 const q = here => '?projectId=' + enc(here.id);
@@ -59,11 +62,11 @@ function get(name, here, where) {
   return own;
 }
 const isAgentFile = path => /(?:^|\/)(?:CLAUDE|AGENTS|SKILL)(?:\.[\w-]+)*\.md$/i.test(path) || /(?:^|\/)\.(?:claude|codex|agents|opencode)\//.test(path);
-/** Something changed on this device: what was read is read again, without a flash. */
+/** Something changed on this device: what was read is read again, without a flash. A first answer still on its way is kept and shown, then asked again: a busy project changes faster than it answers. */
 export function refresh() {
   const here = spot();
   if (writing()) void pen.check();
-  for (const [key, own] of store) if (!key.startsWith(here.id + ' ') || !own.value) store.delete(key); else own.asked = false;
+  for (const [key, own] of store) if (!key.startsWith(here.id + ' ') || !own.value && !own.running) store.delete(key); else if (own.value) own.asked = false; else own.late = true;
   shown = shown && '?';
   if (here.id) agentsAgain(here.id);
   emit();
@@ -214,7 +217,7 @@ const UNKNOWN = { 'hook-output': 'hook output', 'mcp-tools': 'MCP tools', memory
 function environment(here) {
   const own = get('folder', here, here.file), at = here.file === '.' ? here.title : here.file, value = own.value;
   const head = link('mobile-back-link is-shown', to({}, here), '← Agents') + '<div class="agents-header"><div><h1 class="agents-title">' + esc(at) + '</h1><div class="agents-subtitle">' + esc((here.file === '.' ? '' : here.title + ' · ') + 'what an agent has when it works in this folder') + '</div></div>' + segment(here) + '</div>';
-  if (here.wrong || !here.project || !value && own.error) return head + '<div class="tokens-line"></div>' + note(here.wrong || (!here.project ? 'Open a project first.' : 'The environment of this folder could not be read. ' + own.error.message), here.wrong || !here.project ? '' : button('btn-secondary', 'again', 'Try again'));
+  if (here.wrong || !here.project || !value && own.error) return head + '<div class="tokens-line"></div>' + note(here.wrong || (!here.project ? 'Open a project first.' : 'The environment of this folder could not be read. ' + own.error.message), (here.wrong || !here.project) && !here.lost ? '' : button('btn-secondary', 'again', 'Try again'));
   if (!value) return head + reading;
   const { cost } = value, skillsHere = get('tools', here).value?.skills || [], opens = new Set((get('hooks', here).value || []).map(h => h.locator)), unknown = [...new Set((cost?.unknown || []).map(u => UNKNOWN[u.kind] || u.kind))];
   const row = kind => ({ resource, application }) => {
@@ -237,7 +240,7 @@ function overview(here) {
   const tools = get('tools', here), levels = get('levels', here), states = get('switches', here), at = here.project ? here.title + ' · on top of Global' : 'Global · every project on this Mac', off = here.project && levels.value?.instructionsOff;
   const head = link('mobile-back-link', href({ project: here.project }), '← ' + esc(here.project ? here.title : 'Home')) + '<div class="agents-header"><div><h1 class="agents-title">Agents</h1><div class="agents-subtitle">' + esc(at) + '</div></div>' + segment(here) + '</div>';
   const error = here.wrong || !tools.value && tools.error || !levels.value && levels.error;
-  if (error) return head + '<div class="tokens-line"></div>' + note(here.wrong || 'The agent files could not be read. ' + error.message, here.wrong ? '' : button('btn-secondary', 'again', 'Try again'));
+  if (error) return head + '<div class="tokens-line"></div>' + note(here.wrong || 'The agent files could not be read. ' + error.message, here.wrong && !here.lost ? '' : button('btn-secondary', 'again', 'Try again'));
   if (!tools.value || !levels.value || !states.value && !states.error) return head + reading;
   const total = levels.value.levels.filter(l => l.level === 'global' || here.project && !off && l.level === 'root').reduce((n, l) => n + l.startupTokens, 0), waits = waitingFor(here);
   return head + '<div class="tokens-line">≈ ' + total.toLocaleString('en-US') + ' tokens at the start of each session' + (off ? ' (Global only)' : '') + '</div>'
@@ -385,7 +388,7 @@ async function edit(draft = null) {
   penKey = page.key;
   wanted = '';
   body.hidden = true;
-  await pen.open({ project: here.id, file: doc.path || doc.where, name: leaf(doc.where), box: $('[data-part="edit"]', box), scroller: $('.main-scroll'), render: texts.editorLines, redraw: update, done: written,
+  await pen.open({ project: here.id, file: doc.path || doc.where, name: leaf(doc.where), box: $('[data-part="edit"]', box), scroller: $('.main-scroll'), render: texts.editorLine, redraw: update, done: written,
     agent: value.agent && { find, read: async () => readHome(await find(), here) } }, draft || { text: value.content || '', hash: value.contentHash });
 }
 function written({ wrote }) {
@@ -547,7 +550,7 @@ function drawDoc(here) {
   document.title = (doc.title || here.skill || 'Agents') + ' — ' + here.title + ' — Context Room';
   if (writing() && penKey !== key) stopWriting();
   if (!writing() && (here.wrong || doc.wait || doc.error || here.skill && !doc.item)) {
-    paint(head, link('mobile-back-link is-shown', to({ section: 'skills' }, here), '← Agents') + (doc.wait && !here.wrong ? '<div class="loading-note" role="status">Reading agent files…</div>' : note(here.wrong || (doc.error ? 'The agent files could not be read. ' + doc.error.message : here.skill + ' is not here any more.'))));
+    paint(head, link('mobile-back-link is-shown', to({ section: 'skills' }, here), '← Agents') + (doc.wait && !here.wrong ? '<div class="loading-note" role="status">Reading agent files…</div>' : note(here.wrong || (doc.error ? 'The agent files could not be read. ' + doc.error.message : here.skill + ' is not here any more.'), here.lost ? button('btn-secondary', 'again', 'Try again') : '')));
     body.innerHTML = ''; body.dataset.kind = ''; settle(!doc.wait);
     return;
   }
@@ -644,5 +647,5 @@ function act(name, target) {
   else if (name === 'panel close') closePanel();
   else if (name === 'delete file') { closeMenu({ focus: true }); removeFile(); }
   else if (name === 'delete skill') { closeMenu({ focus: true }); void removeSkill(); }
-  else if (name === 'again' || name === 'read again') { for (const own of store.values()) own.asked = false; shown = ''; emit(); }
+  else if (name === 'again' || name === 'read again') { if (here.lost) void refreshHub(); for (const own of store.values()) own.asked = false; shown = ''; emit(); }
 }

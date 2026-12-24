@@ -146,7 +146,7 @@ export function textInto(target, at, text) {
   dress(target, at.title);
   alone = false;
 }
-export const editorLines = text => engine.renderMarkdownLines(text, { sourceFaithful: true });
+export const editorLine = (line, index, inFence) => engine.renderMarkdownLine(line, index, { sourceFaithful: true, inFence });
 
 // ---------- Diagrams: drawn on this device; a line that names an address or a script is left out, and the page says so ----------
 let drawing = null, drawings = 0;

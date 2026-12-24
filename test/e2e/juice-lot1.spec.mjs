@@ -67,6 +67,24 @@ test("a window asked while the Hub is stopped: the page says it, loads again whe
   problems = [];
 });
 
+// WebKit asks the server again for a stylesheet link whose media changes, and draws the screen without it until the answer.
+test("each screen keeps its drawing: a stylesheet is asked once, whatever screens open after it", async ({ page }) => {
+  const asked = [], sheetName = (url) => new URL(url).pathname.split("/").pop();
+  await page.route(/\/assets\/ui\/juice\/[a-z]+\.css$/, (route) => { const name = sheetName(route.request().url()), again = asked.includes(name); asked.push(name); return again ? route.abort() : route.continue(); });
+  const drawing = (selector) => page.locator(selector).first().evaluate((node) => { const { display, padding, fontSize, borderRadius } = getComputedStyle(node); return [display, padding, fontSize, borderRadius, node.getBoundingClientRect().height].join(" "); });
+  await open(page, hub.atlas.id);
+  await expect(row(page, "Product vision")).toBeVisible();
+  const before = await drawing(".doc-row-main");
+  await row(page, "Product vision").locator(".doc-row-main").click();
+  await expect(page.locator("#docProse")).toContainText("Product vision");
+  await page.goBack();
+  await expect(row(page, "Product vision")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await drawing(".doc-row-main")).toBe(before);
+  expect(asked).toContain("projet.css");
+  expect(asked.filter((name, i) => asked.indexOf(name) !== i)).toEqual([]);
+});
+
 test("an answer of the project page that comes late does not write over the title of the document opened since", async ({ page }) => {
   let release;
   const held = new Promise((done) => { release = done; });

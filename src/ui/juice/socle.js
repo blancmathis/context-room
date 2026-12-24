@@ -316,7 +316,8 @@ function mount(module, name) {
   // A new box for each screen: what the last one listened to goes away with it.
   const box = $('#screen').cloneNode(false);
   $('#screen').replaceWith(box);
-  document.querySelectorAll('link[data-sheet]').forEach(link => { link.media = SHEETS[name]?.includes(link.dataset.sheet) ? 'all' : 'not all'; });
+  // On the sheet, not on the link: Safari asks the server again for a link whose media changes, and draws without it meanwhile.
+  document.querySelectorAll('link[data-sheet]').forEach(({ sheet, dataset }) => { if (sheet) sheet.media.mediaText = SHEETS[name]?.includes(dataset.sheet) ? 'all' : 'not all'; });
   screen = module; screenName = name;
   screen.mount(box);
 }

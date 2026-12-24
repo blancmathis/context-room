@@ -213,6 +213,54 @@ test("the letters under the eye are the letters that are written", async ({ page
   expect(Math.abs(caret.y + caret.height / 2 - spot.y)).toBeLessThan(8);
 });
 
+test("a long Markdown text: a key draws its own line again, and the page stays what the full drawing gives", async ({ page }) => {
+  const one = doc(hub.others.Pine, "Data model"), rows = [];
+  for (let i = 0; i < 3000; i++) rows.push(i % 10 ? "Line " + i + " keeps **bold** words and a [link](welcome.md)." : "## Part " + i);
+  await start(page, one);
+  await editor(page).evaluate((area, long) => { area.value = long; area.dispatchEvent(new InputEvent("input", { inputType: "insertReplacementText" })); }, "# Data model\n\n" + rows.join("\n") + "\n");
+  // Each line drawn at the start is marked: a line that loses its mark was drawn again.
+  const mark = () => page.evaluate(() => { for (const line of document.querySelectorAll("#docHighlighter > *")) line.seen = true; });
+  const fresh = () => page.evaluate(() => [...document.querySelectorAll("#docHighlighter > *")].filter((line) => !line.seen).length);
+  const same = () => page.evaluate(async () => {
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const { name } = performance.getEntriesByType("resource").find((entry) => /\/juice\/texte\.js/.test(entry.name)), { engine } = await import(name);
+    const full = document.createElement("div"), area = document.querySelector("#docEditor"), layer = document.querySelector("#docHighlighter").cloneNode(true);
+    full.innerHTML = engine.renderMarkdownLines(area.value, { sourceFaithful: true });
+    const row = area.value.slice(0, area.selectionStart).split("\n").length - 1, cursor = [...layer.querySelectorAll(".md-cursor")].map((line) => Number(line.dataset.lineIndex));
+    for (const line of layer.querySelectorAll(".md-cursor")) line.classList.remove("md-cursor");
+    // The outline gives each heading its name after the drawing.
+    for (const line of layer.querySelectorAll("[data-heading-id]")) line.removeAttribute("data-heading-id");
+    const other = [...layer.children].findIndex((line, i) => line.outerHTML !== full.children[i]?.outerHTML);
+    return { text: other < 0 && layer.children.length === full.children.length ? true : [layer.children[other]?.outerHTML, full.children[other]?.outerHTML], cursor: cursor.length === 1 && cursor[0] === row };
+  });
+  const good = { text: true, cursor: true };
+  await editor(page).evaluate((area) => { const at = area.value.indexOf("Line 1501 "); area.setSelectionRange(at, at); });
+  // The long text is drawn at the next frame: the marks come after it.
+  await expect.poll(same).toEqual(good);
+  await mark();
+  await page.keyboard.type("abc");
+  expect(await same()).toEqual(good);
+  expect(await fresh()).toBe(1);
+  // The caret does not move with this key: the line drawn again still knows the cursor is on it.
+  await page.keyboard.press("Delete");
+  expect(await same()).toEqual(good);
+  await mark();
+  await page.keyboard.press("Enter");
+  expect(await same()).toEqual(good);
+  expect(await fresh()).toBeLessThan(3);
+  // A fence turns every line after it into code, and its end turns them back.
+  await page.keyboard.type("```");
+  await page.keyboard.press("Enter");
+  expect(await same()).toEqual(good);
+  await page.keyboard.type("```");
+  await page.keyboard.press("Enter");
+  expect(await same()).toEqual(good);
+  for (let i = 0; i < 4; i++) { await page.keyboard.press(mod + "+z"); expect(await same()).toEqual(good); }
+  await page.keyboard.press(mod + "+a");
+  await page.keyboard.type("# New");
+  expect(await same()).toEqual(good);
+});
+
 test("the line being read stays in place, on the way in and on the way out", async ({ page }) => {
   await read(page, { entry: hub.others.Orbit, file: "docs/engineering/reading-page.md" });
   const at = (root) => page.evaluate((id) => { const edge = document.querySelector(".main-scroll").getBoundingClientRect().top, head = [...document.querySelectorAll(id + " .markdown-line")].find((node) => /Step 12$/.test(node.textContent)); return Math.round(head.getBoundingClientRect().top - edge); }, root);

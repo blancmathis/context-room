@@ -206,6 +206,17 @@ test("the Hub stops while a decision leaves: the next page opens, and the decisi
   await expect.poll(() => queued(page, R.Hazel), { timeout: 60_000 }).toEqual(["docs/bravo.md"]);
 });
 
+test("the list of projects cannot be read: the review says it, and Try again opens the file", async ({ page }) => {
+  allowed.push(/status of 500/);
+  // The page asks again by itself when something changes: the list stays unreadable until the button is pressed.
+  await page.addInitScript(() => addEventListener("click", (event) => { if (event.target.closest?.('[data-act="again"]')) window.pressedAgain = true; }, true));
+  await page.route((url) => url.pathname === "/api/context-hub", async (route) => await page.evaluate(() => window.pressedAgain).catch(() => false) ? route.continue() : route.fulfill({ status: 500, json: { error: "The list is not ready." } }));
+  await page.goto(urlOf(R.Birch, "docs/plan.md"));
+  await expect(page.locator("#main")).toContainText("Context Room could not be read");
+  await act(page, "again").click();
+  await expect(act(page, "accept")).toBeEnabled({ timeout: 30_000 });
+});
+
 test("a reload just after a decision, on a slow Hub: a decision the Hub has is never called lost", async ({ page }) => {
   await review(page, R.Hickory, "docs/alpha.md");
   const queue = (route) => route.request().method() === "GET";
