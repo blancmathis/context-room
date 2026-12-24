@@ -6,6 +6,10 @@ import { juiceHub } from "./juice-hub.mjs";
 import { inspectLocalProposal, listLocalProposals } from "../../src/local_proposals.mjs";
 import { applyNotebookEdits, emptyNotebook } from "../../src/notebook_protocol.mjs";
 import { decodeNotebook, encodeNotebook, listNotebooks, mutateNotebook, openNotebook, readNotebook } from "../../src/notebooks.mjs";
+import { isFault } from "./juice-noise.mjs";
+
+// WebKit answers what a service worker lets through without asking page.route.
+test.use({ serviceWorkers: "block" });
 
 // The notebook of the new page (/?ui=juice), in temporary projects. Every write is read again on the disk.
 // A drawing is kept in the notebook store of its project; its .crnb file is written only when a person accepts it in review.
@@ -15,7 +19,7 @@ test.afterAll(async () => { await hub?.close(); });
 
 let problems;
 const listen = (page) => {
-  page.on("console", (message) => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
+  page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(String(error)));
   page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob):/.test(request.url())) problems.push("outside: " + request.url()); });
 };
@@ -23,7 +27,7 @@ test.beforeEach(async ({ page }) => { problems = []; listen(page); });
 // WebKit reports a read that the page left behind; nothing else is let through.
 test.afterEach(() => { expect(problems.filter((text) => !/due to access control checks/.test(text))).toEqual([]); });
 /** The browser itself writes these when the Hub is away. */
-const away = () => { problems = problems.filter((text) => !/Failed to load resource|Loading failed for the module|ERR_|Could not connect|NetworkError|network connection|Load failed|Failed to fetch|WebSocket|EventSource|can.t establish a connection|interrupted while/i.test(text)); };
+const away = () => { problems = problems.filter((text) => !/Failed to load resource|ERR_|Could not connect|NetworkError|network connection|Load failed|Failed to fetch|WebSocket|EventSource|can.t establish a connection|interrupted while/i.test(text)); };
 
 const phone = (info) => info.project.name === "chromium-mobile";
 const P = (page, name) => page.locator('[data-p="' + name + '"]');
@@ -434,6 +438,26 @@ test("e-ink, Present and the export", async ({ page }) => {
   const win = page.getByRole("dialog", { name: /Export/ });
   const [file] = await Promise.all([page.waitForEvent("download"), win.getByRole("button", { name: /Editable notebook/ }).click()]);
   expect(JSON.parse(fs.readFileSync(await file.path(), "utf8")).objects).toHaveLength(1);
+});
+
+test("e-ink stays when the page reloads at the very moment it is chosen", async ({ page }) => {
+  const note = sheetOf(hub.notes, "Fast"), html = page.locator("html"), press = () => Promise.all([page.waitForEvent("load"), P(page, "swEink").evaluate((button) => { button.click(); location.reload(); })]);
+  await go(page, note);
+  await press(); await opened(page);
+  await expect(html).toHaveAttribute("data-eink", "true");
+  // Written by now: a plain reload finds it too.
+  await page.reload(); await opened(page);
+  await expect(html).toHaveAttribute("data-eink", "true");
+  await press(); await opened(page);
+  await expect(html).not.toHaveAttribute("data-eink", "true");
+});
+
+test("an answer of the Hub that arrives cut is asked again, never read as an empty Hub", async ({ page }) => {
+  const note = sheetOf(hub.notes, "Half answer"); let asked = 0;
+  await page.route(/\/api\/context-hub$/, (route) => ++asked === 1 ? route.fulfill({ status: 200, contentType: "application/json", body: '{"projects":[' }) : route.continue());
+  await go(page, note);
+  expect(asked).toBeGreaterThan(1);
+  await expect(P(page, "docMeta")).toContainText("Saved");
 });
 
 test("keyboard, names and 390 px: every control is reached, named and large enough", async ({ page }, info) => {

@@ -313,6 +313,13 @@ export async function openSheet(host, about, on) {
   }
   function eink(value) { surface.eink = value; if (value) document.documentElement.dataset.eink = 'true'; else delete document.documentElement.dataset.eink; surface.schedule(); switches(); }
 
+  /** The choice is marked at once: a page that reloads before the cache has it does not lose it. */
+  function keepEink() {
+    const mark = { id: session.resourceId, on: surface.eink }, text = JSON.stringify(mark);
+    remember('note-eink', mark);
+    run(session.setMetadata({ eink: mark.on }).then(() => { if (JSON.stringify(remember('note-eink')) === text) remember('note-eink', null); }));
+  }
+
   // ---------- Actions ----------
   async function replay(direction) {
     if (editing) await commit();
@@ -357,7 +364,7 @@ export async function openSheet(host, about, on) {
   listen(document, 'fullscreenchange', () => { if (!document.fullscreenElement && node.classList.contains('is-present')) run(present(false)); });
   press('swFollowAgent', () => { agent.on = !agent.on; agent.taken = false; switches(); pill(); });
   press('swFingerDraws', () => { surface.chosen = !surface.fingerInk; surface.finger(); switches(); });
-  press('swEink', () => { eink(!surface.eink); run(session.setMetadata({ eink: surface.eink })); });
+  press('swEink', () => { eink(!surface.eink); keepEink(); });
   for (const [button, menu] of [['moreMenuBtn', 'moreMenu'], ['shapesToolBtn', 'shapesMenu'], ['phoneMoreToolsBtn', 'phoneToolsMenu'], ['inkBtn', 'inkMenu']]) press(button, () => { switches(); openMenu(el(button), el(menu)); if (menu === 'inkMenu' && menuOpen()) (node.querySelector('.color-swatch.is-active') || node.querySelector('.color-swatch')).focus({ preventScroll: true }); });
   for (const button of node.querySelectorAll('[data-tool]:not([data-tool="shapes"])')) listen(button, 'click', () => tool(button.dataset.tool));
   for (const button of node.querySelectorAll('[data-shape], [data-phone-tool]')) listen(button, 'click', () => { closeMenu({ focus: true }); tool(button.dataset.shape || button.dataset.phoneTool); });
@@ -493,7 +500,8 @@ export async function openSheet(host, about, on) {
   await session.begin(async saved => {
     if (closed) return;
     const { metadata } = saved;
-    eink(Boolean(metadata.eink)); ink(); tool('ink');
+    const mark = remember('note-eink'), late = mark?.id === session.resourceId;
+    eink(Boolean(late ? mark.on : metadata.eink)); if (late) keepEink(); ink(); tool('ink');
     node.classList.remove('is-loading'); show('loadingMsg', false, 'is-visible');
     if (metadata.view && !correction) { surface.view = { ...metadata.view }; surface.schedule(); } else surface.fit();
     if (about.image) { await surface.run(session.addImage(about.image)); surface.fit(); }

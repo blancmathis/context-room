@@ -62,15 +62,18 @@ export async function api(path, { method = 'GET', body, project = '', signal, ke
     if (project && !project.startsWith('shared:')) headers['x-context-room-target-project'] = project;
     if (!read) headers['x-context-room-owner-nonce'] = window.state.ownerMutationNonce;
     if (body) headers['content-type'] = 'application/json';
-    let response;
-    try { response = await fetch(path, { method, headers, body: body && (typeof body === 'string' ? body : JSON.stringify(body)), signal, keepalive, cache: 'no-store' }); }
+    let response, answer;
+    try {
+      response = await fetch(path, { method, headers, body: body && (typeof body === 'string' ? body : JSON.stringify(body)), signal, keepalive, cache: 'no-store' });
+      // A read that arrives cut is a read that failed, not an empty answer.
+      answer = await response.json().catch(error => { if (read && response.ok) throw error; return {}; });
+    }
     catch (error) {
       if (error.name === 'AbortError' || !read || tried >= 3) throw error;
       await wait(180 * tried++);
       continue;
     }
     if (!hubProject) hubProject = response.headers.get('x-context-room-project') || '';
-    const answer = await response.json().catch(() => ({}));
     if (response.ok) return answer;
     if (answer.code === 'context_hub_registry_busy' && busy <= 4) { await wait(1000 * busy++); continue; }
     if (/^context_room_project_(changed|identity_required)$/.test(answer.code) && read && tried < 3) { hubProject = ''; tried++; continue; }
