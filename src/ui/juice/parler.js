@@ -36,8 +36,8 @@ export function sync() {
     return;
   }
   now = next?.file ? next : null;
-  const wanted = now ? now.project + '\n' + now.file : '', other = wanted !== key;
-  if (other) {
+  const wanted = now ? now.project + '\n' + now.file : '';
+  if (wanted !== key) {
     key = wanted; facts = null; looked = ''; picked = [];
     hideBar();
     const ending = tool?.close(); tool = null;
@@ -49,8 +49,7 @@ export function sync() {
   if (talk) { talk.panel.inert = false; talk.render(); }
   lay();
   if (now && !talk && open) void show({ focus: false }); else if (now && !talk && !coming) void look();
-  // Words can be chosen before the page knows its document.
-  if (other || !bar.hidden) drawBar();
+  if (!bar.hidden) drawBar();
 }
 function away() { const old = leaving; leaving = null; if (old) void old.dispose().catch(() => {}); }
 /** The panel takes its place beside the text: the line being read stays under the eye. */

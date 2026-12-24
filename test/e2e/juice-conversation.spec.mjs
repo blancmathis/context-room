@@ -71,9 +71,12 @@ const propose = async (turn, change, title) => {
   return call({ action: "propose", expectedHash: found.hash, content: change(found.content), title }, "propose");
 };
 /** Selects these words of the text, as a mouse does: on screen, also in a long part. */
-const pick = (page, words, box = "#docProse") => page.evaluate(([words, box]) => {
+const pick = (page, words, box = "#docProse") => page.evaluate(async ([words, box]) => {
   const walk = document.createTreeWalker(document.querySelector(box), NodeFilter.SHOW_TEXT);
-  for (let node = walk.nextNode(); node; node = walk.nextNode()) { const at = node.data.indexOf(words); if (at >= 0) { const range = document.createRange(); range.setStart(node, at); range.setEnd(node, at + words.length); node.parentElement.scrollIntoView({ block: "center" }); const place = range.getBoundingClientRect(), view = document.querySelector(".main-scroll"); if (place.top < 120 || place.bottom > innerHeight - 120) view.scrollTop += place.top - innerHeight / 2; getSelection().removeAllRanges(); getSelection().addRange(range); return; } }
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) { const at = node.data.indexOf(words); if (at >= 0) { const range = document.createRange(); range.setStart(node, at); range.setEnd(node, at + words.length); node.parentElement.scrollIntoView({ block: "center" }); const view = document.querySelector(".main-scroll");
+    // A long text takes its real height once it is on screen: the place is looked at again until it stays.
+    for (let still = 0, tries = 0; still < 3 && tries < 40; tries++) { const place = range.getBoundingClientRect(); if (place.top < 120 || place.bottom > innerHeight - 120) { view.scrollTop += place.top - innerHeight / 2; still = 0; } else still++; await new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next))); }
+    getSelection().removeAllRanges(); getSelection().addRange(range); return; } }
   throw new Error("not in the text: " + words);
 }, [words, box]);
 
@@ -423,16 +426,6 @@ test("the bar of a selection comes back when the page stops moving, and not afte
   await expect(bar(page)).toBeHidden();
   // Another passage has its bar.
   await pick(page, "Row 322 of the list");
-  await expect(bar(page)).toBeVisible();
-});
-
-test("words chosen before the page knows its document get their bar", async ({ page }) => {
-  let free; const held = new Promise((done) => { free = done; });
-  await page.route(/\/juice\/parler\.js/, async (route) => { await held; await route.continue(); });
-  await page.goto(hub.read(J.id, "docs/rows.txt"), { waitUntil: "commit" });
-  await expect(page.locator("#docProse")).toContainText("Row 321 of the list");
-  await pick(page, "Row 321 of the list");
-  free();
   await expect(bar(page)).toBeVisible();
 });
 
