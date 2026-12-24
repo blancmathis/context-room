@@ -1,5 +1,5 @@
 /** Juice — the decisions a human takes on what waits for review, each one in a small window. The server stays the only judge. */
-import { $, api, closeMenu, emit, esc, folderOf, follow, hub, keyOf, nameOf, notLoaded, plural, place, pressed, projects, refreshHub, sheet, sidebar, toast, when } from './socle.js';
+import { $, api, closeMenu, cue, emit, esc, folderOf, follow, hub, keyOf, nameOf, notLoaded, place, plural, pressed, projects, refreshHub, sheet, sidebar, toast, when } from './socle.js';
 import { hide, queue, tick } from './revue.js';
 
 const MOST = 200; // items of one batch, as on the server
@@ -117,9 +117,10 @@ const board = (title, back) => open({ label: title, back, wide: true, focus: '[d
 const empty = text => '<div class="search-empty" role="status">' + esc(text) + '</div>';
 const stop = (message, error) => Object.assign(error || new Error(message), { message, final: true });
 
-/** The server took the decision: the rows leave now, the Hub is asked again behind. */
-function settled(rows) {
+/** The server took the decision: the rows leave now, the Hub is asked again behind. The sound is another one when nothing waits any more. */
+function settled(rows, heard = true) {
   rows.forEach(r => hide(r.id, r.token));
+  if (heard) cue(queue().rows.length ? 'review-complete' : 'all-clear');
   emit();
   follow();
 }
@@ -160,7 +161,7 @@ export function accept(rows, done) {
 }
 function finish(batch, errors, verb, done, again) {
   const kept = new Set(errors.map(e => e.id)), ok = batch.filter(r => !kept.has(r.id));
-  settled(ok);
+  settled(ok, ok.length > 0);
   done?.(ok);
   if (!errors.length) return plural(ok.length, 'change') + ' ' + verb;
   return () => { if (ok.length) toast(plural(ok.length, 'change') + ' ' + verb); report(plural(errors.length, 'change') + ' not ' + verb, errors, batch, rows => again(rows, done)); };
@@ -282,7 +283,7 @@ export function undo(receipt, from) {
       try { done = await api('/api/context-hub/review-undo', { method: 'POST', body: { projectId: receipt.projectId, receiptId: receipt.id, requestId } }); }
       catch (error) { if (error.status === 409) stop('This decision can no longer be undone. ' + (WHY[error.details?.reason] || error.message), error); throw error; }
       if (trust) trusted.delete(receipt.projectId);
-      settled([]);
+      settled([], false);
       return trust ? 'Trust undone · ' + plural(n, 'file') + (n === 1 ? ' is' : ' are') + ' back in review' : 'Acceptance undone · ' + receipt.path + (done.inReview === false ? ' holds its accepted text, nothing waits' : ' is back in review');
     },
   });

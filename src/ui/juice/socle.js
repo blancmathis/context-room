@@ -355,6 +355,10 @@ export function stay(work) { const at = screen?.where?.(); work(); if (at) scree
 let talk = null, talker = null;
 export const talking = () => talk ||= import('./parler.js').then(module => talker = module).catch(error => { talk = null; throw error; });
 function tell() { const { view } = place(); if (view === 'file' || view === 'proposal') talking().then(module => module.sync(), partLost); else talker?.sync(); }
+/** Shows a place in the open screen. Undefined: not drawn yet; false: it is not there. */
+export const screenArrive = want => screen?.arrive ? screen.arrive(want) : screen ? true : undefined;
+/** The last time a hand moved something here. */
+export let activeAt = 0;
 /** What the open screen shows in the sidebar instead of the projects. */
 export const screenSide = () => screen?.side?.();
 export const pressSide = button => screen?.press?.(button);
@@ -460,15 +464,19 @@ export async function readSettings() {
 }
 /** Colours asked for and not saved yet; '' goes back to the saved ones. */
 export function showColour(mode) { asked = mode; colour(); }
-/** The short sound under a button, as in the classic page. */
+/** The sounds of the classic page, at the same moments: never without the choice of the person. */
+export function cue(name) {
+  const { enabled, volume } = prefs.value?.sounds || {};
+  if (enabled && volume > 0) import('/assets/ui/sounds.mjs').then(sounds => sounds.playCue(name, volume)).catch(() => {});
+}
 let beat = 0;
 /** The last button pressed: Safari does not focus it, and a window still gives the focus back to it. */
 export let pressed = null;
 function onBeat(event) {
-  const button = pressed = event.composedPath().find(node => node.tagName === 'BUTTON'), { enabled, volume } = prefs.value?.sounds || {};
-  if (!enabled || !(volume > 0) || !button || button.disabled || button.dataset.sound || Date.now() - beat < 35) return;
+  const button = pressed = event.composedPath().find(node => node.tagName === 'BUTTON');
+  if (!button || button.disabled || button.dataset.sound || Date.now() - beat < 35) return;
   beat = Date.now();
-  import('/assets/ui/sounds.mjs').then(sounds => sounds.playCue('interaction', volume)).catch(() => {});
+  cue('interaction');
 }
 
 // ---------- This window, for the agents that work beside it ----------
@@ -499,17 +507,13 @@ async function pair() {
 }
 /** Somebody writes, chooses or answers a question: the page does not leave. */
 const busy = () => Boolean(typing(document.activeElement) || gotoWindow?.isOpen() || $('dialog[open], .modal-backdrop.is-open, .is-selecting, .is-marking, .dictate-row, .markdown-editor-shell'));
-/** The classic page runs an agent's command (open this file…): go there with the same window id. */
-function runCommand() {
-  if (busy()) { setTimeout(runCommand, 1500); return; }
-  const at = place();
-  location.assign(classic({ project: at.project }));
-}
+/** The agent gives this window a name, shown in its list. */
+export function nameWindow(label) { session.label = label; present(); }
+/** An agent asks this window to open something: commande.js says when, and asks first if it would interrupt. */
 async function readCommand() {
+  const project = lastPresence ? JSON.parse(lastPresence).projectId : place().project;
   const { command } = await api('/api/workspaces/' + encodeURIComponent(workspaceId) + '/command');
-  if (!command?.id || Date.now() - Date.parse(command.createdAt) > 60_000) return;
-  const done = Object.keys(localStorage).some(key => key.startsWith('context-room:last-agent-command-id:' + workspaceId + ':') && localStorage.getItem(key) === command.id);
-  if (!done) runCommand();
+  if (command?.id) await (await import('./commande.js')).receive(command, project);
 }
 
 // ---------- Live events ----------
@@ -558,7 +562,7 @@ function connect() {
     if (message.type === 'resync-required') { resynced = true; setCursor(message.cursor); refresh(); return; }
     if (message.cursor <= cursor) return;
     setCursor(message.cursor);
-    if (message.type === 'workspace-command') runCommand(); else refresh();
+    if (message.type === 'workspace-command') void readCommand().catch(() => {}); else refresh();
   });
   source.onerror = () => {
     lost();
@@ -585,8 +589,8 @@ async function start() {
   addEventListener('focus', present);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { present(); void readSettings(); } });
   scroller().addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(keepScroll, 120); }, { passive: true });
-  for (const type of ['wheel', 'touchmove']) scroller().addEventListener(type, () => { wanted = null; }, { passive: true });
-  for (const type of ['keydown', 'pointerdown']) addEventListener(type, () => { wanted = pressed = null; });
+  for (const type of ['wheel', 'touchmove']) scroller().addEventListener(type, () => { wanted = null; activeAt = Date.now(); }, { passive: true });
+  for (const type of ['keydown', 'pointerdown']) addEventListener(type, () => { wanted = pressed = null; activeAt = Date.now(); });
   $('#mobileBrand').href = href();
   $('#mobileMenuBtn').onclick = () => sidebar(true);
   $('#mobileSearchBtn').onclick = openGoto;

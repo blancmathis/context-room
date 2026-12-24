@@ -59,6 +59,12 @@
 .sort-btn[aria-expanded="true"] { color: var(--ink-white); background: var(--bg-hover); }
 .folder-group { margin-bottom: 24px; }
 .folder-head { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 6px 2px 8px; text-align: left; color: var(--ink-secondary); transition: color 120ms ease; }
+.folder-line { position: relative; }
+.folder-line > .row-more-btn { position: absolute; right: -5px; top: 1px; }
+.folder-line:is(:hover, :focus-within) > .row-more-btn, .folder-line > .row-more-btn[aria-expanded="true"] { opacity: 1; }
+@media (min-width: 821px) { :root:not(.is-touch) .folder-line:is(:hover, :focus-within, :has([aria-expanded="true"].row-more-btn)) .folder-count { opacity: 0; } }
+.is-touch .folder-line { display: flex; align-items: center; }
+.is-touch .folder-line > .row-more-btn { position: relative; right: auto; top: auto; }
 .folder-head:hover { color: var(--ink-white); }
 .folder-head-left { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--ink-primary); }
 .folder-chevron { color: var(--ink-muted); transition: transform 140ms ease; display: inline-flex; }
@@ -125,7 +131,8 @@
   .doc-row { min-height: 44px; padding: 0 12px; }
   .doc-date { display: none; }
   .row-more-btn { opacity: 1; width: 36px; height: 36px; }
-}
+  .folder-line { display: flex; align-items: center; }
+  .folder-line > .row-more-btn { position: relative; right: auto; top: auto; }}
 /* Targets: 44 px to touch, the drawing stays the same. */
 .doc-row-main, .doc-title { cursor: pointer; }
 .doc-row-main { align-self: stretch; }

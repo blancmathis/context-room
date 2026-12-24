@@ -1,5 +1,5 @@
 /** Juice — every change that waits, across projects: read one, or select several and decide them together. */
-import { $, act, api, classic, closeMenu, esc, hub, href, openMenu, paint, plural, problemOf, projects, refreshHub, remember, settle, when } from './socle.js';
+import { $, act, api, closeMenu, esc, hub, href, openMenu, paint, plural, problemOf, projects, refreshHub, remember, settle, toast, when } from './socle.js';
 import { checkAgain } from './accueil.js';
 import { ALL_CLEAR, doubts, entry, incomplete, notice, optionsMenu, pill, proposalBlock, queue, tick, unreachable, waitingCard } from './revue.js';
 
@@ -86,7 +86,20 @@ function removals() {
 function draftBlock() {
   const away = new Set(hub.value.attention?.hiddenProjects || []), list = (hub.value.workingDrafts || []).filter(d => !away.has(d.projectKey));
   return !list.length || selecting ? '' : '<div class="review-group drafts"><button type="button" class="show-all-row" id="draftsBtn" data-act="drafts" data-key="drafts" aria-expanded="' + drafts + '"><span class="caret' + (drafts ? ' is-open' : '') + '" aria-hidden="true">▸</span>&nbsp; Working drafts · ' + list.length + '</button>'
-    + (drafts ? list.map(d => '<a class="review-item-row" style="border-top:1px solid var(--line-divider)" href="' + esc(classic({ project: d.projectId })) + '"><span class="review-item-title">' + esc(d.title || 'Draft') + '</span><span class="review-item-meta"><span class="review-item-flag">Not sent for review yet</span><span>' + esc(d.projectTitle || '') + '</span></span></a>').join('') : '') + '</div>';
+    + (drafts ? list.map(d => '<button type="button" class="review-item-row" data-draft="' + esc(d.id) + '" data-tree="' + esc(d.projectId) + '" data-key="draft ' + esc(d.projectId + ' ' + d.id) + '"><span class="review-item-title">' + esc(d.title || 'Draft') + '</span><span class="review-item-meta"><span class="review-item-flag">Not sent for review yet</span><span>' + esc(d.projectTitle || '') + '</span></span></button>').join('') : '') + '</div>';
+}
+/** The window of one draft, the same as in the classic page: its text is sent only with « Submit for review ». */
+let asking = false;
+async function openDraft(id, tree) {
+  const item = hub.value.workingDrafts?.find(d => d.id === id && d.projectId === tree);
+  if (asking || !item) return;
+  asking = true;
+  try {
+    const { openLocalDraftEditor } = await import('/assets/local-draft-editor.mjs');
+    if (!box) return;
+    // It waits for its first read, so the way back is set before.
+    void openLocalDraftEditor({ item, api: (path, options) => api(path, { ...options, project: tree }), onChange: () => refreshHub() }).catch(error => toast(error.message));
+  } catch { toast('Not loaded. Check the connection and try again.'); } finally { asking = false; }
 }
 
 export function update() {
@@ -171,6 +184,7 @@ function onClick(event) {
   else if (name === 'check') { button.disabled = true; void checkAgain().then(() => { button.disabled = false; }); }
   else if (name === 'notices') { allNotices = true; update(); }
   else if (name === 'drafts') { drafts = !drafts; update(); }
+  else if (d.draft) void openDraft(d.draft, d.tree);
   else if (d.removal) { button.disabled = true; void act('watchRemoval', d.tree, d.id, d.removal).finally(() => { button.disabled = false; }); }
   else if (d.fold) { folds[d.fold] = !folds[d.fold]; remember('queue folds', folds); update(); }
   else if (d.more) { more.set(d.more, (more.get(d.more) || PAGE) + PAGE); update(); }

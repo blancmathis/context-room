@@ -2,7 +2,7 @@
  * The rules (passages, recomposition, sending, decision) are those of the classic page: /assets/ui/review-core.mjs.
  * A decision always speaks of the exact version on screen; the server stays the only judge. */
 import { acceptKeepsDisk, buildExternalReviewBlocks, createReviewSaves, reviewDecision, reviewRiskSignals, settleReviewFlow, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
-import { $, ASSET, NOTEBOOK, act, api, classic, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, nameOf, notLoaded, paint, partLost, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, talking, TALKS, toast, tools, when } from './socle.js';
+import { $, act, api, ASSET, classic, cue, docUrl, emit, esc, follow, go, href, hub, isLocal, keyOf, nameOf, NOTEBOOK, notLoaded, paint, partLost, place, plural, problemOf, projectAt, reviewUrl, settle, sheet, talking, TALKS, toast, tools, when } from './socle.js';
 import { gone, hide, isDone, queue, series } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
@@ -28,6 +28,8 @@ const keep = () => {
   if (!was || was.alone || was.items.every(i => isDone(was.results[i.id]))) series.write(flow);
 };
 const decided = id => isDone(flow.results[id]);
+/** The server took the last decision of the series: one sound, another one when nothing waits any more. */
+const heard = () => { if (flow.items.every(i => decided(i.id) && flow.results[i.id] !== 'saving')) cue(queue().rows.length ? 'review-complete' : 'all-clear'); };
 const left = () => flow.items.filter(i => !decided(i.id));
 const count = () => Object.values(flow.results).filter(isDone).length;
 const at = (tree, path) => flow?.items.find(i => i.projectId === tree && i.path === path);
@@ -74,7 +76,7 @@ const saves = createReviewSaves({
     const took = settleReviewFlow(flow, record, failure), i = took && flow.items.find(o => o.id === record.itemId);
     if (took) {
       if (failure) { if (!i) flow.items.push({ id: record.itemId, token: '', projectId: record.projectId, projectTitle: flow.title || '', path: record.path, title: nameOf(record.path) }); gone.delete(record.itemId); flow.stale = error?.code === 'review_authority_nonce_required'; if (/newer version/.test(failure)) files.delete(record.itemId); }
-      else { flow.stale = false; flow.choice[record.itemId] ||= 'accepted'; kept.delete(record.itemId); }
+      else { flow.stale = false; flow.choice[record.itemId] ||= 'accepted'; kept.delete(record.itemId); heard(); }
       keep();
     }
     if (failure && (error || took) && (!took || !box || item?.id !== record.itemId || NOTHING.test(failure))) toast(unsaved(i?.title || record.path, failure));
@@ -292,6 +294,7 @@ async function decideFile(i, d, verdict) {
   }
   if (item === i) busy = '';
   flying.delete(i.id);
+  heard();
   void follow();
   emit();
   moved(i, (verdict === 'accept' ? 'Accepted ' : 'Rejected ') + i.title + '.');
@@ -323,7 +326,7 @@ function removeNew(i, d) {
     async run() {
       if (d.asset) {
         try { await settleFile(i, d, 'reject'); } catch (error) { if (error.status === 409) { void load(); error.final = true; } throw error; }
-        return () => { void follow(); moved(i, 'Rejected ' + i.title + '. The file is removed, a copy is kept.'); if (item === i && box) void load(); };
+        return () => { heard(); void follow(); moved(i, 'Rejected ' + i.title + '. The file is removed, a copy is kept.'); if (item === i && box) void load(); };
       }
       const diff = d.diff || (d.diff = await api('/api/file/diff?path=' + encodeURIComponent(i.path), { project: i.projectId }));
       if (!diff.revision || diff.currentHash && diff.currentHash !== d.hash) { d.diff = null; void load(); throw Object.assign(new Error('This file changed since you opened it. Close, look at the new version, then decide again.'), { final: true }); }
@@ -334,7 +337,7 @@ function removeNew(i, d) {
       hide(i.id, i.token);
       files.delete(i.id);
       keep();
-      return () => { void follow(); moved(i, 'Rejected ' + i.title + '. The file is removed, a copy is kept.'); };
+      return () => { heard(); void follow(); moved(i, 'Rejected ' + i.title + '. The file is removed, a copy is kept.'); };
     },
   });
 }

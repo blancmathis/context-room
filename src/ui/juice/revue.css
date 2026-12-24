@@ -172,5 +172,13 @@ a.back-link { line-height: normal; }
 .is-touch .select-bar { height: auto; min-height: 56px; }
 .is-touch .select-x { width: 44px; height: 44px; }
 .queue-sub:has(button) { overflow-wrap: anywhere; }
+.drafts .review-item-row { border-top: 1px solid var(--line-divider); }
+/* The draft editor is shared with the classic page: here it takes the colours and the buttons of this one. */
+.local-draft-editor { --line: var(--line-rule); --surface-floating: var(--bg-popover); --text: var(--ink-primary); --file-bg: var(--bg-row); --accent: var(--state-yellow); font-family: var(--font-sans); }
+.local-draft-editor .quiet-button { min-height: 32px; padding: 0 12px; border: 1px solid var(--line-rule); border-radius: var(--radius-btn); background: var(--bg-action); color: var(--ink-primary); font-size: 12px; }
+.local-draft-editor .quiet-button:hover { background: var(--bg-hover); }
+.local-draft-editor .quiet-button:disabled { opacity: 0.5; cursor: default; }
+.is-touch .local-draft-editor .quiet-button { min-height: 44px; }
+.is-touch .local-draft-editor :is(textarea, input) { font-size: 16px; }
 /* Read aloud only: the design draws no title on the start page. */
 .is-spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

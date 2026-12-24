@@ -5459,7 +5459,7 @@ function memoryDeletionManifest(root, relPaths = [], { expectedRootIdentity = nu
   const plan = planMemoryPathDeletions(root, relPaths, { expectedRootIdentity, readOnly: true });
   return {
     paths: plan.targets.map((target) => target.requestPath),
-    items: plan.targets.map((target) => ({ path: target.requestPath, expectedRevision: memoryDeletionTargetRevision(target) })),
+    items: plan.targets.map((target) => ({ path: target.requestPath, expectedRevision: memoryDeletionTargetRevision(target), files: target.files.length })),
   };
 }
 
@@ -24449,7 +24449,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const juice = url.searchParams.get("ui") === "juice" && requestRuntimeProfile === "local";
     sendHtml(
       res,
-      juice ? juicePage({ promptNonce: promptMutationNonce, ownerNonce: ownerMutationNonce })
+      juice ? juicePage({ promptNonce: promptMutationNonce, ownerNonce: ownerMutationNonce, reviewPolicy: HUMAN_REVIEW_DECISION_POLICY.instruction })
         : contextRoomWebAssetBundle(promptMutationNonce, ownerMutationNonce, requestRuntimeProfile).html,
       { frameAncestorPorts, method: req.method },
     );
@@ -25798,6 +25798,9 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       ) };
       signTargetedWatchChange(project.root, (scope) => ({ ...scope, watchAllow: appendUniquePath(scope.watchAllow || [], relPath) }), { actor: "human-ui" });
     } else if (action === "watch-folder") {
+      if (body.expectedRevision && body.expectedRevision !== contextHubProjectSettingsResponse(project, { preferencesPath: globalPreferencesPath }).revision) {
+        throw sharedRequestError("Project settings changed before this save", 409, "context_hub_project_settings_stale");
+      }
       result = writeFolderWatchRule(project.root, { path: body.path, mode: body.mode }, { expectedRootIdentity: project.rootIdentity, signAs: "human-ui" });
     } else if (action === "create-markdown") {
       result = createMarkdownFile(project.root, {

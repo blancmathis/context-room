@@ -216,7 +216,7 @@ test("a reload just after a decision, on a slow Hub: a decision the Hub has is n
   await page.waitForTimeout(500);
   await expect(page.locator("#toast, .toast").filter({ hasText: "Not saved" }).filter({ visible: true })).toHaveCount(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("context-room:review-flow-outbox:v1") || "[]").length)).toBe(0);
-  expect(await queued(page, R.Hickory)).toEqual(["docs/bravo.md"]);
+  await expect.poll(() => queued(page, R.Hickory), { timeout: 30_000 }).toEqual(["docs/bravo.md"]);
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 

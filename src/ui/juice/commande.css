@@ -1,0 +1,16 @@
+/* Juice — the question an agent's request asks. Values of the messages (commun.css) and of the windows (actions.css). */
+.agent-ask { position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%); z-index: 119; display: flex; align-items: center; gap: 18px; width: max-content; max-width: min(640px, calc(100vw - 32px)); padding: 14px 16px 14px 18px; background: var(--bg-popover); border: 1px solid var(--line-panel); border-radius: var(--radius-panel); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+.agent-ask-text { min-width: 0; font-size: 12px; line-height: 1.45; color: var(--ink-secondary); }
+.agent-ask-text strong, .agent-ask-text > span { display: block; }
+.agent-ask-text strong { font-size: 13px; font-weight: 500; color: var(--ink-white); }
+.agent-ask-what { overflow-wrap: anywhere; }
+.agent-ask-actions { display: flex; flex-shrink: 0; gap: 8px; }
+.agent-ask-btn { height: 34px; padding: 0 14px; border: 1px solid var(--line-rule); border-radius: var(--radius-btn); background: var(--bg-action); color: var(--ink-primary); font: inherit; font-size: 13px; cursor: pointer; }
+.agent-ask-btn:hover { background: var(--bg-hover); border-color: var(--line-panel); }
+.agent-ask-btn.is-main { background: var(--state-yellow); border-color: transparent; color: var(--ink-dark); font-weight: 500; }
+.agent-ask-btn.is-main:hover { background: var(--state-yellow-hover); }
+.is-touch .agent-ask-btn { min-height: 44px; }
+@media (max-width: 820px) {
+  .agent-ask { bottom: 24px; flex-direction: column; align-items: stretch; gap: 12px; width: calc(100vw - 32px); }
+  .agent-ask-btn { flex: 1; min-height: 44px; }
+}

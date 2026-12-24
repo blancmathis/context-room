@@ -7,7 +7,7 @@
  *   - a file changed by someone else is never overwritten without a choice made here. */
 import { createDocEditor } from '/assets/ui/doc-editor.mjs';
 import { buildDefaultMergeText, changedLineRange, fileSaveRequest, fitsKeepalive, hasConflictMarkers, isDiskConflict, isOwnDiskText, rememberSentText } from '/assets/ui/doc-save.mjs';
-import { $, act, api, esc, follow, sheet, toast } from './socle.js';
+import { $, act, api, cue, esc, follow, sheet, toast } from './socle.js';
 
 const PAUSE = 2000, DRAFT = 'context-room:juice-draft:', LOCK = 'context-room:juice-pen:', pen = crypto.randomUUID();
 const leaf = path => path.slice(path.lastIndexOf('/') + 1), wait = ms => new Promise(done => setTimeout(done, ms));
@@ -73,6 +73,7 @@ function meet(mine, disk) {
     keep(mine);
     return true;
   }
+  if (!mine.conflict) cue('attention');
   mine.conflict = { content: disk.exists ? disk.content : '', hash: disk.contentHash, exists: disk.exists };
   return false;
 }
@@ -439,12 +440,13 @@ async function compare(mine) {
 }
 
 // ---------- Delete and revert ----------
-export async function remove({ project, file, done }) {
+export async function remove({ project, file, folder = false, done }) {
   let manifest;
   // The exact version on screen is the only one the server will delete.
   try { manifest = await api('/api/files/delete-preview', { method: 'POST', body: { paths: [file] }, project }); }
   catch (error) { toast(error.status ? 'Not possible: ' + error.message : 'Context Room does not answer.'); return; }
-  void act('ask', { title: 'Delete this file from disk?', html: '<p class="file-path">' + esc(file).replaceAll('/', '/<wbr>') + '</p>', ok: 'Delete file', busy: 'Deleting…', async run() {
+  const inside = manifest.items[0]?.files;
+  void act('ask', { title: 'Delete this ' + (folder ? 'folder' : 'file') + ' from disk?', text: !folder ? '' : inside === 1 ? 'The file in it goes too.' : inside ? 'The ' + inside + ' files in it go too.' : 'It is empty.', html: '<p class="file-path">' + esc(file).replaceAll('/', '/<wbr>') + '</p>', ok: folder ? 'Delete folder' : 'Delete file', busy: 'Deleting…', async run() {
     await api('/api/files/delete', { method: 'POST', body: manifest, project });
     void follow();
     return () => { toast('Deleted ' + file); done(); };

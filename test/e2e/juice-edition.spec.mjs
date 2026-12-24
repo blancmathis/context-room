@@ -169,6 +169,8 @@ test("the file is deleted on disk while someone writes: it does not come back wi
   expect(fs.existsSync(one.full)).toBe(false);
   await expect(status(page)).toHaveText("Not saved");
   await page.locator(".disk-notice").getByRole("button", { name: /Keep/ }).click();
+  await expect(dialog(page)).toContainText("The file is written again with your text.");
+  await dialog(page).getByRole("button", { name: "Keep my edits" }).click();
   await expect(status(page)).toHaveText("Saved");
   expect(one.disk()).toBe(before + "Written by me.\nAnd more.\n");
 });

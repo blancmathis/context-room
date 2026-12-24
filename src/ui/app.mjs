@@ -1,9 +1,9 @@
 import fs from "node:fs";
 
 // The classic page has one inline script: it gets the shared Markdown renderer, the shared save and review rules, the shared HTML
-// preview, the sounds, the shortcuts, the rules of the review scope and those of a new document as text. Read from the file, never with toString():
+// preview, the sounds, the shortcuts, the rules of the review scope, those of a new document and the guide of the agent commands as text. Read from the file, never with toString():
 // a loader may rewrite the function.
-const [markdownRendererSource, docSaveSource, htmlPreviewSource, soundsSource, shortcutsSource, reviewScopeSource, reviewCoreSource, createSource] = ["markdown", "doc-save", "html-preview", "sounds", "shortcuts", "review-scope", "review-core", "create"].map((name) => fs.readFileSync(new URL("./" + name + ".mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1]);
+const [markdownRendererSource, docSaveSource, htmlPreviewSource, soundsSource, shortcutsSource, reviewScopeSource, reviewCoreSource, createSource, agentCliGuideSource] = ["markdown", "doc-save", "html-preview", "sounds", "shortcuts", "review-scope", "review-core", "create", "agent-cli-guide"].map((name) => fs.readFileSync(new URL("./" + name + ".mjs", import.meta.url), "utf8").split(/\n\/\/ #(?:end)?region.*\n/)[1]);
 
 export function isReviewProposal(item) {
   return item.type === "shared" || item.type === "local-proposal";
@@ -4338,7 +4338,7 @@ const SETTINGS_SECTION_ALIASES = {
   hub: "project",
   "codex-prompts": "advanced-extensions",
 };
-const AGENT_CLI_HANDOFF_PROMPT = "Use context-room docs search and docs read for accepted documentation. Resume readerToken with --reader to receive changes to documents already read. Use changes list, changes begin --scope local|shared, changes status, and changes submit for isolated proposals. Edit only the returned editRoot. Consult the relevant capabilities section for other operations. Never write directly to Shared main. " + HUMAN_REVIEW_DECISION_POLICY.instruction;
+const AGENT_CLI_HANDOFF_PROMPT = agentCliPrompt(HUMAN_REVIEW_DECISION_POLICY.instruction);
 const SETTINGS_DISCLOSURE_IDS = ["project-shared-explainer", "project-shared-repositories", "project-shared-connection", "review-agent-cli", "review-documents", "review-protection", "startup-context", "startup-skills", "startup-hooks", "shared-how", "shared-providers", "shared-collections", "shared-destinations", "shared-instructions-how", "shared-instructions-collections", "shared-instructions-assign", "shared-instructions-import", "connected-devices", "appearance-theme", "appearance-explorer", "appearance-sounds", "appearance-shortcuts", "templates-list", "hub-project-priority", "hub-sections", "codex-prompts-editor"];
 const SETTINGS_DISCLOSURE_DEFAULTS = {
   "project-shared-explainer": false,
@@ -17685,36 +17685,7 @@ function globalSettingsReviewCounts() {
   };
 }
 
-function renderAgentCliGuide() {
-  return '<div class="agent-cli-guide">'
-    + '<div class="agent-cli-capabilities">'
-      + '<section><h4>What your agent can do</h4><ul>'
-        + '<li>Search accepted documentation and read exact documents or sections without launching a model.</li>'
-        + '<li>Prepare, inspect, and submit isolated local or Shared proposals.</li>'
-        + '<li>Inspect the complete advanced command contract only when it is needed.</li>'
-      + '</ul></section>'
-      + '<section><h4>What remains human-owned</h4><ul>'
-        + '<li>Accepting or rejecting each file awaiting review through direct human controls. An agent never makes these decisions. Once every file is reviewed, the human explicitly puts the selected result on main or rejects the exact proposal.</li>'
-      + '</ul></section>'
-    + '</div>'
-    + '<details class="agent-cli-more">'
-      + '<summary><span class="agent-cli-more-summary"><strong>Advanced capabilities</strong><span>Keep the root workflow small and inspect specialized operations only when needed.</span></span><span class="agent-cli-more-chevron" aria-hidden="true">›</span></summary>'
-      + '<ul>'
-        + '<li><strong>Docs:</strong> search, read, and inspect accepted documentation.</li>'
-        + '<li><strong>Changes:</strong> begin, inspect, and submit proposals without making review decisions.</li>'
-        + '<li><strong>Capabilities:</strong> list every advanced command without choosing one automatically.</li>'
-        + '<li><strong>Administration:</strong> Explicit project, UI, watch, review, proposal, shared, settings, and doctor operations.</li>'
-        + '<li><strong>Diagnostics:</strong> Context inspection, deterministic document inspection, shared security, hooks, and Hub diagnostics.</li>'
-        + '<li>Use <code>context-room capabilities</code> to inspect them. No command interprets an objective or chooses another command.</li>'
-      + '</ul>'
-    + '</details>'
-    + '<div class="agent-cli-handoff">'
-      + '<div class="agent-cli-handoff-head"><strong>Give this to your agent</strong><p>Paste these instructions into any coding agent. It can then inspect the installed CLI for the complete, current command set.</p></div>'
-      + '<pre class="agent-cli-prompt" data-agent-cli-prompt>' + escapeHtml(AGENT_CLI_HANDOFF_PROMPT) + '</pre>'
-      + '<div class="settings-body-toolbar"><code class="agent-cli-command">context-room docs search "&lt;query&gt;" --root .</code><button id="copyAgentCliInstructions" class="secondary" type="button" data-copy-agent-cli-prompt>Copy instructions</button></div>'
-    + '</div>'
-  + '</div>';
-}
+${agentCliGuideSource}
 
 function settingsDisclosureIsOpen(id) {
   if (Object.prototype.hasOwnProperty.call(state.settingsDisclosureState || {}, id)) return state.settingsDisclosureState[id];
@@ -18958,7 +18929,7 @@ function renderSettingsPanel() {
   const startupAgentHookCount = (startupHooks.agentHookSources || []).length || (startupHooks.agentHookPaths || startupHooks.codexPaths || []).length;
   const startupHookManagerCount = (startupHooks.managerPaths || []).length;
   const globalReviewCounts = globalSettingsReviewCounts();
-  const agentCliGuideDisclosure = renderSettingsDisclosure({ id: "review-agent-cli", title: "Agent CLI guide", copy: "Learn what agents can do and copy a ready-to-send instruction.", status: "Ready to share", scope: "All rooms", body: renderAgentCliGuide() });
+  const agentCliGuideDisclosure = renderSettingsDisclosure({ id: "review-agent-cli", title: "Agent CLI guide", copy: "Learn what agents can do and copy a ready-to-send instruction.", status: "Ready to share", scope: "All rooms", body: renderAgentCliGuide(AGENT_CLI_HANDOFF_PROMPT, escapeHtml) });
   const reviewCleanupDisclosure = renderSettingsDisclosure({ id: "review-cleanup", title: "Older changes", copy: "Keep pending changes indefinitely, refuse a selection, or enable automatic refusal.", scope: "Human", body: '<button type="button" class="secondary" data-review-cleanup>Manage review cleanup</button>' });
   const snoozedReviewDisclosure = renderSettingsDisclosure({ id: "review-snoozed", title: "Snoozed reviews", copy: "Find pending reviews hidden from Home until their chosen return time.", status: contextRoomSnoozedReviews().length + " snoozed", scope: "Device", body: renderSnoozedReviewSettings() });
   const globalReviewBody = '<div class="settings-concept"><strong>Review stays human-owned.</strong><p>Your agent retrieves accepted documentation with <code>ask</code>. <code>edit</code> prepares a shared proposal worktree. <code>capabilities</code> is only a static command inventory and never chooses an operation. Human file decisions remain yours. An agent never decides a review, even when asked.</p><p>Home combines review work from every registered project. Each watched document stays in review until a person verifies its current content; proposals remain grouped shared reviews.</p></div><div class="settings-disclosure-list">'

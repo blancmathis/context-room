@@ -3,7 +3,7 @@
  * Nothing is said to be decided before the server answers. */
 import { buildExternalReviewBlocks, reviewRiskSignals, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
 import { bytesOf, extensionOf, isDiagram, isOpaque, lineEndingOf, permissionsOf, pictureType, textOf } from '/assets/ui/proposal-media.mjs';
-import { $, act, classic, closeMenu, docUrl, emit, esc, follow, go, href, hub, nameOf, notLoaded, paint, partLost, place, plural, projectAt, settle, sheet, talking, TALKS, toast, when } from './socle.js';
+import { $, act, classic, closeMenu, emit, esc, follow, go, href, nameOf, notLoaded, paint, partLost, place, plural, projectAt, settle, sheet, talking, TALKS, toast, when } from './socle.js';
 import { hide } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, pieces, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
