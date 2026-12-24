@@ -1,5 +1,5 @@
 /** Juice — start page: where you were, what waits for you, and on a phone the agents and the projects. */
-import { $, act, api, closeMenu, docsOf, docUrl, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, toast, troubleOf, waitingIn, when } from './socle.js';
+import { $, act, closeMenu, docsOf, docUrl, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, troubleOf, waitingIn, when } from './socle.js';
 import { agentUrl, agentsOf } from './barre.js';
 import { ALL_CLEAR, LOUPE, doubts, entry, incomplete, optionsMenu, pill, proposalBlock, queue, sinceVisit, unreachable, waitingCard } from './revue.js';
 
@@ -78,9 +78,6 @@ export function update() {
   settle(!state.checking);
 }
 
-export async function checkAgain() {
-  try { await api('/api/context-hub/refresh', { method: 'POST', body: {} }); await refreshHub(); toast(doubts().unread.length ? 'Still not complete' : 'The list is complete'); } catch (error) { toast('Not possible now: ' + error.message); }
-}
 function onClick(event) {
   const button = event.target.closest('button');
   if (!button) return;
@@ -93,7 +90,7 @@ function onClick(event) {
   else if (name === 'snoozed') void act('snoozedWindow');
   else if (name === 'cleanup') void act('cleanup');
   else if (name === 'again') { button.disabled = true; void refreshHub().then(() => { button.disabled = false; }); }
-  else if (name === 'check') { button.disabled = true; void checkAgain().then(() => { button.disabled = false; }); }
+  else if (name === 'check') { button.disabled = true; void act('checkAgain').then(() => { button.disabled = false; }); }
   else if (name === 'projects') { allProjects = !allProjects; update(); }
   else if (open) { opened.has(open) ? opened.delete(open) : opened.add(open); remember('home open', [...opened]); update(); }
   else if (key) { every.has(key) ? every.delete(key) : every.add(key); update(); }

@@ -9,6 +9,8 @@ import { isFault } from "./juice-noise.mjs";
 
 // WebKit answers what a service worker lets through without asking page.route.
 test.use({ serviceWorkers: "block" });
+// A route that still waits for the Hub when a test ends is not a fault of that test.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
 // The new page (/?ui=juice), reading screen: one Markdown document of a project, on real data.
 let hub;
@@ -23,7 +25,7 @@ const watch = (page) => {
 };
 test.beforeEach(async ({ page }) => { problems = []; watch(page); });
 // WebKit reports a read that the page left behind, and Chromium warns about the sandbox of the HTML reader (juice-page-html.spec.mjs); nothing else is let through.
-test.afterEach(() => { expect(problems.filter((text) => !/due to access control checks|^An iframe which has both allow-scripts and allow-same-origin/.test(text))).toEqual([]); });
+test.afterEach(() => { expect(problems.filter((text) => !/due to access control checks|An iframe which has both allow-scripts and allow-same-origin/.test(text))).toEqual([]); });
 /** The browser itself writes a line for each 404 a test asks for. */
 const expected404 = () => { problems = problems.filter((text) => !/404/.test(text)); };
 

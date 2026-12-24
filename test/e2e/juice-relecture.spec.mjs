@@ -10,6 +10,8 @@ import { isFault } from "./juice-noise.mjs";
 
 // WebKit answers what a service worker lets through without asking page.route.
 test.use({ serviceWorkers: "block" });
+// A route that still waits for the Hub when a test ends is not a fault of that test.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
 // The new page (/?ui=juice), review of a changed document: each guard of a decision, on real files of a temporary Hub.
 const PLAN = ["# Release plan", "", "The team ships every second week.", "", "## Steps", "", "1. Freeze the branch.", "2. Run the checks.", "", "The build stays in the archive for a year.", "", "## Contacts", "", "Ask the release desk.", ""];
@@ -311,13 +313,14 @@ test("Undo after a refused passage: the accepted one comes back, and the screen 
   await expect.poll(() => queued(page, R.Rosewood), { timeout: 30_000 }).toEqual([file]);
 });
 
-test("a document of more than 2,000 lines", async ({ page }) => {
+test("a document of more than 2,000 lines", async ({ page }, info) => {
   const file = "docs/long.md";
   await review(page, R.Rowan, file);
   // Two lines changed, 1,800 lines apart: two passages, not one that goes from the first to the last.
   await expect(passages(page)).toHaveCount(2);
   await expect(passages(page).nth(1)).toContainText("Line 2203 of the long document says a new thing.");
-  await act(page, "nextpassage").click();
+  // The phone has no stepper: it goes there by the link under the title.
+  await (phone(info) ? act(page, "nextpassage") : page.locator('[data-step="1"]').filter({ visible: true }).first()).click();
   await expect(passages(page).locator(".diff-box").first()).toBeInViewport();
   await verdict(page, 1, "Reject").click();
   await expect(passages(page)).toHaveCount(1, { timeout: 25_000 });

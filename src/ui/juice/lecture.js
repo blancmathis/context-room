@@ -61,7 +61,8 @@ export function mount(target) {
   // A tap on the text opens it for writing; the module comes while the finger is still down.
   for (const area of [box, panel]) area.addEventListener('pointerdown', event => {
     press = { x: event.clientX, y: event.clientY, busy: !getSelection().isCollapsed || menuOpen() };
-    if (event.target.closest('#docProse, [data-act="edit"]') && editable()) void writer().catch(() => {});
+    wish = null;
+    if (event.target.closest('#docProse, [data-act="edit"]') && ready()) void writer().catch(() => {});
   });
   box.addEventListener('input', event => { if (event.target.id === 'findInput') { query = event.target.value; hit = 0; search(true); } });
   box.addEventListener('change', event => { if (event.target.id === 'pageButtons') { setting('page-buttons', event.target.checked ? '1' : '0'); draw(); } });
@@ -153,7 +154,9 @@ async function load() {
     fresh.id = '';
     if (!text.error && text.contentHash === fresh.hash) void edit({ draft: { text: text.content, hash: text.contentHash } });
   }
-  void recover(mine, text);
+  const asked = wish;
+  wish = null;
+  void recover(mine, text).then(() => { if (asked && asked.key === shown) void edit({ offset: asked.hash === text.contentHash ? asked.offset : null }); });
   // What follows can be slow: the text never waits for it.
   const later = (promise, keep) => promise.then(value => { if (mine === reads) { keep(value); draw(); } });
   void later(ask('/api/docs/navigation'), value => { order = !value.error && value.index ? (value.sequence || []).map(doc => doc.path) : null; });
@@ -212,7 +215,11 @@ function verdict() {
 const writing = () => Boolean(pen?.isOpen());
 const writer = async () => { [pen] = await Promise.all([import('./edition.js'), sheet('edition')]); return pen; };
 const editable = () => Boolean(!isPage(file) && said && !said.fixed && !said.card && page && !page.text.error);
+/** Asked before the comparison was there: kept, and done when it comes, unless a hand went elsewhere meanwhile. */
+let wish = null;
+const ready = () => editable() || Boolean(page?.soon);
 async function edit({ at = where(), offset = null, draft = null } = {}) {
+  if (page?.soon && !draft) wish = { key: shown, offset, hash: page.text.contentHash };
   if (opening || writing() || !draft && !editable()) return;
   const key = shown, name = titleOf(prose(page.text.content || '').outline);
   opening = true;
@@ -251,10 +258,10 @@ async function recover(mine, text) {
 /** One tap on the text, and not on a link, a box, a diagram or a selection. */
 async function tap(event) {
   const start = press;
-  if (!event.target.closest('#docProse') || event.target.closest('input, summary, .mermaid-render, figcaption, .diagram-links, [data-mermaid-document]:not(.standalone)') || !start || start.busy || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10 || !getSelection().isCollapsed || !editable()) return;
+  if (!event.target.closest('#docProse') || event.target.closest('input, summary, .mermaid-render, figcaption, .diagram-links, [data-mermaid-document]:not(.standalone)') || !start || start.busy || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10 || !getSelection().isCollapsed || !ready()) return;
   const key = shown;
   try { await writer(); } catch { notLoaded(); return; }
-  if (key !== shown || !editable()) return;
+  if (key !== shown || !ready()) return;
   const offset = pen.offsetAt(event, page.text.content, $('#docProse')), plain = event.target.closest('.plain-part') && offset !== null;
   const number = plain ? page.text.content.replace(/\r\n?/g, '\n').slice(0, offset).split('\n').length : 0, line = plain ? plainLine($('#docProse'), number) : event.target.closest('[data-line-number]');
   void edit({ at: line ? { line: number || line.dataset.lineNumber, top: line.getBoundingClientRect().top - scroller.getBoundingClientRect().top } : where(), offset });

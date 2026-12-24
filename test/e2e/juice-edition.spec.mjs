@@ -9,6 +9,8 @@ import { isFault } from "./juice-noise.mjs";
 
 // WebKit answers what a service worker lets through without asking page.route.
 test.use({ serviceWorkers: "block" });
+// A route that still waits for the Hub when a test ends is not a fault of that test.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
 // The new page (/?ui=juice), writing in a Markdown document: each guard of a save, on real files of a temporary Hub.
 let hub;
@@ -47,6 +49,73 @@ const socle = (page, work, value) => page.evaluate(async ({ body, value }) => { 
 const type = async (page, text) => { await toEnd(page); await page.keyboard.type(text); };
 /** Each write that leaves the page, as the server gets it. */
 const writes = (page) => { const all = []; page.on("request", (request) => { if (/\/api\/file\/save/.test(request.url())) all.push(request.postDataJSON()); }); return all; };
+
+test("a tap before the comparison is there is kept: the editor opens at that place, or nowhere when the page changed", async ({ page }) => {
+  const one = doc(hub.others.Meridian, "Glossary"), before = one.disk(), sent = writes(page);
+  let open = false; const held = [];
+  // The comparison waits until the test lets it go.
+  await page.route("**/api/file/review-base**", (route) => { if (open) return route.continue(); held.push(route); });
+  const free = async () => { open = true; for (const route of held.splice(0)) await route.continue().catch(() => {}); };
+  const place = page.locator("#docProse .markdown-line", { hasText: "The step runs" });
+  await read(page, one);
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await place.click({ position: { x: 2, y: 12 } });
+  await page.waitForTimeout(600);
+  await expect(editor(page)).toHaveCount(0);
+  await free();
+  await expect(editor(page)).toBeFocused();
+  expect(await editor(page).evaluate((area) => area.selectionStart)).toBe(before.indexOf("The step runs"));
+  await expect(status(page)).toHaveText("Saved");
+  await act(page, "done").click();
+  await expect(editor(page)).toHaveCount(0);
+  // The page is left before the answer: nothing opens on the next one.
+  open = false;
+  await read(page, one);
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await place.click({ position: { x: 2, y: 12 } });
+  const other = hub.path("Meridian", "Welcome");
+  await socle(page, (m, to) => m.go(to), new URL(hub.read(one.entry.id, other)).search);
+  await expect(page.locator(".doc-title")).toHaveText("Welcome");
+  await free();
+  await page.waitForTimeout(1000);
+  await expect(editor(page)).toHaveCount(0);
+  expect(sent).toEqual([]);
+  expect(one.disk()).toBe(before);
+});
+
+test("a file changed on disk before the first key: the reader shows it, and a key pressed at that moment is never lost", async ({ page }) => {
+  const one = doc(hub.others.Meridian, "Glossary"), before = one.disk(), sent = writes(page);
+  await start(page, one);
+  // Nobody writes: the reader comes back with the new version.
+  fs.writeFileSync(one.full, before + "Agent one.\n");
+  await expect(page.locator(".toast")).toHaveText("This file changed on disk.");
+  await expect(editor(page)).toHaveCount(0);
+  await expect(page.locator(".review-waiting-card")).toBeVisible({ timeout: 45_000 });
+  fs.writeFileSync(one.full, before);
+  await expect(page.locator(".review-waiting-card")).toHaveCount(0, { timeout: 45_000 });
+  // The first key comes at the same moment as the other version, faster than an eye can read the message.
+  await start(page, one);
+  await page.evaluate(() => {
+    const area = document.querySelector("#docEditor"), seen = new MutationObserver(() => {
+      if (![...document.querySelectorAll(".toast")].some((node) => node.textContent.includes("This file changed on disk."))) return;
+      seen.disconnect();
+      area.setSelectionRange(0, 0);
+      document.execCommand("insertText", false, "Mine. ");
+    });
+    seen.observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  fs.writeFileSync(one.full, before + "Agent two.\n");
+  await expect(page.locator(".disk-notice")).toContainText("This file also changed on disk. Choose which version to keep before saving.");
+  await page.waitForTimeout(1500);
+  await expect(editor(page)).toBeFocused();
+  await expect(editor(page)).toHaveValue("Mine. " + before);
+  await expect(status(page)).toHaveText("Not saved");
+  expect(one.disk()).toBe(before + "Agent two.\n");
+  expect(sent).toEqual([]);
+  await act(page, "reload").click();
+  await dialog(page).getByRole("button", { name: "Reload from disk" }).click();
+  await expect(editor(page)).toHaveValue(before + "Agent two.\n");
+});
 
 test("a tap on the text writes there; Saving, Saved, Done", async ({ page }, info) => {
   const one = doc(hub.others.Meridian, "Glossary"), before = one.disk(), sent = writes(page);
@@ -271,7 +340,7 @@ test("two tabs on the same file: the second one is told, and loses nothing", asy
 });
 
 test("the Hub stops during a save, and comes back: the text is kept, then written once", async ({ page }) => {
-  allowed = [/ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET|ERR_INCOMPLETE|ERR_SOCKET|Could not connect|network connection was lost|EventSource|403/];
+  allowed = [/ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET|ERR_INCOMPLETE|ERR_SOCKET|Could not connect|Connection terminated unexpectedly|network connection was lost|EventSource|403/];
   const one = doc(hub.others.Kite, "Welcome"), before = one.disk();
   await start(page, one);
   await type(page, "Typed while it stops.");

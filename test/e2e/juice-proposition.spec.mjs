@@ -10,6 +10,8 @@ import { png } from "./juice-html-pages.mjs";
 
 // WebKit answers what a service worker lets through without asking page.route.
 test.use({ serviceWorkers: "block" });
+// A route that still waits for the Hub when a test ends is not a fault of that test.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
 // The new page (/?ui=juice), review of a proposal of a local agent: each decision is read again on the disk of a temporary Hub.
 const PLAN = ["# Release plan", "", "The team ships every second week.", "", "## Steps", "", "1. Freeze the branch.", "2. Run the checks.", "", "The build stays in the archive for a year.", "", "## Contacts", "", "Ask the release desk.", ""];

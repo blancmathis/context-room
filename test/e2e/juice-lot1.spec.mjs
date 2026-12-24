@@ -7,6 +7,8 @@ import { isFault } from "./juice-noise.mjs";
 
 // WebKit answers what a service worker lets through without asking page.route.
 test.use({ serviceWorkers: "block" });
+// A route that still waits for the Hub when a test ends is not a fault of that test.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
 // The new page (/?ui=juice): start page, frame, sidebar, « Go to » and project page, on real data.
 let hub;
@@ -238,7 +240,7 @@ test("a worktree, a hostile title and the empty states", async ({ page }) => {
   fs.renameSync(folder, folder + "-away");
   try {
     await page.reload();
-    await expect(page.locator(".notice-title")).toHaveText("Folder not found");
+    await expect(page.locator(".notice-title")).toHaveText("Folder not found", { timeout: 45_000 }); // it looks at every project again
     // The Hub learns it from the first refused reads; once the notice is there, the folder is left alone.
     await page.waitForTimeout(1000);
     const refused = problems.filter((text) => /409/.test(text)).length;

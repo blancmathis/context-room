@@ -91,6 +91,15 @@ test("an agent opens a file, at its place, then the settings: always in this pag
   await expect(toast(page)).toHaveText("The agent showed a place that is not in this text.", { timeout: 20_000 });
 });
 
+test("the place an agent asks for is shown, also when the reading page is slow to load", async ({ page }) => {
+  const file = hub.path("Atlas", "Known limits");
+  await page.route("**/juice/lecture.js*", async (route) => { await new Promise((done) => setTimeout(done, 1500)); await route.continue(); });
+  await open(page, hub.atlas.id);
+  await command(page, { view: "file", projectId: hub.atlas.id, path: file, target: { type: "text", value: "runs again every 30" } });
+  await expect.poll(() => param(page, "file")).toBe(file);
+  await expect(page.locator("#docProse .is-highlighted")).toContainText("runs again every 30", { timeout: 15_000 });
+});
+
 test("an agent never takes the page from someone who writes: Later, then Go, and the text is kept", async ({ page }, info) => {
   const one = hub.others.Meridian, file = await read(page, one, "Glossary"), full = path.join(one.folder, file), to = { view: "file", projectId: hub.atlas.id, path: hub.path("Atlas", "Glossary") };
   await page.locator("#docProse .markdown-line", { hasText: "The step runs" }).click({ position: { x: 2, y: 12 } });
@@ -233,6 +242,8 @@ test("the code of a menu comes late: it works on the document of the click, neve
 
 test("Delete…, from the list and from the page: a question first, then the file leaves the disk", async ({ page }) => {
   const kite = hub.others.Kite, listed = hub.path("Kite", "Roadmap"), shown = hub.path("Kite", "Glossary"), on = (file) => fs.existsSync(path.join(kite.folder, file));
+  // A page that still reads the file it has just deleted gets « not found ».
+  allowed.push(/status of 404/);
   await open(page, kite.id);
   await row(page, "Roadmap").locator(".row-more-btn").click();
   await item(page, "Delete…").click();

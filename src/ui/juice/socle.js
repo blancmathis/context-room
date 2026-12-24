@@ -300,7 +300,7 @@ export function sheet(name, own = false) {
   }));
   return sheets.get(name);
 }
-let screen = null, screenName = '', turn = 0;
+let screen = null, screenName = '', turn = 0, shownTurn = -1;
 const scroller = () => $('.main-scroll');
 let wanted = null, scrollTimer = 0;
 const keepScroll = () => { clearTimeout(scrollTimer); if (wanted === null) history.replaceState({ ...history.state, scroll: scroller().scrollTop, at: screen?.where?.() }, ''); };
@@ -357,6 +357,7 @@ async function show() {
     if (screenName !== name) mount(module, name);
     if (history.state?.reopened) history.replaceState({ ...history.state, reopened: false }, '');
   }
+  shownTurn = mine;
   emit();
   if (document.activeElement === document.body) $('#main').focus({ preventScroll: true });
   present();
@@ -371,8 +372,8 @@ export function stay(work) { const at = screen?.where?.(); work(); if (at) scree
 let talk = null, talker = null;
 export const talking = () => talk ||= import('./parler.js').then(module => talker = module).catch(error => { talk = null; throw error; });
 function tell() { const { view } = place(); if (view === 'file' || view === 'proposal') talking().then(module => module.sync(), partLost); else talker?.sync(); }
-/** Shows a place in the open screen. Undefined: not drawn yet; false: it is not there. */
-export const screenArrive = want => screen?.arrive ? screen.arrive(want) : screen ? true : undefined;
+/** Shows a place in the open screen. Undefined: not drawn yet, or the screen before is still there; false: it is not there. */
+export const screenArrive = want => shownTurn !== turn ? undefined : screen.arrive ? screen.arrive(want) : true;
 /** The last time a hand moved something here. */
 export let activeAt = 0;
 /** What the open screen shows in the sidebar instead of the projects. */

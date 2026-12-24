@@ -29,8 +29,9 @@ test.beforeEach(async ({ page }) => {
   page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob|about):/.test(request.url())) problems.push("outside: " + request.url()); });
 });
 // WebKit reports a read that the page left behind. Chromium warns about the sandbox of the reader, the same as in the classic page:
-// its policy refuses every script, and the isolation test proves it. Nothing else is let through.
-test.afterEach(() => { expect(problems.filter((text) => !/due to access control checks|^An iframe which has both allow-scripts and allow-same-origin/.test(text))).toEqual([]); });
+// its policy refuses every script, and the isolation test proves it. The lock on the service worker is a script of Playwright,
+// and a page that runs without an origin refuses it. Nothing else is let through.
+test.afterEach(() => { expect(problems.filter((text) => !/due to access control checks|An iframe which has both allow-scripts and allow-same-origin|Service Worker is disabled because the context is sandboxed/i.test(text))).toEqual([]); });
 
 const P = "docs/pages/", GUIDE = P + "guide.html", LIVE = P + "live.html";
 const orbit = () => hub.others.Orbit;
@@ -272,13 +273,14 @@ test("isolation: a script of a document reaches neither the app, nor its tokens,
   await expect.poll(async () => { const lines = await inner(page).locator("#log li").allTextContents().catch(() => []); if (lines.length > report.length) report = lines; return report.at(-1); }, { timeout: 30_000, intervals: [50] }).toBe("end: done");
   expect(report).toHaveLength(19);
   expect(report.filter((line) => !/: (blocked|done)$/.test(line))).toEqual([]);
+  await page.waitForTimeout(2600); // it has tried to leave
   await clean();
   // Its messages reach no listener of the app that would act: the app has none for them, and nothing changed.
   expect(messages.every((text) => text === '{"hacked":1}')).toBe(true);
   await live(page).getByRole("button", { name: "Close" }).click();
   await clean();
   // The browser writes one line for each refusal, and names the address it did not ask for: nobody came to it.
-  problems = problems.filter((text) => !/^outside: |invalid `href`|Content Security Policy|Content-Security-Policy|sandbox|Blocked|Unsafe attempt|Refused|cross-origin|allow-/i.test(text));
+  problems = problems.filter((text) => !/^outside: |invalid `href`|Content Security Policy|Content-Security-Policy|sandbox|Blocked|Unsafe attempt|Refused|cross-origin|allow-|establish a connection to the server/i.test(text));
 });
 
 test("the colours of the app change under the page, and the place stays", async ({ page }) => {

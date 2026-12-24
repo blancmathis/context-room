@@ -11,6 +11,8 @@ import { isFault } from "./juice-noise.mjs";
 
 // WebKit answers what a service worker lets through without asking page.route.
 test.use({ serviceWorkers: "block" });
+// A route that still waits for the Hub when a test ends is not a fault of that test.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
 // The new page (/?ui=juice), every kind of file: a text is read and written, a picture, a PDF or a file without a preview is reviewed.
 const PNG = png(10, 10);

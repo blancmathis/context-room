@@ -216,11 +216,19 @@ export function openUnder(target, node, start = false) {
   node.style.top = Math.max(8, Math.min(spot.bottom + 6, innerHeight - node.offsetHeight - 8)) + 'px';
 }
 /** Goes to the next change that waits, or back. Gives its number. */
+let hand = 0;
+for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) addEventListener(type, () => { hand++; }, { capture: true, passive: true });
 export function stepIn(box, step, dir) {
   const all = [...box.querySelectorAll('.diff-passage')];
   if (!all.length) return -1;
-  const to = step < 0 ? dir > 0 ? 0 : all.length - 1 : (step + dir + all.length) % all.length, node = all[to], calmly = matchMedia('(prefers-reduced-motion: reduce)').matches || all.length > 40 ? 'auto' : 'smooth';
-  node.scrollIntoView({ behavior: calmly, block: node.offsetHeight > innerHeight * 0.7 ? 'start' : 'center' });
+  const to = step < 0 ? dir > 0 ? 0 : all.length - 1 : (step + dir + all.length) % all.length, node = all[to], was = hand;
+  const jump = matchMedia('(prefers-reduced-motion: reduce)').matches || all.length > 40 || Math.abs(node.getBoundingClientRect().top) > innerHeight * 3;
+  const land = (at, behavior = 'auto') => at.scrollIntoView({ behavior, block: at.offsetHeight > innerHeight * 0.7 ? 'start' : 'center' });
+  land(node, jump ? 'auto' : 'smooth');
+  // What is above takes its real height when it comes on screen, and a new drawing stops a smooth move: a second look lands, unless a hand moved the page.
+  const look = () => { const at = box.querySelectorAll('.diff-passage')[to], spot = at?.getBoundingClientRect(); if (at && was === hand && (spot.top > innerHeight * 0.8 || spot.bottom < innerHeight * 0.2)) land(at); };
+  if (jump) requestAnimationFrame(look);
+  setTimeout(look, 700);
   node.classList.add('is-flash');
   setTimeout(() => node.classList.remove('is-flash'), 900);
   return to;

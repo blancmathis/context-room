@@ -1,6 +1,6 @@
 /** Juice — the decisions a human takes on what waits for review, each one in a small window. The server stays the only judge. */
 import { $, api, closeMenu, cue, emit, esc, folderOf, follow, hub, keyOf, nameOf, notLoaded, place, plural, pressed, projects, refreshHub, sheet, sidebar, toast, when } from './socle.js';
-import { hide, queue, tick } from './revue.js';
+import { doubts, hide, queue, tick } from './revue.js';
 
 const MOST = 200; // items of one batch, as on the server
 const OWN = 'I am deciding this myself. An agent never decides a review.';
@@ -450,4 +450,9 @@ export async function create(name, about = {}) {
   let windows;
   try { [windows] = await Promise.all([import('./creer.js'), sheet('creer')]); } catch { notLoaded(); return; }
   return windows[name](about);
+}
+
+/** The list was not complete: the Hub reads every project again. */
+export async function checkAgain() {
+  try { await api('/api/context-hub/refresh', { method: 'POST', body: {} }); await refreshHub(); toast(doubts().unread.length ? 'Still not complete' : 'The list is complete'); } catch (error) { toast('Not possible now: ' + error.message); }
 }

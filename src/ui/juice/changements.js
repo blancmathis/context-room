@@ -1,6 +1,5 @@
 /** Juice — every change that waits, across projects: read one, or select several and decide them together. */
 import { $, act, api, closeMenu, esc, hub, href, openMenu, paint, plural, problemOf, projects, refreshHub, remember, settle, toast, when } from './socle.js';
-import { checkAgain } from './accueil.js';
 import { ALL_CLEAR, doubts, entry, incomplete, notice, optionsMenu, pill, proposalBlock, queue, tick, unreachable, waitingCard } from './revue.js';
 
 const PAGE = 80;
@@ -181,7 +180,7 @@ function onClick(event) {
   else if (name === 'snoozed') void act('snoozedWindow');
   else if (name === 'cleanup') void act('cleanup');
   else if (name === 'again') { button.disabled = true; void refreshHub().then(() => { button.disabled = false; }); }
-  else if (name === 'check') { button.disabled = true; void checkAgain().then(() => { button.disabled = false; }); }
+  else if (name === 'check') { button.disabled = true; void act('checkAgain').then(() => { button.disabled = false; }); }
   else if (name === 'notices') { allNotices = true; update(); }
   else if (name === 'drafts') { drafts = !drafts; update(); }
   else if (d.draft) void openDraft(d.draft, d.tree);

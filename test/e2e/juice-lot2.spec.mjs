@@ -20,11 +20,11 @@ let problems, conflicts;
 const watch = (page) => {
   page.on("console", (message) => {
     if (!isFault(message)) return;
-    // A refused decision writes one line; the test says how many it expects.
-    if (/status of 409/.test(message.text())) conflicts++;
-    // WebKit says this when a page leaves before a read ends.
-    else if (!/due to access control checks/.test(message.text())) problems.push(message.text());
+    // A refused decision writes a line, except in Firefox. WebKit writes the other one when a page leaves before a read ends.
+    if (!/status of 409|due to access control checks/.test(message.text())) problems.push(message.text());
   });
+  // The test says how many decisions it expects to be refused.
+  page.on("response", (response) => { if (response.status() === 409) conflicts++; });
   page.on("pageerror", (error) => problems.push(String(error)));
   page.on("request", (request) => { if (!request.url().startsWith(hub.origin) && !/^(data|blob):/.test(request.url())) problems.push("outside: " + request.url()); });
 };
@@ -64,6 +64,27 @@ const refused = async (page, text) => {
   await expect(dialog(page)).toHaveCount(0);
 };
 const select = async (page, ...titles) => { await page.locator("#selectBtn").click(); for (const title of titles) await row(page, title).click(); await expect(page.locator(".select-count")).toHaveText(titles.length + " selected"); };
+
+for (const [name, open] of [["start page", "/?ui=juice&hub=1"], ["full list", ""]]) test("a project that could not be read is named, and Check again reads it once more: " + name, async ({ page }) => {
+  let broken = true, asked = 0;
+  await page.route((url) => url.pathname === "/api/context-hub", async (route) => {
+    const response = await route.fetch(), value = await response.json(), kite = value.projects.find((one) => one.id === hub.others.Kite.id);
+    if (broken) Object.assign(kite, { localReviewCount: null, localReviewError: "The folder did not answer." });
+    await route.fulfill({ response, json: value });
+  });
+  page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/api/context-hub/refresh")) asked++; });
+  await page.goto(open ? hub.origin + open : hub.list);
+  const notice = page.locator(".notice", { hasText: "This list may be incomplete" });
+  await expect(notice).toContainText(hub.others.Kite.title + " could not be checked.");
+  await notice.getByRole("button", { name: "Check again" }).click();
+  await expect(toast(page)).toHaveText("Still not complete");
+  broken = false;
+  await notice.getByRole("button", { name: "Check again" }).click();
+  await expect(toast(page)).toHaveText("The list is complete");
+  await expect(notice).toHaveCount(0);
+  expect(asked).toBe(2);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
 
 test("the start page shows what waits, and leads to it", async ({ page }, info) => {
   await page.addInitScript((recent) => localStorage.setItem("context-room-goto-recent", JSON.stringify(recent)), [{ projectId: hub.atlas.id, path: "docs/gone.md", at: Date.now() }, { projectId: hub.atlas.id, path: hub.path("Atlas", "Glossary"), at: Date.now() - 3_600_000 }]);

@@ -143,11 +143,17 @@ export async function check() {
   }
   if (mine.conflict?.hash === disk.contentHash) return;
   if (meet(mine, disk)) { if (mine.text !== mine.saved) void save(mine); return; }
-  // Nothing was typed here: the reader shows the new version, and says if it waits for review.
-  if (!mine.touched) { toast('This file changed on disk.'); close(true); return; }
-  redraw(mine);
+  if (mine.touched) { redraw(mine); return; }
+  toast('This file changed on disk.');
+  giveWay(mine);
+}
+/** Nothing was typed here: the reader shows the new version, and says if it waits for review. Said a moment before, and never under a hand that writes: a key pressed now keeps the editor open, with the choice of a version. */
+function giveWay(mine) {
+  clearTimeout(mine.yield);
+  mine.yield = setTimeout(() => { if (mine === job && mine.conflict && !mine.touched) close(true); }, 1200);
 }
 function typed(mine) {
+  const first = !mine.touched;
   mine.text = withEnds(mine.source.value, mine.text, mine.eol);
   mine.touched = true;
   clearTimeout(mine.timer);
@@ -155,7 +161,7 @@ function typed(mine) {
   keep(mine);
   if (mine.text !== mine.saved) mine.timer = setTimeout(save, PAUSE, mine);
   else mine.error = null;
-  status(mine);
+  if (first && mine.conflict) redraw(mine); else status(mine);
 }
 
 // ---------- The editor in the page ----------
@@ -213,7 +219,7 @@ export async function open(host, { text: content, saved = content, hash, sent = 
     syncMarkdownEditorScroll: nothing, scheduleCodexReferenceActionUpdate: () => dispatchEvent(new Event('juice-select')), updateHeader: nothing, updatePreview: nothing, updateConflictCompareLive: nothing, scheduleConflictCheck: nothing, scheduleSessionStatePush: nothing,
   });
   mine.core.wireRenderedMarkdownEditor();
-  area.addEventListener('keydown', () => requestAnimationFrame(() => reveal(mine)));
+  area.addEventListener('keydown', () => { if (mine.conflict && !mine.touched) giveWay(mine); requestAnimationFrame(() => reveal(mine)); });
   area.addEventListener('select', () => { if (mine.engine.editorFind?.element.contains(document.activeElement)) reveal(mine, true); });
   // Selecting with the mouse past an edge of the page moves the page.
   area.addEventListener('pointermove', event => {

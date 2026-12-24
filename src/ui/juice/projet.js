@@ -1,7 +1,6 @@
 /** Juice — project page: what waits for review, pinned documents, and every document by folder. */
 import { contextHubProjectSharedRecovery } from '/assets/ui/create.mjs';
 import { $, act as run, api, assetsOf, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, folderOf, foldersIn, go, href, hub, isLocal, keyOf, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, reviewUrl, settle, sheet, toast, tools, when } from './socle.js';
-import { queue } from './revue.js';
 
 const CHEVRON = size => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3,4.5 6,7.5 9,4.5"/></svg>';
 const LOUPE = (size, style = '') => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + style + '><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>';
@@ -20,7 +19,7 @@ export function mount(target) {
     const row = event.target.closest('.doc-row'), line = event.target.closest('.folder-line');
     if (!row && !line) return;
     event.preventDefault();
-    if (row) rowMenu(row, event.clientX, event.clientY); else folderMenu(line, event.clientX, event.clientY);
+    if (row) rowMenu(row, event.clientX, event.clientY); else void folderMenu($('.folder-head', line).dataset.folder, event.clientX, event.clientY);
   });
   box.addEventListener('input', event => { if (event.target.id === 'findInput') { query = event.target.value; drawList(); } });
   // The arrows go from the field to the documents and back; Enter opens the first one.
@@ -322,10 +321,15 @@ function rowMenu(row, x, y) {
 }
 /** The documents of a folder, those of its own folders included. */
 const inside = folder => list.filter(d => d.path.startsWith(folder + '/'));
-const waitingIn = folder => queue().rows.filter(r => r.kind === 'file' && r.tree === shown && r.path.startsWith(folder + '/'));
-function folderMenu(line, x, y) {
-  const folder = $('.folder-head', line).dataset.folder, waits = folder ? waitingIn(folder).length : 0, name = folderOf(folder + '/x');
-  dropMenu($('.row-more-btn', line), { path: folder, folder: true, label: 'Folder options', html: entry('new-here', 'New document…') + (!folder ? '' : entry('folder-here', 'New folder…') + LINE + entry('watch-folder', 'Watch this folder…') + (inside(folder).some(d => d.watched) ? entry('unwatch', 'Stop watching') : '')
+/** The review queue comes with the first menu of a folder: the page itself does not need it. */
+let queue = null;
+const waitingIn = folder => queue?.().rows.filter(r => r.kind === 'file' && r.tree === shown && r.path.startsWith(folder + '/')) || [];
+async function folderMenu(folder, x, y) {
+  queue ||= await import('./revue.js').then(module => module.queue, () => null);
+  // Read after the wait: the list can be drawn again meanwhile.
+  const button = open && $('[data-key="' + CSS.escape('folder menu ' + folder) + '"]', box), waits = folder ? waitingIn(folder).length : 0;
+  if (!button) return;
+  dropMenu(button, { path: folder, folder: true, label: 'Folder options', html: entry('new-here', 'New document…') + (!folder ? '' : entry('folder-here', 'New folder…') + LINE + entry('watch-folder', 'Watch this folder…') + (inside(folder).some(d => d.watched) ? entry('unwatch', 'Stop watching') : '')
     + (waits ? entry('snooze', 'Snooze reviews…', '<span class="menu-check">' + waits + '</span>') : '') + (folder.includes('/') ? pinEntry(folder) : '') + entry('folder-agents', 'Agent environment') + entry('copy-path', 'Copy path') + LINE + entry('delete', 'Delete…', '')) }, x, y);
 }
 
@@ -360,7 +364,7 @@ function onClick(event) {
   if (act === 'folder-menu') {
     if (button.getAttribute('aria-expanded') === 'true') { closeMenu(); return; }
     const at = button.getBoundingClientRect();
-    folderMenu(button.parentElement, at.right - 215, at.bottom + 4);
+    void folderMenu($('.folder-head', button.parentElement).dataset.folder, at.right - 215, at.bottom + 4);
     return;
   }
   if (button.matches('.menu-item')) closeMenu({ focus: button.tagName === 'BUTTON' });

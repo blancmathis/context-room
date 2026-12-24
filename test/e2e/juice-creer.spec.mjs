@@ -10,6 +10,8 @@ import { isFault } from "./juice-noise.mjs";
 
 // WebKit answers what a service worker lets through without asking page.route.
 test.use({ serviceWorkers: "block" });
+// A route that still waits for the Hub when a test ends is not a fault of that test.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})); // a test can have closed its page
 
 // The new page (/?ui=juice), the « create » windows: a document, a folder, a project, and what follows an add.
 // Everything is written in a temporary HOME; each refusal is one the real server gives.
@@ -228,7 +230,7 @@ test("each refusal stays in the window, keeps the text and says what to do", asy
 });
 
 test("the Hub stops: the window keeps everything, and the same press works when it is back", async ({ page }) => {
-  allowed.push(/Could not connect to the server|network connection was lost|ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_INCOMPLETE_CHUNKED|ERR_CONNECTION_RESET|status of 503/);
+  allowed.push(/Could not connect to|Connection terminated unexpectedly|network connection was lost|ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_INCOMPLETE_CHUNKED|ERR_CONNECTION_RESET|status of 503/);
   await newDoc(page, hub.others.Forma);
   await el(page, "title").fill("Offline plan");
   await hub.stop();
@@ -528,7 +530,7 @@ test("the entries of the page open these windows: empty start page, Agents, and 
   await expect(el(page, "path")).toHaveValue(hub.home);
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-act=create]")).toBeFocused();
-  await page.unroute("**/api/context-hub");
+  await page.unrouteAll({ behavior: "wait" });
   if (isPhone(info)) return;
   // The keyboard alone: menu, arrow keys or Tab, Enter, Escape; focus comes back on the button.
   await home(page);
