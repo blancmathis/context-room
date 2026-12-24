@@ -44,7 +44,7 @@ export async function make(project = '', { path = '', title = '', image = null }
     for (let n = 2; known(id).some(note => note.title === name); n++) name = fresh.title + ' (' + n + ')';
   }
   if (!path) path = !project ? fresh.path : (await api('/api/context-hub/notebooks/move', { method: 'POST', body: { suggest: true, fromProjectId: id, toProjectId: id, fileName: notebookFileName(name) } })).suggestedPath;
-  const made = await api('/api/notebooks/open', { method: 'POST', project: id, body: { protocolVersion: NOTEBOOK_VERSION, id: fresh.id, path, title: name, createOnly: true } });
+  const made = await api('/api/notebooks/open', { method: 'POST', project: id, body: { protocolVersion: NOTEBOOK_VERSION, id: fresh.id, path, title: name, createOnly: true } }).catch(error => { throw error.code === 'notebook_path_scope' ? new Error('Context Room watches no folder of this project where a notebook can go. Watch a folder first, in the settings of the project.') : error; });
   void notesOf(id).load();
   brought.value = { project: id, path: made.locator.path, resourceId: made.resourceId, title: name, image };
   go(docUrl(id, made.locator.path));

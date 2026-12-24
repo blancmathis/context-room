@@ -289,7 +289,7 @@ export async function openSheet(host, about, on) {
     const { color, width } = surface.brush, dot = el('inkDotPreview').style;
     dot.background = color; dot.width = dot.height = Math.max(4, Math.min(18, width * 2)) + 'px';
     el('inkStrokePreview').setAttribute('stroke', color); el('inkStrokePreview').setAttribute('stroke-width', width);
-    el('inkWidthRange').value = width; el('inkWidthVal').textContent = width; node.querySelector('#customColorInput').value = color;
+    el('inkWidthRange').value = width; el('inkWidthVal').textContent = width; el('customColorInput').value = color;
     for (const button of node.querySelectorAll('[data-color]')) { const active = button.dataset.color === color; button.classList.toggle('is-active', active); button.setAttribute('aria-pressed', String(active)); }
   }
   function brush(next) { surface.brush = { ...surface.brush, ...next }; remember('note-ink', surface.brush); ink(); }
@@ -347,7 +347,7 @@ export async function openSheet(host, about, on) {
   for (const button of node.querySelectorAll('[data-tool]:not([data-tool="shapes"])')) listen(button, 'click', () => tool(button.dataset.tool));
   for (const button of node.querySelectorAll('[data-shape], [data-phone-tool]')) listen(button, 'click', () => { closeMenu({ focus: true }); tool(button.dataset.shape || button.dataset.phoneTool); });
   for (const button of node.querySelectorAll('[data-color]')) listen(button, 'click', () => { brush({ color: button.dataset.color }); closeMenu({ focus: true }); });
-  listen(node.querySelector('#customColorInput'), 'input', event => brush({ color: event.target.value }));
+  listen(el('customColorInput'), 'input', event => brush({ color: event.target.value }));
   listen(el('inkWidthRange'), 'input', event => brush({ width: Number(event.target.value) }));
   // The ink window holds a slider and a colour field: its keys are not those of a list.
   listen(el('inkMenu'), 'keydown', event => {

@@ -75,7 +75,7 @@ async function open(mine) {
   } catch (error) {
     if (mine !== asked) return;
     wrong = true;
-    message(error.name === 'TypeError' || /while connected|cached/.test(error.message) ? 'The Mac does not answer, and this notebook was never opened on this device.' : 'Could not open this notebook. ' + error.message, again);
+    message(/while connected|cached|fetch|network|load failed/i.test(error.message) ? 'The Mac does not answer, and this notebook was never opened on this device.' : 'Could not open this notebook. ' + error.message, again);
     settle(true);
   }
 }
