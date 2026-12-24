@@ -3,9 +3,12 @@ import path from "node:path";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { juiceHub } from "./juice-hub.mjs";
-import { listNotebooks, mutateNotebook, openNotebook, readNotebook } from "../../src/notebooks.mjs";
+import { inspectLocalProposal, listLocalProposals } from "../../src/local_proposals.mjs";
+import { applyNotebookEdits, emptyNotebook } from "../../src/notebook_protocol.mjs";
+import { decodeNotebook, encodeNotebook, listNotebooks, mutateNotebook, openNotebook, readNotebook } from "../../src/notebooks.mjs";
 
-// The notebook of the new page (/?ui=juice): real .crnb files in temporary projects. Every write is read again on the disk.
+// The notebook of the new page (/?ui=juice), in temporary projects. Every write is read again on the disk.
+// A drawing is kept in the notebook store of its project; its .crnb file is written only when a person accepts it in review.
 let hub, count = 0;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub({ pages: "http://127.0.0.1:9" }); });
 test.afterAll(async () => { await hub?.close(); });
@@ -30,13 +33,21 @@ const kinds = (folder, id) => objects(folder, id).map((object) => object.type);
 const opened = async (page) => { await expect(P(page, "sheetCanvas")).toBeVisible(); await expect(P(page, "docMeta")).toContainText("Saved"); };
 const edit = (folder, id, edits, kind = "human") => mutateNotebook(folder, { protocolVersion: 1, resourceId: id, operationId: "test-" + ++count, locationRevision: readNotebook(folder, id).locator.revision, edits }, { actor: { kind, id: kind === "agent" ? "codex" : "owner" }, canWrite: () => true });
 const RECT = { id: "box", type: "rect", x: 100, y: 100, width: 400, height: 260, color: "#2563eb", fill: "#2563eb", strokeWidth: 3 };
-const put = (object) => ({ kind: "put", id: object.id, expectedRevision: null, object });
+const put = (object) => ({ kind: "put", id: object.id, expectedRevision: 0, object });
 /** A notebook already in a project, with these objects. */
 function sheetOf(entry, title, list = [RECT]) {
   const file = "docs/" + title.toLowerCase().replaceAll(" ", "-") + ".crnb", made = openNotebook(entry.folder, { path: file, title, canWrite: () => true }), id = made.document.id;
-  edit(entry.folder, id, list.map(put));
+  if (list.length) edit(entry.folder, id, list.map(put));
   return { id, file, title, folder: entry.folder, project: entry.id };
 }
+/** A .crnb file that an agent left in the project: nobody has opened or accepted it. */
+function fileOf(entry, title, list = [RECT]) {
+  const id = title.toLowerCase().replaceAll(" ", "-"), file = "docs/" + id + ".crnb";
+  const { document } = applyNotebookEdits(emptyNotebook(id, title), {}, list.map(put), { kind: "agent", id: "codex" });
+  fs.writeFileSync(path.join(entry.folder, file), encodeNotebook(document));
+  return { id, file, title, folder: entry.folder, project: entry.id };
+}
+const onDisk = (note) => decodeNotebook(fs.readFileSync(path.join(note.folder, note.file)));
 const go = async (page, note) => { await page.goto(hub.read(note.project, note.file)); await opened(page); };
 /** A stroke of the mouse, in parts of the sheet. */
 async function drag(page, from, to, steps = 8) {
@@ -72,7 +83,7 @@ test("⌘K « New note »: a note without a project, then the home line and « M
   await drag(page, [.3, .35], [.6, .5]);
   await expect.poll(() => kinds(space, note.id)).toEqual(["ink"]);
   await expect(P(page, "docMeta")).toContainText("Saved");
-  expect(JSON.parse(fs.readFileSync(path.join(space, note.path), "utf8")).objects).toHaveLength(1);
+  expect(fs.existsSync(path.join(space, note.path))).toBe(false);
 
   await page.goto(hub.page());
   await page.locator(".home-notes button").click();
@@ -85,9 +96,12 @@ test("⌘K « New note »: a note without a project, then the home line and « M
   await move.getByRole("button", { name: "Preview" }).click();
   await expect(move.getByRole("status")).toContainText("Nothing is overwritten");
   await move.getByRole("button", { name: "Move", exact: true }).click();
-  await expect.poll(() => fs.existsSync(path.join(hub.others.Harbor.folder, "docs/moved-idea.crnb"))).toBe(true);
-  expect(objects(hub.others.Harbor.folder, listNotebooks(hub.others.Harbor.folder).find((one) => one.path === "docs/moved-idea.crnb").id)).toHaveLength(1);
-  expect(fs.existsSync(path.join(space, note.path))).toBe(false);
+  const harbor = hub.others.Harbor.folder, moved = () => listNotebooks(harbor).find((one) => one.path === "docs/moved-idea.crnb");
+  await expect.poll(() => moved()?.id).toBe(note.id);
+  expect(kinds(harbor, note.id)).toEqual(["ink"]);
+  expect(listNotebooks(space)).toEqual([]);
+  // Moving accepts nothing: the project has no new file.
+  expect(fs.existsSync(path.join(harbor, "docs/moved-idea.crnb"))).toBe(false);
 });
 
 test("the project: « Notebooks » in Manage, a new one, its address reloads, × goes back", async ({ page }) => {
@@ -271,7 +285,7 @@ test("the same object changed elsewhere first: nothing is overwritten, the windo
   await page.keyboard.press("Shift+ArrowRight");
   await waiting(page);
   const box = of().document.objects[0];
-  edit(note.folder, note.id, [{ kind: "patch", id: "box", expectedRevision: box.revision, object: { width: 640 } }], "agent");
+  edit(note.folder, note.id, [{ kind: "patch", id: "box", expectedRevision: box.revision, patch: { width: 640 } }], "agent");
   await page.context().setOffline(false);
   await expect(P(page, "conflictBar")).toContainText("of your changes was not applied", { timeout: 30_000 });
   expect(objects(note.folder, note.id)[0]).toMatchObject({ width: 640, x: RECT.x });
@@ -300,46 +314,64 @@ test("two screens on one sheet: each one sees the strokes of the other", async (
   await other.close();
 });
 
-test("Submit for review asks first; a review shows a copy, a correction goes back to it, Accept keeps it", async ({ page }, info) => {
-  const note = sheetOf(hub.notes, "For review"), bytes = () => fs.readFileSync(path.join(note.folder, note.file), "utf8");
-  await go(page, note);
-  const ask = async () => { if (phone(info)) await more(page, "phoneSubmitBtn"); else await P(page, "submitBtn").click(); };
-  await ask();
-  const win = page.getByRole("dialog", { name: "Submit this drawing for review?" });
-  await expect(win.getByRole("radio", { name: /This project/ })).toBeChecked();
-  await expect(win.getByRole("radio", { name: /Shared with the team/ })).toBeDisabled();
-  const frozen = bytes();
-  await win.getByRole("button", { name: "Cancel" }).click();
-  await expect(win).toBeHidden();
-  await ask();
-  await win.getByRole("button", { name: "Submit", exact: true }).click();
-  await expect(page.locator("#toast")).toContainText("Submitted. It waits in Awaiting review.");
-  expect(JSON.parse(bytes()).objects).toEqual(JSON.parse(frozen).objects);
-
-  await page.goto(hub.read(note.project, note.file, "&review=1"));
-  const shot = page.locator("figure.note-shot img").first();
-  await expect(shot).toHaveAttribute("alt", /For review, 1 object$/);
-  await expect.poll(() => shot.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
-  const correct = page.getByRole("button", { name: "Correct notebook" });
-  await correct.click();
+/** On a review: the copy, its correction on the sheet, and the corrected copy. */
+async function correct(page, info, name) {
+  const shot = page.locator("figure.note-shot img");
+  await expect(shot.first()).toHaveAttribute("alt", new RegExp(name + ", 1 object$"));
+  await expect.poll(() => shot.first().evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Correct notebook" }).click();
   const over = page.locator(".note-app.is-over");
   await expect(over.locator('[data-p="docMeta"]')).toContainText("Your correction");
   await tool(page, "ink").click(); await drag(page, [.1, .1], [.3, .15]);
-  if (phone(info)) await more(page, "phoneSubmitBtn"); else await P(page, "submitBtn").click();
+  await submit(page, info);
   await expect(over).toHaveCount(0);
-  expect(JSON.parse(bytes()).objects).toHaveLength(1);
-  await expect(page.locator("figure.note-shot img").last()).toHaveAttribute("alt", /2 objects$/);
+  await expect(shot.last()).toHaveAttribute("alt", /2 objects$/);
+}
+const submit = async (page, info) => { if (phone(info)) await more(page, "phoneSubmitBtn"); else await P(page, "submitBtn").click(); };
+
+test("Submit for review asks first and accepts nothing; the proposal shows a copy, takes a correction, Accept writes the file", async ({ page }, info) => {
+  const note = sheetOf(hub.notes, "For review"), at = path.join(note.folder, note.file);
+  const sent = () => listLocalProposals(note.folder, { readyOnly: true }).filter((one) => inspectLocalProposal(note.folder, one.id).files.some((entry) => entry.path === note.file));
+  await go(page, note);
+  await submit(page, info);
+  const win = page.getByRole("dialog", { name: "Submit this drawing for review?" });
+  await expect(win.getByRole("radio", { name: /This project/ })).toBeChecked();
+  await expect(win.getByRole("radio", { name: /Shared with the team/ })).toBeDisabled();
+  await win.getByRole("button", { name: "Cancel" }).click();
+  await expect(win).toBeHidden();
+  expect(sent()).toEqual([]);
+  await submit(page, info);
+  await win.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.locator("#toast")).toContainText("Submitted. It waits in Awaiting review.");
+  expect(sent()).toHaveLength(1);
+  expect(fs.existsSync(at)).toBe(false);
+  const [proposal] = sent();
+  await page.goto(hub.origin + "/?ui=juice&hub=1&project=" + encodeURIComponent(note.project) + "&view=proposal&proposal=" + encodeURIComponent(proposal.id) + "&file=" + encodeURIComponent(note.file));
+  await expect(act(page, "accept")).toBeEnabled({ timeout: 30_000 });
+  await correct(page, info, "For review");
+  expect(fs.existsSync(at)).toBe(false);
   await act(page, "accept").click();
-  await expect(page.locator("#toast")).toContainText("Accepted For review");
-  await expect.poll(() => JSON.parse(bytes()).objects.length).toBe(2);
-  // The sheet itself shows the corrected version, and goes on.
+  await expect.poll(() => fs.existsSync(at)).toBe(true);
+  expect(onDisk(note).objects.map((object) => object.type)).toEqual(["rect", "ink"]);
+  // The correction is the accepted file. The working sheet is kept as it was drawn.
+  expect(kinds(note.folder, note.id)).toEqual(["rect"]);
+});
+
+test("a notebook file that waits: its copy, a correction, Accept keeps it and the sheet goes on from it", async ({ page }, info) => {
+  const note = fileOf(hub.notes, "Left by an agent");
+  await page.goto(hub.read(note.project, note.file, "&review=1"));
+  await correct(page, info, "Left by an agent");
+  expect(onDisk(note).objects).toHaveLength(1);
+  await act(page, "accept").click();
+  await expect(page.locator("#toast")).toContainText("Accepted Left by an agent");
+  await expect.poll(() => onDisk(note).objects.length).toBe(2);
   await go(page, note);
   await more(page, "menuObjectsBtn");
   await expect(page.locator(".obj-row")).toHaveCount(2);
 });
 
 test("a new notebook refused in review leaves the folder after a second gesture", async ({ page }) => {
-  const note = sheetOf(hub.notes, "Refused"), at = path.join(note.folder, note.file);
+  const note = fileOf(hub.notes, "Refused"), at = path.join(note.folder, note.file);
   await page.goto(hub.read(note.project, note.file, "&review=1"));
   await expect(page.locator("figure.note-shot img").first()).toBeVisible();
   await act(page, "reject").click();
