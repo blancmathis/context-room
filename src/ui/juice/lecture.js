@@ -1,7 +1,7 @@
 /** Juice — reading screen: one Markdown document, its outline, its context, find in page and the ⋯ menu.
  * Writing, Delete and Revert live in edition.js, loaded on the first use. The graph opens the classic page at the same file. Discuss is in parler.js: a Markdown, HTML or .txt file only, as on the server.
  * An HTML page, an image or a PDF fills this same screen: its surface is in page-html.js, loaded with the first one. Its text is not edited here, as in the classic page: it is only shown, and run on request. */
-import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, nameOf as labelOf, notLoaded, openMenu, partLost, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, talking, TALKS, toast, when } from './socle.js';
+import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, nameOf as labelOf, NOTEBOOK, notLoaded, openMenu, partLost, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, talking, TALKS, toast, when } from './socle.js';
 import { about, DIAGRAM, dress, editorLine, engine, IMAGE, isTwin, leaf, plainLine, plainLineAt, prose, reach } from './texte.js';
 import { queue } from './revue.js';
 
@@ -100,8 +100,8 @@ export function unmount() {
 
 export function update() {
   const at = place();
-  // The address has already left for another screen, still on its way: nothing to read here.
-  if (!at.file) return;
+  // The address has already left for another screen, still on its way: nothing to read here. A notebook is never read as a text.
+  if (!at.file || NOTEBOOK.test(at.file)) return;
   spot = projectAt(at.project);
   const key = (spot ? spot.tree.id : at.project) + '\n' + at.file;
   if (key !== shown) {
@@ -428,7 +428,7 @@ function frameAs(paged) {
 function drawPage(view, top) {
   const asset = ASSET.test(file), locked = view.state === 'readonly', [before, after] = neighbours(), body = $('#docProse');
   body.hidden = true; body.dataset.of = ''; body.replaceChildren();
-  surface ||= (asset ? pages.openAsset : pages.openHtml)($('.page-surface', box), { id, file, annotateUrl: old(), home: moreButton, openId,
+  surface ||= (asset ? pages.openAsset : pages.openHtml)($('.page-surface', box), { id, file, home: moreButton, openId, ...(asset && !locked && isLocal(spot.project, spot.tree) && !problemOf(spot.project, spot.tree) ? { annotate: ({ path, title, file: image }) => import('./carnets.js').then(module => module.make(id, { path, title, image })), existingPaths: () => new Set((docList(spot) || []).map(doc => doc.path)) } : {}),
     openPath: (path, fragment, fresh) => leave(docUrl(id, path) + fragment, fresh),
     changed: what => { draw(); if (what && finding) search(); } });
   surface.zoom(chosen() / SIZES[0]);

@@ -1,10 +1,10 @@
 /** Juice — « Go to » (⌘K): projects, proposals, documents of every project, agents and settings. */
 import { documentLabel, folderLabel } from '/assets/document-library.mjs';
-import { $, api, docList, docUrl, esc, go, href, hub, onData, place, projectAt, projects, proposalsOf, reviewUrl, shadow, waitingIn } from './socle.js';
+import { $, NOTEBOOK, api, docList, docUrl, esc, go, href, hub, onData, place, projectAt, projects, proposalsOf, reviewUrl, shadow, waitingIn } from './socle.js';
 
 const MOST = 6;
 let modal, input, results, back = null, backRoot = document, items = [], at = 0, moved = false;
-let found = { query: '', files: [], text: [] }, seq = 0, timer = 0, pending = false, enter = false, failed = false;
+let found = { query: '', files: [], text: [] }, seq = 0, timer = 0, pending = false, enter = false, failed = false, notes;
 
 export const isOpen = () => Boolean(modal?.classList.contains('is-open'));
 const folderOf = path => path.includes('/') ? folderLabel(path.slice(0, path.lastIndexOf('/'))) : '';
@@ -61,13 +61,13 @@ function groups(query) {
   const seen = new Set(), documents = [];
   for (const file of [...found.files, ...found.text].filter(fits)) {
     const id = file.projectId + '\n' + file.path;
-    if (seen.has(id) || documents.length === MOST) continue;
+    if (seen.has(id) || documents.length === MOST || NOTEBOOK.test(file.path)) continue;
     seen.add(id);
     documents.push({ title: documentLabel(file.path, file.title), sub: sub(file.projectTitle, folderOf(file.path)), match: file.snippet, url: docUrl(file.projectId, file.path) });
   }
   return [['Projects', pick(list)],
-    ['Proposals', pick(projects().flatMap(p => proposalsOf(p).map(x => ({ title: x.title, sub: sub(p.title, x.shared ? 'Shared' : x.notebook ? 'Notebook' : 'From an agent'), url: x.url }))))],
-    ['Documents', documents],
+    ['Proposals', pick(projects().flatMap(p => proposalsOf(p).map(x => ({ title: x.title, sub: sub(p.title, x.shared ? 'Shared' : 'From an agent'), url: x.url }))))],
+    ['Documents', documents], ['Notebooks', notes?.hits(pick) || []],
     ['Agents', pick([{ title: 'Global', id: '' }, ...projects()].flatMap(p => [['Skills', 'skills'], ['MCP servers', 'mcp']].map(([title, section]) => ({ title, sub: p.title, url: href({ project: p.id, view: 'agents', section }) }))))], ['Settings', pick(settings())]];
 }
 
@@ -94,7 +94,7 @@ function choose() {
   const item = items[at];
   if (!item) return;
   close({ focus: false });
-  go(item.url);
+  if (item.run) void item.run(); else go(item.url);
 }
 
 export function open() {
@@ -132,11 +132,13 @@ export function mount(host) {
   wrap.innerHTML = '<div class="modal-backdrop" id="searchModal" role="dialog" aria-modal="true" aria-label="Go to"><div class="modal-window"><div class="search-input-wrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg><input class="search-input" id="searchInput" type="text" role="combobox" aria-expanded="true" aria-controls="searchResults" aria-label="Go to" placeholder="Search projects, documents, agents or settings" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="kbd" id="searchEscBtn">Esc</button></div><div class="search-results" id="searchResults" role="listbox" aria-label="Results"></div><div class="search-footer"><span><span class="kbd">↑↓</span> to move</span><span><span class="kbd">Enter</span> to open</span><span><span class="kbd">Esc</span> to close</span></div></div></div>';
   box.append(wrap);
   modal = $('#searchModal', wrap); input = $('#searchInput', wrap); results = $('#searchResults', wrap);
-  input.addEventListener('input', () => { enter = false; search(input.value.trim()); draw(); });
-  results.addEventListener('mousemove', event => { const i = [...results.querySelectorAll('.search-result-item')].indexOf(event.target.closest('.search-result-item')); if (i >= 0 && i !== at) { moved = true; mark(i); } });
+  input.addEventListener('input', () => { enter = false; search(input.value.trim()); draw(); notes || import('./carnets.js').then(module => { notes = module; draw(true); }, () => {}); });
+  results.addEventListener('mousemove', event => { const i = Number(event.target.closest('.search-result-item')?.id.slice(4) ?? -1); if (i >= 0 && i !== at) { moved = true; mark(i); } });
   modal.addEventListener('click', event => {
+    const hit = event.target.closest('.search-result-item'), item = items[hit?.id.slice(4)];
     if (event.target === modal || event.target.closest('#searchEscBtn')) close();
-    else if (event.target.closest('.search-result-item') && !event.metaKey && !event.ctrlKey) close({ focus: false });
+    else if (item?.run) { event.preventDefault(); close({ focus: false }); item.run(); }
+    else if (hit && !event.metaKey && !event.ctrlKey) close({ focus: false });
   });
   onData(() => draw(true));
 }

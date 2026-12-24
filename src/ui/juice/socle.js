@@ -19,7 +19,7 @@ export function remember(key, value) {
 
 // ---------- The only two globals: the tablet application reads them ----------
 window.state = { ownerMutationNonce: $('meta[name="context-room-owner-nonce"]')?.content || '' };
-window.openContextRoomNativeConversation = async () => { throw new Error('Notebooks are still in the classic view: open the notebook there.'); };
+window.openContextRoomNativeConversation = async () => { throw new Error('This conversation opens in the classic view: open the notebook there.'); };
 
 // ---------- Addresses ----------
 const WORKSPACE = /^[A-Za-z0-9_-]{8,120}$/;
@@ -41,38 +41,40 @@ function address(juice, next) {
 export const href = (next = {}) => address(true, next);
 /** Same place in the classic page, for what the new page does not show yet. */
 export const classic = (next = {}) => address(false, next);
-/** Every file opens and is reviewed in this page; only a notebook still does it in the classic one. */
+/** A drawing sheet: it has its own screen. */
 export const NOTEBOOK = /\.crnb$/i;
 /** The files a conversation can be about, as on the server (assistant_sources.mjs). */
 export const TALKS = /\.(?:md|markdown|txt|html?)$/i;
 /** Not text, and reviewed all the same: the two versions are shown side by side. */
 export const ASSET = /\.(?:png|jpe?g|gif|webp|avif|svg|pdf|docx|xlsx|pptx)$/i;
-export const docUrl = (project, file) => (NOTEBOOK.test(file) ? classic : href)({ project, view: 'file', file });
-/** `here`: any file, inside a series. */
-export const reviewUrl = (project, file, here) => here || !NOTEBOOK.test(file) ? href({ project, view: 'file', file, review: 1 }) : classic({ project, view: 'file', file });
-const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes', 'settings', 'agents'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'proposal' && url.searchParams.get('proposal') || url.searchParams.get('view') === 'file' && (url.searchParams.has('review') || !NOTEBOOK.test(url.searchParams.get('file') || '')));
+export const docUrl = (project, file) => href({ project, view: 'file', file });
+export const reviewUrl = (project, file) => href({ project, view: 'file', file, review: 1 });
+const isJuice = url => url.origin === location.origin && url.pathname === '/' && url.searchParams.get('ui') === 'juice' && (['', 'hub', 'changes', 'settings', 'agents', 'file'].includes(url.searchParams.get('view') || '') || url.searchParams.get('view') === 'proposal' && url.searchParams.get('proposal'));
 
 // ---------- API ----------
 const wait = ms => new Promise(done => setTimeout(done, ms));
 let hubProject = '';
-export async function api(path, { method = 'GET', body, project = '', room = '', signal, keepalive } = {}) {
+export async function api(path, { method = 'GET', body, project = '', room = '', signal, keepalive, headers: more } = {}) {
   const read = method === 'GET';
   for (let tried = 1, busy = 1; ;) {
-    const headers = {};
+    const headers = { ...more };
     // `room`: the review of a team's proposal answers as a project of its own.
     if (room || hubProject) headers['x-context-room-project'] = room || hubProject;
     if (project && !project.startsWith('shared:')) headers['x-context-room-target-project'] = project;
     if (!read) headers['x-context-room-owner-nonce'] = window.state.ownerMutationNonce;
     if (body) headers['content-type'] = 'application/json';
-    let response;
-    try { response = await fetch(path, { method, headers, body: body && (typeof body === 'string' ? body : JSON.stringify(body)), signal, keepalive, cache: 'no-store' }); }
+    let response, answer;
+    try {
+      response = await fetch(path, { method, headers, body: body && (typeof body === 'string' ? body : JSON.stringify(body)), signal, keepalive, cache: 'no-store' });
+      // A read that arrives cut is a read that failed, not an empty answer.
+      answer = await response.json().catch(error => { if (read && response.ok) throw error; return {}; });
+    }
     catch (error) {
       if (error.name === 'AbortError' || !read || tried >= 3) throw error;
       await wait(180 * tried++);
       continue;
     }
     if (!hubProject && !room) hubProject = response.headers.get('x-context-room-project') || '';
-    const answer = await response.json().catch(() => ({}));
     if (response.ok) return answer;
     if (answer.code === 'context_hub_registry_busy' && busy <= 4) { await wait(1000 * busy++); continue; }
     if (/^context_room_project_(changed|identity_required)$/.test(answer.code) && read && !room && tried < 3) { hubProject = ''; tried++; continue; }
@@ -138,6 +140,14 @@ export function projects({ hidden = false } = {}) {
     .sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)) || byName(a.title || a.id, b.title || b.id));
 }
 export const keyOf = p => p.projectKey || 'local:' + p.id;
+/** The notebooks of a folder, once they are read. */
+let notes;
+export function notesIn(id) {
+  notes ||= import('./carnets.js').then(module => { notes = module; emit(); }, () => { notes = 0; });
+  return notes.notesOf?.(id).list || [];
+}
+/** The place of the notes without a project: never shown as a project. */
+export const spaceOf = () => (hub.value?.projects || []).find(p => p.space === 'notebooks');
 export function projectAt(id) {
   const project = id && (hub.value?.projects || []).find(p => p.id === id || p.projectKey === id || p.worktrees?.some(w => w.id === id));
   if (!project) return null;
@@ -157,17 +167,16 @@ export const isLocal = (project, tree) => Boolean(tree.root) && project.mode !==
 /** A proposal of an agent of this device; the one of a team has its branch, its repository and its version in its address (proposalsOf). */
 export const proposalUrl = item => href({ view: 'proposal', project: item.projectId, proposal: item.proposalId });
 export const waitingIn = project => project.toReviewCount ?? project.localReviewCount;
-/** Pictures, PDFs and office files that wait in one folder: files of the review, not proposals. */
+/** Pictures, PDFs, office files and notebooks that wait in one folder: files of the review, not proposals. */
 export const assetsOf = id => (hub.value?.items || []).filter(item => isAsset(item) && item.projectId === id);
-export const isAsset = item => item.type === 'local-asset' && !NOTEBOOK.test(item.assetPath);
+export const isAsset = item => item.type === 'local-asset';
 /** Decided a moment ago (id → version): hidden until the Hub says the same. */
 export const gone = new Map();
 export function proposalsOf(project) {
   return (hub.value?.items || []).filter(item => item.type !== 'local' && !isAsset(item) && !(gone.has(item.id) && gone.get(item.id) === (item.revisionToken || item.head)) && (item.projectKeys?.length ? item.projectKeys.includes(keyOf(project)) : item.projectKey ? item.projectKey === keyOf(project) : item.projectId === project.id))
     .map(item => ({
-      id: item.id, title: item.title || 'Proposal', files: item.fileCount ?? item.files?.length ?? 0, shared: !item.type.startsWith('local-'), notebook: item.type === 'local-asset',
-      url: item.type === 'local-proposal' ? proposalUrl(item) : item.type === 'local-asset' ? classic({ project: item.projectId, view: 'file', file: item.assetPath })
-        : href({ view: 'proposal', project: project.id, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
+      id: item.id, title: item.title || 'Proposal', files: item.fileCount ?? item.files?.length ?? 0, shared: !item.type.startsWith('local-'),
+      url: item.type === 'local-proposal' ? proposalUrl(item) : href({ view: 'proposal', project: project.id, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
     }));
 }
 const INSTRUCTIONS = /^(?:AGENTS|CLAUDE|SKILL)(?:\.[\w-]+)*\.md$/i;
@@ -248,8 +257,9 @@ export function openMenu(button, box) {
   menu = { button, box };
   box.classList.add('is-open');
   button.setAttribute('aria-expanded', 'true');
-  $('.menu-item', box)?.focus({ preventScroll: true });
+  seenIn(box)[0]?.focus({ preventScroll: true });
 }
+const seenIn = box => [...box.querySelectorAll('.menu-item')].filter(item => item.getClientRects().length);
 export function closeMenu({ focus = false } = {}) {
   if (!menu) return;
   const { button, box } = menu;
@@ -262,7 +272,7 @@ export function closeMenu({ focus = false } = {}) {
   waiting.forEach(([target, html]) => paint(target, html));
 }
 function menuKeys(event) {
-  const items = [...menu.box.querySelectorAll('.menu-item')], at = items.indexOf(menu.box.getRootNode().activeElement);
+  const items = seenIn(menu.box), at = items.indexOf(menu.box.getRootNode().activeElement);
   const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? items.length - 1 : at - 1, Home: 0, End: items.length - 1 }[event.key];
   if (event.key === 'Escape') closeMenu({ focus: true });
   else if (to !== undefined) items[(to + items.length) % items.length]?.focus();
@@ -285,9 +295,9 @@ export async function copy(text, said) {
 }
 
 // ---------- Screens and history ----------
-const SCREENS = { reglages: () => import('./reglages.js'), projet: () => import('./projet.js'), lecture: () => import('./lecture.js'), accueil: () => import('./accueil.js'), changements: () => import('./changements.js'), relecture: () => import('./relecture.js'), agents: () => import('./agents.js'), proposition: () => import('./proposition.js') };
+const SCREENS = { reglages: () => import('./reglages.js'), projet: () => import('./projet.js'), lecture: () => import('./lecture.js'), accueil: () => import('./accueil.js'), changements: () => import('./changements.js'), relecture: () => import('./relecture.js'), agents: () => import('./agents.js'), proposition: () => import('./proposition.js'), carnet: () => import('./carnet.js') };
 /** The first one is the drawing of the screen: only the screens that name it have it, while they are open. The others stay. */
-const SHEETS = { reglages: ['reglages', 'actions'], projet: ['projet'], lecture: ['lecture', 'texte'], accueil: ['revue', 'actions'], changements: ['revue', 'actions'], relecture: ['relecture', 'texte', 'actions'], agents: ['agents', 'lecture', 'texte', 'actions'], proposition: ['proposition', 'relecture', 'texte', 'actions'] };
+const SHEETS = { reglages: ['reglages', 'actions'], projet: ['projet'], lecture: ['lecture', 'texte'], accueil: ['revue', 'actions'], changements: ['revue', 'actions'], relecture: ['relecture', 'texte', 'actions'], agents: ['agents', 'lecture', 'texte', 'actions'], proposition: ['proposition', 'relecture', 'texte', 'actions'], carnet: ['carnet', 'actions'] };
 const DRAWINGS = new Set(Object.values(SHEETS).map(parts => parts[0]));
 const sheets = new Map();
 /** One stylesheet of this folder, asked once, ready when it resolves; false when it did not arrive, and the next call asks again. `own`: the drawing of a screen, it waits for that screen to open. */
@@ -351,7 +361,9 @@ const UNREAD = {
   update() {}, subject: () => null, unmount() { unreadTurn++; },
 };
 async function show() {
-  const at = place(), name = at.view === 'agents' ? 'agents' : at.view === 'settings' ? 'reglages' : at.view === 'proposal' ? 'proposition' : at.review ? 'relecture' : at.view === 'file' ? 'lecture' : at.view === 'changes' ? 'changements' : at.project ? 'projet' : 'accueil', mine = ++turn;
+  // The notes without a project have a window, not a page.
+  if (!place().view && place().project && projectAt(place().project)?.project.space === 'notebooks') { go(href(), { replace: true }); return; }
+  const at = place(), name = at.view === 'agents' ? 'agents' : at.view === 'settings' ? 'reglages' : at.view === 'proposal' ? 'proposition' : at.review ? 'relecture' : at.view === 'file' ? (NOTEBOOK.test(at.file) ? 'carnet' : 'lecture') : at.view === 'changes' ? 'changements' : at.project ? 'projet' : 'accueil', mine = ++turn;
   closeMenu();
   gotoWindow?.close({ focus: false });
   sidebar(false);
@@ -400,7 +412,7 @@ export function go(target, { replace = false } = {}) {
   if (url.href === location.href) { sidebar(false); return; }
   if (!replace) keepScroll();
   wanted = 0;
-  history[replace ? 'replaceState' : 'pushState']({ scroll: 0, ...steps(url, replace) }, '', url);
+  history[replace ? 'replaceState' : 'pushState']({ scroll: 0, came: replace ? history.state?.came : 1, ...steps(url, replace) }, '', url);
   void show();
 }
 export function sidebar(open) {

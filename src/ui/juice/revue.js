@@ -1,5 +1,5 @@
 /** Juice — what waits for review: one model, drawn by the start page and by the full list. */
-import { api, emit, esc, folderOf, gone, href, hub, isAsset, keyOf, nameOf, plural, projects, proposalUrl, proposalsOf, remember, reviewUrl } from './socle.js';
+import { NOTEBOOK, api, emit, esc, folderOf, gone, href, hub, isAsset, keyOf, nameOf, notesIn, plural, projects, proposalUrl, proposalsOf, remember, reviewUrl, spaceOf } from './socle.js';
 
 /** The same version can come back at once (an agent writes the refused text again): after a moment, only the Hub speaks. */
 export function hide(id, token) {
@@ -37,7 +37,7 @@ const flagOf = r => r.reviewStatus === 'needs_changes' ? 'Changes requested' : r
 export function queue() {
   const value = hub.value;
   if (!value) return { rows: [], proposals: [], groups: [], snoozed: [] };
-  const known = new Map(projects({ hidden: true }).map(p => [keyOf(p), p])), all = new Map(value.projects.map(p => [keyOf(p), p]));
+  const space = spaceOf(), known = new Map([...projects({ hidden: true }), space].filter(Boolean).map(p => [keyOf(p), p])), all = new Map(value.projects.map(p => [keyOf(p), p]));
   const away = new Set(value.attention?.hiddenProjects || []), snoozes = value.attention?.snoozes || {}, now = Date.now();
   const rows = [], snoozed = [], groups = new Map(), here = new Set();
   const add = (row, project, at) => {
@@ -56,7 +56,7 @@ export function queue() {
     // The proposal of a team belongs to the folders linked to it.
     const keys = item.projectKeys?.length ? item.projectKeys : [item.projectKey || 'local:' + item.projectId], key = keys.find(k => known.has(k)) || keys[0], project = known.get(key);
     if (away.has(key) || (!project && all.has(key)) || CLOSED.has(item.reviewStatus)) continue;
-    const projectName = project?.title || item.projectTitle || item.projectId || 'Project';
+    const projectName = (project && project === space ? 'No project' : project?.title) || item.projectTitle || item.projectId || 'Project';
     if (item.type === 'local') {
       const reviews = (item.reviews || []).filter(r => !CLOSED.has(r.reviewStatus)), trees = Map.groupBy ? Map.groupBy(reviews, r => r.worktreeId || item.projectId) : reviews.reduce((map, r) => map.set(r.worktreeId || item.projectId, [...(map.get(r.worktreeId || item.projectId) || []), r]), new Map());
       for (const [tree, list] of trees) {
@@ -74,14 +74,14 @@ export function queue() {
       continue;
     }
     if (isAsset(item)) {
-      const path = item.assetPath;
-      add({ id: item.id, token: item.revisionToken, kind: 'file', project: key, projectName, tree: item.projectId, path, title: nameOf(path), place: folderOf(path), flag: { added: 'New file', deleted: 'Deleted' }[item.changeKind] || '', removed: false, stuck: false, url: reviewUrl(item.projectId, path) }, project, item.updatedAt);
+      const path = item.assetPath, note = NOTEBOOK.test(path);
+      add({ id: item.id, token: item.revisionToken, kind: 'file', project: key, projectName, tree: item.projectId, path, title: note && notesIn(item.projectId).find(one => one.path === path)?.title || nameOf(path), place: note ? 'Notebooks' : folderOf(path), flag: { added: 'New file', deleted: 'Deleted' }[item.changeKind] || '', removed: false, stuck: false, url: reviewUrl(item.projectId, path) }, project, item.updatedAt);
       continue;
     }
     const shared = !item.type.startsWith('local-'), seen = project && proposalsOf(project).find(p => p.id === item.id);
     const files = item.fileCount ?? item.files?.length ?? 0, settled = Array.isArray(item.settledFiles) ? item.settledFiles.length : 0;
     add({
-      id: item.id, token: item.revisionToken || item.head || '', kind: 'proposal', shared, project: key, projectName, tree: project?.id || item.projectId || '', title: item.title || 'Proposal', files, from: shared ? 'Shared' : item.type === 'local-asset' ? 'Notebook' : 'From an agent',
+      id: item.id, token: item.revisionToken || item.head || '', kind: 'proposal', shared, project: key, projectName, tree: project?.id || item.projectId || '', title: item.title || 'Proposal', files, from: shared ? 'Shared' : 'From an agent',
       stuck: item.reviewStatus === 'needs_changes', flag: item.reviewStatus === 'needs_changes' ? 'Changes requested' : '', left: settled ? Math.max(0, files - settled) : 0, begun: settled > 0 || item.reviewStatus === 'in_review',
       url: item.type === 'local-proposal' ? proposalUrl(item) : seen?.url || href({ view: 'proposal', project: item.projectId, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
     }, project, item.updatedAt);

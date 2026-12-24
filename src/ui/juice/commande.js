@@ -1,7 +1,7 @@
 /** Juice — an agent asks this window to open something: a page, a file, a place in it. Loaded with the first request.
  * It never takes the page away from someone who writes, reviews or has a window open: then it asks first. A request is played once,
  * also when two tabs share the name of this window: the one that holds the lock plays it or asks, the others leave it. */
-import { $, activeAt, classic, docUrl, esc, go, href, hub, nameWindow, NOTEBOOK, place, projectAt, refreshHub, screenArrive, sheet, toast, workspaceId } from './socle.js';
+import { $, activeAt, classic, docUrl, esc, go, href, hub, nameWindow, place, projectAt, refreshHub, screenArrive, sheet, toast, workspaceId } from './socle.js';
 
 const NAME = 'context-room:last-agent-command-id:' + workspaceId + ':', FRESH = 60_000;
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -82,7 +82,7 @@ function play(command) {
     if (command.view === 'diff' && at.review && isHere(command)) return;
     const moved = new URL(url, location.href).search !== location.search && !(isHere(command) && !at.review);
     if (moved) go(url);
-    if (moved && !NOTEBOOK.test(command.path)) toast('The agent opened ' + labelOf(command) + '.');
+    if (moved) toast('The agent opened ' + labelOf(command) + '.');
     void arrive(command);
   } catch (error) { toast(error.message); } finally { release(); }
 }

@@ -18,6 +18,8 @@ let now = null, key = '', open = false, ready = false;
 let talk = null, leaving = null, coming = null, panel = null;
 /** `facts`: what the pill says when the conversation is not loaded. `tool`: the dictation bar or the marks, one at a time. */
 let facts = null, looked = '', lookedAt = 0, again = 0, tool = null;
+/** The objects of a notebook the next conversation is about. */
+let picked = [];
 sheet('parler').then(() => { ready = true; draw(); drawBar(); }, () => {});
 
 const load = () => import('./conversation.js').then(module => { panel = module; return module; });
@@ -36,7 +38,7 @@ export function sync() {
   now = next?.file ? next : null;
   const wanted = now ? now.project + '\n' + now.file : '';
   if (wanted !== key) {
-    key = wanted; facts = null; looked = '';
+    key = wanted; facts = null; looked = ''; picked = [];
     hideBar();
     const ending = tool?.close(); tool = null;
     const old = talk; talk = null;
@@ -63,7 +65,9 @@ function reach() {
   if (talk) return Promise.resolve(talk);
   if (coming?.key === key) return coming.work;
   const one = coming = { key, work: null }, { project, file, title } = now;
-  one.work = load().then(module => module.openTalk({ box: app, project, file, title, scopeKey: scopeOf(project), subject, changed, hide })).then(made => {
+  const note = now.note ? () => { const at = subject(); return at?.project === project && at.file === file ? at.note : null; } : null, selection = picked;
+  picked = [];
+  one.work = load().then(module => module.openTalk({ box: app, project, file, title, scopeKey: scopeOf(project), subject, changed, hide, note, selection })).then(made => {
     if (coming !== one || key !== one.key) { void made.dispose().catch(() => {}); return null; }
     talk = made; return made;
   }).finally(() => { if (coming === one) { coming = null; away(); } });
@@ -83,7 +87,14 @@ async function show({ focus = true } = {}) {
     return null;
   }
 }
-export const talkAbout = () => { closeMenu(); if (now) void show(); };
+/** `objects`: the chosen objects of a notebook. */
+export async function talkAbout(objects = []) {
+  closeMenu();
+  if (!now) return;
+  picked = objects;
+  const had = talk || leaving, made = await show();
+  if (made && made === had && objects.length) await made.run(made.about(objects));
+}
 function hide(focus = false) {
   open = false;
   const had = talk;
@@ -114,7 +125,7 @@ async function look() {
   const mine = key, { project, file } = now, ask = path => api(path, { project });
   let found = null;
   try {
-    const list = (await ask('/api/assistant/conversations?' + new URLSearchParams({ kind: 'document', path: file, limit: 50 }))).conversations || [];
+    const list = (await ask('/api/assistant/conversations?' + new URLSearchParams({ kind: now.note ? 'notebook' : 'document', path: file, limit: 50 }))).conversations || [];
     let one = null;
     // The same one as the panel opens: the last with a message, or with a draft that was never sent.
     for (const item of list) if (item.messageCount > 0 || await (await import('/assets/ui/assistant-drafts.mjs')).holdsDraft(scopeOf(project), item.id)) { one = item; break; }

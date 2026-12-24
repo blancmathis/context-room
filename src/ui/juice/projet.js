@@ -1,6 +1,6 @@
 /** Juice — project page: what waits for review, pinned documents, and every document by folder. */
 import { contextHubProjectSharedRecovery } from '/assets/ui/create.mjs';
-import { $, act as run, api, assetsOf, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, folderOf, foldersIn, go, href, hub, isLocal, keyOf, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, reviewUrl, settle, sheet, toast, tools, when } from './socle.js';
+import { $, act as run, api, assetsOf, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, folderOf, foldersIn, go, href, hub, isLocal, keyOf, notesIn, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, reviewUrl, settle, sheet, toast, tools, when } from './socle.js';
 
 const CHEVRON = size => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3,4.5 6,7.5 9,4.5"/></svg>';
 const LOUPE = (size, style = '') => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + style + '><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>';
@@ -90,12 +90,12 @@ function header(docs) {
       + trees.map(t => '<a class="menu-item" role="menuitemradio" aria-checked="' + (t.id === id) + '" href="' + esc(href({ project: t.id })) + '"><span style="font-family:var(--font-mono);font-size:12px">' + name(t) + '</span><span class="menu-check">' + (t.id === id ? '✓' : '') + '</span></a>').join('') + '</div></span>' : '',
     list?.length && waiting === 0 && !assetsOf(id).length && !proposalsOf(project).length && !tree.trustOffered ? '<span>Nothing to review</span>' : '',
   ].filter(Boolean).join('<span>·</span>');
-  const page = classic({ project: id }), item = (text, url) => link('menu-item" role="menuitem', url, text);
+  const holds = isLocal(project, tree) && !problemOf(project, tree), notes = holds && notesIn(id).length, item = (text, url) => link('menu-item" role="menuitem', url, text);
   return '<a class="mobile-back-link" id="mobileBackBtn" href="' + esc(href()) + '">← All projects</a><div class="project-header"><div class="project-title-block"><h1 class="project-title">' + esc(project.title) + '</h1><div class="project-subtitle">' + facts + '</div></div><div class="header-actions">'
     + (list?.length ? '<button type="button" class="header-btn' + (finding ? ' is-active' : '') + '" id="findBtn" data-act="find" data-key="find" aria-expanded="' + finding + '">' + LOUPE(13) + '<span class="label-full">Find in ' + esc(project.title) + '</span><span class="label-short">Find</span></button>' : '')
     + (docs || proposes(project) ? '<button type="button" class="header-btn" id="addDocBtn" data-act="new-doc" data-key="new-doc"><span class="label-full">+ Add document</span><span class="label-short">+ Add</span></button>' : '')
     + '<button type="button" class="header-btn" id="manageBtn" data-act="manage" data-key="manage" aria-haspopup="menu" aria-expanded="false">Manage</button><div class="menu-popover align-right" id="manageMenu" role="menu" aria-label="Manage">'
-    + item('Notebooks', page) + (docs ? item('Document graph', classic({ project: id, view: 'graph' })) + '<button type="button" class="menu-item" role="menuitem" data-act="new-folder">New folder…</button>' : '') + '<div class="menu-divider"></div>'
+    + (holds ? '<button type="button" class="menu-item" role="menuitem" data-act="notebooks">Notebooks' + (notes ? ' (' + notes + ')' : '') + '</button>' : '') + (docs ? item('Document graph', classic({ project: id, view: 'graph' })) + '<button type="button" class="menu-item" role="menuitem" data-act="new-folder">New folder…</button>' : '') + '<div class="menu-divider"></div>'
     + item('Review settings', href({ project: id, view: 'settings', settings: 'review' })) + (tree.root ? '<button type="button" class="menu-item" role="menuitem" data-act="copy-root">Copy path</button>' : '')
     + '<a class="menu-item" role="menuitem" target="_blank" rel="noopener" href="' + esc(href({ project: id, workspace: crypto.randomUUID() })) + '" data-act="window">Open in new workspace</a><div class="menu-divider"></div>' + '<button type="button" class="menu-item" role="menuitem" data-act="hide">' + (isHidden(project) ? 'Put back in the Projects list' : 'Hide from the Projects list') + '</button>' + '</div></div></div>';
 }
@@ -135,7 +135,7 @@ function strips() {
   const enter = (url, label) => '<a class="enter-review-btn" href="' + esc(url) + '" aria-label="' + esc(label) + '"><span>Enter review</span><span class="arrow" aria-hidden="true">→</span></a>', pill = count => '<span class="pending-count-pill">' + count + '</span>';
   const rows = [];
   if (n) rows.push(pill(n) + '<span class="review-strip-text"><span class="text-full">' + plural(n, 'change') + ' awaiting review</span><span class="text-short">' + (n === 1 ? 'change' : 'changes') + ' to review</span></span></div>' + enter(first ? reviewUrl(tree.id, first) : classic({ project: tree.id }), 'Enter review, ' + plural(n, 'change')));
-  for (const p of proposalsOf(project)) rows.push(pill(p.files) + '<span class="strip-name"><span class="review-strip-text">' + esc(p.title) + '</span><span class="strip-sub">' + (p.shared ? 'Shared proposal' : p.notebook ? 'Notebook' : 'Proposal from an agent') + '</span></span></div>' + enter(p.url, 'Enter review, ' + p.title));
+  for (const p of proposalsOf(project)) rows.push(pill(p.files) + '<span class="strip-name"><span class="review-strip-text">' + esc(p.title) + '</span><span class="strip-sub">' + (p.shared ? 'Shared proposal' : 'Proposal from an agent') + '</span></span></div>' + enter(p.url, 'Enter review, ' + p.title));
   return rows.map((row, i) => '<div class="review-strip' + (i < rows.length - 1 ? ' has-next' : '') + '"><div class="review-strip-left">' + row + '</div>').join('');
 }
 
@@ -373,6 +373,7 @@ function onClick(event) {
   // The Hub reads the folders again now: its last answer can be thirty seconds old.
   else if (act === 'again') wait(button, api('/api/context-hub/refresh', { method: 'POST', body: {} }).then(refreshHub).then(() => { if (spot && problemOf(spot.project, spot.tree)) toast('Still not there.'); }, error => { toast(error.message); return refreshHub(); }));
   else if (act === 'new-doc') void run('create', 'document_', { id: shown });
+  else if (act === 'notebooks') void run('create', 'notebooks', { id: shown });
   else if (act === 'new-folder') void run('create', 'folder', { id: shown });
   else if (act === 'recovery') void run('create', 'recovery', { id: shown });
   else if (act === 'hide') void run('hideProject', spot.project, !isHidden(spot.project));

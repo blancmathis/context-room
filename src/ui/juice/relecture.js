@@ -14,7 +14,7 @@ let box = null, flow = null, item = null, data = null, shown = '', drawn = '', t
 /** The page on screen, when the file is one (relecture-html.js). */
 let sides = null, views = 0, deaf = null;
 /** A picture, a PDF or an office file on screen (proposition-fichiers.js), and the files whose decision is on its way. */
-let versions = null;
+let versions = null, tooling = false;
 const flying = new Set();
 let busy = '', step = -1, folded = {}, shownAt = 0, shownTimer = 0, leaving = false;
 /** Files already read, by id: the next one opens at once, then is read again. */
@@ -33,7 +33,7 @@ const heard = () => { if (flow.items.every(i => decided(i.id) && flow.results[i.
 const left = () => flow.items.filter(i => !decided(i.id));
 const count = () => Object.values(flow.results).filter(isDone).length;
 const at = (tree, path) => flow?.items.find(i => i.projectId === tree && i.path === path);
-const urlOf = i => reviewUrl(i.projectId, i.path, true);
+const urlOf = i => reviewUrl(i.projectId, i.path);
 const itemOf = r => ({ id: r.id, token: r.token, projectId: r.tree, projectTitle: r.projectName, path: r.path, title: r.title });
 /** The file of the address inside its series: the one under way, a new round of it, or a new one. */
 function enter(tree, path) {
@@ -119,7 +119,7 @@ async function readAsset(i) {
   };
 }
 async function read(i) {
-  if (ASSET.test(i.path)) return readAsset(i);
+  if (ASSET.test(i.path) || NOTEBOOK.test(i.path)) return readAsset(i);
   const q = '?path=' + encodeURIComponent(i.path), ask = path => api(path + q, { project: i.projectId }).catch(error => ({ error }));
   let text, base;
   for (let tries = 0; tries < 3; tries++) {
@@ -215,7 +215,7 @@ const staged = () => isPage(item.path) && data.kind !== 'added' && /^[^ ?]/.test
 const clash = () => /U|AA|DD/.test(data?.record?.gitStatus || '');
 const rejectKind = () => !data.changes && !data.away || data.locked || clash() || !data.compared || staged() ? '' : data.kind === 'added' ? 'new' : 'diff';
 /** The text has been on screen for a moment: a second tap meant for the page before decides nothing here. */
-const ready = () => Boolean(item && data && !data.error && !data.other && !data.unsure && data.hash && !clash() && !busy && !flying.has(item.id) && !decided(item.id) && flow.results[item.id] !== 'saving' && drawn === item.id + '\n' + data.hash && performance.now() - shownAt > 300 && (data.compared || !data.changes));
+const ready = () => Boolean(item && data && !data.error && !data.other && !data.unsure && data.hash && !clash() && !busy && !tooling && !flying.has(item.id) && !decided(item.id) && flow.results[item.id] !== 'saving' && drawn === item.id + '\n' + data.hash && performance.now() - shownAt > 300 && (data.compared || !data.changes));
 async function decide(verdict, block = '') {
   if (!ready() || verdict === 'reject' && !rejectKind()) return;
   if (data.asset) { if (verdict === 'reject' && data.kind === 'added') removeNew(item, data); else await decideFile(item, data, verdict); return; }
@@ -267,7 +267,9 @@ async function decide(verdict, block = '') {
 }
 /** The Hub writes the version that was on screen, or refuses; its answer closes the decision. */
 async function settleFile(i, d, verdict) {
-  const answer = await api('/api/docqa/asset-decision', { method: 'POST', project: i.projectId, body: { path: i.path, decision: verdict === 'accept' ? 'accepted' : 'rejected', expectedRevision: d.hash } });
+  const mended = verdict === 'accept' && item === i && versions?.dirty ? { contentBase64: versions.content() } : {};
+  const answer = await api('/api/docqa/asset-decision', { method: 'POST', project: i.projectId, body: { path: i.path, decision: verdict === 'accept' ? 'accepted' : 'rejected', expectedRevision: d.hash, ...mended } });
+  if (mended.contentBase64) versions?.undo();
   flow.results[i.id] = verdict === 'accept' ? 'accepted' : 'changes'; flow.choice[i.id] = verdict === 'accept' ? 'accepted' : 'rejected';
   flow.hashes[i.id] = (verdict === 'accept' ? d.away : d.kind === 'added') ? '' : 'decided';
   flow.alone = false; flow.changed = ''; flow.stale = false;
@@ -412,17 +414,20 @@ function drawBar() {
   clearTimeout(shownTimer);
   if (data && !busy && performance.now() - shownAt <= 300) shownTimer = setTimeout(drawBar, 310 - (performance.now() - shownAt));
   const many = flow.items.length > 1, n = flow.items.indexOf(item), done = decided(item.id), able = ready(), kind = data && !data.error && !data.other ? rejectKind() : '', left = done ? [] : pending(), say = status(), off = able ? '' : ' disabled';
-  const known = data && !data.error && !data.other, words = !known ? '' : done ? '' : !data.changes ? data.away ? 'This file is removed' : data.record?.reviewReason === 'unverified-current' ? 'Not accepted yet' : data.asset ? 'No change' : noChange(data.before, data.after) : data.kind === 'added' ? 'New file' : data.away ? 'This file is removed' : data.asset ? 'This file changed' : isPage(item.path) ? sides?.words || '' : left.length ? plural(left.length, 'change') + ' left' : 'All changes decided';
+  const known = data && !data.error && !data.other, words = !known ? '' : done ? '' : !data.changes ? data.away ? 'This file is removed' : data.record?.reviewReason === 'unverified-current' ? 'Not accepted yet' : data.asset ? 'No change' : noChange(data.before, data.after) : data.kind === 'added' && !versions?.dirty ? 'New file' : data.away ? 'This file is removed' : versions?.dirty ? 'Your correction' : data.asset ? 'This file changed' : isPage(item.path) ? sides?.words || '' : left.length ? plural(left.length, 'change') + ' left' : 'All changes decided';
   const nav = many ? button('quiet-icon-btn', 'stop', '×', ' data-key="stop" aria-label="Stop this review" title="Stop this review. Your decisions are kept."') + button('quiet-icon-btn', 'prev', '‹', ' data-key="prev" aria-label="Previous file" title="Previous file (←)"' + (n ? '' : ' disabled')) : '';
   const where = many ? '<span class="review-pos">File ' + (n + 1) + ' of ' + flow.items.length + '</span>' + button('quiet-icon-btn', 'next', '›', ' data-key="next" aria-label="Next file" title="Next file (→)"') : '';
   const html = known && isPage(item.path), some = html ? !done && sides?.total || 0 : left.length, nth = html ? sides?.at ?? -1 : step, steps = some && data.kind !== 'added' && !data.away;
-  const low = done ? doneControls('btn-card-quiet', true) : known ? '<button type="button" class="btn-accept-main" data-act="accept" data-key="m-accept"' + off + '>Accept file</button>' + (kind ? '<button type="button" class="btn-card-quiet" data-act="reject" data-key="m-reject"' + off + '>Reject file</button>' : '') + '<button type="button" class="btn-card-quiet" data-act="later" data-key="m-later">Later</button>' : '';
+  const low = done ? doneControls('btn-card-quiet', true) : known ? '<button type="button" class="btn-accept-main" data-act="accept" data-key="m-accept"' + off + '>' + accepts() + '</button>' + (versions?.dirty ? button('btn-card-quiet', 'uncorrect', 'Undo correction', ' data-key="m-uncorrect"') : '') + (kind ? '<button type="button" class="btn-card-quiet" data-act="reject" data-key="m-reject"' + off + '>Reject file</button>' : '') + '<button type="button" class="btn-card-quiet" data-act="later" data-key="m-later">Later</button>' : '';
   line(box, { nav, where, share: Math.round((n + 1) / flow.items.length * 100), words, steps, some, nth, sides: low => sides?.buttons(low) || '', page: html, say, controls: controls(done, kind, off, known), low, two: done || !kind, able });
 }
+/** A correction on screen goes with the decision. */
+const accepts = () => versions?.dirty ? 'Save and accept file' : 'Accept file';
 const doneControls = (kind, low = false) => (flow.receipts[item.id] && flow.choice[item.id] === 'accepted' ? button(kind, 'undo', 'Undo', ' data-key="undo' + low + '" title="The file goes back to review"') : '') + (flow.items.length > 1 ? button(low ? 'btn-accept-main' : 'btn-accept-main', 'next', 'Next file', ' data-key="go' + low + '"') : link(kind, data?.away || flow.hashes[item.id] === '' ? href({ project: item.projectId }) : docUrl(item.projectId, item.path), data?.away || flow.hashes[item.id] === '' ? 'Back to ' + esc(item.projectTitle) : 'Open document'));
 const controls = (done, kind, off, known) => done ? doneControls('quiet-btn') : !known ? '' : button('quiet-btn', 'later', 'Later <span class="kbd-line">L</span>', ' id="laterFileBtn" data-key="later" title="Decide later. ' + HERE + '"')
+  + (versions?.dirty ? button('quiet-btn', 'uncorrect', 'Undo correction', ' data-key="uncorrect"') : '')
   + (kind ? button('quiet-btn', 'reject', 'Reject file <span class="kbd-line">R</span>', ' id="rejectFileBtn" data-key="reject" title="' + (kind === 'new' ? 'Removes this new file, after a confirmation.' : 'Brings the whole file back to its accepted ' + (data.asset ? 'version.' : 'text.')) + '"' + off) : '')
-  + button('btn-accept-main', 'accept', 'Accept file <span class="key-cap">A</span>', ' id="acceptFileBtn" data-key="accept" title="' + (data.asset ? 'Accepts this version of the file.' : data.changes ? 'Accepts every change that is not decided yet.' : 'This text is still right.') + '"' + off);
+  + button('btn-accept-main', 'accept', accepts() + ' <span class="key-cap">A</span>', ' id="acceptFileBtn" data-key="accept" title="' + (versions?.dirty ? 'Writes your correction, then accepts it.' : data.asset ? 'Accepts this version of the file.' : data.changes ? 'Accepts every change that is not decided yet.' : 'This text is still right.') + '"' + off);
 
 /** Where each change stands in the text on screen (passages.js draws it). */
 let places = new Map();
@@ -442,15 +447,15 @@ function drawChecks() {
 }
 
 // ---------- The page ----------
-const shut = () => { views++; sides?.close(); versions?.close(); sides = versions = null; };
+const shut = () => { views++; sides?.close(); versions?.close(); sides = versions = null; tooling = false; };
 const frame = html => { shut(); paint($('[data-part="page"]', box), html); };
 function draw() {
   if (!box || !item) return;
-  const old = classic({ project: item.projectId, view: 'file', file: item.path }), other = reviewUrl(item.projectId, item.path) !== urlOf(item) || data?.other;
+  const old = classic({ project: item.projectId, view: 'file', file: item.path }), other = data?.other;
   document.title = item.title + ' — Review — ' + item.projectTitle + ' — Context Room';
   if (other) {
     data = { other: true }; drawn = '';
-    frame(card('This file is reviewed in the classic page', (NOTEBOOK.test(item.path) ? 'Notebooks are' : 'This kind of file is') + ' not reviewed here yet. Nothing is decided on this screen.', link('btn-yellow', old, 'Open it there') + (flow.items.length > 1 ? button('btn-secondary', 'next', 'Next file ›') : ''), item.path));
+    frame(card('This file is reviewed in the classic page', 'This kind of file is not reviewed here yet. Nothing is decided on this screen.', link('btn-yellow', old, 'Open it there') + (flow.items.length > 1 ? button('btn-secondary', 'next', 'Next file ›') : ''), item.path));
     drawBar(); settle(true);
     return;
   }
@@ -505,20 +510,21 @@ async function drawPage() {
 
 /** A picture, a PDF or a file without a preview: its accepted version and the one that waits, side by side. It can be decided once both are on screen. */
 async function drawFile() {
-  const i = item, d = data, done = decided(i.id), page = $('[data-part="page"]', box), key = 'review\n' + i.id + '\n' + d.hash + (done ? ':done' : '');
+  const i = item, d = data, done = decided(i.id), note = NOTEBOOK.test(i.path), page = $('[data-part="page"]', box), key = 'review\n' + i.id + '\n' + d.hash + (done ? ':done' : '');
   // The two pictures are the same: what waits is said in words.
   const f = d.file || {}, rights = mode => (mode & 0o777).toString(8), only = d.changes && !done && f.beforeBase64 && f.beforeBase64 === f.afterBase64 && f.beforeMode !== f.afterMode ? '<p class="diff-note">Only the permissions of this file changed: ' + rights(f.beforeMode) + ' → ' + rights(f.afterMode) + '.</p>' : '';
   if (d.away && (done || !d.changes)) { drawn = ''; frame('<p class="doc-empty">' + (done && flow.choice[i.id] === 'accepted' ? 'This file is removed. Its removal is accepted.' : 'This file is not in the project any more.') + '</p>'); drawBar(); settle(true); return; }
   if (versions?.key === key) { drawBar(); settle(true); return; }
   frame('<!--' + drawn.length + shownAt + '-->');
   drawn = '';
-  page.innerHTML = '<article class="md-doc is-wide"><h1 class="md-h1">' + esc(i.title) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(i.path).replaceAll('/', '/<wbr>') + '</span>' + (d.kind === 'added' && d.changes ? '<span class="md-dot">·</span><span class="md-new">This file is new</span>' : '')
+  page.innerHTML = '<article class="md-doc is-wide"><h1 class="md-h1">' + esc(i.title) + '</h1><div class="md-meta-line"><span class="md-path">' + (note ? 'Notebook · ' + esc(i.projectTitle) : esc(i.path).replaceAll('/', '/<wbr>')) + '</span>' + (note && !d.away ? '<span class="md-dot">·</span><span style="color:var(--ink-primary);font-weight:500">A copy of the sheet</span>' : d.kind === 'added' && d.changes ? '<span class="md-dot">·</span><span class="md-new">This file is new</span>' : '')
     + button('quiet-icon-btn md-mobile-more', 'more', '⋯', ' aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div>' + only + '<div data-part="asset"></div></article>';
   drawBar();
   const mine = views, made = await import('./proposition-fichiers.js').catch(partLost);
   if (!box || mine !== views) return;
   if (!made) { frame(card('This file could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), i.path)); settle(true); return; }
-  versions = made.open($('[data-part="asset"]', page), { project: i.projectId, file: { ...d.file, path: i.path }, key, names: ['Accepted', d.changes && !done ? 'Proposed' : 'In the project'], editable: false, single: !d.changes, say: text => toast(text), busy() {}, changed() {} });
+  versions = made.open($('[data-part="asset"]', page), { project: i.projectId, file: { ...d.file, path: i.path }, key, names: ['Accepted', d.changes && !done ? 'Proposed' : 'In the project'], editable: Boolean(d.changes && !done && !d.away), single: !d.changes || note && d.kind === 'added', say: text => toast(text), busy(on) { tooling = on; drawBar(); }, changed() { drawBar(); },
+    title(name) { if (mine === views) $('.md-h1', page).textContent = i.title = name; } });
   versions.key = key;
   settle(true);
   await versions.ready;
@@ -576,6 +582,7 @@ const around = dir => {
   if (i) open(i); else if (dir > 0 && flow.items.length > 1) end('finished');
 };
 const ACTS = {
+  uncorrect: () => { versions?.undo(); drawBar(); },
   discuss: () => talking().then(talk => talk.talkAbout(), notLoaded),
   accept: () => decide('accept'), reject: () => decide('reject'), later, passage: b => decide(b.dataset.verdict, b.dataset.block), undo,
   stop: () => end('stopped'), prev: () => around(-1), next: () => around(1), nextpassage: () => stepTo(1), retry: b => retry(b.dataset.id), again: () => { if (!hub.value) { void refreshHub(); return; } data = null; draw(); void load(); },
