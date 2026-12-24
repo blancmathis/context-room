@@ -581,6 +581,23 @@ test("between a phone and a wide window, Edit is in the menu", async ({ page }, 
   await expect(menuItem(page, "Edit document")).toHaveCount(0);
 });
 
+test("the menu opened before the comparison is there offers Edit, and the editor opens when it comes", async ({ page }, info) => {
+  desktopOnly(info);
+  await page.setViewportSize({ width: 1000, height: 800 });
+  const one = doc(hub.others.Meridian, "Glossary"), held = [];
+  let open = false;
+  await page.route("**/api/file/review-base**", (route) => { if (open) return route.continue(); held.push(route); });
+  await read(page, one);
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await more(page).click();
+  await menuItem(page, "Edit document").click();
+  await expect(page.locator("#moreMenu")).toBeHidden();
+  await expect(editor(page)).toHaveCount(0);
+  open = true; for (const route of held.splice(0)) await route.continue().catch(() => {});
+  await expect(editor(page)).toBeFocused();
+  await expect(status(page)).toHaveText("Saved");
+});
+
 test("a link, a selection and a box are not a tap on the text", async ({ page }, info) => {
   desktopOnly(info);
   const one = { entry: hub.others.Orbit, file: "docs/engineering/reading-page.md" };
