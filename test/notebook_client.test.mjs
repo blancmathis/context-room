@@ -226,3 +226,20 @@ test('a revoked batch keeps every original gesture in explicit recoverable confl
   assert.equal(recovery.operations.length, 2); assert.ok(recovery.operations.every(op => op.state === 'conflict'));
   assert.equal(readNotebook(f.root, f.scene.resourceId).document.objects.length, 0);
 });
+
+test('a Hub that restarted refuses the older page, not its work: one or several gestures wait, then go after the reload', async t => {
+  const f = fixture(t), mutate = f.transport.mutate, refusal = async () => { throw Object.assign(new Error('Reload'), { status: 403, code: 'review_authority_nonce_required' }); };
+  const c = f.make(); await c.initialize(f.scene);
+  f.transport.mutate = refusal; f.transport.batch = refusal;
+  await c.enqueue([put('one')]);
+  await assert.rejects(c.flush(), { code: 'review_authority_nonce_required' });
+  await c.enqueue([put('two')]);
+  await assert.rejects(c.flush(), { code: 'review_authority_nonce_required' });
+  const held = await c.view();
+  assert.deepEqual([held.pending, held.conflicts.length, held.document.objects.length], [2, 0, 2]);
+  assert.equal(readNotebook(f.root, f.scene.resourceId).document.objects.length, 0);
+  f.transport.mutate = mutate; delete f.transport.batch;
+  const reloaded = f.make(); await reloaded.initialize(readNotebook(f.root, f.scene.resourceId)); await reloaded.flush();
+  assert.deepEqual(readNotebook(f.root, f.scene.resourceId).document.objects.map(o => o.id), ['one', 'two']);
+  assert.equal((await reloaded.state()).operations.length, 0);
+});

@@ -1,8 +1,7 @@
 /** Juice — project page: what waits for review, pinned documents, and every document by folder. */
 import { contextHubProjectSharedRecovery } from '/assets/ui/create.mjs';
-import { canHold, notesOf } from './carnets.js';
 import { $, act as run, api, assetsOf, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, folderOf, foldersIn, go, href, hub, isLocal, keyOf, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, reviewUrl, settle, sheet, toast, tools, when } from './socle.js';
-import { queue } from './revue.js';
+import { notesIn, queue } from './revue.js';
 
 const CHEVRON = size => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3,4.5 6,7.5 9,4.5"/></svg>';
 const LOUPE = (size, style = '') => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + style + '><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>';
@@ -92,12 +91,12 @@ function header(docs) {
       + trees.map(t => '<a class="menu-item" role="menuitemradio" aria-checked="' + (t.id === id) + '" href="' + esc(href({ project: t.id })) + '"><span style="font-family:var(--font-mono);font-size:12px">' + name(t) + '</span><span class="menu-check">' + (t.id === id ? '✓' : '') + '</span></a>').join('') + '</div></span>' : '',
     list?.length && waiting === 0 && !assetsOf(id).length && !proposalsOf(project).length && !tree.trustOffered ? '<span>Nothing to review</span>' : '',
   ].filter(Boolean).join('<span>·</span>');
-  const notes = canHold(spot) && notesOf(id).list?.length, item = (text, url) => link('menu-item" role="menuitem', url, text);
+  const holds = isLocal(project, tree) && !problemOf(project, tree), notes = holds && notesIn(id).length, item = (text, url) => link('menu-item" role="menuitem', url, text);
   return '<a class="mobile-back-link" id="mobileBackBtn" href="' + esc(href()) + '">← All projects</a><div class="project-header"><div class="project-title-block"><h1 class="project-title">' + esc(project.title) + '</h1><div class="project-subtitle">' + facts + '</div></div><div class="header-actions">'
     + (list?.length ? '<button type="button" class="header-btn' + (finding ? ' is-active' : '') + '" id="findBtn" data-act="find" data-key="find" aria-expanded="' + finding + '">' + LOUPE(13) + '<span class="label-full">Find in ' + esc(project.title) + '</span><span class="label-short">Find</span></button>' : '')
     + (docs || proposes(project) ? '<button type="button" class="header-btn" id="addDocBtn" data-act="new-doc" data-key="new-doc"><span class="label-full">+ Add document</span><span class="label-short">+ Add</span></button>' : '')
     + '<button type="button" class="header-btn" id="manageBtn" data-act="manage" data-key="manage" aria-haspopup="menu" aria-expanded="false">Manage</button><div class="menu-popover align-right" id="manageMenu" role="menu" aria-label="Manage">'
-    + (canHold(spot) ? '<button type="button" class="menu-item" role="menuitem" data-act="notebooks">Notebooks' + (notes ? ' (' + notes + ')' : '') + '</button>' : '') + (docs ? item('Document graph', classic({ project: id, view: 'graph' })) + '<button type="button" class="menu-item" role="menuitem" data-act="new-folder">New folder…</button>' : '') + '<div class="menu-divider"></div>'
+    + (holds ? '<button type="button" class="menu-item" role="menuitem" data-act="notebooks">Notebooks' + (notes ? ' (' + notes + ')' : '') + '</button>' : '') + (docs ? item('Document graph', classic({ project: id, view: 'graph' })) + '<button type="button" class="menu-item" role="menuitem" data-act="new-folder">New folder…</button>' : '') + '<div class="menu-divider"></div>'
     + item('Review settings', href({ project: id, view: 'settings', settings: 'review' })) + (tree.root ? '<button type="button" class="menu-item" role="menuitem" data-act="copy-root">Copy path</button>' : '')
     + '<a class="menu-item" role="menuitem" target="_blank" rel="noopener" href="' + esc(href({ project: id, workspace: crypto.randomUUID() })) + '" data-act="window">Open in new workspace</a><div class="menu-divider"></div>' + '<button type="button" class="menu-item" role="menuitem" data-act="hide">' + (isHidden(project) ? 'Put back in the Projects list' : 'Hide from the Projects list') + '</button>' + '</div></div></div>';
 }

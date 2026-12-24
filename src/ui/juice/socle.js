@@ -138,7 +138,6 @@ export function projects({ hidden = false } = {}) {
 export const keyOf = p => p.projectKey || 'local:' + p.id;
 /** The place of the notes without a project: never shown as a project. */
 export const spaceOf = () => (hub.value?.projects || []).find(p => p.space === 'notebooks');
-export const titleOf = p => p.space === 'notebooks' ? 'No project' : p.title;
 export function projectAt(id) {
   const project = id && (hub.value?.projects || []).find(p => p.id === id || p.projectKey === id || p.worktrees?.some(w => w.id === id));
   if (!project) return null;

@@ -4,7 +4,6 @@
 import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, nameOf as labelOf, NOTEBOOK, notLoaded, openMenu, partLost, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, talking, TALKS, toast, when } from './socle.js';
 import { about, DIAGRAM, dress, engine, IMAGE, isTwin, leaf, plainLine, plainLineAt, prose, reach } from './texte.js';
 import { queue } from './revue.js';
-import { canHold, make } from './carnets.js';
 
 const SIZES = [17, 18, 20, 22, 24, 26];
 const HTML = /\.html?$/i, ASSET = /\.(?:png|jpe?g|gif|webp|avif|svg|pdf)$/i, isPage = path => HTML.test(path) || ASSET.test(path);
@@ -409,7 +408,7 @@ function frameAs(paged) {
 function drawPage(view, top) {
   const asset = ASSET.test(file), locked = view.state === 'readonly', [before, after] = neighbours(), body = $('#docProse');
   body.hidden = true; body.dataset.of = ''; body.replaceChildren();
-  surface ||= (asset ? pages.openAsset : pages.openHtml)($('.page-surface', box), { id, file, home: moreButton, openId, ...(asset && !locked && canHold(spot) ? { annotate: ({ path, title, file: image }) => make(id, { path, title, image }), existingPaths: () => new Set((docList(spot) || []).map(doc => doc.path)) } : {}),
+  surface ||= (asset ? pages.openAsset : pages.openHtml)($('.page-surface', box), { id, file, home: moreButton, openId, ...(asset && !locked && isLocal(spot.project, spot.tree) && !problemOf(spot.project, spot.tree) ? { annotate: ({ path, title, file: image }) => import('./carnets.js').then(module => module.make(id, { path, title, image })), existingPaths: () => new Set((docList(spot) || []).map(doc => doc.path)) } : {}),
     openPath: (path, fragment, fresh) => leave(docUrl(id, path) + fragment, fresh),
     changed: what => { draw(); if (what && finding) search(); } });
   surface.zoom(chosen() / SIZES[0]);

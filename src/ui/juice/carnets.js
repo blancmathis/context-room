@@ -1,5 +1,5 @@
 /** Juice — the notebooks of a project, and the notes without a project: their list, a new one, its first image. */
-import { NOTEBOOK, api, docUrl, emit, go, hub, isLocal, problemOf, projectAt, projects, refreshHub, spaceOf } from './socle.js';
+import { NOTEBOOK, api, docUrl, emit, go, hub, isLocal, place, problemOf, projectAt, projects, refreshHub, spaceOf, toast, when } from './socle.js';
 
 /** What a new note brings to its screen, once: { project, path, resourceId, title, image }. */
 export const brought = { value: null };
@@ -22,11 +22,19 @@ export function notesOf(id) {
 }
 /** Known without a question to the server. */
 const known = id => kept.get(id)?.list || [];
-export const canHold = spot => Boolean(spot) && isLocal(spot.project, spot.tree) && !problemOf(spot.project, spot.tree);
+const canHold = spot => Boolean(spot) && isLocal(spot.project, spot.tree) && !problemOf(spot.project, spot.tree);
 const places = () => [...projects().map(p => projectAt(p.id)).filter(canHold).map(({ project, tree }) => ({ id: tree.id, name: project.title })), ...(spaceOf() ? [{ id: spaceOf().id, name: 'No project' }] : [])];
-/** Every notebook, for « Go to »: one folder after the other, never all at once. */
-export async function readAll() { for (const { id } of places()) await notesOf(id).load(); }
-export const allNotes = () => places().flatMap(({ id, name }) => known(id).map(note => ({ ...note, name, url: docUrl(id, note.path) })));
+let readOf = null;
+/** Every notebook, for « Go to »: one folder after the other, never all at once; again when the Hub has said something new. */
+async function readAll() { if (readOf === hub.value) return; readOf = hub.value; for (const { id } of places()) await notesOf(id).load(); }
+const allNotes = () => places().flatMap(({ id, name }) => known(id).map(note => ({ ...note, name, url: docUrl(id, note.path) })));
+/** For « Go to »: the notebooks that answer, then « New note », in the project on screen or without a project. */
+export function hits(pick) {
+  void readAll();
+  const spot = place().project && projectAt(place().project), here = canHold(spot) && spot.project.space !== 'notebooks' ? spot : null;
+  const fresh = { title: 'New note', sub: here ? 'In ' + here.project.title : 'No project', url: '#new-note', run: () => make(here?.tree.id || '').catch(error => toast(error.name === 'TypeError' ? 'The Mac does not answer. A new note needs it.' : error.message)) };
+  return [...pick(allNotes().map(note => ({ title: note.title, sub: [note.name, when(note.changedAt)].filter(Boolean).join(' · '), url: note.url }))), ...(pick([{ title: 'New note notebook', sub: '' }]).length ? [fresh] : [])];
+}
 export const waits = (id, path) => (hub.value?.items || []).some(item => item.type === 'local-asset' && item.projectId === id && item.assetPath === path);
 
 /** A new notebook, then its screen. Without a project it goes with the notes. The server never replaces a file. */

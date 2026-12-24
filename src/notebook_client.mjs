@@ -8,6 +8,8 @@ export function notebookCacheKey({ serverId, accountId, deviceId, resourceId }) 
   for (const value of [serverId, accountId, deviceId, resourceId]) if (typeof value !== 'string' || !value || value.length > 200 || /[\x00-\x1f]/.test(value)) throw fault('notebook_cache_scope', 'An explicit server, account, device and resource are required.');
   return JSON.stringify([serverId, accountId, deviceId, resourceId]);
 }
+/** A refusal that sending again cannot change. A page older than the Hub's last start is not one: its work goes after a reload. */
+const definitive = error => error.code !== 'review_authority_nonce_required' && [400, 403, 404, 409, 410, 413, 415, 422].includes(Number(error.status || error.statusCode));
 const blank = () => ({ version: 0, metadata: {}, snapshot: null, operations: [] });
 
 /** A native journal delivers one ordered channel until the same IDB commit is acknowledged.
@@ -306,7 +308,7 @@ export class NotebookClient {
       await this.change(state => ({ putOperations: state.operations.filter(op => delivered.has(op.operationId)).map(op => ({ ...op, ...delivered.get(op.operationId) })) }));
       await this.adopt(reply.snapshot);
     } catch (error) {
-      const permanent = [400, 403, 404, 409, 410, 413, 415, 422].includes(Number(error.status || error.statusCode));
+      const permanent = definitive(error);
       await this.change(state => ({ putOperations: state.operations.filter(op => ids.has(op.operationId) && op.state !== 'conflict').map(op => ({ ...op, state: op.receipt ? 'acknowledged' : permanent ? 'conflict' : 'uncertain', error: { code: error.code || 'network', message: error.message } })) }));
       throw error;
     }
@@ -351,7 +353,7 @@ export class NotebookClient {
           if (snapshot.sequence < receipt.sequence) throw fault('notebook_receipt_stale', 'The scene response predates the confirmed operation.');
           await this.adopt(snapshot);
         } catch (error) {
-          const conflict = [400, 403, 404, 409, 410, 413, 415, 422].includes(Number(error.status || error.statusCode)) || /object_conflict|location_conflict|external_conflict|scope|authority|revoked|expired/.test(error.code || '');
+          const conflict = definitive(error) || error.code !== 'review_authority_nonce_required' && /object_conflict|location_conflict|external_conflict|scope|authority|revoked|expired/.test(error.code || '');
           await this.mark(op.operationId, { state: conflict ? 'conflict' : op.receipt ? 'acknowledged' : 'uncertain', error: { code: error.code || 'network', message: error.message, details: error.details } });
           if (conflict) continue;
           throw error;

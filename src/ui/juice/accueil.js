@@ -1,8 +1,7 @@
 /** Juice — start page: where you were, what waits for you, and on a phone the agents and the projects. */
 import { $, act, api, closeMenu, docsOf, docUrl, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, spaceOf, toast, troubleOf, waitingIn, when } from './socle.js';
 import { agentUrl, agentsOf } from './barre.js';
-import { notesOf } from './carnets.js';
-import { ALL_CLEAR, LOUPE, doubts, entry, incomplete, optionsMenu, pill, proposalBlock, queue, sinceVisit, unreachable, waitingCard } from './revue.js';
+import { ALL_CLEAR, LOUPE, doubts, entry, incomplete, notesIn, optionsMenu, pill, proposalBlock, queue, sinceVisit, unreachable, waitingCard } from './revue.js';
 
 const phone = matchMedia('(max-width: 820px)'), FEW = 3;
 let box = null, every = new Set(), opened = new Set(), allProjects = false;
@@ -62,7 +61,7 @@ function projectList() {
 }
 /** The notes that wait for a project. */
 function notes() {
-  const n = spaceOf() && notesOf(spaceOf().id).list?.length;
+  const n = spaceOf() && notesIn(spaceOf().id).length;
   return n ? '<div class="home-notes"><button type="button" class="show-all-row" data-act="notes" data-key="notes">No project · ' + plural(n, 'note') + '</button></div>' : '';
 }
 

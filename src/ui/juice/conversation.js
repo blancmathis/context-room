@@ -50,7 +50,7 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
       catch (error) { if (last || error.code !== 'assistant_source_changed') throw error; }
     }
   }
-  const { conversation, historyQuery } = await link({ selection }, { scopeKey, everyPassage: !selection.length });
+  const { conversation, historyQuery } = await link(selection.length ? { selection } : {}, { scopeKey, everyPassage: !selection.length });
 
   const panel = document.createElement('aside');
   panel.className = 'conv-panel talk'; panel.id = 'convPanel'; panel.tabIndex = -1; panel.hidden = true;

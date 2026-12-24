@@ -157,10 +157,12 @@ export async function openSheet(host, about, on) {
     el('docTitle').textContent = title;
     const n = view?.pending || 0, where = coarse() ? 'On this tablet' : 'On this device';
     const busy = view && !correction && !view.offline && !session.authBlocked && (saving || n && !view.conflicts.length);
-    if (!busy) busyAt = 0; else busyAt ||= Date.now();
+    // « Saved » is said once it is true for a moment: one stroke goes in several parts.
+    if (busy) busyAt = Date.now();
     clearTimeout(sayTimer);
-    if (busy && Date.now() - busyAt < 400) { sayTimer = setTimeout(say, 420); return; }
-    el('docMeta').textContent = [projectName, !view ? '' : correction ? 'Your correction' : session.authBlocked && !restarted ? 'Access lost, your changes stay here' : view.offline || restarted ? where + (unsent ? ' · ' + plural(unsent, 'change') + (unsent === 1 ? ' waits' : ' wait') + ' for the Mac' : '') : busy ? 'Saving…' : 'Saved'].filter(Boolean).join(' · ');
+    const still = busy || Date.now() - busyAt < 400;
+    if (still && !busy) sayTimer = setTimeout(say, 420);
+    el('docMeta').textContent = [projectName, !view ? '' : correction ? 'Your correction' : session.authBlocked && !restarted ? 'Access lost, your changes stay here' : view.offline || restarted ? where + (unsent ? ' · ' + plural(unsent, 'change') + (unsent === 1 ? ' waits' : ' wait') + ' for the Mac' : '') : still ? 'Saving…' : 'Saved'].filter(Boolean).join(' · ');
   }
   function bars() {
     if (!view) return;
@@ -425,9 +427,15 @@ export async function openSheet(host, about, on) {
     closed = true; clearTimeout(sayTimer); clearTimeout(agent.quiet); clearTimeout(agent.back); clearTimeout(agent.said);
     closeMenu(); gone.abort(); delete document.documentElement.dataset.eink;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    const end = (async () => { await settling; if (surface) await surface.settle(); void viewLink?.close(); if (session) await session.stop()(); surface?.dispose(); })().catch(() => {});
+    const end = (async () => { await settling; if (surface) await surface.settle(); void viewLink?.close(); if (session) { await sendRest(); await session.stop()(); } surface?.dispose(); })().catch(() => {});
     node.remove();
     leaving = end; await end;
+  }
+  /** The last strokes go to the Mac before the sheet lets go; without an answer they stay in the cache. */
+  async function sendRest() {
+    if (correction || session.authBlocked) return;
+    const rest = (async () => { await session.client.flushing; if ((await session.client.view())?.pending) await session.client.flush(); })().catch(() => {});
+    await Promise.race([rest, new Promise(done => setTimeout(done, 3000))]);
   }
   const api_ = { node, unmount, get closed() { return closed; }, get session() { return session; }, get surface() { return surface; }, get view() { return view; }, get title() { return title; },
     /** Work that only this window holds: closing must say it first. */

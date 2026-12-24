@@ -466,7 +466,7 @@ async function move(id, { id: resource, title, path }) {
   close();
   try {
     const { openNotebookMoveDialog } = await import('/assets/ui/notebook-space.mjs');
-    openNotebookMoveDialog({
+    await openNotebookMoveDialog({
       notebook: { id: resource, title, path }, from: { id, title: 'No project' }, places: projects().filter(p => p.available !== false && p.root && !p.id.startsWith('shared:')).map(p => ({ id: p.id, title: p.title })),
       move: body => api('/api/context-hub/notebooks/move', { method: 'POST', body }), scopeKeyFor: project => JSON.stringify([location.origin, hubId(), project === hubId() ? '' : project, '']),
       onMoved(_, target) { toast('Moved to ' + target.title + '.'); void refreshHub(); }, onOpen(moved, target) { go(docUrl(target.id, moved.to?.path || path)); },

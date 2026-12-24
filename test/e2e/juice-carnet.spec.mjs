@@ -23,7 +23,7 @@ test.beforeEach(async ({ page }) => { problems = []; listen(page); });
 // WebKit reports a read that the page left behind; nothing else is let through.
 test.afterEach(() => { expect(problems.filter((text) => !/due to access control checks/.test(text))).toEqual([]); });
 /** The browser itself writes these when the Hub is away. */
-const away = () => { problems = problems.filter((text) => !/Failed to load resource|ERR_|Could not connect|NetworkError|network connection|Load failed|Failed to fetch|WebSocket|EventSource|can.t establish a connection|interrupted while/i.test(text)); };
+const away = () => { problems = problems.filter((text) => !/Failed to load resource|Loading failed for the module|ERR_|Could not connect|NetworkError|network connection|Load failed|Failed to fetch|WebSocket|EventSource|can.t establish a connection|interrupted while/i.test(text)); };
 
 const phone = (info) => info.project.name === "chromium-mobile";
 const P = (page, name) => page.locator('[data-p="' + name + '"]');
@@ -275,6 +275,7 @@ test("the Hub is cut: the strokes stay on this device, survive a closed tab, and
   expect(n()).toBe(3);
   await back.context().setOffline(false);
   await expect.poll(n, { timeout: 30_000 }).toBe(4);
+  await expect(P(back, "docMeta")).toContainText("Saved", { timeout: 30_000 });
   // The Hub restarts under the same sheet: it takes no write from the older page. The sheet says it, and the reload brings the stroke to the disk.
   await hub.stop();
   try { await drag(back, [.5, .8], [.7, .82]); await waiting(back); } finally { await hub.start(); }
