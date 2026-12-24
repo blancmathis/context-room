@@ -384,8 +384,7 @@ test("e-ink, Present and the export", async ({ page }) => {
   await expect(page.locator(".note-app")).not.toHaveClass(/is-present/);
   await more(page, "menuExportBtn");
   const win = page.getByRole("dialog", { name: /Export/ });
-  await win.getByText("Editable notebook").click();
-  const save = win.getByRole("button", { name: /^Export|^Save|^Download/ }), [file] = await Promise.all([page.waitForEvent("download"), (async () => { if (await save.count()) await save.first().click(); })()]);
+  const [file] = await Promise.all([page.waitForEvent("download"), win.getByRole("button", { name: /Editable notebook/ }).click()]);
   expect(JSON.parse(fs.readFileSync(await file.path(), "utf8")).objects).toHaveLength(1);
 });
 
