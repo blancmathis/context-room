@@ -127,7 +127,7 @@ export function docsOf(id) {
     });
     docs.set(id, entry);
     entry.load();
-  }
+  } else if (entry.stale) { entry.stale = false; entry.load(); }
   return entry;
 }
 const byName = (a, b) => a.localeCompare(b, 'en');
@@ -561,7 +561,8 @@ function refresh() {
   refreshTimer = setTimeout(() => {
     refreshTimer = 0; refreshedAt = Date.now();
     const at = () => projectAt(place().project), shown = at()?.tree.id;
-    for (const id of docs.keys()) if (id !== shown) docs.delete(id);
+    // The old list stays on screen until the new one is here.
+    for (const [id, entry] of docs) if (id !== shown) entry.stale = true;
     // The Hub answers first: a folder that is gone is not read again.
     void refreshHub().then(() => { const spot = at(); if (spot && !problemOf(spot.project, spot.tree)) { docs.get(spot.tree.id)?.load(); screen?.refresh?.(); } else if (['settings', 'agents'].includes(place().view)) screen?.refresh?.(); });
   }, Math.max(150, refreshedAt + 2000 - Date.now()));

@@ -6,7 +6,7 @@ import { LiveSourcePreview } from './assistant-observation.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export const activeStatuses = new Set(['queued', 'starting', 'running', 'stopping']);
-const REQUEST_TIMEOUT_MS = 45000;
+const REQUEST_TIMEOUT_MS = 45000, READ_TIMEOUT_MS = 15000;
 const SEND_TIMEOUT_MESSAGE = 'The Mac did not answer in time. Press Send again: the same message is replayed, not duplicated.';
 const STOP_TIMEOUT_MESSAGE = 'Your message was sent, but the Mac did not confirm the stop in time. The turn may still run: press Stop agent.';
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
@@ -27,17 +27,19 @@ export async function initializeConversationInput({ restoreDraft, ready, loadHis
   void Promise.resolve().then(loadHistory).catch(onError);
 }
 
+/** A timed request settles on its own timer, whether or not `api` honours the abort signal.
+ * It rejects before it aborts, so the timeout error wins the race over the AbortError that `fail` hides. */
+function timed(api, path, options, timeout, message = 'The Mac did not answer in time. Try again.') {
+  const controller = new AbortController(), request = api(path, { ...options, signal: controller.signal });
+  let timer;
+  const expired = new Promise((_, reject) => { timer = setTimeout(() => { reject(Object.assign(new Error(message), { code: 'assistant_request_timeout' })); controller.abort(); }, timeout); });
+  request.catch(() => {});
+  return Promise.race([request, expired]).finally(() => clearTimeout(timer));
+}
 function poster(api) {
-  // A timed post settles on its own timer, whether or not `api` honours the abort signal.
-  // It rejects before it aborts, so the timeout error wins the race over the AbortError that `fail` hides.
-  return (route, body, { timeout = 0, message = 'The Mac did not answer in time. Try again.' } = {}) => {
-    const controller = timeout ? new AbortController() : null;
-    const request = api('/api/assistant' + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(controller ? { signal: controller.signal } : {}) });
-    if (!timeout) return request;
-    let timer;
-    const expired = new Promise((_, reject) => { timer = setTimeout(() => { reject(Object.assign(new Error(message), { code: 'assistant_request_timeout' })); controller.abort(); }, timeout); });
-    request.catch(() => {});
-    return Promise.race([request, expired]).finally(() => clearTimeout(timer));
+  return (route, body, { timeout = 0, message } = {}) => {
+    const path = '/api/assistant' + route, options = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+    return timeout ? timed(api, path, options, timeout, message) : api(path, options);
   };
 }
 
@@ -119,10 +121,11 @@ export function createConversation({ api, scopeKey, conversation, historyQuery, 
       return frame && sketch ? { ...frame, sketch } : frame;
     }, visible: () => !closed && view.visible() && document.visibilityState === 'visible', onError: fail,
     onState: value => view.preview(value) });
+  // A read that never ends would stop every later one: it has its own limit.
   async function poll() {
     if (closed || pollBusy) return; pollBusy = true;
     try {
-      const id = current.id, result = await api('/api/assistant/conversations/' + id);
+      const id = current.id, result = await timed(api, '/api/assistant/conversations/' + id, {}, READ_TIMEOUT_MS);
       if (closed || id !== current.id) return; current = result; const kept = landed(); render(); await kept;
       if (modelPending) { const capabilities = await api('/api/assistant/capabilities'); if (capabilities.connection.status !== 'connecting') { modelPending = false; showModels(capabilities.connection.models); if (capabilities.connection.error) throw new Error(capabilities.connection.error); } }
     } catch (error) { fail(error); } finally { pollBusy = false; }

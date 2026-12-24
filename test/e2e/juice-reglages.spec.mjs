@@ -362,7 +362,9 @@ test("a device: the real code, cancelled on close, and a question before it leav
   await open(page, "", "devices");
   const answers = [];
   page.on("response", async (response) => { if (/\/api\/devices\/(pair-owner|cancel-pairing)$/.test(response.url())) answers.push({ url: response.url(), body: await response.json().catch(() => null) }); });
-  const ticketOf = (n) => answers.filter((a) => a.url.endsWith("pair-owner"))[n]?.body;
+  const tickets = () => answers.filter((a) => a.url.endsWith("pair-owner"));
+  /** The answer that the page had: this test reads it a little later than the page. */
+  const ticketOf = async (n) => { await expect.poll(() => tickets().length).toBeGreaterThan(n); return tickets()[n].body; };
   // Counted by the Hub: a page that is gone hears no answer.
   let done = 0;
   const served = () => done, count = (request, response) => { if (request.url.startsWith("/api/devices/cancel-pairing")) response.once("finish", () => { done += 1; }); };
@@ -380,20 +382,24 @@ test("a device: the real code, cancelled on close, and a question before it leav
   await expect(win(page).locator("[role=timer]")).toHaveText(/Expires in [12]:\d\d/);
   await win(page).locator("[data-close]").click();
   await expect.poll(served).toBe(1);
-  expect(() => hub.deviceService.authority.pair(ticketOf(0))).toThrow(/expired or is invalid/);
+  const ticket0 = await ticketOf(0);
+  expect(() => hub.deviceService.authority.pair(ticket0)).toThrow(/expired or is invalid/);
   // Leaving the screen cancels it too.
   await create("Work tablet");
   await page.goBack();
+  await page.waitForURL(/settings=preferences/);
   await expect.poll(served).toBe(2);
-  expect(() => hub.deviceService.authority.pair(ticketOf(1))).toThrow(/expired or is invalid/);
+  const ticket1 = await ticketOf(1);
+  expect(() => hub.deviceService.authority.pair(ticket1)).toThrow(/expired or is invalid/);
   // So does Escape.
   await open(page, "", "devices");
   await create("Work tablet");
   await page.keyboard.press("Escape");
   await expect.poll(served).toBe(3);
-  expect(() => hub.deviceService.authority.pair(ticketOf(2))).toThrow(/expired or is invalid/);
+  const ticket2 = await ticketOf(2);
+  expect(() => hub.deviceService.authority.pair(ticket2)).toThrow(/expired or is invalid/);
   await create("Work tablet");
-  hub.deviceService.authority.pair(ticketOf(3));
+  hub.deviceService.authority.pair(await ticketOf(3));
   await expect(page.locator("#toast")).toHaveText("Work tablet is connected.", { timeout: 15_000 });
   await expect(win(page)).toHaveCount(0);
   expect(served()).toBe(3);

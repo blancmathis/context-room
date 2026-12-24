@@ -451,6 +451,8 @@ test("a project without a skill folder gets it with its first skill", async ({ p
   await act(page, "new skill").click();
   const win = page.getByRole("dialog", { name: "New skill" });
   await expect(win.locator("#newSkillName")).toBeFocused();
+  await win.locator("#newSkillName").fill("Relire l’été");
+  await expect(win.locator("#newSkillFolder")).toContainText(".claude/skills/relire-l-ete/SKILL.md");
   await win.locator("#newSkillName").fill("First check");
   await expect(win.locator("#newSkillFolder")).toHaveText(".claude/skills/first-check/SKILL.md · the folder is created too");
   await win.getByRole("button", { name: "Create skill" }).click();

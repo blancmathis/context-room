@@ -445,7 +445,7 @@ const placeOf = (list, here) => NEW[here.agent].map(want => list.folders.find(f 
   || NEW[here.agent].filter(want => list.names?.includes(want)).map(want => ({ folderName: want, skills: [], made: true }))[0] || null;
 /** A skill of the agent on screen. `made` opens its page. */
 export async function skill({ here, made }) {
-  const clean = value => value.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  const clean = value => value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
   // Global stays closed: its folders are the agent's own.
   let level = here.project ? 'root' : 'global';
   const folders = { global: null, root: null };

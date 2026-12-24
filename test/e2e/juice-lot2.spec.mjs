@@ -113,6 +113,27 @@ test("the start page shows what waits, and leads to it", async ({ page }, info) 
   await expect(page.locator("#fullReviewListLink")).toBeVisible();
 });
 
+test("something changes on the disk: the start page keeps what it shows until the new lists are here", async ({ page }) => {
+  await page.addInitScript((recent) => localStorage.setItem("context-room-goto-recent", JSON.stringify(recent)), [{ projectId: hub.atlas.id, path: "docs/gone.md", at: Date.now() }, { projectId: hub.atlas.id, path: hub.path("Atlas", "Glossary"), at: Date.now() - 3_600_000 }]);
+  let reads = 0, events = 0, held = null, change, answer;
+  const changed = new Promise((resolve) => { change = resolve; });
+  await page.route("**/api/context-hub/project-docs?*", async (route) => { if (route.request().url().includes(hub.atlas.id)) { reads += 1; await held; } await route.continue(); });
+  await page.route("**/api/runtime-events?*", async (route) => {
+    if (events++) return;
+    await changed;
+    await route.fulfill({ contentType: "text/event-stream", body: 'event: ready\ndata: {"cursor":1,"instanceId":"one"}\n\nevent: runtime\ndata: {"cursor":2,"type":"files-changed"}\n\n' });
+  });
+  await home(page);
+  await expect(page.locator(".resume-title")).toHaveText("Glossary");
+  const card = await page.locator(".resume-card").getAttribute("href"), before = reads;
+  held = new Promise((resolve) => { answer = resolve; });
+  change();
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expect(page.locator(".resume-card")).toHaveAttribute("href", card);
+  answer();
+  await expect(page.locator(".resume-card")).toHaveAttribute("href", card);
+});
+
 test("the list is worked with the keyboard", async ({ page }, info) => {
   desktopOnly(info);
   await list(page);

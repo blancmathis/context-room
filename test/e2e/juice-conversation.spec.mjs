@@ -13,7 +13,7 @@ test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch
 
 // The new page (/?ui=juice): the conversation with Codex about the document that is open. Codex is synthetic, and no microphone is opened.
 const text = (title) => "# " + title + "\n\nThe first paragraph is about the **blue** boat.\n\nThe second paragraph is about the red boat.\n\nThe third paragraph is about the green boat.\n" + Array.from({ length: 30 }, (_, i) => "\nStep " + (i + 1) + " says what happens next, in a sentence that is long enough to fill its line on a small screen.\n").join("");
-const NAMES = ["talk", "draft", "lost", "unsure", "accept", "reject", "select", "dictate", "mark", "draw", "options", "next-a", "next-b", "tabs", "place", "share", "voice", "audio", "keys", "size", "failed", "again", "leave", "taken", "taken-too"];
+const NAMES = ["talk", "draft", "lost", "unsure", "accept", "reject", "select", "dictate", "mark", "draw", "options", "next-a", "next-b", "tabs", "place", "share", "voice", "audio", "keys", "size", "failed", "again", "leave", "taken", "taken-too", "silent"];
 const ROWS = Array.from({ length: 500 }, (_, i) => "Row " + (i + 1) + " of the list").join("\r\n") + "\r\n";
 const PAGE = "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>Harbour page</title></head><body><h1>Harbour page</h1><p>Boats come in at night.</p></body></html>\n";
 const before = { ...Object.fromEntries(NAMES.map((name) => ["docs/" + name + ".md", text("The " + name + " page")])), "docs/harbour.html": PAGE, "docs/rows.txt": ROWS };
@@ -32,6 +32,9 @@ test.beforeEach(async ({ page }) => { problems = []; await prepare(page); });
 test.afterEach(() => { expect(problems.filter((one) => !/due to access control checks|An iframe which has both allow-scripts and allow-same-origin/.test(one))).toEqual([]); });
 /** The browser itself writes a line for each request a test cuts or refuses. */
 const expectedCut = () => { problems = problems.filter((one) => !/Failed to load resource|ERR_FAILED|409/.test(one)); };
+
+/** The first request to this address goes to `run`. The route stays: Chromium can lose a request made while Playwright takes a route away (`times: 1`). */
+const first = (page, at, run) => { let left = 1; return page.route(at, (route) => left-- > 0 ? run(route) : route.continue()); };
 
 async function prepare(page) {
   page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
@@ -205,7 +208,7 @@ test("a message the Mac did not answer is sent again once, never twice", async (
   const asked = codex.turns.length, ids = [];
   page.on("request", (request) => { if (/\/send$/.test(request.url())) ids.push(request.postDataJSON().requestId); });
   // The Mac takes the message, and its answer is lost on the way.
-  await page.route("**/send", async (route) => { await route.fetch(); await route.abort(); }, { times: 1 });
+  await first(page, "**/send", async (route) => { await route.fetch(); await route.abort(); });
   await field(page).fill("Only once, please.");
   await press(page, "Send").click();
   await expect.poll(() => codex.turns.length).toBe(asked + 1);
@@ -219,7 +222,7 @@ test("a message the Mac did not answer is sent again once, never twice", async (
   await expect(field(page)).toHaveValue("Written since.");
   expect(ids.length).toBe(1);
   // The message never reached the Mac: it is sent again, under the same name.
-  await page.route("**/send", (route) => route.abort(), { times: 1 });
+  await first(page, "**/send", (route) => route.abort());
   await field(page).fill("Not lost, please.");
   await press(page, "Send").click();
   await expect(log(page)).toContainText("It will not be sent twice.");
@@ -228,6 +231,24 @@ test("a message the Mac did not answer is sent again once, never twice", async (
   codex.finish("Twice."); await settled(page);
   await expect(pane(page).locator(".msg-user")).toHaveCount(2);
   expect(ids.length).toBe(3); expect(new Set(ids.slice(1)).size).toBe(1);
+  expectedCut();
+});
+
+test("a Mac that says nothing after a lost message gives the message back", async ({ page }) => {
+  await open(page, "silent");
+  const asked = codex.turns.length;
+  let lost = false, unanswered = 0;
+  // The message does not leave, and the read that follows never ends: a tablet that lost its Wi-Fi.
+  await page.route(/\/api\/assistant\/conversations\/[^/?]+$/, (route) => lost && !unanswered ? void (unanswered += 1) : route.continue());
+  await first(page, "**/send", (route) => { lost = true; return route.abort(); });
+  await field(page).fill("Are you there?");
+  await press(page, "Send").click();
+  await expect(log(page)).toContainText("It will not be sent twice.", { timeout: 30_000 });
+  await press(page, "Send again").click();
+  await expect.poll(() => codex.turns.length).toBe(asked + 1);
+  codex.finish("Here again."); await settled(page);
+  await expect(pane(page).locator(".msg-user")).toHaveCount(1);
+  await expect(log(page)).toContainText("Here again.");
   expectedCut();
 });
 
