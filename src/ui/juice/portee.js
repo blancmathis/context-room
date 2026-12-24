@@ -32,6 +32,9 @@ export async function lessReview(id, { title, ok, make, save, before, after = []
       split.length ? 'The other files stay in review one by one. New files in ' + split.map(dir => dir + '/').join(', ') + ' will not join by themselves.' : '', ...after,
       split.length && prefs.value?.appearance?.showHiddenFiles === false ? 'Hidden files are not shown today: those beside it leave review too.' : ''],
     run: async () => {
+      // A file may have come while the question was open: it was not named, so it does not leave.
+      await docsOf(id).load();
+      if (docsOf(id).error) throw docsOf(id).error;
       await save(async settings => {
         const now = scopeOf(settings), then = await make(now), more = lost(id, now, then).filter(path => !agreed.has(path));
         if (more.length) throw final('Something changed meanwhile: ' + more.slice(0, 3).join(', ') + (more.length > 3 ? '…' : '') + ' would leave review too. Close and start again.');
@@ -43,22 +46,24 @@ export async function lessReview(id, { title, ok, make, save, before, after = []
   });
 }
 
-/** Reads the project, changes that state, writes it with its revision; starts again when somebody else wrote in between. */
-export async function writeSettings(id, make, { signal, deciding = false, took = () => {} } = {}) {
+const fetched = (id, signal) => api(PROJECT + '?projectId=' + encodeURIComponent(id), { signal });
+/** Reads the project and writes on that state; starts again when somebody else wrote in between. */
+async function onFresh(id, write, signal) {
   for (let tried = 1; ; tried++) {
-    const fresh = await api(PROJECT + '?projectId=' + encodeURIComponent(id), { signal });
-    took(fresh);
-    if (fresh.settings.reviewScopeNotice && !deciding) throw final(FIRST);
-    try {
-      const answer = await api(PROJECT, { method: 'POST', signal, body: { projectId: id, expectedRevision: fresh.revision, ...await make(fresh.settings) } });
-      took(answer);
-      return answer;
-    } catch (error) { if (tried >= 4 || error.code !== 'context_hub_project_settings_stale') throw error; }
+    const fresh = await fetched(id, signal);
+    try { return await write(fresh); } catch (error) { if (tried >= 4 || error.code !== 'context_hub_project_settings_stale') throw error; }
   }
 }
+export const writeSettings = (id, make, { signal, deciding = false, took = () => {} } = {}) => onFresh(id, async fresh => {
+  took(fresh);
+  if (fresh.settings.reviewScopeNotice && !deciding) throw final(FIRST);
+  const answer = await api(PROJECT, { method: 'POST', signal, body: { projectId: id, expectedRevision: fresh.revision, ...await make(fresh.settings) } });
+  took(answer);
+  return answer;
+}, signal);
 
 // ---------- From a menu: the page of the project, or a document ----------
-const read = async id => (await api(PROJECT + '?projectId=' + encodeURIComponent(id))).settings;
+const read = async id => (await fetched(id)).settings;
 const explorer = (id, body) => api('/api/context-hub/project-explorer/action', { method: 'POST', body: { projectId: id, ...body } });
 const again = id => { void docsOf(id).load(); void follow(); };
 /** One more file in review: nothing can be lost, so it is written at once. */
@@ -67,18 +72,18 @@ export async function watchFile(id, path, name) {
   again(id);
   toast('Changes in ' + name + ' now wait for you');
 }
-export async function stopWatching(id, path, name, dir = false) {
+export async function stopWatching(id, path, name, dir = false, still) {
   if (!dir && always(path)) { toast('AGENTS.md files always stay in review.'); return; }
   let settings;
   try { settings = await read(id); if (settings.reviewScopeNotice) throw final(FIRST); } catch (error) { toast(why(error)); return; }
   await lessReview(id, {
-    title: 'Stop reviewing ' + name + '?', ok: 'Stop reviewing', before: scopeOf(settings), make: scope => scopeWithout(scope, path, dir, folder => scopeFolder(api, id, folder)),
+    still, title: 'Stop reviewing ' + name + '?', ok: 'Stop reviewing', before: scopeOf(settings), make: scope => scopeWithout(scope, path, dir, folder => scopeFolder(api, id, folder)),
     after: [dir && pathsOf(id).some(file => file.startsWith(path + '/') && always(file)) ? 'AGENTS.md files there stay in review: they always are.' : ''], done: () => again(id),
     save: check => writeSettings(id, async now => { const { watchAllow, watchRules } = await check(now); return { settings: { watchAllow, watchRules } }; }),
   });
 }
 /** A folder: which of its files, then the same write as in the settings. */
-export async function watchFolder(id, path, name) {
+export async function watchFolder(id, path, name, still = () => true) {
   let scope;
   try {
     const [settings] = await Promise.all([read(id), docsOf(id).load()]);
@@ -86,13 +91,15 @@ export async function watchFolder(id, path, name) {
     if (settings.reviewScopeNotice) throw final(FIRST);
     scope = scopeOf(settings);
   } catch (error) { toast(why(error)); return; }
+  if (!still()) return;
   const mode = scopeState(scope, path, true, pathsOf(id)).mode;
   let choice = Math.max(0, MODES.findIndex(([value]) => value === mode));
   const save = async (value, check) => {
-    const now = await read(id);
-    if (now.reviewScopeNotice) throw final(FIRST);
-    await check?.(now);
-    await explorer(id, { action: 'watch-folder', path, mode: value });
+    await onFresh(id, async ({ settings, revision }) => {
+      if (settings.reviewScopeNotice) throw final(FIRST);
+      await check(settings);
+      await explorer(id, { action: 'watch-folder', path, mode: value, expectedRevision: revision });
+    });
     again(id);
   };
   void act('ask', {

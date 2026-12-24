@@ -190,6 +190,43 @@ test("menu of a document: watch it, stop with the list of what leaves, and the r
   await juice(page);
 });
 
+test("a file that comes while the question is open stays in review, and is named", async ({ page }) => {
+  const entry = hub.others.Forma, dir = "docs/engineering", late = dir + "/arrived-late.md", before = scope(entry);
+  await open(page, entry.id);
+  const ask = async () => { await folder(page, dir).locator(".row-more-btn").dispatchEvent("click"); await item(page, "Stop watching").click(); await expect(dialog(page)).toContainText("Stop reviewing Engineering?"); };
+  await ask();
+  await expect(dialog(page).locator(".lost-list li")).toHaveText([dir + "/data-model.md", dir + "/system-overview.md"]);
+  fs.writeFileSync(path.join(entry.folder, late), "# Arrived late\n");
+  await dialog(page).getByRole("button", { name: "Stop reviewing" }).click();
+  await expect(dialog(page).locator(".ask-error")).toContainText(late + " would leave review too. Close and start again.");
+  expect(scope(entry)).toBe(before);
+  await dialog(page).getByRole("button", { name: "Cancel" }).click();
+  await ask();
+  await expect(dialog(page).locator(".lost-list li")).toHaveText([late, dir + "/data-model.md", dir + "/system-overview.md"]);
+  await dialog(page).getByRole("button", { name: "Stop reviewing" }).click();
+  await expect(toast(page)).toHaveText("Saved");
+  expect(await watched(page, entry, late)).toBe(false);
+});
+
+test("the code of a menu comes late: it works on the document of the click, never on the page opened since", async ({ page }) => {
+  let release, asked;
+  const wait = new Promise((done) => { release = done; }), seen = new Promise((done) => { asked = done; });
+  await page.route("**/ui/juice/portee.js*", async (route) => { asked(); await wait; await route.continue(); });
+  const file = hub.path("Atlas", "Pricing notes"), others = [scope(hub.others.Kite), scope(hub.atlas)];
+  expect(await watched(page, hub.atlas, file)).toBe(false);
+  await open(page, hub.atlas.id);
+  await row(page, "Pricing notes").locator(".row-more-btn").click();
+  await item(page, "Watch this file").click();
+  await seen;
+  await page.evaluate((url) => { history.pushState(null, "", url); dispatchEvent(new PopStateEvent("popstate")); }, hub.page(hub.others.Kite.id));
+  await expect(page.locator(".project-title")).toContainText("Kite");
+  release();
+  await expect(toast(page)).toHaveText("Changes in Pricing notes now wait for you");
+  expect(await watched(page, hub.atlas, file)).toBe(true);
+  expect(scope(hub.others.Kite)).toBe(others[0]);
+  fs.writeFileSync(hub.atlas.configPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(hub.atlas.configPath, "utf8")), ...JSON.parse(others[1]) }, null, 2) + "\n");
+});
+
 test("Delete…, from the list and from the page: a question first, then the file leaves the disk", async ({ page }) => {
   const kite = hub.others.Kite, listed = hub.path("Kite", "Roadmap"), shown = hub.path("Kite", "Glossary"), on = (file) => fs.existsSync(path.join(kite.folder, file));
   await open(page, kite.id);
@@ -253,7 +290,7 @@ test("a folder: right click, new document there, what to watch, delete", async (
   expect(await watched(page, pine, dir + "/data-model.md")).toBe(true);
   await menu();
   await item(page, "Delete…").click();
-  await expect(dialog(page)).toContainText("Everything in it goes too.");
+  await expect(dialog(page)).toContainText("files in it go too.");
   await dialog(page).getByRole("button", { name: "Cancel" }).click();
   expect(fs.existsSync(path.join(pine.folder, dir))).toBe(true);
   await menu();

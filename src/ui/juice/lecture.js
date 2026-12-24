@@ -729,7 +729,7 @@ function onClick(event) {
     discuss: () => talking().then(talk => talk.discuss(target), notLoaded),
     copy: () => copy(file, 'Path copied'), 'copy-full': () => copy(/^[~/]/.test(file) ? file : spot.tree.root.replace(/\/$/, '') + '/' + file, 'Path copied'), 'page-up': () => turn(-1), 'page-down': () => turn(1),
     edit: () => void edit(), template: () => void fill(target.dataset.template),
-    watch: () => { closeMenu({ focus: true }); const doc = list.find(d => d.path === file); import('./portee.js').then(s => doc.watched ? s.stopWatching(id, file, doc.title) : s.watchFile(id, file, doc.title), notLoaded); },
+    watch: () => { closeMenu({ focus: true }); const { title, watched } = list.find(d => d.path === file), at = [id, file, title], here = location.href; import('./portee.js').then(s => watched ? s.stopWatching(...at, false, () => location.href === here) : s.watchFile(...at), notLoaded); },
     delete: () => { closeMenu(); moreButton()?.focus({ preventScroll: true }); writer().then(p => p.remove({ project: id, file, done: () => { void docsOf(id).load(); go(href({ project: id }), { replace: true }); } }), notLoaded); },
     revert: () => { writer().then(p => p.revert({ project: id, file, revision: diff.revision, done: answer => { if (answer.deleted) { go(href({ project: id }), { replace: true }); return; } diff = null; closePanel(); void load(); } }), notLoaded); },
     run: () => surface.run(said.title), source: () => { closeMenu(); surface.source(said.title); },

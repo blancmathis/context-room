@@ -445,7 +445,8 @@ export async function remove({ project, file, folder = false, done }) {
   // The exact version on screen is the only one the server will delete.
   try { manifest = await api('/api/files/delete-preview', { method: 'POST', body: { paths: [file] }, project }); }
   catch (error) { toast(error.status ? 'Not possible: ' + error.message : 'Context Room does not answer.'); return; }
-  void act('ask', { title: 'Delete this ' + (folder ? 'folder' : 'file') + ' from disk?', text: folder ? 'Everything in it goes too.' : '', html: '<p class="file-path">' + esc(file).replaceAll('/', '/<wbr>') + '</p>', ok: folder ? 'Delete folder' : 'Delete file', busy: 'Deleting…', async run() {
+  const inside = manifest.items[0]?.files;
+  void act('ask', { title: 'Delete this ' + (folder ? 'folder' : 'file') + ' from disk?', text: !folder ? '' : inside === 1 ? 'The file in it goes too.' : inside ? 'The ' + inside + ' files in it go too.' : 'It is empty.', html: '<p class="file-path">' + esc(file).replaceAll('/', '/<wbr>') + '</p>', ok: folder ? 'Delete folder' : 'Delete file', busy: 'Deleting…', async run() {
     await api('/api/files/delete', { method: 'POST', body: manifest, project });
     void follow();
     return () => { toast('Deleted ' + file); done(); };

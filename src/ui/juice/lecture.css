@@ -37,7 +37,7 @@
 .find-btn.is-close { margin-left: auto; }
 .find-count { font-size: 11px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 ::highlight(juice-find) { background-color: var(--highlight-bg); }
-::highlight(juice-find-now) { background-color: #f8d51c; color: #111111; }
+::highlight(juice-find-now), ::highlight(juice-place) { background-color: #f8d51c; color: #111111; }
 
 /* Below the text */
 .page-buttons-bar { display: flex; justify-content: space-between; position: sticky; bottom: 0; z-index: 5; margin-top: 24px; padding: 10px 0; background: var(--bg-canvas); border-top: 1px solid var(--line-divider); }

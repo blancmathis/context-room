@@ -327,7 +327,8 @@ function folderMenu(line, x, y) {
 }
 
 const lost = () => toast('Context Room does not answer. Try again.');
-const scope = work => { import('./portee.js').then(work, lost); };
+/** The code may come late: the project, the path and the name are those of the click, and no question opens over another page. */
+const scope = work => { const at = location.href; import('./portee.js').then(rules => work(rules, () => location.href === at), lost); };
 function removeHere(path, folder) {
   const id = shown;
   Promise.all([import('./edition.js'), sheet('edition')]).then(([pen]) => pen.remove({ project: id, file: path, folder, done: () => {
@@ -380,9 +381,10 @@ function onClick(event) {
   else if (act === 'pinned-folder') { if (!arrive({ folder: button.dataset.dir })) toast('No document in this folder now.'); }
   else if (act === 'new-here') void run('create', 'document_', { id: shown, folder: menuPath });
   else if (act === 'folder-here') void run('create', 'folder', { id: shown, within: menuPath });
-  else if (act === 'watch') scope(s => s.watchFile(shown, menuPath, name()));
-  else if (act === 'unwatch') scope(s => s.stopWatching(shown, menuPath, name(), dir));
-  else if (act === 'watch-folder') scope(s => s.watchFolder(shown, menuPath, name()));
+  else if (act === 'watch' || act === 'unwatch' || act === 'watch-folder') {
+    const at = [shown, menuPath, name()];
+    scope((rules, still) => act === 'watch' ? rules.watchFile(...at) : act === 'unwatch' ? rules.stopWatching(...at, dir, still) : rules.watchFolder(...at, still));
+  }
   else if (act === 'snooze') void run('snooze', waitingIn(menuPath));
   else if (act === 'folder-agents') go(href({ project: shown, view: 'agents', section: 'folder', file: menuPath || '.' }));
   else if (act === 'delete') removeHere(menuPath, dir);

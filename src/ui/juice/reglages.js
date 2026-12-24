@@ -354,7 +354,6 @@ function reduce(id, { write, ...rest }) {
   return lessReview(id, {
     ...rest, before: scopeOf(shown('p:' + id, 'scope', entry('p:' + id).value.settings)), still: () => mine === where, open: window_, done: emit,
     save: check => serial('p:' + id, async () => {
-      await docsOf(id).load();
       if (write) return write(check);
       return writeProject(id, async settings => { const { watchAllow, watchRules } = await check(settings); return { settings: { watchAllow, watchRules } }; });
     }),
@@ -365,7 +364,7 @@ async function setMode(id, path, mode, check) {
   take('p:' + id, fresh);
   if (fresh.settings.reviewScopeNotice) throw final(FIRST);
   await check?.(fresh.settings);
-  await api('/api/context-hub/project-explorer/action', { method: 'POST', body: { projectId: id, action: 'watch-folder', path, mode } });
+  await api('/api/context-hub/project-explorer/action', { method: 'POST', body: { projectId: id, action: 'watch-folder', path, mode, expectedRevision: fresh.revision } });
   const at = began();
   take('p:' + id, await api(PROJECT + '?projectId=' + enc(id)), at);
 }

@@ -11,8 +11,8 @@ function light(node) {
     const line = node.cloneRange(), end = line.startContainer.data.indexOf('\n', line.startOffset);
     line.setEnd(line.startContainer, end < 0 ? line.startContainer.length : end);
     if (!globalThis.Highlight || !globalThis.CSS?.highlights) return;
-    CSS.highlights.set('juice-find-now', new Highlight(line));
-    setTimeout(() => CSS.highlights.delete('juice-find-now'), 1800);
+    CSS.highlights.set('juice-place', new Highlight(line));
+    setTimeout(() => CSS.highlights.delete('juice-place'), 1800);
     return;
   }
   node.classList.add('is-highlighted');

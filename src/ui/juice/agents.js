@@ -466,7 +466,7 @@ async function removeSkill() {
     async run() {
       const home = await homeOf(doc, here);
       if (!home) throw gone();
-      if (writing()) pen.leave();
+      if (writing()) await pen.finish();
       await api('/api/startup-skills/delete', { method: 'POST', body: { folder: home.folder, skill: home.skill }, project: here.id });
       return () => { toast('Deleted ' + item.name); if (box) { go(to({ section: 'skills' }, here), { replace: true }); refresh(); } };
     } });
@@ -479,7 +479,8 @@ function removeFile() {
     async run() {
       const home = await homeOf(doc, here);
       if (!home) throw gone();
-      if (writing()) pen.leave();
+      // The save goes first: the backup keeps the last text, and nothing is written after the file is gone.
+      if (writing()) await pen.finish();
       const { backupPath } = await api('/api/startup-context/delete', { method: 'POST', body: { order: home.order }, project: here.id });
       return () => { toast('Deleted ' + doc.title + (backupPath ? '. A backup is kept.' : '')); if (box) { go(to({}, here), { replace: true }); refresh(); } };
     } });
