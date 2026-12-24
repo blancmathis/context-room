@@ -310,13 +310,15 @@ test("Undo after a refused passage: the accepted one comes back, and the screen 
 test("a document of more than 2,000 lines", async ({ page }) => {
   const file = "docs/long.md";
   await review(page, R.Rowan, file);
-  // Over 700,000 cells the shared rule makes one passage, from the first changed line to the last one (as the classic page).
-  await expect(passages(page)).toHaveCount(1);
-  await expect(page.locator("#reviewProse")).toContainText("Line 2203 of the long document says a new thing.");
+  // Two lines changed, 1,800 lines apart: two passages, not one that goes from the first to the last.
+  await expect(passages(page)).toHaveCount(2);
+  await expect(passages(page).nth(1)).toContainText("Line 2203 of the long document says a new thing.");
   await act(page, "nextpassage").click();
   await expect(passages(page).locator(".diff-box").first()).toBeInViewport();
+  await verdict(page, 1, "Reject").click();
+  await expect(passages(page)).toHaveCount(1, { timeout: 25_000 });
   await verdict(page, 0, "Reject").click();
-  await expect.poll(() => R.Rowan.disk(file)).toBe(LONG);
+  await expect.poll(() => R.Rowan.disk(file), { timeout: 25_000 }).toBe(LONG);
   await expect.poll(() => queued(page, R.Rowan), { timeout: 30_000 }).toEqual([]);
 });
 

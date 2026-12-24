@@ -18,12 +18,12 @@ export function lost(id, before, after) {
 }
 export const named = (paths, most = 8) => paths.length ? '<ul class="set-box lost-list">' + paths.slice(0, most).map(path => '<li class="mono">' + esc(path) + '</li>').join('') + (paths.length > most ? '<li>and ' + (paths.length - most) + ' more</li>' : '') + '</ul>' : '';
 
-const why = error => error.name === 'TypeError' ? 'Context Room does not answer. Check that it is running, then try again.' : error.message;
+export const reason = error => error.name === 'TypeError' ? 'Context Room does not answer. Check that it is running, then try again.' : error.message;
 /** Less review: always a question that names what is no longer reviewed, and a write that refuses anything it did not name.
  * `make`: the scope that comes out of a scope. `save(check)`: writes what `check(settings)` answers. */
 export async function lessReview(id, { title, ok, make, save, before, after = [], still = () => true, open = options => act('ask', options), done = () => {} }) {
   let next;
-  try { await docsOf(id).load(); if (docsOf(id).error) throw docsOf(id).error; next = await make(before); } catch (error) { toast(why(error)); return; }
+  try { await docsOf(id).load(); if (docsOf(id).error) throw docsOf(id).error; next = await make(before); } catch (error) { toast(reason(error)); return; }
   if (!still()) return;
   const gone = lost(id, before, next), split = next.split || [], agreed = new Set(gone);
   open({
@@ -68,14 +68,14 @@ const explorer = (id, body) => api('/api/context-hub/project-explorer/action', {
 const again = id => { void docsOf(id).load(); void follow(); };
 /** One more file in review: nothing can be lost, so it is written at once. */
 export async function watchFile(id, path, name) {
-  try { await explorer(id, { action: 'watch-file', path }); } catch (error) { toast('Not saved: ' + why(error)); return; }
+  try { await explorer(id, { action: 'watch-file', path }); } catch (error) { toast('Not saved: ' + reason(error)); return; }
   again(id);
   toast('Changes in ' + name + ' now wait for you');
 }
 export async function stopWatching(id, path, name, dir = false, still) {
   if (!dir && always(path)) { toast('AGENTS.md files always stay in review.'); return; }
   let settings;
-  try { settings = await read(id); if (settings.reviewScopeNotice) throw final(FIRST); } catch (error) { toast(why(error)); return; }
+  try { settings = await read(id); if (settings.reviewScopeNotice) throw final(FIRST); } catch (error) { toast(reason(error)); return; }
   await lessReview(id, {
     still, title: 'Stop reviewing ' + name + '?', ok: 'Stop reviewing', before: scopeOf(settings), make: scope => scopeWithout(scope, path, dir, folder => scopeFolder(api, id, folder)),
     after: [dir && pathsOf(id).some(file => file.startsWith(path + '/') && always(file)) ? 'AGENTS.md files there stay in review: they always are.' : ''], done: () => again(id),
@@ -90,7 +90,7 @@ export async function watchFolder(id, path, name, still = () => true) {
     if (docsOf(id).error) throw docsOf(id).error;
     if (settings.reviewScopeNotice) throw final(FIRST);
     scope = scopeOf(settings);
-  } catch (error) { toast(why(error)); return; }
+  } catch (error) { toast(reason(error)); return; }
   if (!still()) return;
   const mode = scopeState(scope, path, true, pathsOf(id)).mode;
   let choice = Math.max(0, MODES.findIndex(([value]) => value === mode));

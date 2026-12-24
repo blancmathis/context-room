@@ -1,8 +1,7 @@
 /** Juice — settings: nine sections in two levels, one at a time. Every choice applies at once: a write carries only what
  * changed, on the state read just before, one after the other for one place; a refusal puts the old value back and says why. */
-import { $, api, began, classic, copy, docsOf, emit, esc, follow, go, href, hub, isLocal, keyOf, leaveSettings, nameOf, openMenu, paint, place, plural, prefs, problemOf, projectAt, projects, readSettings, refreshHub, settle, showColour, takePrefs, toast } from './socle.js';
-import { ask, close as closeWindow, reason } from './actions.js';
-import { always, final, FIRST, lessReview, lost, MODES, named, pathsOf, PROJECT, scopeOf, writeSettings } from './portee.js';
+import { $, act, api, began, classic, copy, docsOf, emit, esc, follow, go, href, hub, isLocal, keyOf, leaveSettings, nameOf, openMenu, paint, place, plural, prefs, problemOf, projectAt, projects, readSettings, refreshHub, settle, showColour, takePrefs, toast, tools } from './socle.js';
+import { always, final, FIRST, lessReview, lost, MODES, named, pathsOf, PROJECT, reason, scopeOf, writeSettings } from './portee.js';
 import { describeReviewScopeSetting, glob, reviewScopeDecision, reviewScopePathKey, scopeFolder, scopeState, scopeWith, scopeWithMode, scopeWithout } from '/assets/ui/review-scope.mjs';
 import { formatShortcutForPlatform, keyboardShortcutFromEvent } from '/assets/ui/shortcuts.mjs';
 
@@ -150,7 +149,12 @@ function stopRecording() { recording = ''; emit(); }
 
 const owners = () => (entry('devices').value?.devices || []).filter(d => !d.revokedAt && d.grants?.some(g => g.mode === 'owner'));
 let stopPairing = null, dialog = null;
-const window_ = options => { dialog = ask(options); return dialog; };
+/** A question or a form: its code comes with the first one. Somebody who left meanwhile does not get it. */
+const window_ = async options => {
+  const screen = visit, from = where, own = await act('ask', options);
+  if (own?.box.isConnected && (screen !== visit || from !== where)) { tools.close(); return null; }
+  return dialog = own || null;
+};
 function devices() {
   const { value, error } = entry('devices');
   const offline = SPACE + list(row(name('Notebooks without a connection'), door('Install', classic({ view: 'settings', settings: 'preferences' }))));
@@ -180,20 +184,21 @@ function connectDevice() {
   });
 }
 /** The code works once, for two minutes, and only while its window is open. */
-function showCode(ticket, label, share, known) {
+async function showCode(ticket, label, share, known) {
   let over = false, tick = 0, timer = 0;
   const end = used => {
     if (over) return;
     over = true; stopPairing = null;
     removeEventListener('pagehide', gone);
     clearInterval(timer);
-    closeWindow();
+    tools.close();
     if (!used) void cancelCode(ticket);
   };
   const gone = () => end(false);
   addEventListener('pagehide', gone);
-  const win = window_({ title: 'Connect ' + label, cancel: 'Done', back: () => end(false), html: '<div class="set-box pair-box"><p class="row-note">Scan it with the device, or paste the code there. It works once, for 2 minutes.</p><p class="row-note mono" role="timer"></p><div class="pair-actions"><button type="button" class="btn-secondary" id="pairCopy">Copy code</button></div></div>' });
   stopPairing = end;
+  const win = await window_({ title: 'Connect ' + label, cancel: 'Done', back: () => end(false), html: '<div class="set-box pair-box"><p class="row-note">Scan it with the device, or paste the code there. It works once, for 2 minutes.</p><p class="row-note mono" role="timer"></p><div class="pair-actions"><button type="button" class="btn-secondary" id="pairCopy">Copy code</button></div></div>' });
+  if (!win) { end(false); return; }
   const own = $('.pair-box', win.box), [code, save] = share.pairingShareNodes(ticket, label), clock = $('[role="timer"]', own);
   own.prepend(code);
   save.className = 'btn-secondary'; save.textContent = 'Save as a file';
@@ -261,12 +266,13 @@ function projectList() {
     }).join('') || row(note('No project yet.'))) + SPACE
     + list(tall(prefs.value ? field('root', { label: 'Folder you can browse to add projects', value: pref('explorer', 'computerRoot') || '~/', mono: true, hold: true, check: text => /^(?:\/|~\/|~$)/.test(text.trim()) ? '' : 'Write a full path: it starts with / or ~/', apply: text => setPref('explorer', 'computerRoot', text.trim()), side: button('browse', 'Choose folder…', chooseFolder, { kind: 'btn-secondary' }) }) : waiting(prefs.error, () => readSettings().then(emit))));
 }
-function chooseFolder() {
+async function chooseFolder() {
   let view = null, turn = 0;
-  const win = window_({
+  const win = await window_({
     title: 'Choose a folder', text: 'Inside the folder you can browse today. To go higher, write the path in the field.', ok: 'Use this folder', html: '<div class="set-box folder-box"></div>', ready: () => Boolean(view),
     run: () => { void setPref('explorer', 'computerRoot', view.current); return null; },
   });
+  if (!win) return;
   const own = $('.folder-box', win.box);
   const open = async path => {
     const mine = ++turn;
@@ -453,7 +459,7 @@ function agents(id, settings, found, locked) {
 /** What an agent may do here, and the text to give it: the same words as in the classic view. */
 async function guide() {
   let parts;
-  try { parts = await import('/assets/ui/agent-cli-guide.mjs'); } catch (error) { toast('The guide did not open. ' + reason(error)); return; }
+  try { parts = await import('/assets/ui/agent-cli-guide.mjs'); } catch (error) { toast('The guide did not open. ' + why(error)); return; }
   const text = parts.agentCliPrompt($('meta[name="context-room-review-policy"]').content);
   window_({ title: 'Agent CLI guide', html: parts.renderAgentCliGuide(text, esc), cancel: 'Close', large: true, look: ({ box: view }) => {
     view.classList.add('is-guide');
@@ -628,7 +634,7 @@ export function update() {
 function leave() {
   flush();
   stopPairing?.(false);
-  if (dialog?.box.isConnected) closeWindow();
+  if (dialog?.box.isConnected) tools.close();
   dialog = null;
 }
 /** What another tab, the classic page or an agent changed. */
