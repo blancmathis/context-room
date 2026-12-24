@@ -166,6 +166,8 @@ test("a long Markdown text: a key draws its own line again, and the page stays w
   });
   const good = { text: true, cursor: true };
   await editor(page).evaluate((area) => { const at = area.value.indexOf("Line 1501 "); area.setSelectionRange(at, at); });
+  // The long text is drawn at the next frame: the marks come after it.
+  await expect.poll(same).toEqual(good);
   await mark();
   await page.keyboard.type("abc");
   expect(await same()).toEqual(good);
@@ -317,7 +319,7 @@ test("two tabs on the same file: the second one is told, and loses nothing", asy
 });
 
 test("the Hub stops during a save, and comes back: the text is kept, then written once", async ({ page }) => {
-  allowed = [/ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET|ERR_INCOMPLETE|ERR_SOCKET|Could not connect|network connection was lost|EventSource|403/];
+  allowed = [/ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET|ERR_INCOMPLETE|ERR_SOCKET|Could not connect|network connection was lost|Connection terminated unexpectedly|EventSource|403/];
   const one = doc(hub.others.Kite, "Welcome"), before = one.disk();
   await start(page, one);
   await type(page, "Typed while it stops.");

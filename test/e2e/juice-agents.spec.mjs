@@ -86,17 +86,37 @@ test("Atlas: its own files on top of the global ones", async ({ page }) => {
 });
 
 test("the list of projects cannot be read: each Agents screen says it, and Try again reads it", async ({ page }) => {
-  const failed = (url) => url.pathname === "/api/context-hub";
+  // The page asks again by itself when something changes: the list stays unreadable until the button is pressed.
+  await page.addInitScript(() => addEventListener("click", (event) => { if (event.target.closest?.('[data-act="again"]')) window.pressedAgain = true; }, true));
+  await page.route((url) => url.pathname === "/api/context-hub", async (route) => await page.evaluate(() => window.pressedAgain).catch(() => false) ? route.continue() : route.fulfill({ status: 500, json: { error: "The list is not ready." } }));
   for (const [query, ready] of [["", ".agents-page .tokens-line"], ["&section=folder&file=apps/web", ".agents-page .tokens-line"], ["&agent=claude-code&skill=root:atlas-release", ".doc-h1"]]) {
-    await page.route(failed, (route) => route.fulfill({ status: 500, json: { error: "The list is not ready." } }));
     await page.goto(hub.agents(hub.atlas.id, query));
     await expect(page.locator("#main .notice-strip")).toContainText("Context Room could not be read. The list is not ready.", { timeout: 30_000 });
     await expect(page.locator("#main .loading-note")).toHaveCount(0);
-    await page.unroute(failed);
     await act(page, "again").click();
     await expect(page.locator(ready)).toHaveText(query.includes("skill") ? "atlas-release" : /tokens at the start of each session/, { timeout: 30_000 });
   }
   problems = problems.filter((text) => !/status of 500/.test(text));
+});
+
+test("something changes while the first answer is on its way: that answer is shown, then asked again", async ({ page }) => {
+  const levels = (url) => url.pathname === "/api/context-hub/project-agents", held = [];
+  let open = false;
+  await page.route(levels, (route) => { if (open) return route.continue(); held.push(route); });
+  await page.goto(hub.agents(hub.atlas.id));
+  await expect(page.locator("#main .loading-note")).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  // The sidebar and the page ask at the same moment: both questions are here before the change.
+  await page.waitForTimeout(500);
+  const first = held.splice(0);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForTimeout(500);
+  await Promise.all(first.map((route) => route.continue()));
+  await expect(page.locator(".agents-page .tokens-line")).toContainText("tokens at the start of each session", { timeout: 30_000 });
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  open = true;
+  await Promise.all(held.map((route) => route.continue()));
+  await expect(page.locator(".agents-page .tokens-line")).toContainText("tokens at the start of each session");
 });
 
 test("a skill opens as a small project, and the way back returns", async ({ page }, info) => {

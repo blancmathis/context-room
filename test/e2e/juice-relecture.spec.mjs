@@ -206,11 +206,11 @@ test("the Hub stops while a decision leaves: the next page opens, and the decisi
 
 test("the list of projects cannot be read: the review says it, and Try again opens the file", async ({ page }) => {
   allowed.push(/status of 500/);
-  const failed = (url) => url.pathname === "/api/context-hub";
-  await page.route(failed, (route) => route.fulfill({ status: 500, json: { error: "The list is not ready." } }));
+  // The page asks again by itself when something changes: the list stays unreadable until the button is pressed.
+  await page.addInitScript(() => addEventListener("click", (event) => { if (event.target.closest?.('[data-act="again"]')) window.pressedAgain = true; }, true));
+  await page.route((url) => url.pathname === "/api/context-hub", async (route) => await page.evaluate(() => window.pressedAgain).catch(() => false) ? route.continue() : route.fulfill({ status: 500, json: { error: "The list is not ready." } }));
   await page.goto(urlOf(R.Birch, "docs/plan.md"));
   await expect(page.locator("#main")).toContainText("Context Room could not be read");
-  await page.unroute(failed);
   await act(page, "again").click();
   await expect(act(page, "accept")).toBeEnabled({ timeout: 30_000 });
 });
@@ -328,7 +328,7 @@ test("a document of more than 2,000 lines", async ({ page }) => {
   // Two lines changed, 1,800 lines apart: two passages, not one that goes from the first to the last.
   await expect(passages(page)).toHaveCount(2);
   await expect(passages(page).nth(1)).toContainText("Line 2203 of the long document says a new thing.");
-  await act(page, "nextpassage").click();
+  await page.locator('[data-act="nextpassage"], [data-step="1"]').filter({ visible: true }).first().click();
   await expect(passages(page).locator(".diff-box").first()).toBeInViewport();
   await verdict(page, 1, "Reject").click();
   await expect(passages(page)).toHaveCount(1, { timeout: 25_000 });

@@ -36,7 +36,10 @@ function entry(key) { if (!store.has(key)) store.set(key, { value: null, error: 
 async function load(key, read) {
   const own = entry(key), at = began();
   own.asked = true;
+  own.running = (own.running || 0) + 1;
   try { const value = await read(); if (at >= own.at) Object.assign(own, { at, value, error: null }); } catch (error) { if (at >= own.at) own.error = error; }
+  own.running--;
+  if (own.late) { own.late = false; own.asked = false; }
   if (box) emit();
 }
 const q = here => '?projectId=' + enc(here.id);
@@ -59,11 +62,11 @@ function get(name, here, where) {
   return own;
 }
 const isAgentFile = path => /(?:^|\/)(?:CLAUDE|AGENTS|SKILL)(?:\.[\w-]+)*\.md$/i.test(path) || /(?:^|\/)\.(?:claude|codex|agents|opencode)\//.test(path);
-/** Something changed on this device: what was read is read again, without a flash. */
+/** Something changed on this device: what was read is read again, without a flash. A first answer still on its way is kept and shown, then asked again: a busy project changes faster than it answers. */
 export function refresh() {
   const here = spot();
   if (writing()) void pen.check();
-  for (const [key, own] of store) if (!key.startsWith(here.id + ' ') || !own.value) store.delete(key); else own.asked = false;
+  for (const [key, own] of store) if (!key.startsWith(here.id + ' ') || !own.value && !own.running) store.delete(key); else if (own.value) own.asked = false; else own.late = true;
   shown = shown && '?';
   if (here.id) agentsAgain(here.id);
   emit();
