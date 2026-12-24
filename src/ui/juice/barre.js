@@ -6,7 +6,7 @@ const CHEVRON = '<span class="tree-chevron" aria-hidden="true"><svg width="10" h
 const DOT = '<span class="pending-dot" role="img" aria-label="Pending review"></span>';
 const FEW = 6;
 const folded = new Set(remember('side-folded') || []), opened = new Set(), places = {};
-let scroll, head, gear, key = '', active = '', showHidden = false, seek = false;
+let scroll, head, gear, key = '', active = '', showHidden = false, seek = 0;
 
 const side = text => '<span class="tree-side">' + esc(text) + '</span>';
 const row = ({ title, url, after = '', on = false, dim = false }) => '<li><a class="tree-doc-btn' + (dim ? ' is-dimmed' : '') + (on ? ' is-active" aria-current="page' : '') + '" href="' + esc(url) + '" title="' + esc(title) + '"><span class="tree-doc-title">' + esc(title) + '</span>' + after + '</a></li>';
@@ -69,7 +69,7 @@ function inside({ project, tree }) {
   let html = '<a class="back-link" href="' + esc(href()) + '">← All projects</a><a class="sidebar-project-head" href="' + esc(href({ project: id })) + '"><span class="sidebar-project-name">' + esc(project.title) + '</span><span class="sidebar-project-meta">'
     + [docs ? plural(docs.length, 'document') : '', shared ? 'Shared' : ''].filter(Boolean).join(' · ') + '</span></a>';
   const open = place().view === 'proposal' ? screenSide() : null;
-  if (open) html += folder(id + '/proposal', 'Proposal · ' + open.title, open.files.map(f => row({ ...f, after: f.result ? '<span class="tree-side' + ({ accepted: ' is-accepted', rejected: ' is-rejected' }[f.result] || '') + '">' + ({ accepted: 'Accepted', rejected: 'Rejected' }[f.result] || 'Closed') + '</span>' : '<span class="tree-pair">' + side({ added: 'New', deleted: 'Removed' }[f.kind] || '') + DOT + '</span>' })).join(''), true);
+  if (open) html += folder(id + '/proposal', 'Proposal · ' + open.title, open.files.map(f => row({ ...f, after: f.result ? '<span class="tree-side' + ({ accepted: ' is-accepted', rejected: ' is-rejected' }[f.result] || '') + '">' + ({ accepted: 'Accepted', rejected: 'Rejected' }[f.result] || 'Closed') + '</span>' : '<span class="tree-pair">' + side({ added: 'New', deleted: 'Removed' }[f.kind] || '').replace('tree-side', 'tree-side is-kind') + DOT + '</span>' })).join(''), true);
   else if (proposals.length) html += folder(id + '/proposals', 'Proposals', proposals.map(p => row({ title: p.title, url: p.url, after: '<span class="tree-pair">' + side(plural(p.files, 'file')) + DOT + '</span>' })).join(''), true);
   if (!readable) return html;
   const rows = agentRows(id, 'project', docs);
@@ -93,10 +93,10 @@ function draw() {
   if (next !== key) { places[key] = scroll.scrollTop; key = next; }
   active = now;
   paint(scroll, own ? own.html : found ? inside(found) : home());
-  if (moved) { scroll.scrollTop = places[key] || 0; seek = true; }
-  // The list may come after the page: the open document is brought into view once, when its row exists.
-  const row = seek && $('.is-active', scroll);
-  if (row) { row.scrollIntoView({ block: 'nearest' }); seek = false; }
+  if (moved) { scroll.scrollTop = places[key] || 0; seek = Infinity; }
+  // The list may come after the page, and in parts: the open document is brought into view when its row exists, and kept there while the rest arrives.
+  const row = performance.now() < seek && $('.is-active', scroll);
+  if (row) { row.scrollIntoView({ block: 'nearest' }); if (seek === Infinity) seek = performance.now() + 3000; }
 }
 
 export function mount(aside) {
@@ -111,7 +111,10 @@ export function mount(aside) {
     + '<button type="button" class="add-project-btn" aria-haspopup="menu" aria-expanded="false"><span class="add-square" aria-hidden="true">+</span><span>Add project</span></button>'
     + '<div class="user-row"><span class="device-line">On this device</span><a class="icon-btn cr-gear" href="' + esc(href({ view: 'settings' })) + '" aria-label="Settings" title="Settings"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1l2.1-2.1M17 7l2.1-2.1"/></svg></a></div></div>';
   box.append(wrap);
-  scroll = $('.sidebar-scroll', wrap); head = $('.sidebar-head', wrap); gear = $('.cr-gear', wrap);
+  scroll = $('.sidebar-scroll', wrap);
+  // A hand on the list: it stays where that hand puts it.
+  for (const kind of ['wheel', 'pointerdown', 'touchmove', 'keydown']) scroll.addEventListener(kind, () => { if (seek !== Infinity) seek = 0; }, { passive: true });
+  head = $('.sidebar-head', wrap); gear = $('.cr-gear', wrap);
   wrap.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button) { if (event.target.closest('.menu-item')) closeMenu(); return; }

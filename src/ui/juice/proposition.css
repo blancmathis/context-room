@@ -31,11 +31,6 @@
 .is-moved .check-item-row + .check-item-row { border-top: 1px solid var(--line-divider); }
 
 /* The end */
-.is-review-screen .breadcrumb:not(#breadcrumbNav) { gap: 6px; color: var(--ink-muted); }
-.breadcrumb-link { overflow: hidden; text-overflow: ellipsis; font-size: 13.3333px; line-height: normal; color: inherit; text-decoration: none; }
-.breadcrumb-link:hover { color: var(--ink-primary); }
-.breadcrumb-sep { color: var(--ink-meta); }
-.is-touch .breadcrumb-link { display: inline-flex; align-items: center; min-width: 40px; min-height: 44px; }
 .finished-row .finished-result { min-width: 62px; text-align: right; }
 .finished-title { font-weight: 500; color: var(--ink-white); }
 .finished-row:has(> button.quiet-btn) { min-height: 54px; }

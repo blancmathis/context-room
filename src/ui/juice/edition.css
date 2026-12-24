@@ -32,12 +32,17 @@
 .md-editor .md-row { font-size: 13px; }
 .md-editor .markdown-inline-code { background: var(--bg-code); border-radius: 4px; font-family: var(--font-mono); font-size: 0.88em; }
 .md-editor .markdown-link-label { text-decoration: underline; text-decoration-color: var(--line-panel); text-underline-offset: 3px; }
+@media (min-width: 821px) and (max-width: 1190px) { 
+  .has-talk .markdown-editor-shell:not(.is-plain) > :is(.md-editor, .markdown-editor-input) { font-size: calc(var(--read, 17) * 1px); }
+  .has-talk .mobile-actions { align-items: center; }
+  .has-talk .mobile-actions .save-status { flex: 1; justify-content: center; }
+}
 
 /* Around the text */
 .save-status { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; font-size: 12px; color: var(--ink-muted); white-space: nowrap; }
-.save-status.is-error { color: var(--state-red-ink); }
+.save-status.is-error { color: var(--state-red); }
 .retry-link { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.quiet-icon-btn:disabled { opacity: 0.4; cursor: default; background: transparent; }
+.quiet-icon-btn:disabled { opacity: 0.3; cursor: default; background: transparent; }
 .disk-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; padding: 12px 16px; background: var(--bg-row); border: 1px solid var(--line-panel); border-radius: var(--radius-row); font-size: 13px; color: var(--ink-primary); }
 .disk-notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .doc-container :is(.right-footer, .mobile-actions) button.btn-secondary { font-family: inherit; }

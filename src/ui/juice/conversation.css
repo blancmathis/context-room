@@ -9,6 +9,7 @@
 .conv-title-btn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 5px 8px; border-radius: 6px; color: var(--ink-white); font-size: 13px; font-weight: 600; }
 .conv-title-btn:hover { background: var(--bg-hover); }
 .conv-title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-title-btn [aria-hidden] { color: var(--ink-muted); font-size: 10px; }
 .conv-title-btn .is-narrow { display: none; }
 .conv-header-actions { position: relative; display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
 .conv-panel .menu-popover { top: calc(100% + 4px); right: 0; min-width: 220px; }

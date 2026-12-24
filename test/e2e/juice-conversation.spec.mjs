@@ -17,6 +17,7 @@ const NAMES = ["talk", "draft", "lost", "unsure", "accept", "reject", "select", 
 const ROWS = Array.from({ length: 500 }, (_, i) => "Row " + (i + 1) + " of the list").join("\r\n") + "\r\n";
 const PAGE = "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>Harbour page</title></head><body><h1>Harbour page</h1><p>Boats come in at night.</p></body></html>\n";
 const before = { ...Object.fromEntries(NAMES.map((name) => ["docs/" + name + ".md", text("The " + name + " page")])), "docs/harbour.html": PAGE, "docs/rows.txt": ROWS };
+before["docs/place.md"] += "\n## Moorings\n\nTie two lines.\n\n## Tides\n\nRead the table first.\n";
 const codex = syntheticCodex(), mentions = [], heard = { transcribe: async () => ({ text: "Dictated words.", silent: false, speechDetected: true }), synthesize: async (value) => ({ text: value, pcm: Buffer.alloc(4800).toString("base64"), sampleRate: 24000, played: false }) };
 let hub, J, W, problems;
 test.beforeAll(async () => {
@@ -138,8 +139,24 @@ test("the panel takes the place of the contents, and never covers the text", asy
     expect(Math.round(panel.width)).toBe(wide); expect(Math.round(panel.x + panel.width)).toBe(width);
     expect(prose.x + prose.width).toBeLessThanOrEqual(panel.x);
     await expect(page.locator(".right-panel")).toBeHidden();
-    // On a tablet held sideways, the list of projects leaves its place to the text.
-    expect(await page.locator("#sidebar").isVisible()).toBe(width > 1190);
+    // « On this page » comes above the text, and Edit goes to the menu when no button has a place.
+    await expect(page.locator(".mobile-toc-btn")).toBeVisible();
+    const edit = page.locator('#main [data-act="edit"]').filter({ visible: true }), side = page.locator("#sidebar");
+    await page.locator('[data-act="more"]').filter({ visible: true }).first().click();
+    await expect(page.locator("#moreMenu").getByRole("menuitem", { name: "Edit document" })).toHaveCount(width > 1190 ? 1 : 0);
+    await page.keyboard.press("Escape");
+    if (width > 1190) await expect(side).toBeInViewport();
+    else {
+      // On a tablet held sideways, the list of projects leaves its place to the text, and opens from the top bar.
+      await expect(edit).toHaveCount(1);
+      await expect(side).not.toBeInViewport();
+      const top = await boxOf(".mobile-bar"), text = await boxOf("#main");
+      expect(Math.round(top.width)).toBe(width - wide); expect(Math.round(text.y)).toBe(Math.round(top.y + top.height)); expect(Math.round(text.y + text.height)).toBe(height);
+      await page.locator("#mobileMenuBtn").click();
+      await expect(side).toBeInViewport({ ratio: 1 });
+      await page.locator("#sidebarBackdrop").click({ position: { x: 500, y: 400 } });
+      await expect(side).not.toBeInViewport();
+    }
     expect(prose.width).toBeGreaterThan(500);
     await noOverflow();
   }

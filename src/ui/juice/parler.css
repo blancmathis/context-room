@@ -10,13 +10,23 @@
 @media (min-width: 1121px) {
   .has-talk > .right-panel.is-open { position: fixed; top: 0; right: 400px; bottom: 0; background: var(--bg-sidebar); box-shadow: -16px 0 40px rgba(0, 0, 0, 0.35); }
 }
-/* A tablet held sideways: the text and the conversation share the width, the list of projects comes back with the ×. */
-@media (min-width: 821px) and (max-width: 1190px) { .has-talk > .sidebar { display: none; } }
+/* A tablet held sideways: the text and the conversation share the width. The top bar of a phone comes above the text, and the list of projects opens from it. */
+@media (min-width: 821px) and (max-width: 1190px) {
+  .app.has-talk { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
+  .has-talk > .mobile-bar { display: flex; grid-area: 1 / 1; }
+  .has-talk > .main { grid-area: 2 / 1; height: auto; min-height: 0; }
+  .has-talk > .conv-panel { grid-area: 1 / 2 / 3; }
+  .has-talk > .sidebar { position: fixed; inset: 0 auto 0 0; width: 284px; height: 100dvh; transform: translateX(-100%); transition: transform 220ms ease; }
+  .has-talk > .sidebar.is-open { transform: none; }
+  .has-talk > .sidebar-backdrop.is-open { display: block; }
+  .has-talk > .panel-backdrop.is-page { left: 0; }
+}
 @media (min-width: 1121px) and (max-width: 1200px) { .has-talk > .right-panel.is-open { right: 370px; } }
 
 /* Buttons */
 .talk button { font-family: inherit; cursor: pointer; }
 .talk button:disabled { opacity: 0.45; cursor: default; }
+.talk .send-btn:disabled { opacity: 0.4; }
 .talk .btn-secondary { display: inline-flex; align-items: center; justify-content: center; height: 30px; padding: 0 12px; border: 1px solid var(--line-rule); border-radius: var(--radius-btn); background: var(--bg-row); color: var(--ink-primary); font-size: 12px; font-weight: 500; white-space: nowrap; flex-shrink: 0; }
 .talk .btn-secondary:hover:not(:disabled) { background: var(--bg-hover); }
 .talk .btn-yellow { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 14px; border-radius: var(--radius-pill); background: var(--state-yellow); color: var(--ink-dark); font-size: 12px; font-weight: 600; white-space: nowrap; flex-shrink: 0; }

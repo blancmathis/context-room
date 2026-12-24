@@ -27,6 +27,11 @@
 .review-waiting-title { font-size: 13px; font-weight: 500; color: var(--ink-white); }
 .review-waiting-sub { margin-top: 2px; font-size: 12px; color: var(--ink-muted); }
 .mobile-actions, .mobile-toc { display: none; }
+.mobile-toc { margin-bottom: 18px; background: var(--bg-row); border: 1px solid var(--line-divider); border-radius: 8px; }
+.mobile-toc-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 0 14px; border: 0; background: transparent; color: var(--ink-secondary); font: inherit; font-size: 13px; cursor: pointer; }
+.mobile-toc-btn[aria-expanded="true"] > :last-child { transform: rotate(180deg); }
+.mobile-toc-list { display: none; padding: 4px 14px 12px; border-top: 1px solid var(--line-divider); }
+.mobile-toc-list.is-open { display: block; }
 
 /* Find in page */
 .find-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 18px; padding: 8px 10px; background: var(--bg-row); border: 1px solid var(--line-panel); border-radius: 8px; font-size: 12px; }
@@ -122,11 +127,7 @@
   .right-panel { position: fixed; top: 0; right: 0; bottom: 0; width: 284px; background: var(--bg-sidebar); visibility: hidden; transform: translateX(100%); transition: transform 220ms ease, visibility 0s 220ms; }
   .right-panel.is-open { visibility: visible; transform: none; transition: transform 220ms ease; box-shadow: -16px 0 40px rgba(0, 0, 0, 0.35); }
   .panel-backdrop.is-open { display: block; }
-  .mobile-toc { display: block; margin-bottom: 18px; background: var(--bg-row); border: 1px solid var(--line-divider); border-radius: 8px; }
-  .mobile-toc-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 0 14px; border: 0; background: transparent; color: var(--ink-secondary); font: inherit; font-size: 13px; cursor: pointer; }
-  .mobile-toc-btn[aria-expanded="true"] > :last-child { transform: rotate(180deg); }
-  .mobile-toc-list { display: none; padding: 4px 14px 12px; border-top: 1px solid var(--line-divider); }
-  .mobile-toc-list.is-open { display: block; }
+  .mobile-toc { display: block; }
 }
 @media (max-width: 820px) {
   .main-scroll { padding: 16px 18px 48px; }
@@ -137,6 +138,17 @@
   .doc-nav { grid-template-columns: 1fr; }
   .doc-nav > span:empty { display: none; }
   .toast { bottom: 80px; }
+}
+/* Beside the conversation, the text has the width of a smaller window: « On this page » comes above it; on a tablet, the page of a phone. */
+.has-talk:not(:has(.is-page)) .mobile-toc { display: block; }
+@media (min-width: 1191px) and (max-width: 1520px) { .has-talk:not(:has(.is-page)) .main-scroll { padding: 28px 32px 80px; } }
+@media (min-width: 821px) and (max-width: 1190px) {
+  .has-talk:not(:has(.is-page)) .main-scroll { padding: 16px 18px 48px; }
+  .has-talk:not(:has(.is-page)) .top-controls { display: none; }
+  .has-talk:not(:has(.is-page)) .doc-title { font-size: 28px; }
+  .has-talk:not(:has(.is-page)) .mobile-actions { display: flex; gap: 8px; margin-bottom: 14px; }
+  .has-talk:not(:has(.is-page)) .mobile-actions .btn-secondary { min-height: 44px; padding: 0 14px; }
+  .has-talk #docProse { font-size: calc(var(--read, 17) * 1px); }
 }
 
 /* Touch: follows the pointer, not the device */

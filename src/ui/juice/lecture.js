@@ -477,7 +477,7 @@ function details() {
   const issues = facts?.health || [], wait = facts ? 'Not available' : 'Reading…';
   const fold = (key, title, text, head = '') => '<button type="button" class="disclosure-btn" data-act="fold" data-fold="' + key + '" data-key="fold-' + key + '" aria-expanded="' + Boolean(opened[key]) + '"><span>' + title + '</span><span aria-hidden="true">▸</span></button>' + (opened[key] ? head + '<pre class="disclosure-body" tabindex="0">' + esc(text) + '</pre>' : '');
   return row('Path', esc(file).replaceAll('/', '/<wbr>'), ' is-mono', button('quiet-btn copy-path', 'copy', 'Copy path'))
-    + row('Verified', VERIFIED[said.state])
+    + (HTML.test(file) ? row('Type', 'HTML page') : '') + row('Verified', VERIFIED[said.state])
     + row('Dependencies', !facts || facts.error ? wait : facts.trust?.dependencyFreshness === 'needs-review' ? 'A document it depends on has changed' : dependencies().length ? 'Up to date' : 'None')
     + row(facts?.profiles?.length > 1 ? 'Profiles' : 'Profile', !facts || facts.error ? wait : each((facts.profiles || []).map(p => p.profile?.id))) + row(facts?.identities?.length > 1 ? 'Document IDs' : 'Document ID', !facts || facts.error ? wait : each((facts.identities || []).map(i => i.value)), facts?.identities?.[0] ? ' is-mono' : '')
     + row('Health', !facts || facts.error ? wait : issues.length ? issues.map(i => esc(i.message || i.type)).join('<br>') : 'No issue')
@@ -704,8 +704,8 @@ function more(target) {
   const menu = $('#moreMenu', box), { before, after, locked } = said, known = list?.find(d => d.path === file), entry = (act, text, after = '') => button('menu-item', act, '<span>' + text + '</span>' + after, ' role="menuitem"');
   const page = (doc, text) => doc ? link('menu-item', docUrl(id, doc.path), text, ' role="menuitem"') : '';
   const line = '<div class="menu-divider"></div>';
-  // Between a phone and a wide window, no Edit button has a place: it is here, for a keyboard and for who does not tap the text.
-  menu.innerHTML = (narrow.matches && innerWidth > 820 && ready() && !locked ? entry('edit', isMarkdown() ? 'Edit document' : 'Edit file') : '') + entry('context', 'Context') + link('menu-item', classic({ project: id, view: 'graph', file }), 'Local graph', ' role="menuitem"') + line
+  // Where no Edit button is on screen, it is here: for a keyboard, and for who does not tap the text.
+  menu.innerHTML = (ready() && !locked && ![...document.querySelectorAll('[data-act="edit"]')].some(b => b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden') ? entry('edit', isMarkdown() ? 'Edit document' : 'Edit file') : '') + entry('context', 'Context') + link('menu-item', classic({ project: id, view: 'graph', file }), 'Local graph', ' role="menuitem"') + line
     + (said.asset ? '' : entry('find', 'Find in page', '<span class="kbd">/</span>') + entry('sizes', 'Text size')) + (changed() ? entry('changes', 'Changes since last commit') : '') + (surface?.hasScripts() ? line + entry('source', 'View HTML and JavaScript') : '')
     + (before || after ? line + page(before, 'Previous file') + page(after, 'Next file') : '') + (locked ? '' : line + (known ? entry('watch', known.watched ? 'Stop watching' : 'Watch this file') : '') + entry('delete', 'Delete…'));
   drop(target, menu);

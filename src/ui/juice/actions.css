@@ -70,6 +70,7 @@ select.field { font-family: inherit; appearance: none; background-image: linear-
 .trust-item:last-child { border-bottom: none; }
 .trust-item > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .trust-item-folder { font-size: 12px; color: var(--ink-meta); flex-shrink: 0; max-width: 50%; overflow-wrap: anywhere; }
+.modal-window:has(> .modal-body > .path-box) { max-width: 520px; }
 .path-box { padding: 10px 12px; margin-bottom: 14px; background: var(--bg-search); border: 1px solid var(--line-rule); border-radius: var(--radius-btn); font-size: 13px; overflow-wrap: anywhere; }
 .path-box-label { font-size: 12px; color: var(--ink-muted); margin-bottom: 3px; }
 .path-box .mono { font-family: var(--font-mono); font-size: 12px; color: var(--ink-primary); }

@@ -82,7 +82,7 @@ a.item-row:hover, .item-row.has-switch:hover { background: var(--bg-hover); bord
 /* One file */
 .doc-top-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
 .agents-doc .breadcrumb { flex-wrap: wrap; }
-.agents-doc .breadcrumb-link { font-size: 13px; }
+.agents-doc .breadcrumb-link { font-size: 13.3333px; }
 .doc-more { position: relative; }
 .doc-h1 { margin-bottom: 8px; font-size: 30px; font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; color: var(--ink-white); overflow-wrap: anywhere; }
 .doc-meta-line { margin-bottom: 28px; font-size: 13px; color: var(--ink-muted); overflow-wrap: anywhere; }

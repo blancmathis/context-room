@@ -11,7 +11,7 @@ import { open as localSource } from './proposition-locale.js';
 import { open as teamSource } from './proposition-partagee.js';
 
 const VERDICTS = [['accept', 'Accept'], ['reject', 'Reject']], SAID = { accepted: 'Accepted', rejected: 'Rejected', closed: 'Closed', later: 'Later' };
-const KINDS = { A: 'Created', M: 'Modified', D: 'Deleted', R: 'Renamed', C: 'Copied', added: 'Created', modified: 'Modified', deleted: 'Deleted', review: 'Dependency review' };
+const KINDS = { A: 'Created', D: 'Deleted', R: 'Renamed', C: 'Copied', added: 'Created', deleted: 'Deleted', review: 'Dependency review' };
 let box = null, deaf = null, turn = 0, spot = null;
 /** The proposal: where it comes from, and what this tab knows of it. `listed`: the server gave its files once. */
 let source = null, own = null, who = '', at = { project: '', proposal: '', repositoryId: '', head: '' }, listed = false, listError = null, moves = null, movesOf = '';

@@ -54,6 +54,8 @@
 .first-launch-card { width: 100%; max-width: 520px; padding: 44px 36px; background: var(--bg-row); border: 1px solid var(--line-row); border-radius: var(--radius-panel); text-align: center; }
 .first-launch-title { font-size: 20px; font-weight: 500; color: var(--ink-white); margin-bottom: 10px; }
 .first-launch-desc { font-size: 14px; color: var(--ink-secondary); max-width: 390px; margin: 0 auto 24px; line-height: 1.55; }
+.first-launch-card .primary-yellow-btn { display: inline-flex; align-items: center; justify-content: center; padding: 11px 22px; border-radius: var(--radius-btn); background: var(--state-yellow); color: var(--ink-dark); font-size: 14px; font-weight: 500; line-height: normal; }
+.first-launch-card .primary-yellow-btn:hover { background: var(--state-yellow-hover); }
 .first-launch-desc code { font-family: var(--font-mono); font-size: 13px; color: var(--ink-primary); }
 .loading-card { padding: 20px 22px; background: var(--bg-row); border: 1px solid var(--line-row); border-radius: var(--radius-panel); }
 .loading-head { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-secondary); margin-bottom: 16px; }

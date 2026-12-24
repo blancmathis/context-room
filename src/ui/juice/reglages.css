@@ -84,7 +84,7 @@
 /* ---------- What the real settings add ---------- */
 :is(.settings-page, .set-box) .quiet-btn { border: 0; background: none; }
 :is(.settings-page, .set-box) .quiet-btn:is(:hover:not(:disabled), [aria-expanded="true"]) { background: var(--bg-hover); }
-.settings-page .section-spacer { height: 24px; }
+.settings-page .section-spacer { height: 18px; }
 :is(.settings-page, .set-box) .mono { font-family: var(--font-mono); }
 :is(.settings-page, .set-box) :is(select, textarea) { font-family: inherit; }
 :is(.settings-page, .set-box) textarea.mono { font-family: var(--font-mono); font-size: 12px; }

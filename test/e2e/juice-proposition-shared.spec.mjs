@@ -90,7 +90,7 @@ test.describe(() => {
     expect(all).toEqual([]);
     await pos(page).click();
     await expect(page.locator("#fileMenu .file-menu-sub")).toContainText("Acacia · Shared · ");
-    await expect(page.locator("#fileMenu .menu-item").first()).toContainText("Modified");
+    await expect(page.locator("#fileMenu .menu-item").first()).toHaveText("Alpha"); // a changed file is the usual case: only the others say what they are
     await page.keyboard.press("Escape");
     await accept(page, "File 2 of 3");
     await expect(act(page, "reject")).toBeEnabled();
@@ -550,7 +550,7 @@ test.describe(() => {
     await expect(page.locator(".dep-notice")).toContainText("Dependency review. This file did not change; another file of this proposal changes what it relies on.");
     await expect(act(page, "reject")).toBeDisabled();
     await pos(page).click();
-    await expect(page.locator("#fileMenu [data-act=pick]")).toHaveText([/Alpha.*Modified/, /Bravo.*Dependency review/]);
+    await expect(page.locator("#fileMenu [data-act=pick]")).toHaveText([/^Alpha$/, /Bravo.*Dependency review/]);
     await page.keyboard.press("Escape");
     await act(page, "stop").click();
     await act(page, "select").click();
