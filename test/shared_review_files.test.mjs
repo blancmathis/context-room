@@ -339,7 +339,9 @@ test("nothing is kept for a hosted team, from a dependency review, or from a roo
     const start = decided(t); teammate(start, long, lines({ 50: " from a teammate" }));
     if (change) rewrite(authority(start), change);
     const before = fs.readFileSync(authority(start), "utf8"), room = reopen(start, change ? KEEP : {});
-    assert.deepEqual(said(room), NONE); assert.deepEqual(again(room), {}); assert.equal(fs.readFileSync(authority(start), "utf8"), before);
+    assert.deepEqual(said(room), NONE);
+    // A dependency review is replaced, and says that its decisions could not be kept. The others stay as they are.
+    if (JSON.parse(before).dependencyReviews.length) { assert.equal(again(room)["pricing.md"], "other"); assert.ok(superseded(start)); } else { assert.deepEqual(again(room), {}); assert.equal(fs.readFileSync(authority(start), "utf8"), before); }
   }
 });
 
@@ -373,6 +375,117 @@ test("a stop in the middle: the old room is whole, and a room made by half is ne
   rewrite(authority(room), (value) => ({ ...value, carrying: true, createdAt: new Date(Date.now() + 60_000).toISOString() }));
   assert.throws(() => decide(room, "accept", [long]), (error) => error.statusCode === 409);
   const last = reopen(start, KEEP); assert.notEqual(last.root, room.root); assert.deepEqual(said(last), { ...NONE, "pricing.md": "accepted", "old.md": "rejected", "handbook.md": "accepted" });
+});
+
+/** The send reaches the repository of the team, which refuses it. */
+function failedSend(room, script = "exit 1") {
+  const hook = path.join(room.remote, "hooks", "pre-receive"); fs.mkdirSync(path.dirname(hook), { recursive: true }); fs.writeFileSync(hook, "#!/bin/sh\n" + script + "\n", { mode: 0o755 });
+  assert.throws(() => acceptSharedReview(room.root, { message: "Accept" })); fs.rmSync(hook);
+}
+const index = (room) => git(room.root, "ls-files", "--stage"), own = "# New\n\nMy own words.\n", superseded = (room) => JSON.parse(fs.readFileSync(authority(room), "utf8")).supersededBy;
+/** Every file is decided, and an added one is corrected. */
+function ready(t) {
+  const start = decided(t); decide(start, "accept", [DOCS + "new.md"], { correction: Buffer.from(own).toString("base64") }); decide(start, "accept", [DOCS + "page.html"]);
+  return start;
+}
+const DECIDED = { "pricing.md": "accepted", "old.md": "rejected", "handbook.md": "accepted", "long.md": "accepted", "new.md": "accepted", "page.html": "accepted" };
+
+test("the newest room lost its authority: an older decision never comes back", (t) => {
+  for (const lose of [(file) => fs.writeFileSync(file, "{"), (file) => fs.rmSync(file)]) {
+    const start = decided(t); teammate(start, long, lines({ 50: " from a teammate" })); const next = reopen(start, KEEP);
+    unreview(next, DOCS + "pricing.md"); decide(next, "reject", [DOCS + "pricing.md"]); unreview(next, DOCS + "handbook.md");
+    lose(authority(next)); const room = reopen(start, KEEP);
+    assert.deepEqual(said(room), NONE); assert.ok(![start.root, next.root].includes(room.root));
+    assert.deepEqual(again(room), { "pricing.md": "other", "old.md": "other", "handbook.md": "other", "long.md": "main" }, "and every file that was decided says it");
+  }
+});
+
+test("a room that a stop left before its end is no replacement: the decisions of the room before still count", (t) => {
+  const start = decided(t); teammate(start, long, lines({ 50: " from a teammate" }));
+  const half = reopen(start, KEEP); assert.ok(superseded(start));
+  rewrite(authority(half), (value) => ({ ...value, carrying: true }));
+  const room = reopen(start, KEEP); assert.notEqual(room.root, half.root); assert.deepEqual(said(room), { ...NONE, "pricing.md": "accepted", "old.md": "rejected", "handbook.md": "accepted" });
+});
+
+test("the new room fails after the old one was replaced: the old one is current again, with its decisions", (t) => {
+  const start = decided(t); teammate(start, long, lines({ 50: " from a teammate" }));
+  const known = fs.readdirSync(path.dirname(authority(start)));
+  assert.throws(() => reopen(start, { keepDecisions: true, carry: (job) => contextRoom.carrySharedReviewDecisions({ ...job, publish(...args) { job.publish(...args); assert.ok(superseded(start)); throw new Error("Stopped"); } }) }), /Stopped/);
+  assert.equal(superseded(start), undefined); assert.deepEqual(fs.readdirSync(path.dirname(authority(start))), known);
+  unreview(start, DOCS + "handbook.md");
+  assert.deepEqual(said(reopen(start, KEEP)), { ...NONE, "pricing.md": "accepted", "old.md": "rejected" });
+});
+
+test("a new room replaces every room before it, with or without a decision to keep", (t) => {
+  const start = decided(t), file = path.join(start.seed, SHARED_REPOSITORY_CONFIG), was = fs.readFileSync(file, "utf8");
+  teammate(start, SHARED_REPOSITORY_CONFIG, JSON.stringify({ ...JSON.parse(was), name: "Renamed" }, null, 2) + "\n");
+  const next = reopen(start, KEEP); assert.deepEqual(said(next), NONE); assert.ok(superseded(start));
+  assert.deepEqual(again(next), { "pricing.md": "other", "old.md": "other", "handbook.md": "other", "long.md": "other" });
+  assert.throws(() => decide(start, "accept", [DOCS + "new.md"]), (error) => error.code === "shared-review-superseded");
+  decide(next, "reject", [DOCS + "pricing.md"]);
+  teammate(start, SHARED_REPOSITORY_CONFIG, was);
+  const room = reopen(next, KEEP); assert.notEqual(room.root, start.root); assert.notEqual(said(room)["pricing.md"], "accepted", "the last word of the human was a refusal"); assert.equal(again(room)["pricing.md"], "other");
+});
+
+test("a room that an older version left open is never opened in place of a newer one", (t) => {
+  const start = decided(t); teammate(start, long, lines({ 50: " from a teammate" }));
+  const next = reopen(start); decide(next, "reject", [DOCS + "pricing.md"]); assert.equal(superseded(start), undefined, "nobody asked to keep a decision: as before");
+  teammate(start, long, lines()); const room = reopen(next, KEEP);
+  assert.notEqual(room.root, start.root); assert.equal(said(room)["pricing.md"], "rejected"); assert.ok(superseded(start)); assert.ok(superseded(next));
+});
+
+test("a send that fails leaves the room as it was: the decisions and the words of the human go on", (t) => {
+  const start = ready(t), before = index(start), seen = path.join(start.base, "index-during-the-send");
+  // What a process that dies during the send would leave.
+  failedSend(start, "unset $(git rev-parse --local-env-vars); git -C '" + start.root + "' ls-files --stage > '" + seen + "'; exit 1");
+  assert.equal(fs.readFileSync(seen, "utf8").trim(), before); assert.equal(index(start), before); assert.deepEqual(said(start), DECIDED);
+  teammate(start, long, lines({ 50: " from a teammate" })); const room = reopen(start, KEEP);
+  assert.deepEqual(said(room), { ...DECIDED, "long.md": "" }); assert.deepEqual(again(room), { "long.md": "main" });
+  assert.equal(text(readSharedReviewFile(room.root, DOCS + "new.md").acceptedBase64), own);
+  decide(room, "accept", [long]); assert.equal(acceptSharedReview(room.root, { message: "Accept" }).accepted, true); assert.equal(git(room.remote, "show", "main:" + DOCS + "new.md") + "\n", own);
+});
+
+test("a room that a failed send of an older version marked keeps its decisions, opened again or carried", (t) => {
+  for (const moves of [false, true]) {
+    const start = ready(t), before = index(start); git(start.root, "add", "-N", DOCS + "new.md", DOCS + "page.html", DOCS + "handbook.md"); assert.notEqual(index(start), before);
+    if (moves) teammate(start, long, lines({ 50: " from a teammate" }));
+    const room = reopen(start, KEEP); assert.equal(room.root === start.root, !moves);
+    assert.deepEqual(said(room), moves ? { ...DECIDED, "long.md": "" } : DECIDED); assert.equal(text(readSharedReviewFile(room.root, DOCS + "new.md").acceptedBase64), own);
+    if (!moves) assert.equal(index(room), before);
+  }
+  // A file that something really staged is not one of these.
+  const start = ready(t); fs.writeFileSync(path.join(start.root, DOCS + "new.md"), "# Staged\n"); git(start.root, "add", DOCS + "new.md"); fs.writeFileSync(path.join(start.root, DOCS + "new.md"), own);
+  assert.equal(one(reopen(start, KEEP), "new.md").changed, "after-decision");
+});
+
+test("a new project whose send failed keeps all its decisions", (t) => {
+  const made = creation(t), base = path.dirname(made.remote), branch = JSON.parse(fs.readFileSync(path.join(made.root, ".context-room", "shared-review.json"), "utf8")).proposal, room = { ...made, base, seed: path.join(base, "seed"), branch };
+  decide(room, "accept", made.files); failedSend(room);
+  teammate(room, "projects/demo/docs/x.md", "# X\n"); const next = reopen(room, KEEP);
+  assert.deepEqual(readSharedReviewFiles(next.root).files.map((item) => item.decision), made.files.map(() => "accepted"));
+});
+
+test("a partial send that succeeded still gives its result from a room that was replaced since", (t) => {
+  const start = decided(t), partial = { accepted: [DOCS + "pricing.md", long, DOCS + "handbook.md"], rejected: [DOCS + "old.md"], pending: [DOCS + "page.html", DOCS + "new.md"] };
+  const sent = acceptSharedReview(start.root, { message: "Part", partial });
+  rewrite(authority(start), ({ accepted, ...rest }) => rest);
+  reopen({ ...start, head: sent.partial.head }, KEEP); assert.ok(superseded(start));
+  assert.deepEqual(acceptSharedReview(start.root, { message: "Part", partial }).partial, sent.partial);
+  // Another selection was never sent: a replaced room starts nothing.
+  const other = decided(t); teammate(other, long, lines({ 50: " from a teammate" })); reopen(other, KEEP); const main = git(other.remote, "rev-parse", "main");
+  assert.throws(() => acceptSharedReview(other.root, { message: "Part", partial }), (error) => error.code === "shared-review-superseded"); assert.equal(git(other.remote, "rev-parse", "main"), main);
+});
+
+test("a decision that could not be kept always says it", (t) => {
+  // Changed by something else after the decision, and a state that was altered.
+  const start = decided(t); put(start.root, DOCS + "pricing.md", "# Written by an agent\n"); teammate(start, long, lines({ 50: " from a teammate" }));
+  assert.deepEqual(again(reopen(start, KEEP)), { "pricing.md": "other", "long.md": "main" });
+  const altered = decided(t); teammate(altered, long, lines({ 50: " from a teammate" }));
+  rewrite(path.join(altered.root, ".context-room", "review-state.json"), (value) => { value.reviews[DOCS + "new.md"] = { ...value.reviews[DOCS + "pricing.md"] }; return value; });
+  const room = reopen(altered, KEEP); assert.deepEqual(said(room), NONE); assert.equal(again(room)["pricing.md"], "other"); assert.equal(again(room)["long.md"], "main");
+  // Decided under a name that the agent changed since.
+  const moved = decided(t), next = reopen(agent(moved, (root) => { fs.renameSync(path.join(root, DOCS + "handbook.md"), path.join(root, DOCS + "manual.md")); }), KEEP);
+  assert.equal(said(next)["manual.md"], ""); assert.deepEqual(again(next), { "manual.md": "proposal" });
 });
 
 test("a kept decision passes the checks of the send like any other", (t) => {

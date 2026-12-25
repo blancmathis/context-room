@@ -10651,7 +10651,7 @@ function sharedReviewFileList(root, review, manifest, state, resources = readSha
   const files = manifest.files.map((filePath) => {
     const unit = manifest.units.get(filePath), { decision, changed } = sharedReviewFileState(root, review, unit, state, { resources, indexStates });
     return { path: filePath, kind: sharedReviewChangeKind(unit), status: unit.status || "", fromPath: unit.fromPath || null, reviewKind: unit.reviewKind || "proposal-change", decision, ...(changed ? { changed } : {}),
-      // It waits again: "main" or the "proposal" changed this file since the human decided.
+      // It waits again: "main" or the "proposal" changed this file since the human decided, or its decision could not be kept ("other").
       ...(!decision && review.again?.[filePath] ? { again: review.again[filePath] } : {}) };
   });
   return {
@@ -11086,20 +11086,31 @@ function sharedReviewBatchConflict(message, details = {}) {
 const sameSharedReviewSide = (left, right) => (!left && !right) || Boolean(left && right && left.state === right.state && left.contentHash === right.contentHash && left.mode === right.mode);
 
 /** What the human decided in the room before, for each file whose two texts are the same in the new one. `again`: why a decided file waits again.
- * Only the signed state says what was decided. Missing, altered or damaged, it says nothing. */
-function sharedReviewDecisionsToCarry(source, reviewRoot, review) {
-  const kept = new Map(), again = {}, nothing = { kept: new Map(), again: {} };
-  let state, before;
-  try { state = trustedSharedReviewState(source.reviewRoot); before = deriveSharedReviewManifest(source.reviewRoot, source); } catch { return nothing; }
-  const after = deriveSharedReviewManifest(reviewRoot, review);
+ * Only the signed state says what was decided. Missing, altered or damaged, or with `keep` false, nothing is kept: the files that had a decision are only named. */
+function sharedReviewDecisionsToCarry(source, reviewRoot, review, keep) {
+  const kept = new Map(), again = {}, after = deriveSharedReviewManifest(reviewRoot, review);
+  let before, state, signed = keep;
+  try { before = deriveSharedReviewManifest(source.reviewRoot, source); } catch { return { kept, again }; }
+  try { state = trustedSharedReviewState(source.reviewRoot); } catch {
+    signed = false;
+    try { state = JSON.parse(fs.readFileSync(path.join(source.reviewRoot, DOCQA_REVIEW_STATE), "utf8")); } catch { return { kept, again }; }
+  }
+  const namesOf = (unit) => (unit.status === "R" ? [unit.path, unit.fromPath] : [unit.path]);
   for (const filePath of after.files) {
-    const unit = after.units.get(filePath), old = before.units.get(filePath);
+    const unit = after.units.get(filePath), same = before.units.get(filePath);
+    // Decided under another name, which the agent changed since.
+    const old = same || [...before.units.values()].find((item) => namesOf(item).some((name) => namesOf(unit).includes(name)));
     if (!old || unit.reviewKind === "dependency-review") continue;
-    const { entry, decision, current, from } = sharedReviewFileState(source.reviewRoot, source, old, state);
-    if (!decision) { if (!entry && source.again?.[filePath]) again[filePath] = source.again[filePath]; continue; }
-    if (!sameSharedReviewSide(old.base, unit.base) || !sameSharedReviewSide(old.fromBase, unit.fromBase)) { again[filePath] = "main"; continue; }
-    if (old.status !== unit.status || old.reviewKind !== unit.reviewKind || (old.fromPath || null) !== (unit.fromPath || null)
-      || !sameSharedReviewSide(old.head, unit.head) || !sameSharedReviewSide(old.fromHead, unit.fromHead)) { again[filePath] = "proposal"; continue; }
+    const entry = state?.reviews?.[old.path];
+    if (entry?.status !== "verified") { if (same && !entry && source.again?.[filePath]) again[filePath] = source.again[filePath]; continue; }
+    // Said for every decided file, and taken back below for the one whose decision stands.
+    again[filePath] = !same ? "proposal"
+      : !sameSharedReviewSide(old.base, unit.base) || !sameSharedReviewSide(old.fromBase, unit.fromBase) ? "main"
+        : old.status !== unit.status || old.reviewKind !== unit.reviewKind || (old.fromPath || null) !== (unit.fromPath || null)
+          || !sameSharedReviewSide(old.head, unit.head) || !sameSharedReviewSide(old.fromHead, unit.fromHead) ? "proposal" : "other";
+    if (!signed || again[filePath] !== "other") continue;
+    const { decision, current, from } = sharedReviewFileState(source.reviewRoot, source, old, state);
+    if (!decision) continue;
     const item = { decision: decision === "rejected" ? "reject" : "accept", reviewedAt: String(entry.reviewedAt || "") };
     if (item.decision === "reject") {
       if (!workspaceResourceMatchesGit(current, unit.base) || (from && !workspaceResourceMatchesGit(from, unit.fromBase))) continue;
@@ -11111,18 +11122,22 @@ function sharedReviewDecisionsToCarry(source, reviewRoot, review) {
       item.bytes = current.bytes;
     }
     kept.set(filePath, item);
+    delete again[filePath];
   }
   // The files of a new project are one decision: all of them stand, or none.
-  if (review.createsProject === true && (kept.size !== after.files.length || before.files.length !== after.files.length || [...kept.values()].some((item) => item.bytes))) return { kept: new Map(), again };
+  if (review.createsProject === true && (kept.size !== after.files.length || before.files.length !== after.files.length || [...kept.values()].some((item) => item.bytes))) {
+    for (const filePath of kept.keys()) again[filePath] = "other";
+    kept.clear();
+  }
   return { kept, again };
 }
 
 /** The new review room of a proposal takes the decisions of the one before, then `publish` makes it the current one.
  * All of it goes under the decision lock of the room before: no decision is made there meanwhile, and none is lost. */
-export function carrySharedReviewDecisions({ source, reviewRoot, publish }) {
+export function carrySharedReviewDecisions({ source, keep = true, reviewRoot, publish }) {
   return withSharedReviewDecisionLock(source.reviewRoot, (current, assertHeld) => {
     if (current.accepted || current.rejected) return publish();
-    const { kept, again } = sharedReviewDecisionsToCarry(current, reviewRoot, readSharedReview(reviewRoot));
+    const { kept, again } = sharedReviewDecisionsToCarry(current, reviewRoot, readSharedReview(reviewRoot), keep);
     if (kept.size) {
       writeSharedProposalFileBatchDecision(reviewRoot, { expectedProposalHead: readSharedReview(reviewRoot).proposalHead, decision: "accept", files: [...kept.keys()] }, {
         carry: { kept, held: { lockPath: sharedReviewLockPath(current), assertHeld } },

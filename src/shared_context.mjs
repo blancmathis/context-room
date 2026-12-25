@@ -10492,41 +10492,75 @@ export function sharedChangesAlreadyOnMain(checkout, review, changes) {
   return changes.filter((change) => !differ.has(change.path) && !(change.status === "R" && differ.has(change.fromPath)));
 }
 
-/** The room whose decisions a new room can take: the last one of this proposal, whatever its main or its version. Null when nothing of it can be kept. */
+/** Every review room of this computer, by its authority. One that cannot be read is not there. */
+function sharedReviewAuthorities() {
+  const authorityRoot = path.join(sharedHome(), "review-authority"), rooms = new Map();
+  if (!fs.existsSync(authorityRoot)) return rooms;
+  for (const name of fs.readdirSync(authorityRoot)) {
+    if (!/^[a-f0-9-]{36}\.json$/i.test(name)) continue;
+    try { const room = readJson(path.join(authorityRoot, name)); if (room) rooms.set(name.slice(0, -5), room); } catch { /* damaged: the same as absent */ }
+  }
+  return rooms;
+}
+
+const isRoomOfProposal = (room, synced, match) => room.repository === synced.connection.repository && room.proposal === match.branch;
+
+/** The last room of this proposal. `lost`: a newer one replaced it and cannot be read, so its decisions are not the last ones.
+ * A room is replaced when the one that took its place is whole. One that is still `carrying` stopped before its end. */
+function lastSharedReviewRoom(rooms, synced, match) {
+  const [last] = [...rooms.values()]
+    .filter((room) => isRoomOfProposal(room, synced, match) && !room.carrying && !(room.supersededBy && rooms.has(room.supersededBy) && !rooms.get(room.supersededBy).carrying))
+    .sort((left, right) => String(right.createdAt || "").localeCompare(String(left.createdAt || "")));
+  return last ? { room: last, lost: Boolean(last.supersededBy && !rooms.has(last.supersededBy)) } : null;
+}
+
+/** The room before the new one: `review`, and `keep`, false when none of its decisions can be taken. They are only named then. Null when it says nothing to the new room. */
 function sharedReviewCarrySource(synced, checkout, match) {
-  const authorityRoot = path.join(sharedHome(), "review-authority");
-  if (!fs.existsSync(authorityRoot)) return null;
-  const last = fs.readdirSync(authorityRoot)
-    .filter((name) => /^[a-f0-9-]{36}\.json$/i.test(name))
-    .map((name) => { try { return readJson(path.join(authorityRoot, name)); } catch { return null; } })
-    .filter((review) => review && !review.carrying && review.repository === synced.connection.repository && review.proposal === match.branch)
-    .sort((left, right) => String(right.createdAt || "").localeCompare(String(left.createdAt || "")))[0];
-  if (!last || last.accepted || last.rejected || (last.dependencyReviews || []).length || !Array.isArray(last.proposalChanges)) return null;
-  if ((last.createsProject === true) !== (match.createsProject === true) || last.scope !== match.scope || last.projectId !== match.projectId) return null;
+  const last = lastSharedReviewRoom(sharedReviewAuthorities(), synced, match);
+  if (!last || last.room.accepted || last.room.rejected) return null;
+  let review;
+  try { review = readSharedReview(last.room.reviewRoot, { repositoryLockHeld: true }); } catch { return null; }
+  if (last.lost || (review.dependencyReviews || []).length || !Array.isArray(last.room.proposalChanges)
+    || (review.createsProject === true) !== (match.createsProject === true) || review.scope !== match.scope || review.projectId !== match.projectId) return { review, keep: false };
   try {
-    const review = readSharedReview(last.reviewRoot, { repositoryLockHeld: true });
-    return tryGit(last.reviewRoot, ["rev-parse", "HEAD"]) === review.baseRevision && sharedRepositoryConfigIsUnchanged(checkout, review, synced.repositoryConfig) ? review : null;
-  } catch { return null; }
+    return { review, keep: tryGit(review.reviewRoot, ["rev-parse", "HEAD"]) === review.baseRevision && sharedRepositoryConfigIsUnchanged(checkout, review, synced.repositoryConfig) };
+  } catch { return { review, keep: false }; }
+}
+
+/** The room `authorityId` takes the place of every room of this proposal that was not sent or rejected. A room whose replacement is whole or lost keeps that mark. `undo`: gives each room the mark it had. */
+function supersedeSharedReviewRooms(synced, match, authorityId) {
+  const rooms = sharedReviewAuthorities(), marked = [];
+  const mark = (id, before, supersededBy) => writeProjectConfigJson(sharedReviewAuthorityPath(id), { ...before, supersededBy });
+  const undo = () => {
+    for (const [id, previous] of marked) {
+      const now = readJson(sharedReviewAuthorityPath(id));
+      if (now?.supersededBy === authorityId) mark(id, now, previous);
+    }
+  };
+  const run = () => {
+    for (const [id, room] of rooms) {
+      if (id === authorityId || !isRoomOfProposal(room, synced, match) || room.accepted || room.rejected || room.carrying) continue;
+      if (room.supersededBy && !rooms.get(room.supersededBy)?.carrying) continue;
+      marked.push([id, room.supersededBy]);
+      mark(id, room, authorityId);
+    }
+  };
+  return { run, undo };
 }
 
 /** `keepDecisions`: a room made on an older main stands while main touched none of its files. What the human decided in it stays. */
 function reusableSharedReview(synced, match, { keepDecisions = false } = {}) {
-  const authorityRoot = path.join(sharedHome(), "review-authority");
-  if (!fs.existsSync(authorityRoot)) return null;
-  const checkout = keepDecisions ? repositoryCheckout(synced.connection.repository) : "";
-  const candidates = fs.readdirSync(authorityRoot)
-    .filter((name) => /^[a-f0-9-]{36}\.json$/i.test(name))
-    .map((name) => {
-      try { return readJson(path.join(authorityRoot, name)); } catch { return null; }
-    })
+  const checkout = keepDecisions ? repositoryCheckout(synced.connection.repository) : "", rooms = sharedReviewAuthorities();
+  // What the human said last is in the last room. An older one is never opened in its place.
+  const last = keepDecisions ? lastSharedReviewRoom(rooms, synced, match)?.room : null;
+  const candidates = [...rooms.values()]
     .filter((review) => (
-      review
+      (!keepDecisions || review === last)
       && !(review.dependencyReviews || []).length
       && !review.accepted
       && !review.carrying
       && !review.supersededBy
-      && review.repository === synced.connection.repository
-      && review.proposal === match.branch
+      && isRoomOfProposal(review, synced, match)
       && review.proposalHead === match.head
       && (keepDecisions || review.baseRevision === synced.revision)
     ))
@@ -10544,6 +10578,7 @@ function reusableSharedReview(synced, match, { keepDecisions = false } = {}) {
         if (!sharedRepositoryConfigIsUnchanged(checkout, review, synced.repositoryConfig)) continue;
         sharedReviewProposedRevision(reviewRoot, review);
       }
+      if (keepDecisions) forgetIntentToAdd(reviewRoot);
       const workspace = reviewWorkspaceChanges(reviewRoot, review.baseRevision);
       assertPathsInProposalScope(workspace.files, match);
       assertReviewWorkspaceFiles(reviewRoot, workspace.files);
@@ -10577,7 +10612,7 @@ export function sharedReviewProposedRevision(reviewRoot, { baseRevision, proposa
   return revision;
 }
 
-/** `carry`: gives the decisions of the room before to the new one, for the files whose two texts are the same, then calls `publish`. */
+/** `carry`: gives the decisions of the room before to the new one, for the files whose two texts are the same, then calls `publish`. With `keep` false it gives none, and names the files that had one. */
 function materializeSharedReviewFromState(synced, { proposal, expectedHead = "", keepDecisions = false, carry = null } = {}) {
   const match = listRemoteSharedProposals(synced, { requiredProposal: proposal }).find((item) => item.branch === proposal);
   if (!match) {
@@ -10637,6 +10672,7 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "",
   const source = keepDecisions && carry ? sharedReviewCarrySource(synced, checkout, match) : null;
   const authorityId = randomUUID(), authorityPath = sharedReviewAuthorityPath(authorityId);
   const reviewRoot = path.join(repositoryCacheRoot(synced.connection.repository), "reviews", `${hashKey(proposal)}-${Date.now()}`);
+  const older = keepDecisions ? supersedeSharedReviewRooms(synced, match, authorityId) : null;
   let worktreeCreated = false;
   try {
     runGit(checkout, ["worktree", "add", "--detach", reviewRoot, synced.revision], { stdio: ["ignore", "ignore", "pipe"] });
@@ -10672,24 +10708,35 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "",
       createdAt: new Date().toISOString(),
     };
     // `carrying`: a room that a stop left here is never opened, and the room before it still holds every decision.
-    writeJson(authorityPath, source ? { ...metadata, carrying: true } : metadata);
+    writeJson(authorityPath, keepDecisions ? { ...metadata, carrying: true } : metadata);
     writeJson(path.join(reviewRoot, SHARED_REVIEW_CONFIG), {
       version: 1,
       authorityId,
       proposal: match.branch,
       proposalHead: match.head,
     });
-    if (source) {
-      carry({ source, reviewRoot: metadata.reviewRoot, publish: (again = {}) => {
-        const sourcePath = sharedReviewAuthorityPath(source.authorityId), before = readJson(sourcePath);
-        if (before && !before.accepted && !before.rejected) writeProjectConfigJson(sourcePath, { ...before, supersededBy: authorityId });
+    if (keepDecisions) {
+      let started = false;
+      const publish = (again = {}) => {
+        started = true;
+        older.run();
         if (Object.keys(again).length) metadata.again = again;
         writeProjectConfigJson(authorityPath, metadata);
-      } });
+      };
+      if (source) {
+        forgetIntentToAdd(source.review.reviewRoot);
+        try { carry({ source: source.review, keep: source.keep, reviewRoot: metadata.reviewRoot, publish }); } catch (error) {
+          // Nothing was to be kept: a room before that cannot be read does not stop the new one.
+          if (source.keep || started) throw error;
+          publish();
+        }
+      } else publish();
       if (readJson(authorityPath)?.carrying) throw new Error("The decisions of the review before this one were not carried to the end");
     }
     return { reviewRoot, metadata, mainRevision: synced.revision, repositoryConfig: synced.repositoryConfig };
   } catch (error) {
+    // The room before is current again first. While one of them still names this room, this room stays there, unfinished: its decisions still count.
+    try { older?.undo(); } catch { throw error; }
     fs.rmSync(authorityPath, { force: true });
     if (worktreeCreated) {
       try { runGit(checkout, ["worktree", "remove", "--force", reviewRoot], { stdio: ["ignore", "ignore", "ignore"] }); } catch {}
@@ -10823,10 +10870,33 @@ function assertSharedAcceptedRevisionValid(checkout, revision) {
 /** Git reads "*", "?" and "[" in a path as a pattern: a file name is only itself. */
 const LITERAL_PATHS = { GIT_LITERAL_PATHSPECS: "1" };
 
-function addIntentToAdd(root, files) {
+/** Runs `operation` with an index of its own, a copy of the one of `root`: Git can add to it, and the room stays as the human left it, even when the process dies. */
+function withCopiedGitIndex(root, operation) {
+  const index = runGit(root, ["rev-parse", "--path-format=absolute", "--git-path", "index"]).trim(), folder = fs.mkdtempSync(path.join(os.tmpdir(), "context-room-index-")), copy = path.join(folder, "index");
+  try {
+    if (fs.existsSync(index)) {
+      const { atimeMs, mtimeMs } = fs.statSync(index);
+      fs.copyFileSync(index, copy);
+      // Git reads again a file that changed at the time of the index or later. A copy that looks newer would hide it.
+      fs.utimesSync(copy, atimeMs / 1000, Math.floor(mtimeMs / 1000));
+    }
+    return operation({ GIT_INDEX_FILE: copy });
+  } finally { fs.rmSync(folder, { recursive: true, force: true }); }
+}
+
+function addIntentToAdd(root, files, env) {
   for (let index = 0; index < files.length; index += 200) {
-    runGit(root, ["add", "-N", "--", ...files.slice(index, index + 200)], { env: LITERAL_PATHS });
+    runGit(root, ["add", "-N", "--", ...files.slice(index, index + 200)], { env: { ...LITERAL_PATHS, ...env } });
   }
+}
+
+/** A send of an earlier version left the added files marked in the index of the room, and their decisions did not fit any more. Only these marks go: they hold no text. */
+function forgetIntentToAdd(root) {
+  try {
+    const added = (...more) => splitNull(runGit(root, ["diff", "--cached", ...more, "--no-renames", "--diff-filter=A", "--name-only", "-z", "--"], { encoding: null, env: LITERAL_PATHS }));
+    const staged = new Set(added("--ita-invisible-in-index")), marked = added("--ita-visible-in-index").filter((filePath) => !staged.has(filePath));
+    for (let index = 0; index < marked.length; index += 200) runGit(root, ["update-index", "--force-remove", "--", ...marked.slice(index, index + 200)], { env: LITERAL_PATHS });
+  } catch { /* the marks stay: these files are asked again */ }
 }
 
 function stageExistingPolicyPaths(root, policyPaths) {
@@ -11052,10 +11122,12 @@ function reviewedAcceptanceState(reviewRoot, review, policy, requiredReviewFiles
   assertReviewWorkspaceFiles(reviewRoot, workspace.files);
   const reviewState = trustedSharedReviewState(reviewRoot);
   assertExactSharedFileReviews(reviewRoot, requiredReviewFiles, reviewState, review);
-  addIntentToAdd(reviewRoot, patchPaths ? workspace.untracked.filter((filePath) => patchPaths.includes(filePath)) : workspace.untracked);
   const policyPaths = patchPaths || [...new Set([...(policy.allowedExact || []), ...(policy.allowedPrefixes || [])])];
   if (!policyPaths.length) throw new Error("Shared review scope has no allowed paths");
-  const acceptedPatch = runGit(reviewRoot, ["diff", "--binary", "--full-index", review.baseRevision, "--", ...policyPaths], { encoding: null, env: LITERAL_PATHS });
+  const acceptedPatch = withCopiedGitIndex(reviewRoot, (env) => {
+    addIntentToAdd(reviewRoot, patchPaths ? workspace.untracked.filter((filePath) => patchPaths.includes(filePath)) : workspace.untracked, env);
+    return runGit(reviewRoot, ["diff", "--binary", "--full-index", review.baseRevision, "--", ...policyPaths], { encoding: null, env: { ...LITERAL_PATHS, ...env } });
+  });
   return { workspace, reviewState, policyPaths, acceptedPatch };
 }
 
@@ -11816,6 +11888,7 @@ function acceptPartialSharedReviewUnderLock({ review, checkout, reviewRoot, part
   const record = (delivery, verifiedRemoteHead) => recordPartialSharedReview(review, { delivery, partial, verifiedRemoteHead, actor, previousMain: commitParents(checkout, delivery.commit)[0] });
   const earlier = delivered(currentMain);
   if (earlier) return record(earlier, currentMain);
+  assertCurrentSharedReviewRoom(review);
   if (review.accepted) throw sharedContextError("shared-acceptance-receipt-invalid", "The stored partial send has no matching proof in the shared repository", { proposal: review.proposal, proposalHead: review.proposalHead });
 
   const currentProposalHead = remoteBranchRevision(checkout, review.proposal);
@@ -11926,7 +11999,8 @@ function acceptSharedReviewUnderLock(resolvedReviewRoot, {
   partial = null,
 } = {}, lockedBinding = null) {
   const review = readSharedReview(resolvedReviewRoot, { repositoryLockHeld: true });
-  assertCurrentSharedReviewRoom(review);
+  // A partial send of a replaced room can be on main already: its answer is given, and nothing new is sent.
+  if (!partial && !review.accepted?.partial) assertCurrentSharedReviewRoom(review);
   if (
     lockedBinding
     && (
@@ -11958,6 +12032,7 @@ function acceptSharedReviewUnderLock(resolvedReviewRoot, {
     operation: "Git fetch",
     timeoutMs: boundedDeliveryTimeoutMs,
   });
+  if ((review.supersededBy || review.carrying) && !sharedPartialDelivery(checkout, review.proposal, review.proposalHead)) assertCurrentSharedReviewRoom(review);
   const currentMain = remoteRevision(checkout, review.defaultBranch);
   const terminalRepositoryConfig = normalizedRepositoryConfig(JSON.parse(String(runGit(
     checkout,
