@@ -1,4 +1,4 @@
-/* Juice — a proposal, one file at a time. Values from the approved « proposition » design; the rest is in relecture.css. */
+/* Juice — a proposal, one file at a time. The rest is in relecture.css. */
 .pos-wrap { position: relative; flex-shrink: 0; }
 .pos-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-white); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums; transition: background 120ms; }
 .pos-btn:is(:hover, [aria-expanded="true"]) { background: var(--bg-hover); }
@@ -45,7 +45,8 @@
 .is-changed .finished-title { flex: 1 1 180px; }
 .is-changed .finished-result { color: var(--state-red); }
 .is-proposal > .dep-notice { margin-bottom: 16px; }
-/* The question before a decision */
+.is-proposal h2 { margin: 28px 0 2px; font-size: 14px; font-weight: 600; color: var(--ink-white); }
+/* Before a decision */
 body:has(.pos-btn, .is-proposal) > .modal-backdrop .modal-body:has(> .ask-actions) { padding: 22px; }
 body:has(.pos-btn, .is-proposal) > .modal-backdrop .ask-title { margin-bottom: 10px; font-weight: 600; }
 body:has(.pos-btn, .is-proposal) > .modal-backdrop .ask-actions { gap: 10px; margin-top: 22px; }

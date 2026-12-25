@@ -67,6 +67,8 @@ export function open(project) {
   };
 }
 
+/** This subject is a branch of a team: it is named by it, « @branch » (proposition-partagee.js). */
+export const ofTeam = change => change?.[0] === '@';
 const HALF_DAY = 43_200_000;
 /** What the tab shows after an answer. A subject leaves the list of the server with its last decision: its files stay in this review, with their results, until another review starts. */
 export function gather(mine, next, now = Date.now()) {
@@ -74,13 +76,15 @@ export function gather(mine, next, now = Date.now()) {
   const old = now - (mine.seen || now) > HALF_DAY || !next.over && (mine.over || mine.files.every(f => f.decision)) && next.files.some(f => !f.decision);
   // A text the person wrote stays in sight, even when its file left.
   for (const f of mine.files) if (!f.decision && !here.has(f.path) && (mine.drafts[f.path] || mine.lost[f.path]) && !mine.closed.some(c => c.path === f.path)) mine.closed.push({ path: f.path, change: f.change, reason: '', at: '' });
-  const stays = f => !here.has(f.path) && (mine.drafts[f.path] || mine.lost[f.path] || !old && !next.subjects[f.change]);
+  const stays = f => !here.has(f.path) && (mine.drafts[f.path] || mine.lost[f.path] || !old && !ofTeam(f.change) && !next.subjects[f.change]);
   const files = [...next.files, ...mine.files.filter(f => f.decision && stays(f))], closed = [...next.closed, ...mine.closed.filter(stays)];
   // The same file, in another subject: what was said of the first version is not about this one.
   for (const f of next.files) if (owner.has(f.path) && owner.get(f.path) !== f.change) { delete mine.mine[f.path]; delete mine.later[f.path]; }
+  // Another version of a branch: its files are read anew.
+  for (const f of next.files) if (ofTeam(f.change) && (mine.subjects[f.change]?.revision ?? next.subjects[f.change].revision) !== next.subjects[f.change].revision) { delete mine.mine[f.path]; delete mine.later[f.path]; }
   const known = { ...mine.subjects, ...next.subjects }, held = new Set([...files, ...closed].map(f => f.change));
   // Oldest first at the start; after that a subject keeps its place, even when its agent sends it again.
-  const used = [...new Set([...Object.keys(mine.subjects), ...Object.keys(next.subjects)])].filter(id => held.has(id));
+  const used = [...new Set([...Object.keys(mine.subjects), ...Object.keys(next.subjects)])].filter(id => held.has(id)).sort((a, b) => ofTeam(a) - ofTeam(b));
   files.sort((a, b) => used.indexOf(a.change) - used.indexOf(b.change) || (a.path < b.path ? -1 : 1));
   const one = used.length === 1 ? known[used[0]] : {};
   mine.subjects = Object.fromEntries(used.map(id => [id, known[id]]));
@@ -101,15 +105,16 @@ function asideRows(mine, role) {
 }
 /** One closed line, at the end of a list. `page`: the list is not a menu. */
 export const asideList = (mine, open, page, role = page ? '' : ' role="menuitem"') => mine.aside?.length ? '<div class="menu-divider"></div>' + button('menu-item aside-toggle', 'aside', '<span>Set aside · ' + mine.aside.length + '</span><span class="chev" aria-hidden="true">▸</span>', role + ' data-key="aside" aria-expanded="' + open + '"') + (open ? asideRows(mine, role) : '') : '';
-export const canLeave = (mine, change) => Boolean(mine.aside) && !mine.over && mine.files.some(f => f.change === change && !f.decision);
+export const canLeave = (mine, change) => Boolean(mine.aside) && !mine.over && !ofTeam(change) && mine.files.some(f => f.change === change && !f.decision);
 export const leaves = change => button('menu-item', 'setaside', '<span>Set aside this subject…</span>', ' role="menuitem" data-change="' + esc(change) + '" data-key="leave-' + esc(change) + '"');
 /** The title of a subject in the list of files; its gestures open under it. */
-export const subjectLine = (mine, { change }, title, open) => !title ? '' : !canLeave(mine, change) ? '<div class="subject-label">' + esc(title) + '</div>'
-  : button('menu-item subject-label', 'subject', '<span class="menu-item-title">' + esc(title) + '</span><span aria-hidden="true">⋯</span>', ' role="menuitem" title="Options of this subject" data-change="' + esc(change) + '" data-key="subject-' + esc(change) + '" aria-expanded="' + open + '"') + (open ? leaves(change) : '');
+export const subjectLine = (mine, { change }, title, open) => !title ? '' : !canLeave(mine, change) && !ofTeam(change) ? '<div class="subject-label">' + esc(title) + '</div>'
+  : button('menu-item subject-label', 'subject', '<span class="menu-item-title">' + esc(title) + '</span><span aria-hidden="true">⋯</span>', ' role="menuitem" title="Options of this subject" data-change="' + esc(change) + '" data-key="subject-' + esc(change) + '" aria-expanded="' + open + '"') + (!open ? '' : ofTeam(change) ? button('menu-item', 'rejectproposal', '<span>Reject this subject…</span>', ' role="menuitem" data-change="' + esc(change) + '"') : leaves(change));
 /** Before the text: what the subject is about, at its first file, and what was put together in this one. */
 export function about(mine, f, first) {
   const one = mine.subjects[f?.change], joined = f?.with || [];
   return (first && one ? '<div class="dep-notice"><span><strong>' + esc(one.title) + '</strong>' + (one.why ? '<br>' + esc(one.why) : '') + '</span></div>' : '')
+    + (f?.also?.length ? '<div class="check-banner"><div class="check-toggle"><span>Also in ' + esc(f.also.map(title => '“' + title + '”').join(', ')) + '</span></div></div>' : '')
     + (joined.length ? '<div class="check-banner"><div class="check-toggle"><span><strong>' + (joined.length + 1) + ' changes together</strong> · ' + esc([...joined, one?.title].filter(Boolean).join(', ')) + '</span></div></div>' : '');
 }
 export const leaving = (title, n) => ({ title: 'Set aside “' + title + '”?', text: (n === 1 ? 'Its file without a decision leaves' : 'Its ' + plural(n, 'file') + ' without a decision leave') + ' this proposal. Nothing changes in your project, and you can put ' + (n === 1 ? 'it' : 'them') + ' back.', ok: 'Set aside', busy: 'Setting aside…' });

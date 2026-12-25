@@ -1,5 +1,5 @@
 /** Juice — what waits for review: one model, drawn by the start page and by the full list. */
-import { NOTEBOOK, api, emit, esc, folderOf, gone, href, hub, isAsset, joined, keyOf, nameOf, namesOf, plural, projects, proposalsOf, remember, reviewUrl, spaceOf } from './socle.js';
+import { CLOSED, NOTEBOOK, api, emit, esc, folderOf, gone, hub, isAsset, joined, keyOf, nameOf, namesOf, plural, projects, remember, reviewUrl, spaceOf } from './socle.js';
 
 /** The notebooks of a folder, once they are read. */
 let notes;
@@ -36,11 +36,10 @@ function titlesOf(id, versions) {
 }
 
 // ---------- The queue ----------
-/** What the server knows of a row: one review, or each subject of the proposal of a folder. */
+/** What the server knows of a row: one review, or each subject of the proposal of a project. */
 export const partsOf = r => r.parts || [r];
 /** Removed in Git, not renamed, no conflict: these can be confirmed together. */
 const isRemoval = r => r.batchDeletion === true || r.resourceState === 'absent' && !r.oldPath && /D/.test(r.gitStatus || '') && !/U|DD|AA/.test(r.gitStatus);
-const CLOSED = new Set(['clean', 'merged', 'unavailable']);
 const flagOf = r => r.reviewStatus === 'needs_changes' ? 'Changes requested' : r.resourceState === 'absent' ? 'Deleted' : r.oldPath ? 'Renamed' : r.reviewReason === 'added' ? 'New file' : r.reviewReason === 'dependency-changed' ? 'Dependency changed' : '';
 /** Files by project, proposals, and what is snoozed. Hidden projects and the Hub's own folder stay out. */
 export function queue() {
@@ -62,7 +61,7 @@ export function queue() {
     group.rows.push(row);
     if (String(at || '') > group.at) group.at = String(at);
   };
-  for (const item of value.items || []) if (item.type === 'local-proposal') here.add(item.id);
+  for (const item of value.items || []) if (item.type === 'local-proposal' || item.type === 'shared') here.add(item.id);
   for (const item of joined(value.items || [])) {
     // The proposal of a team belongs to the folders linked to it.
     const keys = item.projectKeys?.length ? item.projectKeys : [item.projectKey || 'local:' + item.projectId], key = keys.find(k => known.has(k)) || keys[0], project = known.get(key);
@@ -89,12 +88,12 @@ export function queue() {
       add({ id: item.id, token: item.revisionToken, kind: 'file', project: key, projectName, tree: item.projectId, path, title: note && notesIn(item.projectId).find(one => one.path === path)?.title || nameOf(path), place: note ? 'Notebooks' : folderOf(path), flag: { added: 'New file', deleted: 'Deleted' }[item.changeKind] || '', removed: false, stuck: false, url: reviewUrl(item.projectId, path) }, project, item.updatedAt);
       continue;
     }
-    const shared = !item.type.startsWith('local-'), seen = project && proposalsOf(project).find(p => p.id === item.id);
-    const files = item.fileCount ?? item.files?.length ?? 0, settled = (item.parts || [item]).reduce((n, p) => n + (Array.isArray(p.settledFiles) ? p.settledFiles.length : 0), 0);
+    // The list of a team keeps its decided files; the one of an agent has only what waits.
+    const settledIn = list => list.reduce((n, p) => n + (Array.isArray(p.settledFiles) ? p.settledFiles.length : 0), 0), files = item.fileCount ?? item.files?.length ?? 0, settled = settledIn(item.parts);
     add({
-      id: item.id, token: item.revisionToken || item.head || '', kind: 'proposal', shared, project: key, projectName, tree: project?.id || item.projectId || '', title: (item.names ? projectName : item.title) || 'Proposal', under: item.names ? namesOf(item.names) : '', parts: item.parts?.map(p => ({ id: p.id, token: p.revisionToken || '' })), files, from: shared ? 'Shared' : item.names ? 'From agents' : 'From an agent',
-      stuck: item.reviewStatus === 'needs_changes', flag: item.reviewStatus === 'needs_changes' ? 'Changes requested' : '', left: !settled ? 0 : shared ? Math.max(0, files - settled) : files, begun: settled > 0 || item.reviewStatus === 'in_review',
-      url: item.url || seen?.url || href({ view: 'proposal', project: item.projectId, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
+      id: item.id, token: item.revisionToken || item.head || '', kind: 'proposal', shared: item.team, project: key, projectName, tree: project?.id || item.projectId || '', title: (item.names ? projectName : item.title) || 'Proposal', under: item.names ? namesOf(item.names) : '', parts: item.parts.map(p => ({ id: p.id, token: p.revisionToken || p.head || '' })), files, from: item.from,
+      stuck: item.reviewStatus === 'needs_changes', flag: item.reviewStatus === 'needs_changes' ? 'Changes requested' : '', left: settled ? Math.max(0, files - settledIn(item.parts.filter(p => p.type === 'shared'))) : 0, begun: settled > 0 || item.reviewStatus === 'in_review',
+      url: item.url,
     }, project, item.updatedAt);
   }
   for (const id of gone.keys()) if (!here.has(id)) gone.delete(id);

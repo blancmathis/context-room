@@ -1,14 +1,14 @@
 /** Juice — a proposal on one screen: its files one by one, each with its text, its changes and its decision, then the end.
- * Where it comes from is in its own file: an agent of this device (proposition-locale.js), or a team (proposition-partagee.js, `source.shared`). The rules of a decision are those of the review of a file (passages.js, review-core.mjs).
+ * Where it comes from is in its own file: an agent of this device (proposition-locale.js), or a team (proposition-partagee.js). In a project both are together, and each file knows its own source (`teamOf`); the page of one branch has only that one (`source.shared`). The rules of a decision are those of the review of a file (passages.js, review-core.mjs).
  * Nothing is said to be decided before the server answers. */
 import { buildExternalReviewBlocks, reviewRiskSignals, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
 import { bytesOf, extensionOf, isDiagram, isOpaque, lineEndingOf, permissionsOf, pictureType, textOf } from '/assets/ui/proposal-media.mjs';
-import { $, act, classic, closeMenu, emit, esc, follow, go, href, nameOf, notLoaded, paint, partLost, place, plural, projectAt, settle, sheet, talking, TALKS, toast, when } from './socle.js';
+import { $, act, classic, closeMenu, emit, esc, follow, go, href, nameOf, notLoaded, paint, partLost, place, plural, projectAt, refreshHub, hub, settle, sheet, talking, TALKS, toast, waitsAt, waitsWith, when } from './socle.js';
 import { hide, tick } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, pieces, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
-import { about as subjectNotes, asideList, canLeave, gather, leaves, leaving as question, open as localSource, subjectLine } from './proposition-locale.js';
-import { open as teamSource } from './proposition-partagee.js';
+import { about as subjectNotes, asideList, canLeave, gather, leaves, leaving as question, ofTeam, subjectLine } from './proposition-locale.js';
+import { choose, conclude, doubtful, full, join, loose, newest, open as teamSource, openAll, parts as branches, pickFile, put, ready as sendable, real, stop, subjectId, together, unreview, unsent, verifyAll, went } from './proposition-partagee.js';
 
 const VERDICTS = [['accept', 'Accept'], ['reject', 'Reject']], SAID = { accepted: 'Accepted', rejected: 'Rejected', closed: 'Closed', later: 'Later' };
 const KINDS = { A: 'Created', D: 'Deleted', R: 'Renamed', C: 'Copied', added: 'Created', deleted: 'Deleted', review: 'Dependency review' };
@@ -23,12 +23,14 @@ let busy = '', failure = null, clash = '', renewed = '', shownAt = 0, shownTimer
 let checked = false, picked = null, many = 40;
 /** The proposal of a project. `newer`: another version of the file on screen, not shown yet; `showsAside`: the files set aside are listed; `turned`: the subject whose gestures are open. */
 let newer = null, showsAside = false, turned = '';
+/** The file on screen is in a branch where nothing can be decided now, and the page says it. */
+let barred = false;
 const files = new Map();
 
 // ---------- What this tab keeps ----------
 const KEY = 'context-room:juice-proposal:v1:', memory = new Map();
-const blank = () => ({ title: '', why: '', at: '', revision: '', files: [], closed: [], over: false, subjects: {}, later: {}, mine: {}, parts: {}, drafts: {}, lost: {}, ended: '', said: '', asked: null, result: null });
-function recall(key) {
+export const blank = () => ({ title: '', why: '', at: '', revision: '', files: [], closed: [], over: false, subjects: {}, later: {}, mine: {}, parts: {}, drafts: {}, lost: {}, ended: '', said: '', asked: null, result: null, ends: {}, done: [] });
+export function recall(key) {
   if (memory.has(key)) return memory.get(key);
   try { return { ...blank(), ...JSON.parse(sessionStorage.getItem(KEY + key)) }; } catch { return blank(); }
 }
@@ -49,19 +51,27 @@ function drop(mine, path, text) {
   if (list.length) mine.lost[path] = list; else delete mine.lost[path];
 }
 /** Its files, subject by subject. */
-const all = () => { const ids = Object.keys(own.subjects), rank = f => ids.indexOf(f.change); return [...own.files, ...own.closed.filter(c => !own.files.some(f => f.path === c.path)).map(c => ({ path: c.path, kind: '', decision: 'closed', change: c.change }))].sort((a, b) => rank(a) - rank(b) || (a.path < b.path ? -1 : 1)); };
+export const all = () => { const ids = Object.keys(own.subjects), rank = f => ids.indexOf(f.change); return [...own.files, ...own.closed.filter(c => !own.files.some(f => f.path === c.path)).map(c => ({ path: c.path, kind: '', decision: 'closed', change: c.change }))].sort((a, b) => rank(a) - rank(b) || (a.path < b.path ? -1 : 1)); };
+/** The branch of a team a file comes from, or nothing. `slot`: where this tab keeps the end of a branch that was sent and not answered. */
+export const teamIn = (from, change) => from?.team ? from.team(change) : from?.shared ? from : null;
+export const teamOf = (path = file) => teamIn(source, entry(path)?.change);
+export const slot = (change, mine = own) => ofTeam(change) ? mine.ends[change] ||= {} : mine;
+const haltOf = change => source?.team?.(change) && !busy && !field ? source.halt(change) : null;
 const subjectOf = f => own.subjects[f?.change], several = () => Object.keys(own.subjects).length > 1;
+/** This device and a team are in the same list. */
+const mixed = () => { const ids = Object.keys(own.subjects); return ids.some(ofTeam) && !ids.every(ofTeam); };
 /** The title of a subject, over its first file; nothing when the proposal has only one. */
-const headOf = (f, i, list) => several() && subjectOf(f) && f.change !== list[i - 1]?.change ? subjectOf(f).title || 'Proposal' : '';
-const entry = path => all().find(f => f.path === path);
-const waiting = (mine = own) => mine.over ? [] : mine.files.filter(f => !f.decision);
+const headOf = (f, i, list) => (several() || ofTeam(f.change)) && subjectOf(f) && f.change !== list[i - 1]?.change ? (subjectOf(f).title || 'Proposal') + (mixed() && ofTeam(f.change) ? ' · Shared' : '') : '';
+export const entry = path => all().find(f => f.path === path);
+export const waiting = (mine = own) => mine.over ? [] : mine.files.filter(f => !f.decision);
 const resultOf = f => f.decision || (own.later[f.path] ? 'later' : '');
 const url = (path, end) => href({ view: 'proposal', project: at.project, proposal: at.proposal, repositoryId: at.repositoryId, proposalHead: at.head, file: path, review: end ? 'end' : '' });
 /** The same proposal in the classic page. */
-const older = () => classic(at.repositoryId ? { view: 'proposal', project: at.project, proposal: at.proposal, repositoryId: at.repositoryId, proposalHead: at.head } : { project: at.project });
-const shared = () => Boolean(source?.shared);
+const older = () => classic(at.proposal !== 'project' && at.repositoryId ? { view: 'proposal', project: at.project, proposal: at.proposal, repositoryId: at.repositoryId, proposalHead: at.head } : { project: at.project });
+const shared = () => Boolean(teamOf());
 /** The path the person reads: the one of the project. */
-const shown = path => source?.shown?.(path) ?? path;
+const shown = path => source?.shown?.(path) ?? path, before = (path, change) => teamIn(source, change)?.shown(path) ?? path;
+const eyebrow = () => esc((shared() ? 'Shared proposal' : source.origin) + ' · ' + titled());
 const home = () => spot?.project.title || 'the project';
 const titled = () => subjectOf(entry(file))?.title || own.title;
 /** The list of the Hub may arrive after the proposal: the tab then says the name of the project, and drawBar the open menu. */
@@ -71,7 +81,7 @@ function named() {
 
 // ---------- The proposal and its files, as the server knows them ----------
 /** `mine`: what this tab keeps of that proposal; the person may look at another one by then. */
-function take(mine, next) {
+export function take(mine, next) {
   if (next.subjects) next = gather(mine, next);
   for (const name of ['title', 'why', 'at', 'revision']) if (next[name] !== undefined) mine[name] = next[name];
   if ('remains' in next) mine.remains = next.remains;
@@ -94,7 +104,7 @@ function adopt(next) {
   void readMoves();
 }
 /** Its files are read again. A subject that left the list was decided, or taken back: each of its files says what became of it. True: the server answered. */
-async function relist(from = source, mine = own, key = who) {
+export async function relist(from = source, mine = own, key = who) {
   const live = from === source;
   let next;
   try { next = await from.list(); } catch (error) { if (from === source) { listError = error; if (error.state && checked) emit(); } return false; }
@@ -102,18 +112,24 @@ async function relist(from = source, mine = own, key = who) {
   if (live) listError = null;
   if (next.subjects) {
     const left = [];
-    for (const f of mine.files.filter(o => !o.decision && !next.subjects[o.change] && !next.files.some(n => n.path === o.path) && !next.aside?.some(n => n.path === o.path && n.change === o.change))) {
+    for (const f of mine.files.filter(o => !o.decision && !ofTeam(o.change) && !next.subjects[o.change] && !next.files.some(n => n.path === o.path) && !next.aside?.some(n => n.path === o.path && n.change === o.change))) {
       try { f.decision = (await from.file(f.path, f.change)).decision?.status || ''; if (!f.decision) left.push(f); }
       catch (error) { if (error.code === 'local_proposal_change') mine.closed.push({ path: f.path, change: f.change, reason: '', at: '' }); else if (error.code !== 'local_proposal_newer_version') left.push(f); }
       if (live && (from !== source || busy)) return false;
     }
     if (!Object.keys(next.subjects).length) { next.over = true; next.files = left; }
   }
+  if (live && from.shared && at.head && from.head() !== at.head) moveOn();
   if (live) adopt(next); else { take(mine, next); store(key, mine); }
   emit();
   // The file on screen left the proposal: another one opens, and it is said.
   if (live && box && file && !from.shared && !entry(file)) { if (!leaving) own.said = nameOf(file) + ' left this proposal.'; leaving = true; update(); }
   return true;
+}
+/** A part of a branch is on main: its address names what is left. */
+export function moveOn() {
+  at.head = source.head(); own.revision = at.head;
+  if (box) go(url(file, !file), { replace: true });
 }
 /** Read again after each decision: a block is kept only where it is accepted. */
 async function readMoves() {
@@ -136,7 +152,7 @@ async function read(path) {
   const hash = got.after?.hash || '', accepted = !media && got.acceptedBase64 ? textOf(bytesOf(got.acceptedBase64)) : null;
   return { got, media, clean: !media && versions.every(clear), odd: /\r(?!\n)/.test(before + '\n' + after), before, after, accepted, kind: got.kind, hash, token: [got.before?.hash, got.before?.mode, hash, got.after?.mode].join(':'), checks: got.documentChecks || [], checking: Boolean(got.documentChecksPending), signals: null, record: null };
 }
-async function load(again = 1) {
+export async function load(again = 1) {
   const path = file, from = source, mine = ++turn, closed = () => entry(path)?.decision === 'closed', change = entry(path)?.change, other = () => again > 0 && entry(path)?.change !== change;
   if (!path || closed()) return;
   let next;
@@ -152,7 +168,7 @@ async function load(again = 1) {
     draw();
     return;
   }
-  if (next.got.revision !== (subjectOf(entry(path)) || own).revision) await relist();
+  if (next.got.revision !== (subjectOf(entry(path)) || own).revision || subjectOf(entry(path))?.cold) await relist();
   if (mine !== turn || !box) return;
   if (other()) return load(0);
   receive(next);
@@ -162,7 +178,8 @@ async function load(again = 1) {
 /** The next file is read while this one is on screen. */
 async function ahead() {
   const from = source, list = all(), next = list.slice(list.findIndex(f => f.path === file) + 1).find(f => !f.decision);
-  if (!next || files.has(next.path)) return;
+  // The review of a branch does not open before the person reads one of its files.
+  if (!next || files.has(next.path) || subjectOf(next)?.cold) return;
   try { const answer = await read(next.path); if (from === source) files.set(next.path, answer); } catch { /* it is read when it opens */ }
 }
 async function checks(path, mine) {
@@ -211,10 +228,10 @@ const now = () => draft() ?? data.after;
 const partsOf = () => own.parts[file]?.decisions || {};
 const namesOf = () => [data.got.rebased || data.got.unseen ? 'Current project file' : 'Accepted', 'Proposed'];
 /** Something else changed this file in the review room of a team, before or after the decision. The proposed version comes back first. */
-const strayed = () => shared() && known() && (data.got.changed || entry(file)?.changed) || '';
-const open = () => known() && !own.over && !decided() && !strayed();
+export const strayed = () => shared() && known() && (data.got.changed || entry(file)?.changed) || '';
+const open = () => known() && !own.over && !decided() && !strayed() && !haltOf(entry(file)?.change);
 /** A text the person can correct: not one whose letters would be lost. */
-const correctable = () => open() && data.clean && !data.odd && data.kind !== 'deleted' && !(shared() && (isPage(file) || data.got.masked || dependent() || source.together()));
+const correctable = () => open() && data.clean && !data.odd && data.kind !== 'deleted' && !(shared() && (isPage(file) || data.got.masked || dependent() || teamOf().together()));
 const corrected = () => known() && Boolean(asset ? asset.dirty : draft() !== null);
 const changesIn = (text, decisions) => buildExternalReviewBlocks(data.before, text, decisions).filter(b => b.kind === 'change');
 const changesOf = () => known() && !data.media ? changesIn(now(), partsOf()) : [];
@@ -285,7 +302,7 @@ function closeField() {
 function startCorrection() {
   const node = $('[data-edit]', box);
   if (node) { node.scrollIntoView({ block: 'center' }); correct(node, ...node.dataset.edit.split(':').map(Number)); return; }
-  frame('<article class="md-doc"><h1 class="md-h1">' + esc(nameOf(file)) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(file) + '</span></div><div class="diff-box is-proposed"><div class="diff-box-label">Proposed</div></div></article>');
+  frame('<article class="md-doc"><h1 class="md-h1">' + esc(nameOf(file)) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(shown(file)) + '</span></div><div class="diff-box is-proposed"><div class="diff-box-label">Proposed</div></div></article>');
   // An HTML page is decided when it is seen as a page.
   if (isPage(file)) drawn = '';
   correct($('.diff-box', box), 0, now().split('\n').length);
@@ -301,11 +318,11 @@ function undoCorrection() {
 // ---------- Deciding ----------
 const stamp = () => [file, data?.token, decided(), own.over, strayed()].join('\n');
 /** The file has been on screen for a moment: a second tap meant for the page before decides nothing here. */
-const ready = () => Boolean(open() && !newer && !source.together?.() && !busy && drawn === stamp() && performance.now() - shownAt > 300);
+const ready = () => Boolean(open() && !newer && !teamOf()?.together() && !busy && drawn === stamp() && performance.now() - shownAt > 300);
 async function decide(verdict, block = '') {
   if (newer) { toast('Nothing is decided. ' + NEWER); return; }
   if (!ready() || block && !correctable() || verdict === 'accept' && clash === file || verdict === 'reject' && dependent()) return;
-  const path = file, d = data, mine = now(), title = nameOf(path), earlier = partsOf();
+  const path = file, d = data, mine = now(), change = d.got.change, title = nameOf(path), earlier = partsOf();
   let status = verdict + 'ed', body = {}, decisions = null, refused = 0;
   if (asset) { if (verdict === 'accept' && asset.dirty) body = { contentBase64: asset.content() }; }
   else if (verdict === 'accept' || block) {
@@ -324,8 +341,8 @@ async function decide(verdict, block = '') {
     else { status = 'accepted'; if (refused || mine !== d.after) body = { content: refused ? made.merged : mine }; }
   }
   // The person can leave during the send: what they sent, and what this tab keeps of the proposal, go with it.
-  const job = { path, from: source, mine: own, key: who, row: source.row(), hash: d.hash, sent: { text: body.content ?? null, media: body.contentBase64 || '' }, parts: status === 'accepted' && decisions && Object.keys(decisions).length ? { token: d.token, decisions } : null,
-    said: (status === 'accepted' ? 'Accepted ' : 'Rejected ') + title + (status === 'accepted' && refused ? ', without ' + plural(refused, 'change') : '') + '.', send: () => job.from.decide(path, status, d.got.revision, body, d.got.change), again: { verdict, block, token: d.token, status } };
+  const job = { path, change, team: teamOf(), from: source, mine: own, key: who, row: source.row(), hash: d.hash, sent: { text: body.content ?? null, media: body.contentBase64 || '' }, parts: status === 'accepted' && decisions && Object.keys(decisions).length ? { token: d.token, decisions } : null,
+    said: (status === 'accepted' ? 'Accepted ' : 'Rejected ') + title + (status === 'accepted' && refused ? ', without ' + plural(refused, 'change') : '') + '.', send: () => job.from.decide(path, status, d.got.revision, body, change), again: { verdict, block, token: d.token, status } };
   busy = path; failure = null; renewed = ''; astray = '';
   drawBar();
   let answer = null, error = null;
@@ -334,7 +351,7 @@ async function decide(verdict, block = '') {
   if (error) await failed(job, error); else saved(job, answer);
 }
 /** The work is over. A file that was opened meanwhile is read now. */
-function free() {
+export function free() {
   busy = '';
   if (box && file && !data) void load();
 }
@@ -346,7 +363,7 @@ function saved(job, answer) {
   if (from === source) moved(path, said);
 }
 /** The server decided: nothing of these files waits any more. */
-function settled(job, answer, paths = [job.path]) {
+export function settled(job, answer, paths = [job.path]) {
   const { from, mine, key, row, hash, sent } = job;
   for (const path of paths) {
     delete mine.later[path]; delete mine.drafts[path];
@@ -362,7 +379,7 @@ function settled(job, answer, paths = [job.path]) {
     if (mine === own) refresh();
   }
   // The proposal of a team leaves the lists when it is on main or rejected, not before.
-  if (!from.shared) for (const one of row) if (mine.subjects[one.change] && !waiting(mine).some(f => f.change === one.change)) hide(one.id, one.token);
+  if (!from.shared) for (const one of row) if (!ofTeam(one.change) && mine.subjects[one.change] && !waiting(mine).some(f => f.change === one.change)) hide(one.id, one.token);
   emit();
   void follow();
 }
@@ -373,10 +390,10 @@ async function failed(job, error) {
     return;
   }
   // Another version may be there: the lists say it.
-  if (from.shared) void from.sync();
+  if (job.team) void from.sync();
   const reached = await relist(from, mine, key), result = mine.files.find(f => f.path === path)?.decision || '';
   // The answer was lost, not the decision: the same gesture says it, and the server refuses it when another one was taken.
-  if (error.name === 'TypeError' && reached && result === again.status) { try { if (from.shared) await same(job); saved(job, from.shared ? null : await job.send()); return; } catch (problem) { error = problem; } }
+  if (error.name === 'TypeError' && reached && result === again.status) { try { if (job.team) await same(job); saved(job, job.team ? null : await job.send()); return; } catch (problem) { error = problem; } }
   // Decided elsewhere: there is nothing to send again.
   const lost = error.name === 'TypeError', taken = reached && Boolean(result) && (!lost || result !== again.status), gone = lost && !taken, why = gone ? 'Context Room does not answer' : lost ? 'This file already has a decision.' : error.message;
   const left = taken ? null : { path, why, again, reload: error.code === 'review_authority_nonce_required' };
@@ -392,9 +409,9 @@ async function failed(job, error) {
   drawBar();
 }
 /** The answer was lost: the decision the server has is the one that was sent, corrected text included. It is not sent again. */
-async function same({ from, path, sent }) {
+async function same({ from, path, change, sent }) {
   if (sent.text === null && !sent.media) return;
-  const kept = (await from.file(path)).acceptedBase64 || '';
+  const kept = (await from.file(path, change)).acceptedBase64 || '';
   if (sent.media ? kept !== sent.media : textOf(bytesOf(kept)) !== sent.text) throw new Error('This file already has a decision.');
 }
 const unsaved = (title, why = '') => 'Not saved · ' + title + '. ' + (why || 'It stays in the proposal.');
@@ -451,8 +468,8 @@ function moved(path, said) {
   const list = all(), next = list.slice(list.findIndex(f => f.path === path) + 1).find(f => !f.decision);
   if (next && !own.over) move(next.path); else end('finished');
 }
-function move(path) { leaving = true; go(url(path)); }
-function end(how) { own.ended = how; keep(); go(url('', true)); }
+export function move(path) { leaving = true; go(url(path)); }
+export function end(how) { own.ended = how; keep(); go(url('', true)); }
 function around(dir) {
   const list = all(), next = list[list.findIndex(f => f.path === file) + dir];
   if (next) move(next.path); else if (dir > 0) end('finished');
@@ -460,13 +477,13 @@ function around(dir) {
 function rejectRest() {
   closeMenu();
   if (busy) return;
-  if (shared()) { void conclude('reject'); return; }
+  if (source.shared) { void conclude('reject'); return; }
   // The answer is about the files of this question, in the version they have now.
-  const from = source, mine = own, key = who, row = source.row(), asked = waiting().map(({ path, change }) => ({ path, change, revision: own.subjects[change]?.revision })), paths = asked.map(f => f.path), n = paths.length;
+  const from = source, mine = own, key = who, row = source.row(), whole = !Object.keys(own.subjects).some(ofTeam), asked = waiting().filter(f => !ofTeam(f.change)).map(({ path, change }) => ({ path, change, revision: own.subjects[change]?.revision })), paths = asked.map(f => f.path), n = paths.length;
   const parts = moves?.flatMap(f => paths.includes(f.path) ? f.moved.filter(emptied).map(m => nameOf(m.from)) : []) || [];
   void act('ask', {
-    title: 'Reject the whole proposal?', text: (n === 1 ? 'The file you did not accept stays as it is' : 'The ' + n + ' files you did not accept stay as they are') + ' in your project.' + (own.files.some(f => f.decision === 'accepted') ? ' The files you already accepted are kept.' : '')
-      + (parts.length ? ' Text that moved out of ' + [...new Set(parts)].join(', ') + ' is only in the files you reject: your project loses it.' : ''), ok: 'Reject proposal', busy: 'Rejecting…',
+    title: whole ? 'Reject the whole proposal?' : 'Reject the rest of this project?', text: (n === 1 ? 'The file you did not accept stays as it is' : 'The ' + n + ' files you did not accept stay as they are') + ' in your project.' + (own.files.some(f => f.decision === 'accepted' && !ofTeam(f.change)) ? ' The files you already accepted are kept.' : '')
+      + (parts.length ? ' Text that moved out of ' + [...new Set(parts)].join(', ') + ' is only in the files you reject: your project loses it.' : ''), ok: whole ? 'Reject proposal' : 'Reject files', busy: 'Rejecting…',
     look: win => { $('[data-ok]', win.box).classList.add('is-danger'); },
     async run() {
       const live = () => from === source, done = [], left = () => asked.filter(f => waiting(mine).some(o => o.path === f.path && o.change === f.change));
@@ -547,188 +564,23 @@ function again(key) {
 }
 
 // ---------- What only the proposal of a team has ----------
-const jobOf = () => ({ from: source, mine: own, key: who, row: source.row(), head: at.head });
+// ---------- What the proposal of a team may say of itself ----------
 const redraw = () => { if (!box) return; if (file) drawBar(); else update(); };
-/** Nothing can be decided now: it is over, or another version, a conflict… A sentence that is being written is not taken away. */
-const halted = () => shared() && !busy && !field && (own.result?.head === at.head && at.head ? own.result : checked && source.state() || listError?.state) || null;
-/** A decision is taken back: the file waits again, with the text the person had made. A file that something else changed comes back the same way,
- * in its proposed version. The files of a new project come back together. */
-async function unreview(path) {
-  const f = entry(path), restore = Boolean(f?.changed || path === file && strayed());
-  if (busy || !shared() || own.asked || !f?.decision && !restore) return;
-  const job = jobOf(), { from, mine, key } = job, live = () => from === source && Boolean(box), paths = from.together() ? mine.files.map(o => o.path) : [path];
-  busy = path; redraw();
-  let answer = null, error = null, text = null;
-  try {
-    const got = await from.file(path);
-    if (got.decision?.status === 'accepted' && got.acceptedBase64 && got.acceptedBase64 !== got.afterBase64 && !pictureType(extensionOf(path)) && !isOpaque(extensionOf(path), bytesOf(got.acceptedBase64))) text = { hash: got.after?.hash || '', text: textOf(bytesOf(got.acceptedBase64)) };
-    // What the person had written is not lost with the file it was in.
-    else if (restore && typeof mine.mine[path]?.text === 'string') text = { hash: got.after?.hash || '', text: mine.mine[path].text };
-    answer = await from.unreview(path, restore);
-  } catch (problem) { error = problem; }
-  if (from === source) free();
-  if (error) {
-    const reached = await relist(from, mine, key);
-    // The answer was lost, not the gesture.
-    if (!(error.name === 'TypeError' && reached && mine.files.some(o => o.path === path && !o.decision && !o.changed))) {
-      toast('Not taken back · ' + nameOf(path) + '. ' + (error.name === 'TypeError' ? 'Context Room does not answer.' : error.message));
-      void from.sync();
-      if (live()) { redraw(); if (file) void load(); }
-      return;
-    }
-  }
-  for (const one of paths) { delete mine.mine[one]; delete mine.parts[one]; delete mine.later[one]; if (from === source) files.delete(one); }
-  if (text) mine.drafts[path] = text;
-  if (answer) take(mine, answer);
-  store(key, mine);
-  emit();
-  if (!live()) return;
-  own.said = paths.length > 1 ? 'The ' + paths.length + ' files of this project are back in review.' : nameOf(path) + (restore ? ' is back in its proposed version.' : ' is back in review.');
-  if (file === path) { data = null; drawn = ''; draw(); void load(); } else move(path);
-}
-/** Several files, one decision: not those where the person already corrected or rejected a part. */
-const loose = () => source.together() && own.files.some(f => f.changed) ? [] : waiting().filter(f => !f.changed && !own.drafts[f.path] && !own.parts[f.path]).map(f => f.path);
-/** No other file can be chosen. */
-const full = () => !source.together() && picked.size >= source.limit;
-function choose() {
-  if (busy) return;
-  picked = picked ? null : new Set(source.together() ? loose() : []);
-  if (file) end('finished'); else drawEnd();
-}
-function pickFile(target) {
-  const { path } = target.dataset;
-  if (!picked) return;
-  if (source.together()) picked = new Set(picked.size ? [] : loose());
-  else if (!picked.delete(path) && !full()) picked.add(path);
-  drawEnd();
-}
-function together(decision) {
-  if (busy || !picked?.size) return;
-  const job = jobOf(), { from, mine, key, head } = job, paths = [...picked], n = paths.length, live = () => from === source && Boolean(box), verb = decision === 'accepted' ? 'Accept' : 'Reject';
-  let opened = Infinity;
-  void act('ask', {
-    title: verb + ' ' + plural(n, 'selected file') + '?', text: decision === 'accepted' ? 'Every change of ' + (n === 1 ? 'this file is' : 'these files is') + ' kept in the proposal. Nothing goes on main yet.' : (n === 1 ? 'This file stays as it is' : 'These files stay as they are') + ' on main.',
-    ok: verb, busy: verb === 'Accept' ? 'Accepting…' : 'Rejecting…', yellow: decision === 'accepted',
-    // As at the end: the second tap of a double tap confirms nothing.
-    ready: () => performance.now() - opened > 400,
-    look(win) { opened = performance.now(); setTimeout(() => win.refresh(), 420); if (decision === 'rejected') $('[data-ok]', win.box).classList.add('is-danger'); },
-    async run() {
-      if (live() && busy) throw new Error('Another decision is being saved. Wait a moment, then try again.');
-      if (mine.revision !== head || from.state()) throw Object.assign(new Error('This proposal changed meanwhile. Close this window and look at it again.'), { final: true });
-      let answer = null, error = null;
-      if (live()) { busy = 'all'; redraw(); }
-      try { answer = await from.batch(decision, paths); } catch (problem) { error = problem; }
-      if (from === source) free();
-      if (error) {
-        const reached = await relist(from, mine, key), done = reached && paths.every(path => mine.files.find(f => f.path === path)?.decision === decision);
-        if (live()) redraw();
-        if (!(error.name === 'TypeError' && done)) { void from.sync(); throw error.name === 'TypeError' ? new Error('Context Room does not answer.') : error; }
-      }
-      for (const path of paths) mine.mine[path] = { text: null, media: '' };
-      settled(job, answer, paths);
-      if (live()) picked = null;
-      return () => { if (live()) redraw(); };
-    },
-  });
-}
-/** The server proved it: only now is it said, and the proposal leaves the lists. */
-function concluded({ from, mine, key, row, head }, done) {
-  mine.result = { ...done, head }; mine.asked = null; mine.said = '';
-  store(key, mine);
-  if (row) hide(row.id, row.token);
-  emit();
-  void from.sync();
-}
-/** What became of an end whose answer was lost. Nothing is sent. `sure`: without a trace of it, it was not done; right after a lost answer, the server may still be at work. */
-async function verify(job, sure = true) {
-  const done = await job.from.outcome();
-  if (done) concluded(job, done); else if (sure) { job.mine.asked = null; store(job.key, job.mine); }
-  return done;
-}
-const ENDS = {
-  accept: n => ({ title: 'Put this proposal on main?', text: n ? n === 1 ? 'Only the file changes you kept are committed and pushed. The rejected file stays as it is on main.' : 'Only the file changes you kept are committed and pushed. The rejected files stay as they are on main.' : 'Your team gets every file change of this proposal.', ok: 'Put on main', busy: 'Putting on main…', yellow: true }),
-  reject: () => ({ title: 'Reject this proposal?', text: 'Nothing goes on main. The exact version stays archived on a rejected branch.', ok: 'Reject proposal', busy: 'Rejecting…' }),
-};
-/** The end of the whole proposal: a first gesture asks the server for a permission that is used once, a second one, in the window, uses it. */
-async function conclude(action) {
-  closeMenu();
-  if (busy || !shared() || halted() || !at.head || action === 'accept' && !acceptable()) return;
-  const job = jobOf(), { from, mine, head } = job, live = () => from === source && Boolean(box);
-  let challenge = '', error = null, done = null, opened = Infinity;
-  busy = 'terminal'; redraw();
-  try { if (mine.asked) done = await verify(job); if (!done) challenge = await from.challenge(action); } catch (problem) { error = problem; }
-  if (from === source) free();
-  if (error) {
-    toast('Nothing was sent. ' + (error.name === 'TypeError' ? 'Context Room does not answer.' : error.message));
-    void from.sync();
-    if (live()) { await relist(); if (live()) redraw(); }
-    return;
-  }
-  if (live()) redraw();
-  if (done || !live()) return;
-  void act('ask', {
-    ...ENDS[action](mine.files.filter(f => f.decision === 'rejected').length),
-    // The second tap of a double tap confirms nothing.
-    ready: () => performance.now() - opened > 400,
-    look(win) { opened = performance.now(); setTimeout(() => win.refresh(), 420); if (action === 'reject') $('[data-ok]', win.box).classList.add('is-danger'); },
-    async run() {
-      const stop = message => Object.assign(new Error(message), { final: true });
-      if (live() && busy) throw new Error('Another decision is being saved. Wait a moment, then try again.');
-      if (mine.revision !== head || from.state() || action === 'accept' && waiting(mine).length) throw stop('This proposal changed meanwhile. Close this window and look at it again.');
-      let end = null, problem = null;
-      if (live()) { busy = 'terminal'; redraw(); }
-      // Written before it is sent: a page that is closed now finds out later what became of it.
-      mine.asked = { action, head }; store(job.key, mine);
-      try { end = await from.finish(action, challenge); } catch (caught) { problem = caught; }
-      const refused = Boolean(problem) && problem.name !== 'TypeError' && (problem.refused || problem.status < 500);
-      if (end) concluded(job, end); else { try { end = await verify(job, refused); } catch { /* it stays to be verified */ } }
-      if (from === source) free();
-      if (!end) {
-        if (live()) { await relist(); if (live()) redraw(); }
-        // The permission is used: only a new gesture asks for another one.
-        throw stop(refused ? problem.message : (action === 'accept' ? 'Main is not confirmed.' : 'The rejection is not confirmed.') + ' The answer did not arrive. Nothing is sent again before it is verified.');
-      }
-      return () => { if (end.action !== action) toast('Already decided in another window.'); if (live()) update(); };
-    },
-  });
-}
-/** « Refresh status »: what became of the last gesture, or the newest version. */
-async function newest() {
-  if (busy || !shared()) return;
-  const job = jobOf(), { from } = job;
-  if (own.asked) {
-    busy = 'terminal'; redraw();
-    try { await verify(job); } catch (error) { toast('Not verified. ' + (error.name === 'TypeError' ? 'Context Room does not answer.' : error.message)); }
-    if (from === source) { free(); redraw(); }
-    return;
-  }
-  // A newer version that is already known opens at once.
-  if (from.newest() === at.head) {
-    busy = 'terminal'; redraw();
-    const problem = await from.sync();
-    if (from !== source) return;
-    free();
-    if (!box) return;
-    redraw();
-    if (problem) { toast('Not refreshed. Context Room does not answer.'); return; }
-  }
-  const head = from.newest();
-  if (head !== at.head) { own.said = 'You see the newest version.'; leaving = true; go(href({ view: 'proposal', project: at.project, proposal: at.proposal, repositoryId: at.repositoryId, proposalHead: head }), { replace: true }); return; }
-  listError = null; checked = false;
-  update();
-  void begin();
-}
+/** Nothing can be decided now in the page of one branch: it is over, or another version, a conflict… A sentence that is being written is not taken away. */
+export const halted = () => source?.shared && !busy && !field && (own.result?.head === at.head && at.head ? own.result : checked && source.state() || listError?.state) || null;
 
 // ---------- The bar ----------
 const CHANGED = { 'after-decision': 'Changed since your decision', 'before-decision': 'Changed since this review opened' }, BACK = 'Put the proposed version back';
 function status() {
   const result = decided();
   if (busy && busy !== 'tool') return { text: busy === 'terminal' ? 'Verifying…' : 'Saving…' };
+  const halt = haltOf(entry(file)?.change);
+  if (halt) return { bad: true, text: 'Nothing can be decided in this proposal now.' };
   if (newer) return { bad: true, text: 'A newer version is here. You cannot decide on this one.', act: button('quiet-btn', 'shownewer', 'Show it', ' data-key="shownewer"') };
   if (strayed() && (!failure || failure.path === file)) return { bad: true, text: CHANGED[strayed()] + '.' };
   if (failure) return { bad: true, text: unsaved(nameOf(failure.path)), why: failure.why, act: button('quiet-btn', 'retry', failure.reload ? 'Reload' : 'Retry', ' data-key="retry"' + (failure.reload || failure.path !== file || ready() ? '' : ' disabled')) };
   if (result === 'closed') return { text: own.said || 'Closed without a decision by you.' };
-  if (result && shared()) return { text: 'You ' + result + ' this file.', act: own.asked ? '' : button('quiet-btn', 'unreview', 'Unreview', ' data-key="unreview" data-path="' + esc(file) + '"' + (source.together() ? ' title="All the files of this new project come back in review."' : '')) };
+  if (result && shared()) return { text: 'You ' + result + ' this file.', act: slot(entry(file).change).asked ? '' : button('quiet-btn', 'unreview', 'Unreview', ' data-key="unreview" data-path="' + esc(file) + '"' + (teamOf().together() ? ' title="All the files of this new project come back in review."' : '')) };
   if (result) return { text: (own.mine[file] ? 'You ' + result + ' this file.' : 'This file is already ' + result + '.') };
   if (clash === file) return { text: 'Not accepted. The file in your project changed.' };
   if (own.over) return { text: 'This proposal is closed.' };
@@ -736,7 +588,7 @@ function status() {
   if (renewed === file) return { text: 'Changed since this review started. You decide on the version shown.' };
   return { text: corrected() ? 'You corrected this text.' : own.said || own.why || '' };
 }
-function drawBar() {
+export function drawBar() {
   if (!box || !file) return;
   const from = $('#fileMenu .file-menu-sub', box);
   if (from) from.textContent = origin();
@@ -794,8 +646,8 @@ function drawChecks() {
   if (can && !d.media) d.signals ||= d.kind === 'deleted' ? [] : reviewRiskSignals(d.before, d.after);
   const mode = permissionsOf(d.got), seen = can ? sides?.notice() : null, f = entry(file);
   paint(part, subjectNotes(own, f, several() && all().find(o => o.change === f?.change) === f) + (clash === file ? notice('The file in your project changed after this proposal was made.', button('passage-btn', 'compare', 'Compare with current file', ' id="compareBtn" data-key="compare"')) : '')
-    + (shared() ? source.notes().map(text => notice(esc(text))).join('') + (can && source.together() ? notice('This proposal creates a project: its files are decided together.', button('passage-btn', 'select', 'Select files', ' data-key="together"')) : '') + (d.got.status === 'R' && d.got.fromPath ? notice('Renamed from <strong>' + esc(shown(d.got.fromPath)) + '</strong>. ' + (result === 'rejected' ? 'That path stays on main.' : (result ? '' : 'If you accept, ') + (result ? 'That' : 'that') + ' path leaves main with this proposal.')) : '')
-      + (strayed() ? notice('Something else changed this file on this device. That version cannot go on main. If you put the proposed version back, it replaces what was written here. Then you decide.', own.asked ? '' : button('passage-btn', 'unreview', BACK, ' data-key="unreview" data-path="' + esc(file) + '"')) : '')
+    + (shared() ? teamOf().notes().map(text => notice(esc(text))).join('') + (can && teamOf().together() ? notice('This proposal creates a project: its files are decided together.', button('passage-btn', 'select', 'Select files', ' data-key="together"')) : '') + (d.got.status === 'R' && d.got.fromPath ? notice('Renamed from <strong>' + esc(before(d.got.fromPath, f?.change)) + '</strong>. ' + (result === 'rejected' ? 'That path stays on main.' : (result ? '' : 'If you accept, ') + (result ? 'That' : 'that') + ' path leaves main with this proposal.')) : '')
+      + (strayed() ? notice('Something else changed this file on this device. That version cannot go on main. If you put the proposed version back, it replaces what was written here. Then you decide.', slot(f?.change).asked ? '' : button('passage-btn', 'unreview', BACK, ' data-key="unreview" data-path="' + esc(file) + '"')) : '')
       + (can && d.got.masked ? notice('This file holds masked values. It is accepted or rejected as a whole.') : '') + (dependent() ? notice('Dependency review. This file did not change; another file of this proposal changes what it relies on.') : '') : '')
     + (shared() ? '' : result ? notice('Read only. This decision is taken; it cannot be taken back here.') : own.over ? notice('This proposal is closed. Nothing can be decided here now.') : '')
     + (can && d.got.unseen ? notice('The agent did not have this file in its working copy. You compare the project file today with the agent\'s version.') : '')
@@ -815,9 +667,12 @@ const frame = html => { shut(); const page = $('[data-part="page"]', box); paint
 const shownNow = () => { if (drawn !== stamp()) { shownAt = performance.now(); drawn = stamp(); } };
 /** What was accepted: the server knows it; else what this tab sent, or the version of the agent. */
 const acceptedText = () => data.accepted ?? own.mine[file]?.text ?? data.after;
-function draw() {
+export function draw() {
   if (!box || !file || !own) return;
   named();
+  const halt = haltOf(entry(file)?.change);
+  barred = Boolean(halt);
+  if (halt) { drawn = ''; frame(stop(halt, titled(), entry(file).change, shown(file))); drawBar(); settle(true); return; }
   const closed = decided() === 'closed' && own.closed.find(c => c.path === file);
   if (closed) {
     drawn = '';
@@ -845,7 +700,7 @@ function draw() {
     places = made.places; body = made.html;
   }
   const head = MARKDOWN.test(file) && prose(kept ?? (d.kind === 'deleted' ? d.before : now())).outline[0], title = head?.level === 1 && head.text.length < 200 ? head.text : nameOf(file), sum = summarizeExternalReviewBlocks(buildExternalReviewBlocks(d.before, now()));
-  frame('<article class="md-doc"><div class="md-eyebrow">' + esc(source.origin + ' · ' + titled()) + '</div><h1 class="md-h1">' + esc(title) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(shown(file)).replaceAll('/', '/<wbr>') + '</span>' + (result ? '' : '<span class="md-dot">·</span>') + (d.kind === 'modified' ? '<button type="button" class="md-changes-link" id="jumpFirstChangeBtn" data-act="nextpassage" hidden></button>' : '')
+  frame('<article class="md-doc"><div class="md-eyebrow">' + eyebrow() + '</div><h1 class="md-h1">' + esc(title) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(shown(file)).replaceAll('/', '/<wbr>') + '</span>' + (result ? '' : '<span class="md-dot">·</span>') + (d.kind === 'modified' ? '<button type="button" class="md-changes-link" id="jumpFirstChangeBtn" data-act="nextpassage" hidden></button>' : '')
     + (result ? '' : d.kind === 'added' ? '<span class="md-new">This file is new</span>' : '<span class="md-stats">' + (d.kind === 'deleted' ? '' : '<span class="is-plus">+' + sum.additions + '</span> ') + '<span class="is-minus">−' + sum.deletions + '</span></span>')
     + button('quiet-icon-btn md-mobile-more', 'more', '⋯', ' aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div><div data-part="checks"></div><div class="prose' + kind + '" id="reviewProse">' + body + '</div>' + (isDiagram(extensionOf(file)) && !result ? '<div data-part="diagram"></div>' : '') + '</article>');
   const text = $('#reviewProse', box);
@@ -871,9 +726,9 @@ async function drawPage() {
   let made;
   try { [made] = await Promise.all([import('./relecture-html.js'), sheet('relecture-html')]); } catch { partLost(); }
   if (!box || mine !== views) return;
-  if (!made) { frame(card('This page could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), path)); settle(true); return; }
+  if (!made) { frame(card('This page could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), shown(path))); settle(true); return; }
   const changes = buildExternalReviewBlocks(d.before, mineText).filter(b => b.kind === 'change').length;
-  sides = made.openReview($('.page-host', box), { id: at.project, file: path, d: { before: d.before, after: mineText, kind: d.kind, changes, away: d.kind === 'deleted', compared: true, locked: false }, staged: false, key,
+  sides = made.openReview($('.page-host', box), { id: at.project, file: real(path), d: { before: d.before, after: mineText, kind: d.kind, changes, away: d.kind === 'deleted', compared: true, locked: false }, staged: false, key,
     async read(name, side) { const { mimeType, data } = await from.resource(name, side, d.got.revision, d.got.change); return mimeType === 'text/css' ? { content: textOf(bytesOf(data)) } : { dataUrl: 'data:' + mimeType + ';base64,' + data }; },
     shown() { if (mine !== views) return; shownNow(); drawChecks(); drawBar(); settle(true); }, changed() { if (mine === views) { drawChecks(); drawBar(); } } });
   // Nothing to see on the page: what changed is open at once.
@@ -884,16 +739,16 @@ async function drawPage() {
 async function drawAsset() {
   const path = file, d = data;
   if (asset && drawn === stamp()) { drawChecks(); drawBar(); settle(true); return; }
-  frame('<article class="md-doc is-wide"><div class="md-eyebrow">' + esc(source.origin + ' · ' + titled()) + '</div><h1 class="md-h1">' + esc(nameOf(path)) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(shown(path)).replaceAll('/', '/<wbr>') + '</span>' + (d.kind === 'added' ? '<span class="md-dot">·</span><span class="md-new">This file is new</span>' : '')
+  frame('<article class="md-doc is-wide"><div class="md-eyebrow">' + eyebrow() + '</div><h1 class="md-h1">' + esc(nameOf(path)) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(shown(path)).replaceAll('/', '/<wbr>') + '</span>' + (d.kind === 'added' ? '<span class="md-dot">·</span><span class="md-new">This file is new</span>' : '')
     + button('quiet-icon-btn md-mobile-more', 'more', '⋯', ' aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div><div data-part="checks"></div><div data-part="asset"></div></article>');
   drawn = '';
   const mine = views;
   drawChecks(); drawBar();
   const made = await import('./proposition-fichiers.js').catch(partLost);
   if (!box || mine !== views) return;
-  if (!made) { frame(card('This file could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), path)); settle(true); return; }
+  if (!made) { frame(card('This file could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), shown(path))); settle(true); return; }
   const kept = decided() === 'accepted' && (d.got.acceptedBase64 || own.mine[path]?.media);
-  asset = made.open($('[data-part="asset"]', box), { project: at.project, proposal: d.got.change || at.proposal, file: kept ? { ...d.got, afterBase64: kept } : d.got, key: who + '\n' + path + '\n' + d.hash, names: namesOf(), editable: open() && !(shared() && (/\.crnb$/i.test(path) || d.got.masked || dependent() || source.together())), team: shared(),
+  asset = made.open($('[data-part="asset"]', box), { project: at.project, proposal: teamOf()?.branch || d.got.change || at.proposal, file: kept ? { ...d.got, afterBase64: kept } : d.got, key: who + '\n' + path + '\n' + d.hash, names: namesOf(), editable: open() && !(shared() && (/\.crnb$/i.test(path) || d.got.masked || dependent() || teamOf().together())), team: shared(),
     say(text, bad) { if (bad) toast(text); else { own.said = text; drawBar(); } }, busy(value) { busy = value ? 'tool' : ''; drawBar(); }, changed() { own.said = ''; drawBar(); } });
   shownNow();
   drawBar(); settle(true);
@@ -905,8 +760,6 @@ function ending(title, sub, more) {
   const sep = '<span class="breadcrumb-sep" aria-hidden="true">›</span>', crumb = (to, text) => link('breadcrumb-link', href(to), text);
   return '<div class="app-line"><nav class="breadcrumb" aria-label="Breadcrumb">' + crumb({}, 'Home') + sep + crumb({ project: at.project }, esc(home())) + sep + crumb({ project: at.project }, 'Proposals') + '</nav></div><div class="finished-wrap is-proposal"><h1 class="finished-h1">' + title + '</h1><p class="finished-sub">' + sub + '</p>' + more + '</div>';
 }
-/** Every file is decided, and something is left to put on main. */
-const acceptable = () => !waiting().length && own.remains !== false && own.files.some(f => f.decision === 'accepted');
 /** On main, rejected, or nothing to decide now. */
 function drawHalt(halt) {
   const back = kind => link(kind, href({ project: at.project }), 'Back to ' + esc(home()), ' data-key="home"'), title = own.title || source.title();
@@ -914,40 +767,53 @@ function drawHalt(halt) {
   if (halt.action) return halt.action === 'accept' ? ending('On main', esc(title) + ' is now on main. Your team and their agents read this version.', back('btn-yellow-pill')) : ending('Proposal rejected', 'Nothing went on main. The exact version of ' + esc(title) + ' stays archived.', back('btn-yellow-pill'));
   return ending(esc(halt.title || title), halt.text.map(esc).join('<br>'), '<div class="finished-actions">' + button('btn-yellow-pill', 'refreshstatus', 'Refresh status', ' data-key="refresh"') + back('quiet-btn') + '</div>');
 }
-function drawEnd() {
+export function drawEnd() {
   file = ''; data = null; drawn = ''; newer = null;
   for (const part of ['bar', 'strip', 'low']) paint($('[data-part="' + part + '"]', box), '');
-  const list = all(), rest = list.filter(f => !f.decision), can = waiting(), first = can.find(f => !own.later[f.path]) || can[0], stopped = own.ended === 'stopped' && can.length, how = result => list.filter(f => resultOf(f) === result).length;
-  const team = shared(), sub = [own.title, how('accepted') && how('accepted') + ' accepted', how('rejected') && how('rejected') + ' rejected', how('closed') && how('closed') + ' closed without a decision', can.length && can.length + (can.every(f => own.later[f.path]) ? ' for later' : ' not decided')].filter(Boolean).join(' · ');
-  const off = busy ? ' disabled' : '', several = picked ? loose() : [], homeward = kind => link(kind, href({ project: at.project }), 'Back to ' + esc(home()), ' data-key="home"');
+  const list = all(), rest = list.filter(f => !f.decision), can = waiting(), teams = branches(), alone = source.shared, asked = teams.some(p => p.asked), stopped = own.ended === 'stopped' && can.length, how = result => list.filter(f => resultOf(f) === result).length;
+  // « Continue » goes to a file that can be decided, those kept for later come last.
+  const sure = can.filter(f => !haltOf(f.change) && !slot(f.change).asked), first = sure.find(f => !own.later[f.path]) || sure[0], ours = list.filter(f => !teamIn(source, f.change)), theirs = list.filter(f => teamIn(source, f.change)), both = ours.length > 0 && theirs.length > 0;
+  const off = busy ? ' disabled' : '', free = picked ? loose() : [], homeward = kind => link(kind, href({ project: at.project }), 'Back to ' + esc(home()), ' data-key="home"'), onMain = own.done.filter(one => one.action === 'accept');
+  const sub = [own.title, how('accepted') && how('accepted') + ' accepted', how('rejected') && how('rejected') + ' rejected', how('closed') && how('closed') + ' closed without a decision', can.length && can.length + (can.every(f => own.later[f.path]) ? ' for later' : ' not decided')].filter(Boolean).join(' · ');
   document.title = 'Review — ' + (own.title || 'Proposal') + ' — ' + home() + ' — Context Room';
   shut();
-  if (picked) for (const path of picked) if (!several.includes(path)) picked.delete(path);
-  const fixed = picked && [...picked].some(path => entry(path)?.reviewKind === 'dependency-review');
-  paint($('[data-part="page"]', box), ending(!list.length ? 'Nothing waits here' : stopped ? 'Review stopped' : can.length ? plural(can.length, 'file') + ' left' : team ? 'Every file is reviewed' : 'Review finished',
-    esc(sub) + (team ? own.asked ? '<br>The last answer did not arrive: main is not confirmed.' : can.length ? '<br>Nothing is on main yet. The proposal stays in your list until you decide every file.' : acceptable() ? '. Nothing is on main yet.' : '. No accepted change remains: reject the proposal to close it.'
-      : rest.length ? '<br>' + (own.over ? 'This proposal is closed. ' : '') + (how('accepted') ? 'Accepted files are in your project. ' : '') + (own.over ? '' : 'Only what is left stays in the proposal.') : ''),
-    (team ? source.notes().map(text => notice(esc(text))).join('') + (picked && !source.together() && several.length > source.limit ? notice('You can choose ' + source.limit + ' files at a time.') : '') : '') + '<div class="finished-list">'
-    + list.map((f, i) => { const result = resultOf(f), title = headOf(f, i, list), kind = result === 'accepted' || result === 'rejected' ? ' is-' + result : ''; return (title ? '<div class="finished-row subject-label">' + esc(title) + '</div>' : '') + '<div class="finished-row' + (f.changed ? ' is-changed' : '') + '">' + (several.includes(f.path) ? '<button type="button" class="pick-file" role="checkbox"' + (full() && !picked.has(f.path) ? ' disabled' : '') + ' aria-checked="' + picked.has(f.path) + '" aria-label="' + esc(nameOf(f.path)) + '" data-act="pickfile" data-path="' + esc(f.path) + '" data-key="pick-' + esc(f.path) + '">' + tick(picked.has(f.path)) + '</button>' : '') + '<span class="finished-title">' + link('', url(f.path), esc(nameOf(f.path))) + (f.status === 'R' && f.fromPath ? '<span class="finished-why">Renamed from ' + esc(shown(f.fromPath)) + '</span>' : '') + '</span>'
-      + (team && (kind || f.changed) && !own.asked ? button('quiet-btn', 'unreview', f.changed ? BACK : 'Unreview', ' data-path="' + esc(f.path) + '" data-key="un-' + esc(f.path) + '" aria-label="' + (f.changed ? BACK + ': ' : 'Unreview ') + esc(nameOf(f.path)) + '"' + off) : '') + '<span class="finished-result' + kind + '">' + (CHANGED[f.changed] || SAID[result] || 'Not decided') + '</span></div>'; }).join('') + asideList(own, showsAside, 1)
-    + '</div><div class="finished-actions">'
-    + (picked ? button('btn-yellow-pill', 'acceptselected', 'Accept selected', ' data-key="acceptselected"' + (picked.size && !busy ? '' : ' disabled')) + button('quiet-btn', 'rejectselected', 'Reject selected', ' data-key="rejectselected"' + (picked.size && !busy && !fixed ? '' : ' disabled')) + button('quiet-btn', 'select', 'Cancel', ' data-key="select"')
-      : team && own.asked ? button('btn-yellow-pill', 'refreshstatus', 'Refresh status', ' data-key="refresh"' + off) + homeward('quiet-btn')
-      : first ? link('btn-yellow-pill', url(first.path), 'Continue', ' id="continueReviewBtn" data-key="continue"') + homeward('quiet-btn') + (team && loose().length > 1 ? button('quiet-btn', 'select', 'Select files', ' data-key="select"' + off) : '')
-      : team ? (acceptable() ? button('btn-yellow-pill', 'acceptproposal', 'Accept proposal', ' data-key="acceptproposal"' + off) : '') + button('quiet-btn', 'rejectproposal', 'Reject proposal', ' data-key="rejectproposal"' + off)
-      : homeward('btn-yellow-pill')) + '</div>'));
+  if (picked) for (const path of picked) if (!free.includes(path)) picked.delete(path);
+  const fixed = picked && list.some(f => picked.has(f.path) && f.reviewKind === 'dependency-review'), limit = picked && teams.find(p => !p.team.together() && list.filter(f => f.change === p.id && free.includes(f.path)).length > p.team.limit)?.team.limit, filled = picked ? teams.filter(p => full(p.id)).map(p => p.id) : [];
+  const said = went(own.done);
+  // The last answer about a branch did not arrive, and it left the list.
+  const lost = Object.keys(own.ends).filter(id => own.ends[id].asked && !own.subjects[id]);
+  const row = (f, i, its) => {
+    const result = resultOf(f), title = headOf(f, i, its), kind = result === 'accepted' || result === 'rejected' ? ' is-' + result : '', p = teams.find(o => o.id === f.change), named = ' data-change="' + esc(f.change || '') + '"', back = f.changed ? BACK : 'Unreview';
+    return (title ? '<div class="finished-row subject-label"><span class="finished-title">' + esc(both ? subjectOf(f).title || 'Proposal' : title) + '</span>' + (!p || alone ? '' : p.halt || p.asked ? button('quiet-btn', 'refreshstatus', 'Refresh status', named + ' data-key="refresh-' + esc(p.id) + '"' + off) : p.over ? button('quiet-btn', 'rejectproposal', 'Reject proposal', named + ' data-key="reject-' + esc(p.id) + '"' + off) : '') + '</div>' : '')
+      + '<div class="finished-row' + (f.changed ? ' is-changed' : '') + '">' + (free.includes(f.path) ? '<button type="button" class="pick-file" role="checkbox"' + (filled.includes(f.change) && !picked.has(f.path) ? ' disabled' : '') + ' aria-checked="' + picked.has(f.path) + '" aria-label="' + esc(nameOf(f.path)) + '" data-act="pickfile" data-path="' + esc(f.path) + '" data-key="pick-' + esc(f.path) + '">' + tick(picked.has(f.path)) + '</button>' : '')
+      + '<span class="finished-title">' + link('', url(f.path), esc(nameOf(f.path))) + (f.status === 'R' && f.fromPath ? '<span class="finished-why">Renamed from ' + esc(before(f.fromPath, f.change)) + '</span>' : '') + (f.also?.length ? '<span class="finished-why">Also in ' + esc(f.also.map(one => '“' + one + '”').join(', ')) + '</span>' : '') + '</span>'
+      + (p && (kind || f.changed) && !p.asked && !p.halt ? button('quiet-btn', 'unreview', back, ' data-path="' + esc(f.path) + '" data-key="un-' + esc(f.path) + '" aria-label="' + back + (f.changed ? ': ' : ' ') + esc(nameOf(f.path)) + '"' + off) : '') + '<span class="finished-result' + kind + '">' + (CHANGED[f.changed] || SAID[result] || 'Not decided') + '</span></div>';
+  };
+  const next = its => first && its.includes(first) ? link('btn-yellow-pill', url(first.path), 'Continue', ' id="continueReviewBtn" data-key="continue"') : '', rows = (its, more = '') => '<div class="finished-list">' + its.map(row).join('') + more + '</div>', actions = html => html && '<div class="finished-actions">' + html + '</div>', outside = asideList(own, showsAside, 1);
+  const mine = rest.length || !teams.length ? (own.over ? 'This proposal is closed. ' : '') + (ours.some(f => f.decision === 'accepted') ? 'Accepted files are in your project. ' : '') + (own.over ? '' : 'Only what is left stays in the proposal.') : 'Accepted files are in your project.';
+  const shares = picked ? button('btn-yellow-pill', 'acceptselected', 'Accept selected', ' data-key="acceptselected"' + (picked.size && !busy ? '' : ' disabled')) + button('quiet-btn', 'rejectselected', 'Reject selected', ' data-key="rejectselected"' + (picked.size && !busy && !fixed ? '' : ' disabled')) + button('quiet-btn', 'select', 'Cancel', ' data-key="select"')
+    : alone && asked ? button('btn-yellow-pill', 'refreshstatus', 'Refresh status', ' data-key="refresh"' + off)
+    : next(theirs) + put(first ? 'quiet-btn' : 'btn-yellow-pill', teams, off) + (loose().length > 1 ? button('quiet-btn', 'select', 'Select files', ' data-key="select"' + off) : '') + (alone && !can.length ? button('quiet-btn', 'rejectproposal', 'Reject proposal', ' data-key="rejectproposal"' + off) : '');
+  const homes = picked || alone && !can.length && !asked ? '' : homeward(first || asked || sendable(teams) ? 'quiet-btn' : 'btn-yellow-pill');
+  const words = [list.length ? esc(sub) : said.map(esc).join('<br>'), theirs.length && !both ? esc(unsent(teams, own.done)) : !both && rest.length ? mine : ''].filter(Boolean);
+  paint($('[data-part="page"]', box), ending(!list.length ? onMain.length ? 'On main' : said.length ? 'Proposal rejected' : 'Nothing waits here' : stopped ? 'Review stopped' : can.length ? plural(can.length, 'file') + ' left' : theirs.length ? 'Every file is reviewed' : 'Review finished',
+    words.join(theirs.length && !both && !can.length && !asked ? '. ' : '<br>'),
+    (list.length ? said.map(text => notice(esc(text))).join('') : '') + lost.map(id => notice('“' + esc(own.ends[id].asked.title) + '”: the last answer did not arrive, main is not confirmed.', button('passage-btn', 'refreshstatus', 'Refresh status', ' data-key="refresh-' + esc(id) + '" data-change="' + esc(id) + '"' + off))).join('')
+      + [...new Set(teams.flatMap(p => p.team.notes()))].map(text => notice(esc(text))).join('') + (limit ? notice('You can choose ' + limit + ' files at a time.') : '')
+      + (both ? '<h2>This project</h2><p class="finished-sub">' + mine + '</p>' + rows(ours, outside) + actions(next(ours)) + '<h2>Shared</h2><p class="finished-sub">' + esc(unsent(teams, own.done)) + '</p>' + rows(theirs) + actions(shares) + actions(homes)
+        : rows(list, outside) + actions((theirs.length ? shares : next(ours)) + homes))));
   settle(true);
 }
 
 // ---------- The menus ----------
 /** Where the proposal comes from. The lists of the Hub may arrive after the menu is open. */
-const origin = () => [several() ? plural(Object.keys(own.subjects).length, 'subject') : home(), shared() ? 'Shared' : several() ? 'From agents' : 'From an agent', own.at && when(own.at)].filter(Boolean).join(' · ');
+const origin = () => { const ids = Object.keys(own.subjects), mine = ids.filter(id => !ofTeam(id)).length; return [several() ? plural(ids.length, 'subject') : home(), !source.shared && (mine || !ids.length) && (mine > 1 ? 'From agents' : 'From an agent'), (source.shared || mine < ids.length) && 'Shared', own.at && when(own.at)].filter(Boolean).join(' · '); };
 function filesMenu(target) {
-  const list = all(), limit = Math.max(many, list.findIndex(f => f.path === file) + 1), node = $('#fileMenu', box), sign = f => { const result = resultOf(f); return f.decision ? '<span class="menu-item-side is-' + result + '">' + SAID[result] + '</span>' : '<span class="menu-item-side">' + (shared() ? KINDS[f.reviewKind === 'dependency-review' ? 'review' : f.status] || KINDS[f.kind] || '' : { added: 'New', deleted: 'Removed' }[f.kind] || '') + '<span class="pending-dot" role="img" aria-label="Awaiting review"></span></span>'; };
+  const list = all(), sent = busy ? 0 : sendable(branches()), ours = waiting().some(f => !teamIn(source, f.change)), limit = Math.max(many, list.findIndex(f => f.path === file) + 1), node = $('#fileMenu', box), sign = f => { const result = resultOf(f); return f.decision ? '<span class="menu-item-side is-' + result + '">' + SAID[result] + '</span>' : '<span class="menu-item-side">' + (teamIn(source, f.change) ? KINDS[f.reviewKind === 'dependency-review' ? 'review' : f.status] || KINDS[f.kind] || '' : { added: 'New', deleted: 'Removed' }[f.kind] || '') + '<span class="pending-dot" role="img" aria-label="Awaiting review"></span></span>'; };
   node.innerHTML = '<div class="file-menu-head"><div class="file-menu-title">' + esc(own.title || home()) + '</div><div class="file-menu-sub">' + esc(origin()) + '</div>' + (own.why ? '<p class="file-menu-why">' + esc(own.why) + '</p>' : '') + '</div><div class="menu-divider"></div>'
     + list.slice(0, limit).map((f, i) => subjectLine(own, f, headOf(f, i, list), turned === f.change) + button('menu-item' + (f.path === file ? ' is-current' : ''), 'pick', '<span class="menu-item-title">' + esc(nameOf(f.path)) + '</span>' + sign(f), ' role="menuitem" title="' + esc(shown(f.path)) + '" data-path="' + esc(f.path) + '"' + (f.path === file ? ' aria-current="true"' : ''))).join('')
     + (list.length > limit ? button('menu-item', 'morefiles', '<span>Load more files</span><span class="menu-item-side">' + (list.length - limit) + ' remaining</span>', ' role="menuitem"') : '')
-    + (waiting().length || shared() ? '<div class="menu-divider"></div>' + (!several() && list[0] && canLeave(own, list[0].change) ? leaves(list[0].change) : '') + button('menu-item', 'rejectall', '<span>Reject the whole proposal…</span>', ' role="menuitem"') : '') + asideList(own, showsAside);
+    + (sent || ours || source.shared ? '<div class="menu-divider"></div>' + (sent ? button('menu-item', 'acceptproposal', '<span>Put ' + plural(sent, 'file') + ' on main…</span>', ' role="menuitem"') : '') + (!several() && list[0] && canLeave(own, list[0].change) ? leaves(list[0].change) : '') + (ours || source.shared ? button('menu-item', 'rejectall', '<span>Reject the ' + (Object.keys(own.subjects).some(ofTeam) ? 'rest of this project' : 'whole proposal') + '…</span>', ' role="menuitem"') : '') : '') + asideList(own, showsAside);
   openUnder(target, node, true);
 }
 /** The next files of a long proposal. */
@@ -974,7 +840,7 @@ function menu(target) {
   openUnder(target, node);
 }
 /** The version of Git, closed unless it is asked for. */
-const revision = () => aside(box, () => act('ask', { title: 'Git revision details', cancel: 'Close', html: '<div class="review-facts">' + source.details().map(([name, value]) => '<div><span>' + esc(name) + '</span><code>' + esc(value) + '</code></div>').join('') + '</div>' }));
+const revision = () => aside(box, () => act('ask', { title: 'Git revision details', cancel: 'Close', html: '<div class="review-facts">' + teamOf().details().map(([name, value]) => '<div><span>' + esc(name) + '</span><code>' + esc(value) + '</code></div>').join('') + '</div>' }));
 const extra = name => aside(box, async () => {
   const path = file, d = data;
   try { await (await import('./relecture-menu.js'))[name]({ projectId: at.project, projectTitle: home(), path: shown(path), title: nameOf(path) }, d, () => { void follow(); void load(); }); } catch { notLoaded(); }
@@ -1004,7 +870,7 @@ const ACTS = {
   discuss: () => talking().then(talk => talk.talkAbout(), notLoaded),
   accept: () => whole('accept'), reject: () => whole('reject'), discard, later, passage, undocorrection: undoCorrection, retry, compare, files: filesMenu, more: menu,
   stop: () => end('stopped'), prev: () => around(-1), next: () => around(1), nextpassage: () => stepTo(1), pick: b => { const path = b.dataset.path; closeMenu({ focus: true }); if (path !== file) move(path); }, rejectall: rejectRest,
-  unreview: b => unreview(b.dataset.path), acceptproposal: () => conclude('accept'), rejectproposal: () => conclude('reject'), select: choose, pickfile: pickFile, acceptselected: () => together('accepted'), rejectselected: () => together('rejected'), morefiles: moreFiles, shownewer: showNewer, setaside: setAside, putback: putBack, aside: () => { showsAside = !showsAside; again('aside'); }, subject: b => { const { change, key } = b.dataset; turned = turned === change ? '' : change; again(key); }, revision, refreshstatus: newest,
+  unreview: b => unreview(b.dataset.path), acceptproposal: b => conclude('accept', b.dataset.change), rejectproposal: b => conclude('reject', b.dataset.change), select: choose, pickfile: pickFile, acceptselected: () => together('accepted'), rejectselected: () => together('rejected'), morefiles: moreFiles, shownewer: showNewer, setaside: setAside, putback: putBack, aside: () => { showsAside = !showsAside; again('aside'); }, subject: b => { const { change, key } = b.dataset; turned = turned === change ? '' : change; again(key); }, revision, refreshstatus: b => newest(b.dataset.change),
   again: () => { data = null; newer = null; listError = null; if (!listed) { update(); void begin(); return; } draw(); void load(); }, fold: b => { const key = b.dataset.fold; folded[key] = !folded[key]; drawChecks(); },
   correct: () => aside(box, startCorrection), why: () => extra('why'), context: () => extra('context'), changes: () => extra('changes'), delete: () => extra('erase'),
   side: b => { sides?.show(b.dataset.side); drawBar(); }, source: () => aside(box, () => sides?.source()),
@@ -1027,33 +893,41 @@ export function unmount() {
   clearTimeout(shownTimer);
   turn++;
   shut();
-  if (own) { own.said = ''; keep(); }
+  if (own) { own.said = ''; own.done = []; keep(); }
   box = null; source = null; own = null; who = ''; file = ''; data = null; busy = ''; failure = null; newer = null; files.clear();
 }
-async function begin() {
-  const from = source, job = from.shared && own.asked ? jobOf() : null;
+export async function begin() {
+  const from = source, ended = from.shared && at.head && own.result?.head === at.head;
   // Its end is proved: there is no room to open any more.
-  if (from.shared && at.head && own.result?.head === at.head) { checked = true; if (box) update(); return; }
-  if (job) await verify(job).catch(() => {});
-  await relist();
-  if (from !== source) return;
+  if (!ended) {
+    if (from.shared) await verifyAll();
+    await relist();
+    if (from !== source) return;
+    if (from.shared) at.head ||= from.head();
+  }
   checked = true;
-  if (from.shared) at.head ||= from.head();
   if (box) update();
+  if (from.team && doubtful().length && await verifyAll() && from === source) refresh();
 }
+export const keyFor = to => to.project + '\n' + to.proposal + (to.repositoryId || to.proposal !== 'project' ? '\n' + to.repositoryId : '');
 export function update() {
   const to = place();
   if (!box || to.view !== 'proposal') return;
   // The address of one subject opens the proposal of its project.
-  const one = to.proposal.startsWith('local-') ? to.proposal : '', team = !one && (to.proposal !== 'project' || Boolean(to.repositoryId)), proposal = team ? to.proposal : 'project', key = to.project + '\n' + proposal + (team ? '\n' + to.repositoryId : ''), other = key === who && team && to.proposalHead && to.proposalHead !== at.head, wait = html => { file = ''; data = null; for (const part of ['bar', 'strip', 'low']) paint($('[data-part="' + part + '"]', box), ''); shut(); paint($('[data-part="page"]', box), html); };
+  const one = to.proposal.startsWith('local-') ? to.proposal : '', team = !one && to.proposal !== 'project', proposal = team ? to.proposal : 'project', key = keyFor({ ...to, proposal }), fresh = key !== who, other = key === who && team && to.proposalHead && to.proposalHead !== at.head, wait = html => { file = ''; data = null; for (const part of ['bar', 'strip', 'low']) paint($('[data-part="' + part + '"]', box), ''); shut(); paint($('[data-part="page"]', box), html); };
   spot = projectAt(to.project);
-  if (key !== who || other) {
+  // Where the proposal of a branch is read depends on what else waits in its project.
+  if (team && fresh && !hub.value && !hub.error) { wait(LOADING.replace('Opening file…', 'Verifying…')); settle(false); void refreshHub(); return; }
+  const group = !one && !busy && (fresh || !listed) && (team ? waitsWith(to.proposal, to.repositoryId) : waitsAt(to.project, to.repositoryId)), held = group && (fresh ? recall(key) : own);
+  if (group && team && group.parts.length > 1 && !held.asked && !held.result) { join(to, { key, mine: held }, group); return; }
+  if (group && !team && group.parts.length === 1 && ofTeam(subjectId(group.parts[0], [])) && group.parts[0].branch && !to.file && !held.files.length && !held.done.length) { go(group.url, { replace: true }); return; }
+  if (fresh || other) {
     if (own) keep();
-    who = key; astray = ''; at = { project: to.project, proposal, repositoryId: team ? to.repositoryId : '', head: team ? to.proposalHead : '' }; source = team ? teamSource(at.project, at.proposal, at) : localSource(at.project); own = recall(key);
+    who = key; astray = ''; at = { project: to.project, proposal, repositoryId: to.repositoryId, head: team ? to.proposalHead : '' }; source = team ? teamSource(at.project, at.proposal, at) : openAll(at.project, { repositoryId: at.repositoryId, first: ofTeam(to.file) }); own = recall(key);
     // Another version of the proposal of a team: what was decided on the old one says nothing of it.
     const same = !team || !at.head || own.revision === at.head;
     if (!same) { own.mine = {}; own.later = {}; own.result = null; own.asked = null; }
-    listed = own.files.length > 0 && same && (team || waiting().length > 0 || to.review === 'end' || all().some(f => f.path === to.file)); listError = null; checked = false; picked = null; many = 40; moves = null; movesOf = ''; file = ''; data = null; busy = ''; failure = own.unsent || null; own.unsent = null; clash = ''; renewed = ''; newer = null; showsAside = false; turned = ''; files.clear();
+    listed = own.files.length > 0 && same && (team || waiting().length > 0 || to.review === 'end' || all().some(f => f.path === to.file)) && (!ofTeam(to.file) || all().some(f => f.path === to.file)); listError = null; checked = false; picked = null; many = 40; moves = null; movesOf = ''; file = ''; data = null; busy = ''; failure = own.unsent || null; own.unsent = null; clash = ''; renewed = ''; newer = null; showsAside = false; turned = ''; files.clear();
     if (!leaving) own.said = '';
     void begin();
   }
@@ -1067,8 +941,8 @@ export function update() {
   }
   const list = all();
   if (one && !checked && !list.some(f => f.change === one)) { wait(LOADING); settle(false); return; }
-  if (!list.length && !own.aside?.length) { wait(card('This proposal is closed', 'It does not wait for a decision any more.', back)); settle(true); return; }
   if (checked && !busy && !field && source.behind?.()) refresh();
+  if (!list.length && !own.aside?.length && !own.done.length) { wait(card('This proposal is closed', 'It does not wait for a decision any more.', back)); settle(true); return; }
   if (one) {
     const its = list.filter(f => f.change === one), into = own.aside?.filter(o => o.change === one && o.into) || [];
     const next = list.find(f => f.path === to.file) || its.find(f => !f.decision) || its[0] || list.find(f => into.some(o => o.path === f.path));
@@ -1079,8 +953,8 @@ export function update() {
   }
   if (to.review === 'end') { drawEnd(); return; }
   picked = null;
-  if (!list.some(f => f.path === to.file)) { const next = waiting().find(f => f.path === failure?.path) || waiting()[0]; go(next ? url(next.path) : url('', true), { replace: true }); return; }
-  if (to.file === file) { named(); drawBar(); return; }
+  if (!list.some(f => f.path === to.file)) { const id = ofTeam(to.file) && to.file.split(':/')[0], its = list.filter(f => f.change === id), next = waiting().find(f => f.path === failure?.path) || its.find(f => !f.decision) || its[0] || waiting()[0]; go(next ? url(next.path) : url('', true), { replace: true }); return; }
+  if (to.file === file) { named(); if (!busy && !field && Boolean(haltOf(entry(file)?.change)) !== barred) { draw(); void load(); } else drawBar(); return; }
   const first = !file;
   file = to.file; data = files.get(file) || null; step = -1; field = null; drawn = ''; clash = ''; renewed = ''; newer = null; astray = ''; folded = isPage(file) ? { unseen: 1, risk: 1, docs: 1 } : {};
   if (failure && failure.path !== file && !first) failure = null;
@@ -1097,3 +971,6 @@ export function refresh() {
 }
 /** The files of the proposal, on top of the side bar. */
 export const side = () => own && listed && !halted() && !(at.head && own.result?.head === at.head) ? { title: own.title || home(), files: all().map((f, i, list) => ({ title: nameOf(f.path), url: url(f.path), kind: f.kind, result: f.decision, on: f.path === file, group: headOf(f, i, list) })) } : null;
+/** What proposition-partagee.js reads of this screen, as it is now, and the only way it writes in it. */
+export { box, busy, data, file, files, listError, own, picked, source, who, at, store };
+export function set(next) { ({ busy = busy, checked = checked, data = data, drawn = drawn, leaving = leaving, listError = listError, picked = picked } = next); }
