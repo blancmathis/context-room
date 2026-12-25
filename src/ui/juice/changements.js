@@ -36,7 +36,7 @@ const box3 = list => { const n = list.filter(isPicked).length; return n === list
 const aria = state => state === 'part' ? 'mixed' : String(state);
 
 function rowOf(r) {
-  const title = '<span class="review-item-title" title="' + esc(r.path || r.title) + '">' + esc(r.title) + '</span>', meta = '<span class="review-item-meta">' + flags(r) + '<span>' + esc(r.kind === 'file' ? r.place : r.projectName + ' · ' + plural(r.files, 'file')) + '</span></span>', on = isPicked(r);
+  const title = '<span class="review-item-title" title="' + esc(r.path || r.title) + '">' + esc(r.title) + '</span>', meta = '<span class="review-item-meta">' + flags(r) + '<span>' + esc(r.kind === 'file' ? r.place : (r.under || r.projectName) + ' · ' + plural(r.files, 'file')) + '</span></span>', on = isPicked(r);
   return selecting ? '<button type="button" class="review-item-row' + (on ? ' is-selected' : '') + '" role="checkbox" aria-checked="' + on + '" data-item="' + esc(r.id) + '" data-key="' + esc(r.id) + '"><span class="review-item-left">' + tick(on) + title + '</span>' + meta + '</button>'
     : '<a class="review-item-row" href="' + esc(r.url) + '" data-item="' + esc(r.id) + '" data-key="' + esc(r.id) + '">' + title + meta + '</a>';
 }

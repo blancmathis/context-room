@@ -131,15 +131,15 @@ export async function openTalk({ box, project, file, title, scopeKey, subject, c
     proposals.set(id, { ...known, busy: true });
     let found = known?.found || null;
     try {
-      const answer = await openProposal(project, id).file(path), decision = answer.decision?.status || answer.decision || '';
+      const answer = await openProposal(project).file(path, id), decision = answer.decision?.status || answer.decision || '';
       const sum = summarizeExternalReviewBlocks(buildExternalReviewBlocks(bytes(answer.beforeBase64), bytes(answer.afterBase64)));
       found = { decision, count: '+' + sum.additions + ' −' + sum.deletions };
-    } catch (error) { if (error.status === 404 || error.status === 410) found = { ...found, gone: true }; }
+    } catch (error) { if (error.status === 404 || error.status === 410 || error.code === 'local_proposal_newer_version') found = { ...found, gone: true }; }
     proposals.set(id, { found, busy: false });
     if (!engine.closed) render();
   }
   const card = one => {
-    const found = proposals.get(one.id)?.found, at = place(), here = at.view === 'proposal' && at.proposal === one.id;
+    const found = proposals.get(one.id)?.found, at = place(), here = at.view === 'proposal' && (at.proposal === one.id || at.proposal === 'project' && at.project === project && at.file === one.path);
     const state = found?.decision === 'accepted' ? 'Accepted' : found?.decision === 'rejected' ? 'Rejected' : found?.gone ? 'No longer waiting for a review' : here ? 'In review now' : '';
     const html = '<div class="proposal-card" role="group" aria-label="Proposed change"><div class="proposal-label">Proposed change</div><div class="proposal-title">' + esc(one.title || title) + '</div>'
       + (found?.count ? '<div class="proposal-meta">' + found.count + (state ? '' : ' · waits for your review') + '</div>' : '')

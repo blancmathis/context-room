@@ -357,7 +357,9 @@ test("the agent sends its proposal again: the correction is shown, never sent in
   await page.keyboard.press("Escape");
   made.again({ [file]: short("Alpha", "\nA second version of the agent.\n") });
   await act(page, "accept").click();
-  await expect(passages(page).first()).toContainText("A second version of the agent.", { timeout: 60_000 });
+  await expect(status(page)).toContainText("A newer version is here.", { timeout: 60_000 });
+  await act(page, "shownewer").click();
+  await expect(passages(page).first()).toContainText("A second version of the agent.");
   await expect(page.locator('[data-part="checks"]')).toContainText("Your corrected text was not saved");
   expect(entry.disk(file)).toBe(short("Alpha"));
   await expect(act(page, "accept")).toBeEnabled();
@@ -428,7 +430,7 @@ test("the question about the rest is for the files it names, in the version it n
   await ask();
   await expect(dialog(page)).toContainText("The 2 files you did not accept stay as they are in your project.");
   made.again({ "docs/bravo.md": short("Bravo", "\nA second version of the agent.\n") });
-  await expect(passages(page).first()).toContainText("A second version of the agent.", { timeout: 60_000 });
+  await expect(status(page)).toContainText("A newer version is here.", { timeout: 60_000 });
   await dialog(page).getByRole("button", { name: "Reject proposal" }).click();
   await expect(dialog(page)).toContainText("The agent changed this proposal meanwhile.");
   expect(sent).toEqual([]);
@@ -479,8 +481,10 @@ test("a drawing made on the version before is kept beside, until it is thrown aw
   await page.locator(".proposal-body canvas").click();
   await expect(act(page, "accept")).toContainText("Save and accept");
   made.again({ [file]: bytes(2) });
+  await expect(status(page)).toContainText("A newer version is here.", { timeout: 60_000 });
+  await act(page, "shownewer").click();
   const tools = page.locator(".proposal-tools").filter({ hasText: "Your correction was made on the version before." });
-  await expect(tools).toBeVisible({ timeout: 60_000 });
+  await expect(tools).toBeVisible();
   await expect(act(page, "accept")).not.toContainText("Save");
   await expect(page.locator(".proposal-versions img")).toHaveCount(2);
   await tools.getByRole("button", { name: "Show it" }).click();
@@ -618,7 +622,7 @@ test("keyboard, the menus, and a decided file that is read only", async ({ page 
 });
 
 test("every way in opens this screen", async ({ page }, info) => {
-  const href = /^(?!.*[?&]ui=)(?=.*[?&]view=proposal)(?=.*[?&]proposal=local-)/, name = "Rewrite the sync guide";
+  const href = /^(?!.*[?&]ui=)(?=.*[?&]view=proposal)(?=.*[?&]proposal=project(?:&|$))/, name = "Rewrite the sync guide";
   await page.goto(hub.page(""));
   await expect(page.locator('a.enter-review-btn[aria-label*="' + name + '"]')).toHaveAttribute("href", href, { timeout: 60_000 });
   await page.goto(hub.list);

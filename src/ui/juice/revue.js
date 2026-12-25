@@ -1,5 +1,5 @@
 /** Juice — what waits for review: one model, drawn by the start page and by the full list. */
-import { NOTEBOOK, api, emit, esc, folderOf, gone, href, hub, isAsset, keyOf, nameOf, plural, projects, proposalUrl, proposalsOf, remember, reviewUrl, spaceOf } from './socle.js';
+import { NOTEBOOK, api, emit, esc, folderOf, gone, href, hub, isAsset, joined, keyOf, nameOf, namesOf, plural, projects, proposalsOf, remember, reviewUrl, spaceOf } from './socle.js';
 
 /** The notebooks of a folder, once they are read. */
 let notes;
@@ -36,6 +36,8 @@ function titlesOf(id, versions) {
 }
 
 // ---------- The queue ----------
+/** What the server knows of a row: one review, or each subject of the proposal of a folder. */
+export const partsOf = r => r.parts || [r];
 /** Removed in Git, not renamed, no conflict: these can be confirmed together. */
 const isRemoval = r => r.batchDeletion === true || r.resourceState === 'absent' && !r.oldPath && /D/.test(r.gitStatus || '') && !/U|DD|AA/.test(r.gitStatus);
 const CLOSED = new Set(['clean', 'merged', 'unavailable']);
@@ -50,8 +52,9 @@ export function queue() {
   const add = (row, project, at) => {
     here.add(row.id);
     if (gone.get(row.id) === row.token) return;
-    const snooze = snoozes[row.id];
-    if (snooze && snooze.revisionToken === row.token && Date.parse(snooze.until) > now) { snoozed.push({ ...row, until: snooze.until }); return; }
+    // A proposal comes back whole: with its first subject that is due, or with a new one.
+    const until = partsOf(row).map(({ id, token }) => snoozes[id]?.revisionToken === token && Date.parse(snoozes[id].until) > now ? snoozes[id].until : '').sort()[0];
+    if (until) { snoozed.push({ ...row, until }); return; }
     rows.push(row);
     if (row.kind !== 'file') return;
     if (!groups.has(row.project)) groups.set(row.project, { key: row.project, name: row.projectName, tree: project?.id || row.tree, rows: [], at: '' , rank: Number.isInteger(project?.priorityRank) ? project.priorityRank : Infinity });
@@ -59,7 +62,8 @@ export function queue() {
     group.rows.push(row);
     if (String(at || '') > group.at) group.at = String(at);
   };
-  for (const item of value.items || []) {
+  for (const item of value.items || []) if (item.type === 'local-proposal') here.add(item.id);
+  for (const item of joined(value.items || [])) {
     // The proposal of a team belongs to the folders linked to it.
     const keys = item.projectKeys?.length ? item.projectKeys : [item.projectKey || 'local:' + item.projectId], key = keys.find(k => known.has(k)) || keys[0], project = known.get(key);
     if (away.has(key) || (!project && all.has(key)) || CLOSED.has(item.reviewStatus)) continue;
@@ -86,11 +90,11 @@ export function queue() {
       continue;
     }
     const shared = !item.type.startsWith('local-'), seen = project && proposalsOf(project).find(p => p.id === item.id);
-    const files = item.fileCount ?? item.files?.length ?? 0, settled = Array.isArray(item.settledFiles) ? item.settledFiles.length : 0;
+    const files = item.fileCount ?? item.files?.length ?? 0, settled = (item.parts || [item]).reduce((n, p) => n + (Array.isArray(p.settledFiles) ? p.settledFiles.length : 0), 0);
     add({
-      id: item.id, token: item.revisionToken || item.head || '', kind: 'proposal', shared, project: key, projectName, tree: project?.id || item.projectId || '', title: item.title || 'Proposal', files, from: shared ? 'Shared' : 'From an agent',
-      stuck: item.reviewStatus === 'needs_changes', flag: item.reviewStatus === 'needs_changes' ? 'Changes requested' : '', left: settled ? Math.max(0, files - settled) : 0, begun: settled > 0 || item.reviewStatus === 'in_review',
-      url: item.type === 'local-proposal' ? proposalUrl(item) : seen?.url || href({ view: 'proposal', project: item.projectId, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
+      id: item.id, token: item.revisionToken || item.head || '', kind: 'proposal', shared, project: key, projectName, tree: project?.id || item.projectId || '', title: (item.names ? projectName : item.title) || 'Proposal', under: item.names ? namesOf(item.names) : '', parts: item.parts?.map(p => ({ id: p.id, token: p.revisionToken || '' })), files, from: shared ? 'Shared' : item.names ? 'From agents' : 'From an agent',
+      stuck: item.reviewStatus === 'needs_changes', flag: item.reviewStatus === 'needs_changes' ? 'Changes requested' : '', left: !settled ? 0 : shared ? Math.max(0, files - settled) : files, begun: settled > 0 || item.reviewStatus === 'in_review',
+      url: item.url || seen?.url || href({ view: 'proposal', project: item.projectId, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
     }, project, item.updatedAt);
   }
   for (const id of gone.keys()) if (!here.has(id)) gone.delete(id);
@@ -151,7 +155,7 @@ function covered() {
 }
 function pendingIn(keys) {
   const { rows, snoozed } = queue();
-  return [...rows, ...snoozed].filter(r => keys.has(r.project)).map(r => [r.id, r.token, r.project]);
+  return [...rows, ...snoozed].filter(r => keys.has(r.project)).flatMap(r => partsOf(r).map(p => [p.id, p.token, r.project]));
 }
 export function sinceVisit() {
   const before = lastVisit();
@@ -188,7 +192,7 @@ const TICK = svg(11, 3, '<polyline points="20 6 9 17 4 12"/>'), DASH = svg(11, 3
 export const tick = on => '<span class="check' + (on === 'part' ? ' is-part' : on ? ' is-on' : '') + '">' + (on === 'part' ? DASH : TICK) + '</span>';
 export const enter = (url, label, text = 'Enter review') => '<a class="enter-review-btn" href="' + esc(url) + '" aria-label="' + esc(text + ': ' + label) + '"><span>' + text + '</span><span class="arrow" aria-hidden="true">→</span></a>';
 export const pill = n => '<span class="pending-count-pill">' + n + '</span>';
-const subOf = r => r.projectName + ' · ' + (r.left ? plural(r.left, 'file') + ' left' : plural(r.files, 'file')) + ' · ' + r.from + (r.flag ? ' · ' + r.flag : '');
+const subOf = r => (r.under || r.projectName) + ' · ' + (r.left ? plural(r.left, 'file') + ' left' : plural(r.files, 'file')) + ' · ' + r.from + (r.flag ? ' · ' + r.flag : '');
 export const proposalBlock = list => !list.length ? '' : '<div class="proposal-block"><div class="section-head"><h2 class="section-label">Proposals</h2><span class="section-meta">' + list.length + ' awaiting review</span></div><div class="review-group">'
   + list.map(r => '<div class="review-group-head is-collapsed proposal-row" data-item="' + esc(r.id) + '"><a class="review-group-left" href="' + esc(r.url) + '">' + pill(r.files) + '<span class="project-main"><span class="review-group-name">' + esc(r.title) + '</span><span class="proposal-sub">' + esc(subOf(r)) + '</span></span></a>' + enter(r.url, r.title, r.begun ? 'Continue' : 'Enter review') + '</div>').join('') + '</div></div>';
 export const optionsMenu = snoozed => '<button type="button" class="more-btn" data-act="options" data-key="options" aria-label="Review options" aria-haspopup="menu" aria-expanded="false">⋯</button><div class="menu-popover align-right" id="reviewMenu" role="menu" aria-label="Review options">'
