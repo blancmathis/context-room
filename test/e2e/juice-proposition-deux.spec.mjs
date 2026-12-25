@@ -280,3 +280,33 @@ test("the answer of a part is lost: it is found again, and never sent twice", as
   expect(entry.commits()).toBe(commits + 1);
   expect(ends(all)).toEqual(["accept-challenge", "accept"]);
 });
+
+for (const [name, available, why] of [["a server that does not know it", null, ""], ["a server that says why it cannot", { available: false, reason: "This repository is hosted." }, "This repository is hosted."]]) test("a part cannot go, " + name + ": the whole proposal, when every file is decided", async ({ page }, info) => {
+  const entry = T.Fern, title = available ? "Hosted" : "Older server", made = entry.propose(written(title, ...(available ? ["Alpha", "Charlie"] : ["Bravo", "Charlie"])), { title });
+  await known(page, made); await teamServer(page, entry, [made], { available });
+  await page.goto(on(entry, made, available ? "Alpha" : "Bravo")); await decide(page, info, "accept", "Charlie");
+  await stop(page, info);
+  await expect(act(page, "acceptproposal")).toHaveCount(0);
+  await expect(page.locator(".finished-wrap")).toContainText("The proposal stays in your list until you decide every file." + (why ? " " + why : ""));
+  await press(info, line(page, "Charlie").first().locator("a"));
+  // A branch of the team has no « Set aside »: refusing is enough.
+  await expect(page.locator('[data-act="setaside"]')).toHaveCount(0);
+});
+
+test("the repository of the team does not answer: the page of two branches says it", async ({ page }) => {
+  allowed = [/status of [45]\d\d/];
+  const entry = T.Elder, one = entry.propose(written("Ada", "Alpha"), { title: "Far away" }), two = entry.propose(written("Lin", "Bravo"), { title: "Far too" });
+  await known(page, one, two);
+  // Its room is opened before: one that never was needs the repository.
+  await page.goto(on(entry, one, "Alpha")); await expect(act(page, "accept")).toBeEnabled({ timeout: 90_000 });
+  fs.renameSync(entry.remote, entry.remote + ".away");
+  try {
+    await page.goto(hub.origin + "/?hub=1"); await page.waitForFunction(() => window.state?.ownerMutationNonce);
+    await page.evaluate(async () => {
+      const project = (await fetch("/api/context-hub")).headers.get("x-context-room-project");
+      await fetch("/api/context-hub/refresh", { method: "POST", headers: { "content-type": "application/json", "x-context-room-project": project, "x-context-room-owner-nonce": window.state.ownerMutationNonce }, body: "{}" });
+    });
+    await page.goto(on(entry, one, "Alpha"));
+    await expect(page.locator(".dep-notice").filter({ hasText: "Shared is offline. Review and navigation use cached accepted main @" })).toBeVisible({ timeout: 60_000 });
+  } finally { fs.renameSync(entry.remote + ".away", entry.remote); }
+});
