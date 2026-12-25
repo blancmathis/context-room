@@ -391,7 +391,7 @@ test("the agent sends its proposal again: the correction is shown, never sent in
   await expect(status(page)).toContainText("A newer version is here.", { timeout: 60_000 });
   await act(page, "shownewer").click();
   await expect(passages(page).first()).toContainText("A second version of the agent.");
-  await expect(page.locator('[data-part="checks"]')).toContainText("Your corrected text was not saved");
+  await expect(page.locator('[data-part="checks"]')).toContainText("Your corrected text was not used");
   expect(entry.disk(file)).toBe(short("Alpha"));
   await expect(act(page, "accept")).toBeEnabled();
   await act(page, "accept").click();
@@ -491,16 +491,16 @@ test("two tabs correct the same file: one text is saved, the other is shown and 
   expect(entry.disk(file)).toBe(short("Alpha", "\nWritten in the second tab.\n"));
   // The text of this tab, and the one that was accepted, each at its place.
   await expect(page.locator("#reviewProse")).toContainText("Written in the second tab.");
-  await expect(checksOf(page)).toContainText("Your corrected text was not saved");
+  await expect(checksOf(page)).toContainText("Your corrected text was not used");
   await page.reload();
   await expect(page.locator("#reviewProse")).toContainText("Written in the second tab.");
-  await checksOf(page).getByRole("button", { name: /Your corrected text was not saved/ }).click();
+  await checksOf(page).getByRole("button", { name: /Your corrected text was not used/ }).click();
   await expect(checksOf(page).locator(".plain-text")).toContainText("Written in the first tab.");
   await checksOf(page).getByRole("button", { name: "Discard" }).click();
-  await expect(checksOf(page)).not.toContainText("Your corrected text was not saved");
+  await expect(checksOf(page)).not.toContainText("Your corrected text was not used");
   await page.reload();
   await expect(page.locator("#reviewProse")).toContainText("Written in the second tab.");
-  await expect(checksOf(page)).not.toContainText("Your corrected text was not saved");
+  await expect(checksOf(page)).not.toContainText("Your corrected text was not used");
 });
 
 test("a drawing made on the version before is kept beside, until it is thrown away", async ({ page }) => {

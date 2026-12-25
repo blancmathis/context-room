@@ -8,7 +8,7 @@ import { hide, tick } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, pieces, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
 import { about as subjectNotes, asideList, canLeave, gather, leaves, leaving as question, ofTeam, subjectLine } from './proposition-locale.js';
-import { choose, conclude, doubtful, full, join, loose, newest, open as teamSource, openAll, parts as branches, pickFile, put, ready as sendable, real, stop, subjectId, together, unreview, unsent, verifyAll, went } from './proposition-partagee.js';
+import { choose, conclude, doubtful, full, join, loose, newest, open as teamSource, openAll, parts as branches, pickFile, put, ready as sendable, real, recover, stop, subjectId, together, unreview, unsent, verifyAll, went } from './proposition-partagee.js';
 
 const VERDICTS = [['accept', 'Accept'], ['reject', 'Reject']], SAID = { accepted: 'Accepted', rejected: 'Rejected', closed: 'Closed', later: 'Later' };
 const KINDS = { A: 'Created', D: 'Deleted', R: 'Renamed', C: 'Copied', added: 'Created', deleted: 'Deleted', review: 'Dependency review' };
@@ -87,6 +87,7 @@ export function take(mine, next) {
   if ('remains' in next) mine.remains = next.remains;
   mine.files = next.files;
   if (next.closed) mine.closed = next.closed;
+  recover(mine);
   mine.over = Boolean(next.over);
   putOff(mine);
 }
@@ -643,7 +644,7 @@ function calmParts(kind) {
 function drawChecks() {
   const part = box && $('[data-part="checks"]', box);
   if (!part) return;
-  const lost = (own.lost[file] || []).map((text, i) => banner('lost' + i, 'Your corrected text was not saved', 'It is shown here.', '<pre class="plain-text">' + esc(text) + '</pre>', '<div class="check-dead-link">' + button('quiet-btn', 'discard', 'Discard', ' data-n="' + i + '" data-key="discard' + i + '" title="Throws this text away."') + '</div>', Boolean(folded['lost' + i]))).join('');
+  const lost = (own.lost[file] || []).map((text, i) => banner('lost' + i, 'Your corrected text was not used', 'It is shown here.', '<pre class="plain-text">' + esc(text) + '</pre>', '<div class="check-dead-link">' + button('quiet-btn', 'discard', 'Discard', ' data-n="' + i + '" data-key="discard' + i + '" title="Throws this text away."') + '</div>', Boolean(folded['lost' + i]))).join('');
   if (!known() || decided() === 'closed') { paint(part, lost); return; }
   const d = data, can = open(), result = decided(), { here, away, count } = movedHere(), gone = can ? here.filter(emptied) : [], one = gone.length === 1 && gone[0].blocks === 1;
   if (can && !d.media) d.signals ||= d.kind === 'deleted' ? [] : reviewRiskSignals(d.before, d.after);

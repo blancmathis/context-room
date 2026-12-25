@@ -145,10 +145,12 @@ export function open(project, proposal, { repositoryId = '', head = '', room = n
     behind: () => Boolean(room && item() && (room.main !== main() || renewed())),
     /** What to know above every file, and about this one. */
     notes(file) {
+      const kept = (page.own?.closed || []).filter(f => f.kept && page.own.lost[f.path] && page.teamIn(page.source, f.change) === this);
       const one = item(), n = main(), status = hub.value?.sharedRepositories?.find(r => r.id === one?.repositoryId)?.status;
       return [
         status && status.online === false ? status.revision ? 'Shared is offline. Review and navigation use cached accepted main @' + String(status.revision).slice(0, 7) + '.' : 'Shared is offline and no accepted main snapshot is cached on this device.' : '',
         n ? 'Main advanced by ' + plural(n, 'commit') + '.' : '',
+        kept.length ? 'Your corrected text of ' + (kept.length === 1 ? nameOf(kept[0].path) : kept.length + ' files') + ' is not on main. Open ' + (kept.length === 1 ? 'that file' : 'these files') + ' to see it.' : '',
         file?.again && !file.decision ? file.again === 'other' ? 'Your decision could not be kept. Look at this file again.' : (file.again === 'main' ? 'Main' : 'The agent') + ' changed this file since your decision.' : '',
       ].filter(Boolean);
     },
@@ -224,10 +226,10 @@ export function openAll(project, { repositoryId = '', first = false } = {}) {
   function whole() {
     const subjects = { ...mine?.subjects }, all = [], closed = [...(mine?.closed || [])], holders = new Map();
     for (const [id, team] of teams) {
-      const got = lists.get(id), item = team.item();
+      const got = lists.get(id), item = team.item(), onMain = item?.alreadyOnMain || [];
       subjects[id] = { title: team.title(), why: got?.why || item?.description || '', at: item?.updatedAt || got?.at || '', revision: team.head(), remains: got?.remains, cold: !got };
-      for (const f of got?.closed || []) closed.push({ ...f, path: id + ':/' + f.path, change: id });
-      for (const f of got?.files || (item?.files || []).map(path => ({ path }))) {
+      for (const f of got?.closed || onMain.map(path => ({ path, reason: 'already-in-project' }))) closed.push({ ...f, path: id + ':/' + f.path, change: id });
+      for (const f of got?.files || (item?.files || []).filter(path => !onMain.includes(path)).map(path => ({ path }))) {
         const key = item?.repositoryId + '\n' + f.path;
         holders.set(key, [...(holders.get(key) || []), id]);
         all.push({ ...f, path: id + ':/' + f.path, change: id, key });
@@ -553,12 +555,26 @@ export const put = (kind, teams, more) => { const n = ready(teams); return n ? b
 export const went = done => done.map(one => '“' + one.title + '”' + (one.action !== 'accept' ? ' is rejected. Nothing went on main.' : one.whole ? ' is now on main. Your team and their agents read this version.' : ': ' + plural(one.n, 'file') + (one.n === 1 ? ' is' : ' are') + ' now on main.'));
 /** A branch where nothing can be decided now, and why. */
 export const stop = (halt, title, change, path) => card(esc(halt.title || title), halt.text.map(esc).join('<br>'), button('btn-yellow', 'refreshstatus', 'Refresh status', ' data-key="refresh" data-change="' + esc(change) + '"'), path);
+/** A text the person had corrected, in a file that main closed since: it is put with the texts this tab gives back. Once: thrown away, it does not return. */
+export function recover(mine) {
+  const give = ({ corrected, ...f }) => {
+    if (!corrected) return f;
+    if (mine.given?.[f.path] !== corrected.hash) {
+      const text = corrected.at ? 'Your version of this file: ' + corrected.at : textOf(bytesOf(corrected.base64)), list = mine.lost[f.path] || [];
+      if (!list.includes(text)) mine.lost[f.path] = [...list, text];
+      (mine.given ||= {})[f.path] = corrected.hash;
+    }
+    return { ...f, kept: true };
+  };
+  mine.files = mine.files.map(give); mine.closed = mine.closed.map(give);
+}
 /** The branch on screen in this version. */
 const urlOf = head => href({ view: 'proposal', project: page.at.project, proposal: page.at.proposal, repositoryId: page.at.repositoryId, proposalHead: head });
 /** One branch opened by its own address, and the project has more: it opens in the proposal of the project, with what this tab keeps of it. */
 export function join(to, held, group) {
   const one = group.parts.find(p => p.branch === to.proposal && (!to.repositoryId || p.repositoryId === to.repositoryId)), id = subjectId(one, group.parts), [project, repositoryId] = group.at.split('\n'), key = page.keyFor({ project, proposal: 'project', repositoryId }), kept = page.recall(key), same = held.mine.revision === one.head;
   for (const name of ['drafts', 'lost', ...same ? ['mine', 'later', 'parts'] : []]) for (const path of Object.keys(held.mine[name])) kept[name][id + ':/' + path] ??= held.mine[name][path];
+  for (const [path, hash] of Object.entries(held.mine.given || {})) (kept.given ||= {})[id + ':/' + path] ??= hash;
   page.store(key, kept); page.store(held.key, page.blank());
   go(href({ view: 'proposal', project, proposal: 'project', repositoryId, file: to.review === 'end' ? '' : id + ':/' + to.file, review: to.review }), { replace: true });
 }

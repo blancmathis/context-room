@@ -24,6 +24,7 @@ const teams = {
   Acacia: docs("Alpha", "Bravo", "Charlie"), Birch: { "docs/plan.md": PLAN() }, Cedar: docs("Alpha", "Bravo"), Elm: docs("Alpha", "Bravo"), Fir: docs("Alpha"), Gorse: docs("Alpha"), Hazel: docs("Alpha", "Bravo"),
   Iris: docs("Alpha"), Juniper: docs("Alpha"), Larch: { ...docs("Old", "Guide", "Zulu"), "docs/guide.md": GUIDE }, Maple: docs(...many), Oak: { ...docs("Bravo"), "docs/plan.md": PLAN() }, Poplar: docs("Alpha", "Bravo"), Rowan: docs("Alpha", "Bravo"), Spruce: docs("Alpha", "Bravo"), Tansy: docs("Alpha"),
   Alder: docs("Alpha", "Bravo", "Charlie"), Aspen: docs("Alpha", "Bravo"), Beech: docs("Alpha", "Bravo"), Clover: docs("Alpha", "Bravo"),
+  Hawthorn: { ...docs("Bravo"), "docs/plan.md": PLAN() }, Linden: docs("Alpha", "Bravo", "Charlie"),
   Sorrel: docs("Alpha", "Bravo"), Willow: docs("Alpha", "Bravo"),
   Myrtle: docs("Charlie"), Nettle: docs("Alpha"), Osier: { "docs/.mcp.json": SERVERS("old") }, Quince: docs("Bravo"), Rush: docs("Alpha"), Tulip: docs("Alpha", "Bravo"), Umber: { ...docs("Alpha", "Bravo", "Charlie"), "docs/.mcp.json": SERVERS("old") }, Violet: { "docs/guide.md": GUIDE }, Yarrow: docs("Alpha"), Zinnia: docs("Alpha", "Bravo"),
 };
@@ -486,9 +487,9 @@ const undecidable = async (page) => { await expect(page.locator('[data-act="acce
 
 // The same file with another title: main moves, and the change of the agent still applies.
 const retitled = (title, more = "") => short(title, more).replace("# " + title, "# " + title + " guide");
+const moved = async (page, entry, made, changes) => { entry.advance(changes); await reread(page); await expect.poll(async () => (await repositoryOf(page, entry, made))?.mainAdvancedBy, { timeout: 45_000 }).toBe(1); };
 test.describe(() => {
   hubOf("Alder", "Aspen", "Beech", "Clover");
-  const moved = async (page, entry, made, changes) => { entry.advance(changes); await reread(page); await expect.poll(async () => (await repositoryOf(page, entry, made))?.mainAdvancedBy, { timeout: 45_000 }).toBe(1); };
   test("main moves during the review: only the file it changed is asked again, and a file it already has is closed", async ({ page }) => {
     const entry = T.Alder, made = entry.propose(rewrite("Alpha", "Bravo", "Charlie"));
     await open(page, entry, made, "", "File 1 of 3");
@@ -568,13 +569,16 @@ test.describe(() => {
     allowed = [/status of 4\d\d/];
     const entry = T.Clover, made = entry.propose(rewrite("Alpha", "Bravo"));
     let free, gate = null;
+    const lists = []; page.on("request", (request) => { const at = new URL(request.url()).pathname; if (/shared-context\/review-files$/.test(at)) lists.push(at); });
     await page.route(/shared-context\/review-file\?/, async (route) => { await gate; await route.continue().catch(() => {}); });
     await open(page, entry, made, "", "File 1 of 2");
     await expect(page.locator(".diff-passage")).toHaveCount(1);
     gate = new Promise((done) => { free = done; });
-    const again = page.waitForResponse((answer) => /shared-context\/review-files$/.test(new URL(answer.url()).pathname), { timeout: 90_000 });
+    // The list of the review made with the new main, not a late answer of the one on screen: before it, this decision is about the texts on screen.
+    const older = lists.at(-1);
+    const again = page.waitForResponse((answer) => { const at = new URL(answer.url()).pathname; return /shared-context\/review-files$/.test(at) && at !== older; }, { timeout: 90_000 });
     await moved(page, entry, made, { [file("Alpha")]: retitled("Alpha") });
-    await again;
+    await (await again).finished();
     // The older text is still on screen.
     await expect(page.locator("#screen")).not.toContainText("Alpha guide");
     await act(page, "accept").click();
@@ -583,6 +587,65 @@ test.describe(() => {
     await expect(page.locator("#screen")).toContainText("Alpha guide", { timeout: 60_000 });
     await expect(pos(page)).toContainText("File 1 of 2");
     await accept(page, "File 2 of 2");
+  });
+});
+
+test.describe(() => {
+  hubOf("Hawthorn", "Linden");
+  test("main took the text of the agent where the person had corrected it: the page says it once, and gives the text back", async ({ page }) => {
+    const entry = T.Hawthorn, made = entry.propose({ ...rewrite("Bravo"), "docs/plan.md": PLAN(true, true) }), all = sent(page);
+    const told = page.locator(".dep-notice").filter({ hasText: "Your corrected text" }), given = page.getByRole("button", { name: /Your corrected text was not used/ });
+    await open(page, entry, made, "docs/plan.md");
+    await page.locator(".diff-passage").nth(0).getByRole("button", { name: "Accept this change" }).click();
+    await expect(page.locator(".diff-passage")).toHaveCount(1);
+    await expect(act(page, "accept")).toBeEnabled();
+    await page.locator(".diff-passage").nth(0).getByRole("button", { name: "Reject this change" }).click();
+    await expect(end(page)).toHaveText("1 file left", { timeout: 60_000 });
+    await page.getByRole("link", { name: "Continue", exact: true }).click();
+    await expect(act(page, "accept")).toBeEnabled({ timeout: 60_000 });
+    await expect(told).toHaveCount(0);
+    const before = all.length;
+    await moved(page, entry, made, { "docs/plan.md": PLAN(true, true) });
+    await expect(told).toHaveText("Your corrected text of Plan is not on main. Open that file to see it.", { timeout: 60_000 });
+    await act(page, "stop").click();
+    await expect(told).toHaveCount(1);
+    await expect(results(page)).toHaveText(["Not decided", "Closed"]);
+    // Another tab knows it too: it is not only in the memory of this one.
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto(urlOf(entry, made, (await repositoryOf(page, entry, made)).repositoryId, "docs/plan.md"));
+    await expect(page.locator("#screen")).toContainText("Closed without a decision", { timeout: 60_000 });
+    await given.click();
+    await expect(page.locator("#screen pre")).toHaveText(PLAN(true, false));
+    await expect(page.locator('[data-act="accept"], [data-act="reject"]').filter({ visible: true })).toHaveCount(0);
+    await act(page, "discard").click();
+    await expect(given).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator("#screen")).toContainText("Closed without a decision", { timeout: 60_000 });
+    await act(page, "stop").click();
+    await expect(results(page)).toHaveText(["Not decided", "Closed"]);
+    await expect(told).toHaveCount(0);
+    await expect(given).toHaveCount(0);
+    expect(all.slice(before).filter((name) => /^(accept|reject|review-file)/.test(name)), "nothing is decided or sent alone").toEqual([]);
+    expect(entry.main("docs/plan.md")).toBe(PLAN(true, true));
+  });
+
+  test("a branch that nobody opened: what main already has is closed in the proposal of the project", async ({ page }) => {
+    const entry = T.Linden, made = entry.propose(rewrite("Alpha", "Bravo")), other = entry.propose(rewrite("Charlie"), { title: "Second change", name: "second" });
+    await known(page, entry, made); await known(page, entry, other);
+    // The Hub opens the reviews ahead, one after the other: the page is held in the time before this one.
+    await page.route(/\/api\/context-hub(\?|$)/, async (route) => {
+      const answer = await route.fetch(), value = await answer.json();
+      for (const item of value.items || []) if (item.branch === made.branch) item.reviewStatus = "ready";
+      await route.fulfill({ response: answer, json: value });
+    });
+    await page.goto(hub.origin + "/?hub=1"); await page.waitForFunction(() => window.state?.ownerMutationNonce);
+    await moved(page, entry, made, { [file("Alpha")]: retitled("Alpha", NEW) });
+    const asked = []; page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname === "/api/context-hub/review") asked.push(request.postDataJSON().proposal); });
+    await open(page, entry, other);
+    await expect(page).toHaveURL(/proposal=project/);
+    await act(page, "stop").click();
+    await expect(results(page)).toHaveText(["Not decided", "Closed", "Not decided"]); // alpha is the closed one
+    expect([...new Set(asked)], "the page opened the other one only").toEqual([other.branch]);
   });
 });
 

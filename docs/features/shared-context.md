@@ -62,7 +62,9 @@ The review always compares with accepted main as it is now: before is the file o
 
 A decision is about two exact texts: the file on main and the proposed file, with their modes. When both are the same in the new room, the decision and the corrected text stay. Otherwise only that file waits again, and `review-files` gives it `again: "main"` or `again: "proposal"`. A file that had a decision which could not be kept for another reason has `again: "other"`: no decision disappears without a word. A renamed file keeps or loses its decision as one block; a proposal that creates a project keeps all its decisions or none.
 
-A file whose proposed result is already on main needs no decision. `review-files` lists it in `closed` with the reason `already-in-project`, and it does not block the send. When every file is closed, a human rejects the proposal to close it; it never closes alone.
+A file whose proposed result is already on main needs no decision. `review-files` lists it in `closed` with the reason `already-in-project`, and it does not block the send. When every file is closed, a human rejects the proposal to close it; it never closes alone. The list of the team follows the same rule before the review is opened: `alreadyOnMain` names these files, and `fileCount` leaves them out.
+
+A decided file can be closed this way, then wait again because main changed once more: it says `again: "main"`. When the human had corrected its text, main has the text of the agent and not that one. The entry in `closed` then has `corrected`: the text (`base64`), or for a drawing or a picture its path in the old room (`at`). The page says that this text is not on main and shows it in that file, until the human discards it. It decides nothing and is never sent alone. It stays with the file if it waits again, until the human decides.
 
 Nothing is kept when the signed state of the old room is missing or altered, when the repository configuration changed, for a dependency review, from a room that was sent or rejected, or in hosted mode. Nothing is kept either when a newer room replaced the old one and its authority cannot be read: the last decisions are unknown then.
 
