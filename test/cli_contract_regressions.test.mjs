@@ -636,7 +636,7 @@ test("opening and publishing a Shared proposal name what also waits in another o
   const opened = JSON.parse(result.stdout).data;
   const [waiting] = opened.alsoPending;
   assert.equal(opened.alsoPending.length, 1);
-  assert.deepEqual(waiting, { path: "projects/demo/docs/README.md", proposal: theirs.branch, title: "Canonical selector fixture", author: "Shared fixture", updatedAt: waiting.updatedAt });
+  assert.deepEqual(waiting, { path: "projects/demo/docs/README.md", proposal: theirs.branch, title: "Canonical selector fixture", author: process.env.GIT_AUTHOR_NAME || "Shared fixture", updatedAt: waiting.updatedAt });
   assert.match(opened.alsoPendingInstruction, /Nothing is refused/);
   const handlePath = path.join(hubHome, "operations", "documentation-changes", `${opened.changeId}.json`);
   assert.equal(fs.readFileSync(handlePath, "utf8").includes("alsoPending"), false);

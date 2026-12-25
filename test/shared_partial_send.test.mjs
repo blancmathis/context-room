@@ -551,7 +551,7 @@ test("an agent that opens a proposal hears what already waits in the others", (t
   const fx = fixture(t), other = another(fx, (root) => { put(root, DOCS + "two.md", "# Two\n\nSaid otherwise.\n"); fs.rmSync(path.join(root, DOCS + "old.md")); });
   const [first] = other.made.alsoPending;
   assert.deepEqual(named(other.made.alsoPending).sort(), files(["one.md", "three.md", "two.md"]));
-  assert.deepEqual({ ...first, path: "" }, { path: "", proposal: fx.branch, title: "Clarify the pricing", author: "Review Test", updatedAt: first.updatedAt }); assert.ok(Date.parse(first.updatedAt));
+  assert.deepEqual({ ...first, path: "" }, { path: "", proposal: fx.branch, title: "Clarify the pricing", author: process.env.GIT_AUTHOR_NAME || "Review Test", updatedAt: first.updatedAt }); assert.ok(Date.parse(first.updatedAt));
   assert.deepEqual(agentOpens(fx).alsoPending, []); // The other one is not published: nothing waits there.
   other.publish(); teammate(fx, DOCS + "other.md", "# Other\n\nMain moved.\n");
   assert.deepEqual(named(agentOpens(fx).alsoPending), files(["old.md", "two.md"]));
