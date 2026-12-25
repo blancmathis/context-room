@@ -7819,7 +7819,9 @@ function assertNoOpenRebase(entry) {
   const files = tryGit(entry.root, ["diff", "--name-only", "--diff-filter=U"]).split("\n").filter(Boolean);
   const open = ["rebase-merge", "rebase-apply"].some((name) => fs.existsSync(path.resolve(entry.root, tryGit(entry.root, ["rev-parse", "--git-path", name]))));
   if (!files.length && !open) return;
-  throw sharedContextError("shared-proposal-rebase-conflict", `Proposal rebase conflict remains unresolved: ${files.join(", ") || "the rebase is not finished"}. Resolve it in ${entry.root}, then ${open ? "run git -c core.editor=true rebase --continue" : "commit it"} there.`, { proposal: entry.branch, files, root: entry.root });
+  // Git was stopped in the middle: to go on from there can leave a commit out.
+  const way = !files.length && !entry.conflict?.files?.length ? `If you did not start this rebase, run git rebase --abort in ${entry.root}: your commits come back there. If you did, finish it` : `Resolve it in ${entry.root}, then ${open ? "run git -c core.editor=true rebase --continue" : "commit it"} there`;
+  throw sharedContextError("shared-proposal-rebase-conflict", `Proposal rebase conflict remains unresolved: ${files.join(", ") || "the rebase is not finished"}. ${way}.`, { proposal: entry.branch, files, root: entry.root });
 }
 
 /** Git moves the proposal branch, not the copy: work held elsewhere would stay behind without a word. */
@@ -7935,6 +7937,22 @@ function joinSharedRemainder(synced, checkout, entry, registry, currentHead, hea
   }
 }
 
+/** The newest version of the proposal this copy holds. An agent that solved a conflict, or merged the proposal by itself, has a later one than the last it followed: what the others wrote there is not its work. Git keeps the list of the versions this machine saw. */
+function heldVersion(entry, head) {
+  const last = entry.lastPublishedHead, seen = tryGit(entry.root, ["log", "--walk-reflogs", "--format=%H", "refs/remotes/origin/" + entry.branch, "--"]).split("\n");
+  return [...seen.slice(0, Math.max(0, seen.indexOf(last))), entry.conflict?.head, last].find((version) => version && gitIsAncestor(entry.root, version, head)) || "";
+}
+
+/** The agent moved its copy back before the version it last had. Its files can say two things, to take that version back or to go on from it, and only the agent knows. */
+function assertCopyNotMovedBack(entry, head) {
+  const last = entry.lastPublishedHead;
+  if (!last || last === head || !gitIsAncestor(entry.root, head, last) || !tryGit(entry.root, ["status", "--porcelain=v1"])) return;
+  assertNoOpenRebase(entry);
+  const error = sharedContextError("shared-proposal-copy-moved-back", `The proposal copy is on ${head.slice(0, 12)}, before the version ${last.slice(0, 12)} it had, and it holds files that are not committed. Nothing was changed in ${entry.root}. Run git reset --quiet ${last} there: no file changes, and git status then shows what your files change in that version. Correct them if needed, then try again.`, { proposal: entry.branch, root: entry.root, head, last });
+  error.statusCode = 409;
+  throw error;
+}
+
 /** The agent put its copy on a newer main by itself, and each file of the proposal is still there: the publication goes on from it. */
 function broughtMain(entry, main) {
   const cwd = entry.root, common = mergedMain(cwd, main), differ = (from, to) => splitNull(runGit(cwd, ["diff", "--name-only", "--no-renames", "-z", from, to, "--"], { encoding: null }));
@@ -7948,6 +7966,7 @@ function followSharedProposal(synced, checkout, entry, registry, remote) {
   let head = tryGit(entry.root, ["rev-parse", "HEAD"]);
   if (!head) throw new Error(`Proposal workspace is not a Git worktree: ${entry.root}`);
   if (!remote?.head) return head;
+  assertCopyNotMovedBack(entry, head);
   head = joinSharedRemainder(synced, checkout, entry, registry, remote.head, head);
   const to = { head: remote.head, baseRevision: remote.baseRevision || entry.baseRevision }, last = entry.lastPublishedHead;
   const ahead = gitIsAncestor(entry.root, to.head, head), behind = !ahead && gitIsAncestor(entry.root, head, to.head);
@@ -7964,7 +7983,8 @@ function followSharedProposal(synced, checkout, entry, registry, remote) {
   }
   if (!behind && last === to.head && (entry.conflict || broughtMain(entry, synced.revision))) return head;
   if (!behind) assertSentPartsOnMain(checkout, synced.revision, entry, last);
-  if (behind || (last && gitIsAncestor(entry.root, last, head))) return resumeSharedProposalCopy(synced, entry, registry, { from: behind ? head : last, to });
+  const from = behind ? head : heldVersion(entry, head);
+  if (from) return resumeSharedProposalCopy(synced, entry, registry, { from, to });
   const keep = "my-work-" + head.slice(0, 8);
   throw new Error(`Local proposal branch diverges from origin/${entry.branch}, and nothing tells which part of it is your own work. Nothing was changed in ${entry.root}. Commit what is not committed there, then run git branch ${keep} and git checkout --no-overwrite-ignore -B ${entry.branch} origin/${entry.branch}. Open the proposal again, and bring your own changes back from ${keep}.`);
 }
@@ -7999,7 +8019,7 @@ function resumeSharedProposalCopy(synced, entry, registry, { from, to }, commitE
     } catch (error) {
       const files = tryGit(entry.root, ["diff", "--name-only", "--diff-filter=U"]).split("\n").filter(Boolean);
       if (!files.length) throw error;
-      entry.conflict = { status: "conflict", mainRevision: to.baseRevision, files, updatedAt: new Date().toISOString() };
+      entry.conflict = { status: "conflict", mainRevision: to.baseRevision, head: to.head, files, updatedAt: new Date().toISOString() };
       writeProposalRegistry(connection.repository, registry);
       appendContextRoomEvent("proposal.conflict", {
         projectId: connection.projectId,
@@ -8372,6 +8392,7 @@ function publishSharedProposalFromStateLocked(synced, options = {}) {
   const nextTitle = proposalTitle(title === undefined ? entry.title : title);
   const nextDescription = proposalDescription(description === undefined ? entry.description : description, { optional: !previousRemoteHead });
   assertNoOpenRebase(entry);
+  if (synced.revision === entry.baseRevision) assertCopyNotMovedBack(entry, tryGit(entry.root, ["rev-parse", "HEAD"]));
   if (resume) resumeSharedProposalCopy(synced, entry, registry, resume, commitEnv);
   // A copy on no branch is published as it is, unless it leaves commits of the branch behind.
   if (synced.revision !== entry.baseRevision || !gitIsAncestor(entry.root, "refs/heads/" + entry.branch, "HEAD")) assertCopyOnProposalBranch(entry);

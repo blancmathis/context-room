@@ -86,6 +86,7 @@ Opening and publishing refuse to go on when the next step would lose text, or pu
 | --- | --- |
 | 409 `shared-proposal-ignored-file` | Git ignores a local file, and the revision to bring in has a file at the same path. Git would replace the local one without a word |
 | 409 `shared-proposal-copy-deleted` | The folder of the copy was deleted by hand, and its last commit is on no branch. A new copy would lose this commit |
+| 409 `shared-proposal-copy-moved-back` | The agent moved its copy back before the version it had, and files there are not committed. They can mean two things: take that version back, or go on from it |
 | 409 `shared-proposal-copy-elsewhere` | The copy is on no branch or on another branch, and the proposal must follow the shared one |
 | 409 `shared-proposal-rebase-conflict` | A rebase in the copy is not finished |
 | 409 `shared-proposal-sent-part-missing` | A part of this proposal was sent, and accepted main no longer holds it |
