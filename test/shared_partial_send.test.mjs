@@ -721,6 +721,29 @@ test("a copy moved back before its own version waits for the agent, and its corr
   }
 });
 
+test("work written on another branch of the copy is not told to move onto the version", (t) => {
+  const fx = fixture(t); git(fx.agent, "checkout", "-q", "-b", "trial", "origin/main"); put(fx.agent, DOCS + "mine.md", "# Mine\n");
+  for (const act of [() => agentOpens(fx), () => agentPublishes(fx)]) assert.throws(act, (error) => { code("shared-proposal-copy-elsewhere")(error); assert.doesNotMatch(error.message, /git reset/); return true; });
+  assert.equal(local(fx.agent, "mine.md"), "# Mine\n"); assert.equal(ref(fx, fx.branch), fx.head);
+});
+
+test("a copy moved back does not take a version out when the shared main moved", (t) => {
+  for (const [reset, commits] of [["--hard", false], ["--hard", true], ["--soft", true]]) {
+    const fx = fixture(t), theirs = otherPublishes(fx, { "five.md": "# Five\n" }); agentOpens(fx); assert.equal(head(fx.agent), theirs);
+    git(fx.agent, "reset", "-q", reset, "HEAD~1"); if (reset === "--soft") git(fx.agent, "rm", "-qf", DOCS + "five.md"); put(fx.agent, DOCS + "mine.md", "# Mine\n"); if (commits) commitAll(fx.agent); teammate(fx, DOCS + "other.md", "# Other\n\nTeammate.\n");
+    const before = head(fx.agent), all = refs(fx); assert.throws(() => agentPublishes(fx), /moved-back|git reset --quiet|no longer descends/); assert.equal(head(fx.agent), before); assert.equal(refs(fx), all);
+    assert.equal(local(fx.agent, "mine.md"), "# Mine\n"); assert.ok(names(fx, "main", ref(fx, fx.branch)).includes("five.md"));
+  }
+});
+
+test("a version merged by hand is followed when Git no longer lists the version of the copy", (t) => {
+  const fx = fixture(t, { before: (seed) => put(seed, DOCS + "extra.md", "# Extra\n") }); put(fx.agent, DOCS + "mine.md", "# Mine\n"); commitAll(fx.agent);
+  git(fx.agent, "update-ref", "-d", "refs/remotes/origin/" + fx.branch); otherPublishes(fx, { "extra.md": "# Extra\n\nBy b.\n" });
+  git(fx.agent, "fetch", "-q", "origin"); git(fx.agent, "merge", "-q", "--no-edit", "origin/" + fx.branch); otherPublishes(fx, { "extra.md": "# Extra\n" });
+  agentOpens(fx); assert.equal(local(fx.agent, "extra.md"), "# Extra\n"); assert.equal(local(fx.agent, "mine.md"), "# Mine\n");
+  const files = names(fx, "main", agentPublishes(fx).head); assert.ok(files.includes("mine.md")); assert.equal(files.includes("extra.md"), false);
+});
+
 test("a rebase that no conflict explains is given up, not continued", (t) => {
   const fx = fixture(t); put(fx.agent, DOCS + "three.md", WRITTEN); commitAll(fx.agent); git(fx.agent, "-c", "sequence.editor=echo break >", "rebase", "-q", "-i", "HEAD~1");
   let command = ""; const givenUp = (error) => { assert.doesNotMatch(error.message, /--continue/); command = /run (git rebase --abort) in/.exec(error.message)[1]; return true; };
@@ -732,6 +755,14 @@ test("a rebase that no conflict explains is given up, not continued", (t) => {
   git(fx.agent, "config", "gpg.program", "false"); git(fx.agent, "config", "commit.gpgsign", "true"); assert.throws(() => agentPublishes(fx), /rebase conflict: .*rebas/i); git(fx.agent, "config", "--unset", "commit.gpgsign");
   assert.throws(() => agentPublishes(fx), givenUp); execFileSync("sh", ["-c", command], { cwd: fx.agent, stdio: "ignore" });
   assert.deepEqual(names(fx, "main", agentPublishes(fx).head).sort(), ["five.md", "four.md", "one.md", "three.md", "two.md"]); assert.equal(local(fx.agent, "other.md"), "# Other\n\nTeammate.\n");
+});
+
+test("a rebase to give up says that files not committed there are erased", (t) => {
+  const fx = fixture(t); put(fx.agent, DOCS + "three.md", WRITTEN); commitAll(fx.agent); git(fx.agent, "-c", "sequence.editor=echo break >", "rebase", "-q", "-i", "HEAD~1");
+  put(fx.agent, DOCS + "new.md", "# New\n"); assert.throws(() => agentPublishes(fx), (error) => { assert.doesNotMatch(error.message, /erases/, "Git keeps a file it does not know"); return true; });
+  put(fx.agent, DOCS + "one.md", "# One\n\nWritten during the rebase.\n");
+  assert.throws(() => agentPublishes(fx), /git rebase --abort erases them: first copy elsewhere/); otherPublishes(fx, { "five.md": "# Five\n" }); assert.throws(() => agentOpens(fx), /git rebase --abort erases them: first copy elsewhere/);
+  assert.equal(local(fx.agent, "one.md"), "# One\n\nWritten during the rebase.\n");
 });
 
 test("a folder deleted by hand loses no commit", (t) => {

@@ -78,6 +78,8 @@ An agent whose copy is on an earlier version joins the current one when it opens
 
 The agent can also merge accepted main into its copy. What the merge took from main as it is does not count as its work. A text of main that the agent took back does.
 
+An agent that needs what another agent published opens the proposal again, or merges its branch. It does not copy that work with `git cherry-pick` or `git merge --squash`: Git then does not know who wrote it, and the text counts as the work of the agent that copied it.
+
 ### Refusals that protect the work of an agent
 
 Opening and publishing refuse to go on when the next step would lose text, or publish something else than the copy of the agent. Nothing moves, and each message gives the commands that keep the work.
@@ -89,6 +91,7 @@ Opening and publishing refuse to go on when the next step would lose text, or pu
 | 409 `shared-proposal-copy-moved-back` | The agent moved its copy back before the version it had, and files there are not committed. They can mean two things: take that version back, or go on from it |
 | 409 `shared-proposal-copy-elsewhere` | The copy is on no branch or on another branch, and the proposal must follow the shared one |
 | 409 `shared-proposal-rebase-conflict` | A rebase in the copy is not finished |
+| 409 `shared-proposal-history-diverged` | The commits of the copy no longer follow the published version |
 | 409 `shared-proposal-sent-part-missing` | A part of this proposal was sent, and accepted main no longer holds it |
 | 409 `shared-proposal-case-only-rename` | Two paths differ only by case, and the file system of the review room cannot hold both |
 
