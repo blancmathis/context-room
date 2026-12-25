@@ -33,6 +33,8 @@ context-room changes status --change CHANGE_ID --format json
 context-room changes submit --change CHANGE_ID --format json
 ```
 
+A project has one local proposal: `changes begin` lists the files that already wait, and `changes submit` assembles your files with them. If two changes touch the same passage, nothing is submitted and you receive the other version. Withdraw what your work replaces with `changes withdraw CHANGE_ID --path FILE --reason "..."`.
+
 Use `--scope shared` when creating a Shared change. Keep the reader token returned by document commands and supply `--reader` on subsequent reads. The [document workflow](docs/features/document-workflow.md) describes accepted versions, formats, migration and the optional tablet bridge.
 
 ## Development

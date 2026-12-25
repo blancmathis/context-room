@@ -27,7 +27,7 @@ test("registry exposes deterministic primary commands without exposing human rev
   assert.equal(new Set(paths).size, paths.length);
   assert.deepEqual(Object.fromEntries(Object.entries(CLI_PROFILE_COMMANDS).map(([profile, commands]) => [profile, commands.length])), {
     worker: 3,
-    editing: 4,
+    editing: 5,
     admin: 28,
     expert: 10,
   });
@@ -87,7 +87,7 @@ test("capabilities expose the advanced catalog without choosing an operation", (
   assert.equal(Object.hasOwn(catalog, "commands"), false);
 
   const editing = cliCapabilitiesFromRegistry({ version: "test", profile: "editing" });
-  assert.deepEqual(editing.commands.map((entry) => entry.path), ["changes begin", "changes status", "changes submit", "changes list"]);
+  assert.deepEqual(editing.commands.map((entry) => entry.path), ["changes begin", "changes status", "changes submit", "changes withdraw", "changes list"]);
   assert.equal(editing.humanDecisionPolicy.agentMayDecide, false);
 
   const admin = cliCapabilitiesFromRegistry({ version: "test", profile: "admin" });

@@ -10,7 +10,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { parseDocMetadata } from "./doc_metadata.mjs";
 import { isMaskedAgentConfig, maskAgentConfigPatch, maskAgentConfigSecrets } from "./agent_config_mask.mjs";
 import { inspectDocumentMetadata } from "./document_metadata_engine.mjs";
-import { inspectLocalProposal, listLocalProposals } from "./local_proposals.mjs";
+import { inspectLocalProposal, listLocalProposals, pendingLocalProposalFiles, withdrawLocalProposalFiles } from "./local_proposals.mjs";
 
 import {
   appendAgentAnnotation,
@@ -1564,7 +1564,7 @@ export function agentInstructions(target, { provider = "auto" } = {}) {
   const selectedProvider = normalizedProvider(provider);
   return {
     provider: selectedProvider,
-    prompt: `Use context-room docs search and docs read --root ${JSON.stringify(target.root)} for accepted documentation. Resume readerToken with --reader. Use changes begin --scope local|shared, edit the returned editRoot, then changes status and changes submit. Consult targeted capabilities for other operations. ${humanReviewOwnershipText("Only the human can accept or reject files awaiting review.")} Never write directly to Shared main.`,
+    prompt: `Use context-room docs search and docs read --root ${JSON.stringify(target.root)} for accepted documentation. Resume readerToken with --reader. Use changes begin --scope local|shared, edit the returned editRoot, then changes status and changes submit. A project has one proposal: changes list gives the files that already wait; add to a pending change, or withdraw what yours replaces. Consult targeted capabilities for other operations. ${humanReviewOwnershipText("Only the human can accept or reject files awaiting review.")} Never write directly to Shared main.`,
   };
 }
 
@@ -1926,7 +1926,64 @@ export function createDocumentationChange(target, { task = "", document = "", sc
     humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY,
   };
   writePrivateState(privateStatePath("documentation-changes", changeId), handle);
-  return handle;
+  return localProposal ? { ...handle, ...pendingLocalFiles(target.root) } : handle;
+}
+
+// One project has one proposal: say what already waits in it before an agent writes the same files again.
+function pendingLocalFiles(root) {
+  const pending = pendingLocalProposalFiles(root);
+  return { pending, ...(pending.length ? { pendingInstruction: "These files already wait for a human decision. To continue one of these changes, edit its own copy (changes status <change> gives its editRoot), then run changes submit <change>. Otherwise work in a separate change: changes submit assembles both texts, and refuses when they change the same passage." } : {}) };
+}
+
+const optionValues = (value) => (Array.isArray(value) ? value : [value]).filter((entry) => typeof entry === "string" && entry.trim());
+const optionWithoutValue = (value) => value === true || (Array.isArray(value) && value.includes(true));
+
+// `change-…` is the handle an agent opened. `local-…` is the change itself, as pending files and conflicts name it.
+function documentationChangeHandle(changeId, target = null) {
+  const id = String(changeId || "").trim();
+  const known = readPrivateState(privateStatePath("documentation-changes", id));
+  if (known || !/^local-[0-9a-f-]{36}$/.test(id)) return known;
+  const folder = path.dirname(privateStatePath("documentation-changes", id));
+  for (const name of fs.existsSync(folder) ? fs.readdirSync(folder) : []) {
+    const handle = name.endsWith(".json") ? readPrivateState(path.join(folder, name)) : null;
+    if (handle?.localProposal?.id === id) return handle;
+  }
+  if (!target?.root) return null;
+  let proposal;
+  try { proposal = inspectLocalProposal(target.root, id); } catch (error) {
+    if (error?.code === "local_proposal_missing") return null;
+    throw localProposalFailure(error);
+  }
+  return { schemaVersion: "context-room.documentation-change/1", changeId: id, createdAt: proposal.createdAt, status: proposal.status, task: proposal.title,
+    description: proposal.description, scope: "local", target: publicTarget(target), sourceRoot: target.root, editRoot: proposal.editRoot,
+    acceptedRevision: proposal.baseRevision, localProposal: { id, status: proposal.status } };
+}
+
+function localProposalFailure(error) {
+  return !(error instanceof ContextRoomCliError) && String(error?.code || "").startsWith("local_proposal_")
+    ? new ContextRoomCliError(error.code, error.message, { details: error.details || null }) : error;
+}
+
+/** Take undecided files out of the project's proposal. It decides nothing, and no agent command puts them back. */
+export function withdrawDocumentationChange(changeId, { paths = [], reason = "", into = "", target = null } = {}) {
+  const local = (id) => {
+    const handle = documentationChangeHandle(id, target);
+    if (!handle) throw new ContextRoomCliError("change-not-found", `Unknown documentation change: ${id || ""}`, { exitCode: 4 });
+    if (!handle.localProposal?.id) throw new ContextRoomCliError("local-change-required", "changes withdraw applies to local changes only.", { exitCode: 2 });
+    return handle;
+  };
+  // Without its file, --path would withdraw the whole change.
+  if (optionWithoutValue(paths)) throw new ContextRoomCliError("invalid-arguments", "--path requires a file.", { exitCode: 2 });
+  if (into === true) throw new ContextRoomCliError("invalid-arguments", "--into requires a change.", { exitCode: 2 });
+  if (typeof reason !== "string" || !reason.trim()) throw new ContextRoomCliError("missing-reason", "changes withdraw requires --reason: say why these files are withdrawn.", { exitCode: 2 });
+  const handle = local(changeId);
+  try {
+    const result = withdrawLocalProposalFiles(handle.sourceRoot, handle.localProposal.id, { paths: optionValues(paths), reason,
+      into: into ? local(into).localProposal.id : "" });
+    return { changeId: handle.changeId, change: result.id, status: result.status, withdrawn: result.withdrawn,
+      remaining: result.changes.filter((entry) => !entry.decision).map((entry) => entry.path),
+      ...pendingLocalFiles(handle.sourceRoot), humanDecisionChanged: false, humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY };
+  } catch (error) { throw localProposalFailure(error); }
 }
 
 function proposalTitleFromDescription(description = "") {
@@ -2304,11 +2361,12 @@ function sharedProposalPublishState(proposal = {}, { requireOpenedHeadBinding = 
   return { expectedHead: remoteHead || lastPublishedHead };
 }
 
-export function publishDocumentationChange(changeId, { summary = "", description = "" } = {}) {
+export function publishDocumentationChange(changeId, { summary = "", description = "", replaces = [], target: changeTarget = null } = {}) {
   const normalizedId = String(changeId || "").trim();
   if (!normalizedId) throw new ContextRoomCliError("missing-change", "docs publish requires --change <change-id>.", { exitCode: 2 });
-  const statePath = privateStatePath("documentation-changes", normalizedId);
-  const handle = readPrivateState(statePath);
+  const handle = documentationChangeHandle(normalizedId, changeTarget);
+  const statePath = privateStatePath("documentation-changes", handle?.changeId || normalizedId);
+  if (optionWithoutValue(replaces) || (optionValues(replaces).length && !handle?.localProposal?.id)) throw new ContextRoomCliError("invalid-arguments", "--replaces names a file of a local change.", { exitCode: 2 });
   if (!handle || handle.schemaVersion !== "context-room.documentation-change/1") throw new ContextRoomCliError("change-not-found", `Unknown documentation change: ${normalizedId}`, { exitCode: 4 });
   const sourceRootAvailable = Boolean(handle.sourceRoot && fs.existsSync(handle.sourceRoot));
   const sharedRepository = String(handle.proposal?.repository || handle.target?.shared?.repository || "").trim();
@@ -2353,11 +2411,14 @@ export function publishDocumentationChange(changeId, { summary = "", description
       throw failure;
     }
   } else if (handle.localProposal?.id) {
-    const submitted = submitLocalDocumentationProposal(handle.sourceRoot, handle.localProposal.id);
+    let submitted;
+    try { submitted = submitLocalDocumentationProposal(handle.sourceRoot, handle.localProposal.id, { replaces: optionValues(replaces) }); }
+    catch (error) { throw localProposalFailure(error); }
     result = {
       proposalId: submitted.id,
       revision: submitted.submittedRevision,
       localReviews: submitted.changes.map((item) => ({ path: item.path, status: item.kind })),
+      ...submitted.assembly,
       documentation: { findings: localProposalDocumentChecks(handle.sourceRoot, submitted.id) },
       humanOwned: humanReviewOwnershipText("Each resulting file review remains pending until a human accepts or rejects it."),
       humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY,
@@ -2397,13 +2458,13 @@ export function publishDocumentationChange(changeId, { summary = "", description
   return published;
 }
 
-export function inspectDocumentationChange(changeId) {
-  const handle = readPrivateState(privateStatePath("documentation-changes", String(changeId || "")));
+export function inspectDocumentationChange(changeId, { target = null } = {}) {
+  const handle = documentationChangeHandle(changeId, target);
   if (!handle) throw new ContextRoomCliError("change-not-found", "Unknown documentation change.", { exitCode: 4 });
   if (handle.localProposal?.id) {
     const proposal = inspectLocalProposal(handle.sourceRoot, handle.localProposal.id);
     return { ...handle, status: proposal.status, proposal: { id: proposal.id, revision: proposal.submittedRevision || null,
-      files: proposal.changes.map(({ path, kind, decision }) => ({ path, kind, decision })) } };
+      files: proposal.changes.map(({ path, kind, decision }) => ({ path, kind, decision })), ...assemblyState(proposal) } };
   }
   if (handle.scope === "shared" && handle.proposal?.repository) {
     const snapshot = listSharedRepositoryProposals(handle.proposal.repository, { includeTerminal: true, allowOffline: true });
@@ -2414,10 +2475,12 @@ export function inspectDocumentationChange(changeId) {
   return handle;
 }
 
+const assemblyState = ({ assembled, setAside }) => ({ ...(assembled ? { assembled } : {}), ...(setAside ? { setAside } : {}) });
+
 export function listLocalDocumentationChanges(target) {
-  return { proposals: listLocalProposals(target.root).map(({ id, title, status, editRoot, createdAt, submittedRevision, changes }) => ({
+  return { ...pendingLocalFiles(target.root), proposals: listLocalProposals(target.root).map(({ id, title, status, editRoot, createdAt, submittedRevision, changes, assembled, setAside }) => ({
     id, title, status, editRoot, createdAt, revision: submittedRevision || null,
-    files: changes.map(({ path, kind, decision }) => ({ path, kind, decision })),
+    files: changes.map(({ path, kind, decision }) => ({ path, kind, decision })), ...assemblyState({ assembled, setAside }),
   })) };
 }
 

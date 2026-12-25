@@ -56,6 +56,7 @@ import {
   planSharedSkillOperation,
   planSharedInstructionOperation,
   publishDocumentationChange,
+  withdrawDocumentationChange,
   registerCliProject,
   renderAgentCliHuman,
   resolveCliProjectReference,
@@ -235,6 +236,8 @@ function assertAgentWatchExpansion(root, watchedPath, mode) {
 
 function parseArgs(argv) {
   const args = { _: [] };
+  // Options a command accepts several times keep every value.
+  const repeats = (key) => key === "set" || (args._[0] === "changes" && ["path", "replaces"].includes(key));
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (!arg.startsWith("--")) {
@@ -246,7 +249,7 @@ function parseArgs(argv) {
     if (equalsIndex !== -1) {
       const key = option.slice(0, equalsIndex);
       const value = option.slice(equalsIndex + 1);
-      if (key === "set") args[key] = [...(Array.isArray(args[key]) ? args[key] : args[key] === undefined ? [] : [args[key]]), value];
+      if (repeats(key)) args[key] = [...(Array.isArray(args[key]) ? args[key] : args[key] === undefined ? [] : [args[key]]), value];
       else args[key] = value;
       continue;
     }
@@ -254,7 +257,7 @@ function parseArgs(argv) {
     const next = argv[index + 1];
     if (!next || next.startsWith("--")) args[key] = true;
     else {
-      if (key === "set") args[key] = [...(Array.isArray(args[key]) ? args[key] : args[key] === undefined ? [] : [args[key]]), next];
+      if (repeats(key)) args[key] = [...(Array.isArray(args[key]) ? args[key] : args[key] === undefined ? [] : [args[key]]), next];
       else args[key] = next;
       index += 1;
     }
@@ -372,7 +375,7 @@ async function flushAndExit(code = 0) {
 const KNOWN_OPTIONS = new Set([
   "cutover-lisiere", "legacy-plist", "rollback-cutover", "resume-cutover", "notebooks-to-space", "legacy-recording", "conversation-id", "reconcile-lisiere", "recovery-view", "mac-snapshot", "legacy-actor", "export-lisiere", "import-lisiere", "inspect-lisiere", "legacy-board", "legacy-draft", "legacy-conversation", "legacy-session", "session-frame", "recordings", "output", "revision",
   "device-host", "no-device-discovery", "device-port", "device-state", "device-browser-origin", "device-browser-cert", "device-browser-key",
-  "reader", "propose", "replace", "keep",
+  "reader", "propose", "replace", "replaces", "into", "keep",
   "action", "actionable", "advisory", "all", "all-projects", "allow", "allow-stale", "apply", "branch", "budget", "contract", "cursor", "cwd", "days", "depth", "description", "detail", "document", "dry-run", "enabled", "exclude", "expand", "fields", "files", "folder", "follow", "format", "fresh", "from", "goal", "h", "heading", "help", "highlight", "hook", "include",
   "assignment", "change", "collection", "collection-path", "collection-title", "destination", "id", "include", "json", "kind", "limit", "message", "mode", "name", "no-restart", "note", "operation", "order", "path", "pattern", "percent", "port", "profile", "project", "projects", "provider", "providers", "query", "skill",
   "expected-revision", "file", "filter", "idempotency-key", "label", "location", "no-color", "no-local", "non-interactive", "only", "plan", "profile", "project", "projects-file", "proposal", "quiet", "reason", "recent", "repository", "resource", "root", "scope", "search", "section", "selector", "session", "set", "settings", "severity", "shared", "shared-project", "shell", "since", "skills", "source", "status", "strict", "summary", "target", "task", "text", "title", "to", "types", "verbose", "version", "view", "watch", "workspace",
@@ -845,6 +848,9 @@ const contextAgentFirstTargetCommand = command === "context" && (
     : ["effective", "explain", "graph", "trace", "impact", "snapshot", "usage"].includes(args._[1] || "")
       || ((args._[1] || "") === "diff" && !args.to)
 );
+// A change named by its local id belongs to the project it was submitted in; its own handle, when there is one, names it first.
+const localChangeCommand = command === "changes" && ["status", "submit", "withdraw"].includes(args._[1])
+  && String(args.change || args._[2] || "").startsWith("local-");
 const agentFirstTargetCommand = (
   (command === "agent" && agentFirstAgentActions.has(args._[1] || "") && !sharedOnlyAgentPrepare)
   || (command === "agent" && workspaceAgentActions.has(args._[1] || "state")
@@ -853,6 +859,7 @@ const agentFirstTargetCommand = (
     && !(args.location && args.location !== true))
   || command === "review"
   || (command === "changes" && ["begin", "list"].includes(args._[1]))
+  || localChangeCommand
   || (command === "project" && ["current", "show", "register", "open"].includes(args._[1] || "current"))
   || localUiOpenCommand
   || command === "watch"
@@ -890,8 +897,8 @@ if (agentFirstTargetCommand) {
       const canUseGlobalHubTarget = localUiOpenCommand
         && !targetOptions.location
         && ["unknown-project", "local-environment-unavailable"].includes(error?.code);
-      if (!canUseGlobalHubTarget) throw error;
-      if (targetOptions.project) {
+      if (!canUseGlobalHubTarget && !localChangeCommand) throw error;
+      if (canUseGlobalHubTarget && targetOptions.project) {
         const matches = resolveCliProjectReference(
           contextHubUiState(requestedRoot, { refreshShared: false }).projects,
           targetOptions.project,
@@ -1947,10 +1954,11 @@ if (command === "changes") {
     if (action === "begin") data = createDocumentationChange(agentFirstTarget, {
       task: args.task || args._.slice(2).join(" "), description: args.description || "", scope: args.scope || "local", sessionId: args.session || "",
     });
-    else if (action === "status") data = inspectDocumentationChange(args.change || args._[2]);
-    else if (action === "submit") data = publishDocumentationChange(args.change || args._[2], { summary: args.summary || "", description: args.description || "" });
+    else if (action === "status") data = inspectDocumentationChange(args.change || args._[2], { target: agentFirstTarget });
+    else if (action === "submit") data = publishDocumentationChange(args.change || args._[2], { summary: args.summary || "", description: args.description || "", replaces: args.replaces, target: agentFirstTarget });
+    else if (action === "withdraw") data = withdrawDocumentationChange(args.change || args._[2], { paths: args.path, reason: args.reason, into: args.into, target: agentFirstTarget });
     else if (action === "list") data = args.scope === "shared" ? listSharedDocumentationProposals(agentFirstTarget) : listLocalDocumentationChanges(agentFirstTarget);
-    else throw new ContextRoomCliError("unknown-command", "changes requires begin, status, submit, or list.", { exitCode: 2 });
+    else throw new ContextRoomCliError("unknown-command", "changes requires begin, status, submit, withdraw, or list.", { exitCode: 2 });
     emitAgentFirstResult(`changes.${action}`, { target: agentFirstTarget, data }, { format: agentFirstFormat });
     process.exit(0);
   } catch (error) {

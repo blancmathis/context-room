@@ -41,6 +41,26 @@ Context Room cannot hide physical files from programs reading the project direct
 
 `changes status` reads current proposal state. `changes submit` freezes a manifest and puts its changed files in the Review Queue. A draft with existing file decisions cannot be silently resubmitted as another version.
 
+### One proposal per project
+
+The undecided files of all submitted changes of one location form the project's proposal. It is computed from the changes, never stored: each change keeps its own title, files and decisions, and a file waits in one change only. `changes begin` and `changes list` return these files in `pending` (`path`, `change`, `title`), so an agent adds to what waits instead of proposing it again.
+
+`changes submit` assembles a file that already waits in another change, all or nothing:
+
+| The two versions | Result |
+| --- | --- |
+| Same content, or both delete the file | The newest change holds the file |
+| Text, different passages | One text with both, in the submitted version and in the agent's folder (`assembled`). A JSON file must still be valid JSON |
+| Same passage, binary files, a deletion against a change, a new file made twice, or different starting versions | Nothing is submitted: 409 `local_proposal_same_passage` |
+
+The refusal lists `conflicts`: the path, the kind, the other change and a file holding its version. It changes no project file, no other change and no file in the agent's folder. The agent puts both versions together in its own file and submits again; its file then takes the place of the version it received. To replace the other version with a file it did not modify, it repeats `--replaces <path>` for each such file. A version that changed after the agent received it goes through the same table again.
+
+`changes withdraw <id> [--path <file>]... --reason "..." [--into <id>]` takes undecided files out of the proposal, for example when newer work makes them useless.
+
+A file that left the proposal is **set aside**. Its bytes stay in its change, with who set it aside, why, and the change that holds the file now. A change with no waiting file and no decision gets the status `set-aside`. A set-aside version cannot be decided or compared (409 `local_proposal_newer_version`). Only the human can put it back, and only while no other change holds the file.
+
+Changes submitted before this behavior can still hold the same file twice. The newest one counts; deciding it sets the older ones aside.
+
 The Hub also lists saved **Working drafts** separately from submitted reviews.
 Open one to edit Markdown or plain text, save its working version, or preview
 HTML visually. Saving never changes the ordinary document or accepted baseline.

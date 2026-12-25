@@ -1,6 +1,8 @@
 import { assertProjectWriter } from './writer_authority.mjs';
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
+import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { withFilesystemLock } from "./filesystem_lock.mjs";
 import { writeNotebookBytes, makeNotebookDirectory, syncNotebookDirectory } from "./notebook_io.mjs";
@@ -11,12 +13,13 @@ const STORE = ".context-room/local-proposals";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const revision = (value) => hash(JSON.stringify(value));
 const identity = (stats) => `${stats.dev}:${stats.ino}`;
+const CONFLICT_CODES = new Set(["local_proposal_same_passage", "local_proposal_newer_version", "local_proposal_pending_elsewhere"]);
 
 function fail(code, message, details) {
   const error = new Error(message);
   error.code = code;
   if (details) error.details = details;
-  error.statusCode = code.includes("conflict") || code.includes("stale") ? 409 : 400;
+  error.statusCode = code.includes("conflict") || code.includes("stale") || CONFLICT_CODES.has(code) ? 409 : 400;
   throw error;
 }
 
@@ -121,6 +124,7 @@ function locked(projectRoot, operation, recoveryId = null) {
         fail("local_proposal_recovery_conflict", `An interrupted review must be recovered first: ${name.slice(0, -5)}`);
       }
     }
+    settleAssembly(ctx);
     return operation(ctx);
   });
 }
@@ -248,8 +252,208 @@ function changesFor(proposal) {
     });
 }
 
+// A file set aside is out of the proposal: it keeps its bytes, but nobody reviews it any more.
 function publicProposal(ctx, proposal) {
-  return { ...proposal, root: ctx.root, editRoot: path.join(ctx.root, proposal.workspace), changes: changesFor(proposal) };
+  return { ...proposal, root: ctx.root, editRoot: path.join(ctx.root, proposal.workspace),
+    changes: changesFor(proposal).filter((entry) => !proposal.setAside?.[entry.path]) };
+}
+
+// ---- One project, one proposal ----
+// Each record is one change. The proposal of a project is the union of its submitted changes:
+// it is computed here and never stored, so an older app version reads the same records.
+
+function pendingChanges(proposal) {
+  return proposal.status !== "submitted" ? [] : changesFor(proposal).filter((entry) => !entry.decision && !proposal.setAside?.[entry.path]);
+}
+
+const newestFirst = (a, b) => String(b.submittedAt || "").localeCompare(String(a.submittedAt || ""))
+  || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
+
+function proposalIds(ctx) {
+  const folder = safePath(ctx.root, `${STORE}/proposals`);
+  return !fs.existsSync(folder) ? [] : fs.readdirSync(folder).filter((name) => /^local-[0-9a-f-]{36}\.json$/.test(name)).map((name) => name.slice(0, -5));
+}
+
+// A damaged record never blocks the work of another agent: it has nothing readable to assemble.
+function tryProposal(ctx, id) {
+  try { return readProposal(ctx, id); } catch { return null; }
+}
+
+function submittedProposals(ctx, { except = "" } = {}) {
+  return proposalIds(ctx).filter((id) => id !== except).map((id) => tryProposal(ctx, id))
+    .filter((proposal) => proposal?.status === "submitted").sort(newestFirst);
+}
+
+// Every version of one file that waits for a decision, newest first.
+function pendingVersions(proposals, rel) {
+  return proposals.flatMap((proposal) => pendingChanges(proposal).filter((change) => change.path === rel).map((change) => ({ proposal, change })));
+}
+
+/** Files that wait for a human decision in this location, one entry per path: its newest version. */
+export function pendingLocalProposalFiles(projectRoot) {
+  const ctx = context(projectRoot), files = new Map();
+  for (const proposal of submittedProposals(ctx)) {
+    for (const { path: rel } of pendingChanges(proposal)) {
+      if (!files.has(rel)) files.set(rel, { path: rel, change: proposal.id, title: proposal.title, submittedAt: proposal.submittedAt });
+    }
+  }
+  return [...files.values()].sort((a, b) => a.path.localeCompare(b.path, "en"));
+}
+
+/** Two changes made before files were assembled can hold the same file. Only the newest one shows it. */
+export function currentLocalProposals(proposals) {
+  const owner = new Map();
+  for (const proposal of proposals.filter((entry) => entry.status === "submitted").sort(newestFirst)) {
+    for (const change of proposal.changes) if (!change.decision && !owner.has(change.path)) owner.set(change.path, proposal.id);
+  }
+  return proposals.flatMap((proposal) => {
+    if (proposal.status !== "submitted") return [proposal];
+    const changes = proposal.changes.filter((change) => change.decision || owner.get(change.path) === proposal.id);
+    return changes.some((change) => !change.decision) ? [{ ...proposal, changes }] : [];
+  });
+}
+
+/** Every version set aside in this location, those of finished changes included. */
+export function listSetAsideLocalProposalFiles(projectRoot) {
+  const ctx = context(projectRoot);
+  return proposalIds(ctx).map((id) => tryProposal(ctx, id)).filter(Boolean)
+    .flatMap((proposal) => Object.entries(proposal.setAside || {}).map(([rel, entry]) => ({ change: proposal.id, title: proposal.title, path: rel,
+      by: entry.by, reason: entry.reason, into: entry.into || null, note: entry.note || "", at: entry.at })))
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)) || a.path.localeCompare(b.path, "en"));
+}
+
+// The change that holds this file now: a version can go into a change that itself went into another one.
+function currentHolder(ctx, proposal, rel, reasons = null) {
+  const seen = new Set([proposal.id]);
+  let entry = proposal.setAside?.[rel], holder = null;
+  while (entry?.into && !seen.has(entry.into) && (!reasons || reasons.has(entry.reason))) {
+    holder = entry.into; seen.add(holder);
+    entry = tryProposal(ctx, holder)?.setAside?.[rel];
+  }
+  return holder;
+}
+
+function failNewerVersion(rel, into, reason) {
+  fail("local_proposal_newer_version", into
+    ? `A newer version of ${rel} is in another change. This older version can no longer be decided. Open the newer version.`
+    : `This version of ${rel} was set aside. It no longer waits for a decision.`, { path: rel, into: into || null, reason });
+}
+
+function assertNotSetAside(ctx, proposal, rel) {
+  const entry = proposal.setAside?.[rel];
+  if (entry) failNewerVersion(rel, currentHolder(ctx, proposal, rel), entry.reason);
+}
+
+function assertNewestVersion(ctx, proposal, rel) {
+  const newer = pendingVersions(submittedProposals(ctx, { except: proposal.id }), rel).find((entry) => newestFirst(entry.proposal, proposal) < 0);
+  if (newer) failNewerVersion(rel, newer.proposal.id, "newer-submitted");
+}
+
+// One gesture can write several records. The intent is written first and removed last: after a crash, the
+// next writer either finishes setting the other versions aside, or gives the agent its own files back.
+const INTENT = `${STORE}/assembly.json`;
+
+function applySetAside(ctx, items) {
+  for (const { change, path: rel, entry } of items) {
+    const other = tryProposal(ctx, change);
+    if (!other || other.submittedRevision !== entry.revision || !pendingChanges(other).some((pending) => pending.path === rel)) continue;
+    other.setAside = { ...(other.setAside || {}), [rel]: entry };
+    updateStatus(other);
+    saveProposal(ctx, other);
+  }
+}
+
+function settleAssembly(ctx) {
+  const intent = readJson(ctx.root, INTENT);
+  if (!intent) return;
+  const main = tryProposal(ctx, intent.change);
+  if (intent.kind === "decision") {
+    const decided = main?.decisions[intent.path]?.revision === intent.revision;
+    // The decision itself is recovered first, by the next decision on this change.
+    if (!decided && readJson(ctx.root, `${STORE}/journal/${intent.change}.json`)?.status === "applying") return;
+    if (decided) applySetAside(ctx, intent.setAside);
+  } else if (main && main.submittedAt === intent.submittedAt && main.submittedRevision === intent.revision) applySetAside(ctx, intent.setAside);
+  else {
+    for (const { path: rel, own, result } of intent.written) {
+      const working = `${STORE}/workspaces/${intent.change}/${rel}`;
+      // Only the untouched result goes back. Bytes the agent wrote since stay.
+      let current = null;
+      try { current = readBytes(ctx.root, working); } catch {}
+      if (main?.submitted?.[rel]?.hash === result.hash || !sameVersion(current, result)) continue;
+      // A folder that cannot be written now must not block every later writer: the agent's bytes stay in the store.
+      try { writeNotebookBytes(ctx.root, working, readBlob(ctx, own.hash), { expectedHash: result.hash, mode: own.mode }); } catch {}
+    }
+  }
+  fs.unlinkSync(safePath(ctx.root, INTENT));
+}
+
+const plainText = (rel, bytes) => !/\.crnb$/i.test(rel) && !bytes.includes(0) && Buffer.from(bytes.toString("utf8")).equals(bytes);
+
+function isJson(bytes) {
+  try { const value = JSON.parse(bytes.toString("utf8")); return value !== null && typeof value === "object"; } catch { return false; }
+}
+
+// Both texts, when they changed different passages; null when a person or an agent must choose.
+function mergeText(ancestor, mine, theirs) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "context-room-assemble-"));
+  try {
+    for (const [name, bytes] of [["mine", mine], ["ancestor", ancestor], ["theirs", theirs]]) fs.writeFileSync(path.join(folder, name), bytes, { mode: 0o600 });
+    const env = { ...process.env };
+    for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[name];
+    const merged = spawnSync("git", ["merge-file", "-p", "-q", "mine", "ancestor", "theirs"], { cwd: folder, env, timeout: 30_000,
+      maxBuffer: 2 * (ancestor.length + mine.length + theirs.length) + 1024 * 1024 });
+    if (merged.error || merged.status !== 0) return null;
+    return isJson(mine) && isJson(theirs) && !isJson(merged.stdout) ? null : merged.stdout;
+  } finally { fs.rmSync(folder, { recursive: true, force: true }); }
+}
+
+const hashOf = (version) => version?.hash || null;
+
+// What becomes of one file this change and another change both hold. `kind` is set when nothing can be done alone.
+function assembleFile(ctx, previous, mine, other, replaces) {
+  const rel = mine.path, theirs = other.change;
+  const mode = mine.after && (!mine.before || mine.after.mode !== mine.before.mode || !theirs.after ? mine.after.mode : theirs.after.mode);
+  if (hashOf(mine.after) === hashOf(theirs.after)) return { reason: "same-version", after: mine.after && { ...mine.after, mode } };
+  const received = previous.received && Object.hasOwn(previous.received, rel);
+  const edited = received && hashOf(mine.after) !== previous.refused?.[rel];
+  if (received && previous.received[rel] === hashOf(theirs.after) && (edited || replaces.has(rel))) return { reason: "replaced", after: mine.after };
+  if (!mine.after || !theirs.after) return { kind: "deleted" };
+  // The version both texts started from. An agent whose earlier version is already inside the other one
+  // continues from it; an agent that received a version and worked on it continues from that version.
+  const inside = currentHolder(ctx, previous, rel, new Set(["assembled", "same-version"])) === other.proposal.id ? hashOf(previous.submitted?.[rel]) : null;
+  const ancestor = inside || (edited && previous.received[rel]) || (hashOf(mine.before) === hashOf(theirs.before) ? hashOf(mine.before) : null);
+  if (!ancestor && !mine.before && !theirs.before) return { kind: "created" };
+  const own = readBlob(ctx, mine.after.hash), their = readBlob(ctx, theirs.after.hash);
+  if (!plainText(rel, own) || !plainText(rel, their)) return { kind: "binary" };
+  if (!ancestor) return { kind: "base" };
+  const start = readBlob(ctx, ancestor);
+  const merged = plainText(rel, start) ? mergeText(start, own, their) : null;
+  return merged ? { reason: "assembled", after: { hash: storeBlob(ctx, merged), mode } } : { kind: "passage" };
+}
+
+const CONFLICT_TEXT = {
+  passage: "changed the same passage", binary: "changed it too, and this format cannot be assembled",
+  deleted: "holds another version, and one of the two deletes the file", created: "also creates this file, with another text",
+  base: "changed it from another starting version",
+};
+
+function refuseSamePassage(ctx, proposal, conflicts) {
+  const editRoot = path.join(ctx.root, proposal.workspace);
+  const listed = conflicts.map(({ path: rel, kind, other, own }) => {
+    const version = other.change.after;
+    const copy = version ? `${STORE}/incoming/${proposal.id}/${version.hash.slice(0, 12)}/${rel}` : null;
+    // A copy to read, outside the agent's folder: its own file stays as it wrote it.
+    if (copy) atomicWrite(ctx.root, copy, readBlob(ctx, version.hash));
+    proposal.received = { ...(proposal.received || {}), [rel]: hashOf(version) };
+    proposal.refused = { ...(proposal.refused || {}), [rel]: hashOf(own) };
+    return { path: rel, kind, other: { change: other.proposal.id, title: other.proposal.title, submittedAt: other.proposal.submittedAt },
+      otherFile: copy ? path.join(ctx.root, copy) : null };
+  });
+  saveProposal(ctx, proposal);
+  fail("local_proposal_same_passage", ["Nothing was submitted. Another change of this project waits for review on the same files.",
+    ...listed.map((entry) => `${entry.path}: "${entry.other.title}" (${entry.other.change}) ${CONFLICT_TEXT[entry.kind]}. ${entry.otherFile ? `Read its version: ${entry.otherFile}` : "Its version deletes the file."}`),
+    `Bring what must stay into your own copy in ${editRoot}, then submit ${proposal.id} again: your version takes the place of the other one. If your file already says all of it, submit again with --replaces <path>.`].join("\n"),
+  { change: proposal.id, editRoot, conflicts: listed });
 }
 
 /** The caller supplies the accepted corpus, never an unchecked working-tree snapshot. */
@@ -327,8 +531,7 @@ export function listLocalProposals(projectRoot, { readyOnly = false } = {}) {
   const ctx = context(projectRoot);
   const folder = safePath(ctx.root, `${STORE}/proposals`);
   if (!fs.existsSync(folder)) return [];
-  return fs.readdirSync(folder).filter((name) => /^local-[0-9a-f-]{36}\.json$/.test(name))
-    .map((name) => publicProposal(ctx, readProposal(ctx, name.slice(0, -5))))
+  return proposalIds(ctx).map((id) => publicProposal(ctx, readProposal(ctx, id)))
     .filter((proposal) => !readyOnly || proposal.status === "submitted")
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
@@ -374,17 +577,26 @@ export function writeLocalProposalDraft(projectRoot, id, { path: rel, content, e
   });
 }
 
-export function submitLocalProposal(projectRoot, id, { canWrite = () => true, expectedDraftRevision } = {}) {
+/** Freeze a change and add it to the project's proposal. Its text is assembled with the versions that already wait;
+ * when that is impossible nothing is submitted, and the agent receives the other version. */
+export function submitLocalProposal(projectRoot, id, { canWrite = () => true, expectedDraftRevision, replaces = [] } = {}) {
   return locked(projectRoot, (ctx) => {
-    const proposal = readProposal(ctx, id);
+    const previous = readProposal(ctx, id), proposal = { ...previous };
+    const intended = new Set(replaces.map(relative));
     if (expectedDraftRevision !== undefined && workingDraft(ctx, proposal, canWrite).revision !== expectedDraftRevision) fail('local_proposal_stale', 'The draft changed before submission. Reload its saved version.');
+    if (proposal.status === "set-aside") {
+      fail("local_proposal_closed", "Every file of this change was set aside. Create a new change for further edits.");
+    }
     if (["accepted", "rejected", "resolved", "settled"].includes(proposal.status) || Object.keys(proposal.decisions).length) {
       fail("local_proposal_closed", "A reviewed proposal cannot be resubmitted. Create a new proposal for further changes.");
     }
     const submitted = workspaceManifest(ctx, proposal);
     if (expectedDraftRevision !== undefined && draftRevision(proposal, submitted) !== expectedDraftRevision) fail('local_proposal_stale', 'The draft changed during submission. Reload its saved version.');
+    // A version set aside stays aside as long as the agent does not write another one.
+    const setAside = Object.fromEntries(Object.entries(proposal.setAside || {})
+      .filter(([rel]) => sameVersion(submitted[rel], proposal.submitted?.[rel])));
     for (const entry of changesFor({ ...proposal, submitted })) {
-      if (!canWrite(entry.path)) fail("local_proposal_scope", `This document is no longer editable in the proposal: ${entry.path}`);
+      if (!setAside[entry.path] && !canWrite(entry.path)) fail("local_proposal_scope", `This document is no longer editable in the proposal: ${entry.path}`);
     }
     if (manifestRevision(submitted) !== manifestRevision(workspaceManifest(ctx, proposal))) {
       fail("local_proposal_conflict", "The workspace changed during submission. Retry when edits are finished.");
@@ -400,10 +612,108 @@ export function submitLocalProposal(projectRoot, id, { canWrite = () => true, ex
     if (Object.keys(observed).length) proposal.observed = observed;
     else delete proposal.observed;
     proposal.submitted = submitted;
+    delete proposal.setAside;
+    if (Object.keys(setAside).length) proposal.setAside = setAside;
+    const changes = changesFor(proposal).filter((entry) => !setAside[entry.path]);
+    for (const rel of intended) if (!changes.some((entry) => entry.path === rel)) fail("local_proposal_change", `--replaces names a file this change does not modify: ${rel}`);
+    const others = submittedProposals(ctx, { except: id }), at = new Date().toISOString();
+    const conflicts = [], written = [], setAsideElsewhere = [], assembly = { assembled: [], replaced: [], sameVersion: [] };
+    const assembled = Object.fromEntries(Object.entries(proposal.assembled || {}).filter(([rel]) => changes.some((entry) => entry.path === rel)));
+    for (const mine of changes) {
+      const rel = mine.path, other = pendingVersions(others, rel)[0];
+      if (!other) continue;
+      const result = assembleFile(ctx, previous, mine, other, intended);
+      if (result.kind) { conflicts.push({ path: rel, kind: result.kind, other, own: mine.after }); continue; }
+      const source = { change: other.proposal.id, title: other.proposal.title };
+      setAsideElsewhere.push({ change: source.change, path: rel, entry: { by: "agent", reason: result.reason, into: id, at, revision: other.proposal.submittedRevision } });
+      assembly[result.reason === "same-version" ? "sameVersion" : result.reason].push({ path: rel, ...source });
+      if (result.reason !== "replaced") {
+        const sources = [...(assembled[rel] || []), ...(other.proposal.assembled?.[rel] || []), ...(result.reason === "assembled" ? [source] : [])]
+          .filter((entry, index, all) => entry.change !== id && all.findIndex((candidate) => candidate.change === entry.change) === index);
+        if (sources.length) assembled[rel] = sources;
+      }
+      if (!sameVersion(result.after, mine.after)) {
+        written.push({ path: rel, own: submitted[rel], result: result.after });
+        submitted[rel] = result.after;
+      }
+    }
+    // Refused: this record only keeps which version was received. Files, submission and other changes stay as they were.
+    if (conflicts.length) refuseSamePassage(ctx, previous, conflicts);
+    delete proposal.assembled;
+    if (Object.keys(assembled).length) proposal.assembled = assembled;
+    delete proposal.received;
+    delete proposal.refused;
     proposal.submittedRevision = submissionRevision(proposal, submitted);
     proposal.status = "submitted";
-    proposal.submittedAt = new Date().toISOString();
-    proposal.updatedAt = proposal.submittedAt;
+    proposal.submittedAt = at;
+    proposal.updatedAt = at;
+    // An agent can edit back everything it had submitted that is still pending: nothing is left to review.
+    if (!changes.length && Object.keys(setAside).length) updateStatus(proposal);
+    const linked = written.length || setAsideElsewhere.length;
+    if (linked) writeJson(ctx.root, INTENT, { kind: "submission", change: id, submittedAt: at, revision: proposal.submittedRevision, written, setAside: setAsideElsewhere });
+    try {
+      for (const { path: rel, own, result } of written) writeNotebookBytes(ctx.root, `${proposal.workspace}/${rel}`, readBlob(ctx, result.hash), { expectedHash: own.hash, mode: result.mode });
+      saveProposal(ctx, proposal);
+    } catch (error) {
+      if (linked) settleAssembly(ctx);
+      throw error;
+    }
+    if (linked) settleAssembly(ctx);
+    fs.rmSync(safePath(ctx.root, `${STORE}/incoming/${id}`), { recursive: true, force: true });
+    return { ...publicProposal(ctx, proposal), assembly };
+  });
+}
+
+function setAsideFiles(ctx, proposal, paths, entry) {
+  const pending = new Set(pendingChanges(proposal).map((change) => change.path));
+  const selected = paths.length ? [...new Set(paths.map(relative))] : [...pending];
+  for (const rel of selected) {
+    if (pending.has(rel)) continue;
+    assertNotSetAside(ctx, proposal, rel);
+    if (proposal.decisions[rel]) fail("local_proposal_closed", `${rel} already has a decision. A decided file cannot be set aside.`);
+    fail("local_proposal_change", `${rel} does not wait for a decision in this change.`);
+  }
+  if (!selected.length) fail("local_proposal_closed", "No file of this change waits for a decision.");
+  const at = new Date().toISOString();
+  proposal.setAside = { ...(proposal.setAside || {}), ...Object.fromEntries(selected.map((rel) => [rel, { ...entry, at, revision: proposal.submittedRevision }])) };
+  updateStatus(proposal);
+  saveProposal(ctx, proposal);
+  return { ...publicProposal(ctx, proposal), withdrawn: selected };
+}
+
+/** Agent boundary: take undecided files out of the proposal. It decides nothing, and only a human puts them back. */
+export function withdrawLocalProposalFiles(projectRoot, id, { paths = [], reason = "", into = "" } = {}) {
+  const note = String(reason || "").trim().slice(0, 2_000);
+  if (!note) fail("local_proposal_reason", "Say why these files are withdrawn: --reason is required.");
+  return locked(projectRoot, (ctx) => {
+    const proposal = readProposal(ctx, id);
+    if (into && (into === id || !tryProposal(ctx, into))) fail("local_proposal_missing", "--into must name another local change of this project.");
+    return setAsideFiles(ctx, proposal, paths, { by: "agent", reason: "withdrawn", ...(into ? { into } : {}), note });
+  });
+}
+
+/** Human UI boundary only. */
+export function setAsideLocalProposalFiles(projectRoot, id, { paths = [], expectedRevision } = {}) {
+  return locked(projectRoot, (ctx) => {
+    const proposal = readProposal(ctx, id);
+    if (!expectedRevision || expectedRevision !== proposal.submittedRevision) fail("local_proposal_stale", "The submitted proposal changed. Reload its review.");
+    if (!Array.isArray(paths) || !paths.length) fail("local_proposal_path", "Choose the files to set aside.");
+    return setAsideFiles(ctx, proposal, paths, { by: "human", reason: "set-aside" });
+  });
+}
+
+/** Human UI boundary only. Put one version back in review, when no other version of the file waits. */
+export function restoreLocalProposalFile(projectRoot, id, { path: rel } = {}) {
+  return locked(projectRoot, (ctx) => {
+    const proposal = readProposal(ctx, id);
+    if (!proposal.setAside?.[relative(rel)] || !changesFor(proposal).some((entry) => entry.path === rel)) fail("local_proposal_change", "This file was not set aside in this change.");
+    const [other] = pendingVersions(submittedProposals(ctx, { except: id }), rel);
+    if (other) fail("local_proposal_pending_elsewhere", `Another version of ${rel} waits for a decision in "${other.proposal.title}". Decide it or set it aside first.`,
+      { path: rel, change: other.proposal.id, title: other.proposal.title });
+    const { [rel]: restored, ...rest } = proposal.setAside;
+    delete proposal.setAside;
+    if (Object.keys(rest).length) proposal.setAside = rest;
+    updateStatus(proposal);
     saveProposal(ctx, proposal);
     return publicProposal(ctx, proposal);
   });
@@ -414,6 +724,7 @@ export function readLocalProposalFile(projectRoot, id, rel) {
   const proposal = readProposal(ctx, id);
   const change = changesFor(proposal).find((entry) => entry.path === relative(rel));
   if (!change) fail("local_proposal_change", "This file has no submitted change.");
+  assertNotSetAside(ctx, proposal, change.path);
   return { ...change, proposalId: id, revision: proposal.submittedRevision,
     beforeBytes: change.before ? readBlob(ctx, change.before.hash) : null,
     afterBytes: change.after ? readBlob(ctx, change.after.hash) : null,
@@ -432,7 +743,7 @@ export function readLocalProposalBlockMap(projectRoot, id, options) {
   const ctx = context(projectRoot), proposal = readProposal(ctx, id);
   const text = (side) => side ? readBlob(ctx, side.hash).toString("utf8") : null;
   return { proposalId: id, revision: proposal.submittedRevision,
-    ...proposalBlockMap(changesFor(proposal).map((change) => ({ path: change.path, kind: change.kind, before: text(change.before), after: text(decidedVersion(change)) })), options) };
+    ...proposalBlockMap(publicProposal(ctx, proposal).changes.map((change) => ({ path: change.path, kind: change.kind, before: text(change.before), after: text(decidedVersion(change)) })), options) };
 }
 
 export function readLocalProposalResource(projectRoot, id, rel, { side = "after", expectedRevision } = {}) {
@@ -459,11 +770,11 @@ function finalizeDecision(ctx, proposal, journal, onAccepted) {
 }
 
 function updateStatus(proposal) {
-  const changes = changesFor(proposal);
-  if (changes.length && changes.every((entry) => entry.decision)) {
-    const states = new Set(changes.map((entry) => entry.decision.status));
-    proposal.status = states.size > 1 ? "resolved" : states.has("accepted") ? "accepted" : "rejected";
-  }
+  const changes = changesFor(proposal), inReview = changes.filter((entry) => !proposal.setAside?.[entry.path]);
+  const states = new Set(inReview.filter((entry) => entry.decision).map((entry) => entry.decision.status));
+  if (inReview.some((entry) => !entry.decision)) proposal.status = "submitted";
+  else if (states.size) proposal.status = states.size > 1 ? "resolved" : states.has("accepted") ? "accepted" : "rejected";
+  else if (changes.length) proposal.status = "set-aside";
   proposal.updatedAt = new Date().toISOString();
 }
 
@@ -498,7 +809,9 @@ export function rebaseLocalProposalFile(projectRoot, id, { path: rel, expectedRe
     if (!expectedRevision || expectedRevision !== proposal.submittedRevision) fail("local_proposal_stale", "The submitted proposal changed. Reload its review.");
     const change = changesFor(proposal).find((entry) => entry.path === relative(rel));
     if (!change) fail("local_proposal_change", "This file has no submitted change.");
+    assertNotSetAside(ctx, proposal, change.path);
     if (change.decision) fail("local_proposal_closed", "This file already has a decision.");
+    assertNewestVersion(ctx, proposal, change.path);
     const current = readProjectFile(ctx, change.path);
     if (sameVersion(current, change.before)) fail("local_proposal_stale", `${rel} is unchanged in the project. Reload the review.`);
     proposal.observed = { ...(proposal.observed || {}), [change.path]: current ? { hash: storeBlob(ctx, current.bytes), mode: current.mode } : null };
@@ -525,6 +838,8 @@ export function decideLocalProposalFile(projectRoot, id, { path: rel, decision, 
   return locked(projectRoot, (ctx) => {
     const proposal = readProposal(ctx, id);
     recover(ctx, proposal, onAccepted);
+    settleAssembly(ctx);
+    if (proposal.setAside && typeof rel === "string") assertNotSetAside(ctx, proposal, rel);
     if (!expectedRevision || expectedRevision !== proposal.submittedRevision) fail("local_proposal_stale", "The submitted proposal changed. Reload its review.");
     const change = changesFor(proposal).find((entry) => entry.path === relative(rel));
     if (!change) fail("local_proposal_change", "This file has no submitted change.");
@@ -539,10 +854,18 @@ export function decideLocalProposalFile(projectRoot, id, { path: rel, decision, 
     if (submissionRevision(proposal, workspaceManifest(ctx, proposal)) !== proposal.submittedRevision) {
       fail("local_proposal_stale", "The agent changed the workspace after submission. Submit and review the new version.");
     }
+    assertNewestVersion(ctx, proposal, rel);
+    // This is the version the human decided. Older versions of the file still waiting elsewhere go aside with it.
+    const at = new Date().toISOString();
+    const older = pendingVersions(submittedProposals(ctx, { except: id }), rel).map(({ proposal: other }) => ({ change: other.id, path: rel,
+      entry: { by: "human", reason: "newer-decided", into: id, at, revision: other.submittedRevision } }));
+    const announceOlder = () => { if (older.length) writeJson(ctx.root, INTENT, { kind: "decision", change: id, path: rel, revision: expectedRevision, setAside: older }); };
     if (decision === "rejected") {
+      announceOlder();
       proposal.decisions[rel] = { status: decision, revision: expectedRevision, at: new Date().toISOString() };
       updateStatus(proposal);
       saveProposal(ctx, proposal);
+      settleAssembly(ctx);
       return publicProposal(ctx, proposal);
     }
     const current = readBytes(ctx.root, rel);
@@ -552,6 +875,7 @@ export function decideLocalProposalFile(projectRoot, id, { path: rel, decision, 
     const claim = change.before ? `${STORE}/recovery/${randomUUID()}` : null;
     const journal = { status: "applying", path: rel, before: change.before, after, claim,
       revision: expectedRevision, at: new Date().toISOString() };
+    announceOlder();
     writeJson(ctx.root, `${STORE}/journal/${proposal.id}.json`, journal);
     // Recheck after preparing recovery evidence and immediately before touching the source.
     const applying = readBytes(ctx.root, rel);
@@ -573,6 +897,7 @@ export function decideLocalProposalFile(projectRoot, id, { path: rel, decision, 
       finally { fs.unlinkSync(safePath(ctx.root, temporary)); }
     }
     finalizeDecision(ctx, proposal, journal, onAccepted);
+    settleAssembly(ctx);
     return publicProposal(ctx, proposal);
   }, id);
 }
