@@ -84,6 +84,12 @@ function child(fx, home, action, spec, source = HERE) {
       accept: () => api.acceptSharedReview(spec.root, { message: "Send", ...(spec.partial ? { partial: spec.partial } : {}) }),
       publish: () => { const opened = api.openSharedRepositoryProposalWorkspace(spec.remote, { proposal: spec.branch, expectedHead: spec.head }); fs.writeFileSync(path.join(opened.root, docs + spec.file), spec.content); return api.publishSharedRepositoryProposal(spec.remote, { proposal: spec.branch, expectedHead: spec.head, title: "Clarify the pricing", description: "Said again." }); },
       list: () => api.listSharedRepositoryProposals(spec.remote, { allowOffline: false }),
+      begin: async () => {
+        const pages = await import(room), opened = api.materializeSharedRepositoryReview(spec.remote, { proposal: spec.branch, expectedHead: spec.head });
+        pages.initializeContextRoomProject(opened.reviewRoot, { allowedPaths: ["projects/demo/"], watchAllow: ["projects/demo/"] });
+        pages.writeSharedProposalFileBatchDecision(opened.reviewRoot, { expectedProposalHead: spec.head, decision: "accept", files: [spec.file] });
+        return { decided: pages.readSharedReviewFiles(opened.reviewRoot).files.filter((file) => file.decision === "accepted").map((file) => file.path) };
+      },
       whole: async () => {
         const pages = await import(room), listed = api.listSharedRepositoryProposals(spec.remote, { allowOffline: false });
         const opened = api.materializeSharedRepositoryReview(spec.remote, { proposal: spec.branch, expectedHead: spec.head });
@@ -189,26 +195,36 @@ test("an answer that never came back is found again without a new send", { timeo
   assert.equal(again.commit, result.commit); assert.deepEqual(again.partial, result.partial); assert.equal(refs(fx), before);
 });
 
-test("the code of before reads, opens and sends what a partial send left", { timeout: 240_000 }, async (t) => {
-  let source = process.env.CONTEXT_ROOM_PREVIOUS_SOURCE;
-  const fx = fixture(t), room = usual(fx);
-  if (!source) {
-    source = path.join(fx.base, "previous"); fs.mkdirSync(source);
-    try { execFileSync("git", ["archive", "-o", source + ".tar", "d019eef4"], { cwd: HERE, stdio: "ignore" }); } catch { return t.skip("the commit d019eef4 is not in this copy, and CONTEXT_ROOM_PREVIOUS_SOURCE is not set"); }
-    execFileSync("tar", ["-xf", source + ".tar", "-C", source]); fs.symlinkSync(fs.realpathSync(path.join(HERE, "node_modules")), path.join(source, "node_modules"));
-  }
-  const sent = send(room), spec = { remote: fx.remote, branch: fx.branch, head: sent.partial.head };
-  const listed = await child(fx, "a", "list", spec, source);
-  assert.equal(listed.ok, true, JSON.stringify(listed));
-  const item = listed.result.proposals.find((one) => one.branch === fx.branch);
-  assert.deepEqual([listed.result.proposals.length, item.head, Boolean(item.authorityViolation)], [1, sent.partial.head, false]);
-  for (const home of ["a"]) {
+/** The code of d019eef4, the one installed before partial sends. */
+function previousSource(t, fx) {
+  if (process.env.CONTEXT_ROOM_PREVIOUS_SOURCE) return process.env.CONTEXT_ROOM_PREVIOUS_SOURCE;
+  const source = path.join(fx.base, "previous"); fs.mkdirSync(source);
+  try { execFileSync("git", ["archive", "-o", source + ".tar", "d019eef4"], { cwd: HERE, stdio: "ignore" }); } catch { t.skip("the commit d019eef4 is not in this copy, and CONTEXT_ROOM_PREVIOUS_SOURCE is not set"); return ""; }
+  execFileSync("tar", ["-xf", source + ".tar", "-C", source]); fs.symlinkSync(fs.realpathSync(path.join(HERE, "node_modules")), path.join(source, "node_modules"));
+  return source;
+}
+
+// "a" sent the part, with its receipt. "b" never saw the proposal. "c" had it open, on the code of before, with a decision on the first head.
+for (const [home, who] of [["a", "the Hub that sent it"], ["b", "a Hub that never saw it"], ["c", "a Hub that was reviewing the first head"]]) {
+  test("the code of before reads, opens and sends what a partial send left: " + who, { timeout: 240_000 }, async (t) => {
+    const fx = fixture(t), source = previousSource(t, fx); if (!source) return;
+    if (home === "c") {
+      const begun = await child(fx, home, "begin", { remote: fx.remote, branch: fx.branch, head: fx.head, file: DOCS + "one.md" }, source);
+      assert.equal(begun.ok, true, JSON.stringify(begun)); assert.deepEqual(begun.result.decided, files(["one.md"]));
+    }
+    const sent = send(usual(fx)), spec = { remote: fx.remote, branch: fx.branch, head: sent.partial.head };
+    const listed = await child(fx, home, "list", spec, source);
+    assert.equal(listed.ok, true, JSON.stringify(listed));
+    const item = listed.result.proposals.find((one) => one.branch === fx.branch);
+    assert.deepEqual([listed.result.proposals.length, item.head, item.files, Boolean(item.authorityViolation)], [1, sent.partial.head, files(["three.md"]), false]);
     const whole = await child(fx, home, "whole", spec, source);
     assert.equal(whole.ok, true, JSON.stringify(whole)); assert.deepEqual(whole.result.found, files(["three.md"]));
     assert.equal(whole.result.accepted.accepted, true); assert.equal(whole.result.after.proposals.some((one) => one.authorityViolation), false);
-  }
-  assert.match(show(fx, "main", "three.md"), /Proposed/); assert.match(show(fx, "main", "one.md"), /Proposed/); assert.match(show(fx, "main", "two.md"), /Accepted/);
-});
+    assert.match(show(fx, "main", "three.md"), /Proposed/); assert.match(show(fx, "main", "one.md"), /Proposed/); assert.match(show(fx, "main", "two.md"), /Accepted/);
+    // Back on this code, nothing is left and nothing raises an alert.
+    useHome(fx.base, home); assert.deepEqual(listSharedRepositoryProposals(fx.remote, { allowOffline: false }).proposals, []);
+  });
+}
 
 test("one accepted, one refused, one that waits: main takes the first, the proposal keeps the third", (t) => {
   const fx = fixture(t), room = open(fx);
