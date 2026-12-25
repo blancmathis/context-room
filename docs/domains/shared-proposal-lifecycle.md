@@ -34,6 +34,7 @@ stateDiagram-v2
     Published --> ReviewReady: materialize exact head
     ReviewReady --> ReviewReady: decide file deltas
     ReviewReady --> Merged: human accept + verified delivery
+    ReviewReady --> Published: human sends the decided files, the rest gets a new head
     Published --> Rejected: human reject + verified archive
     ReviewReady --> Rejected: human reject + verified archive
     Published --> Conflict: rebase or main conflict
@@ -75,7 +76,7 @@ A stale head, unsupported atomic push, conflict, scope violation, timeout, or un
 
 Materialization binds repository, branch, exact head, reviewed base, changed files, safe modes, resource versions, and direct dependency versions. Each human file decision records exact current evidence. PNG/JPEG/WebP corrections preserve the exact binary result; rejection restores the accepted base of that file. Changed content, mode, resource or head invalidates stale evidence. The manifest contains actual changed files, including supported binary assets; unchanged dependencies are not review units.
 
-An existing materialization may be reused only when repository, branch, exact head, and accepted-main revision all match the requested snapshot. A missing, stale, or mismatched field blocks reuse and requires current exact materialization. Cache reuse never converts an attention or terminal projection back into an active review.
+An existing materialization may be reused only when repository, branch, and exact head match the requested snapshot, and accepted main is the same or has changed none of the reviewed files and not the repository configuration. Hosted mode requires the same accepted-main revision. A missing, stale, or mismatched field blocks reuse and requires current exact materialization. Cache reuse never converts an attention or terminal projection back into an active review.
 
 A multi-file decision remains one synchronous durable transaction. It preserves one logical receipt and journal event per file while batching Git index reads and journal persistence. The success response is built from the same validated manifest, review state, and Git snapshot committed by the transaction; files become `Reviewed` only after that response. `POST /api/shared-context/review-files` exposes `transaction`, `projection`, and `events` through `Server-Timing`.
 
@@ -88,6 +89,12 @@ Cached listing or materialization state never authorizes a terminal action. Ever
 Acceptance requires complete current trusted review, unchanged terminal configuration and head, compatible accepted-main ancestry, no protected-path conflict, and an exact reviewed patch.
 
 Delivery atomically updates accepted main, records terminal state, and deletes the exact proposal branch under a remote lease. Context Room fetches the default branch, proves the accepted commit is reachable and bound to the exact proposal head, and proves the proposal branch is absent before reporting success and recording the owner decision. The acceptance commit and protected terminal-state ref preserve exact evidence without keeping a live proposal branch.
+
+### A part of the proposal
+
+The human may accept the decided files while others wait. The decided files are exact: the confirmation binds their list and the list of files that wait. The whole proposal rules apply to the accepted files, and the new main and the remainder both pass the same content checks.
+
+One atomic push, with a lease on each ref, moves accepted main, records the terminal state of the sent part, and moves the proposal branch and its active state to the remainder. The proposal stays active at a new head, and no decision passes to it. The protected state refs prove the link from the reviewed head to the remainder; the commit message alone never does. Skills, instructions, a new project and hosted mode are delivered whole.
 
 ## Reject
 
