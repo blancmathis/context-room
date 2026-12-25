@@ -106,10 +106,13 @@ import {
   matchesAcceptedSharedDocument,
   readAcceptedSharedMetadataProfiles,
   readSharedRevisionDocuments,
+  assertCurrentSharedReviewRoom,
   readSharedReview,
   recoveredSharedPartialSend,
   sharedPartialSendRefusal,
+  sharedChangesAlreadyOnMain,
   sharedReviewProposedRevision,
+  trustedSharedReviewState,
   rejectSharedRepositoryProposal,
   setSharedSkillLocationOverride,
   setSharedSkillProviderSettings,
@@ -6991,7 +6994,8 @@ function gitIndexStateForReviewPath(root, relPath) {
 function gitIndexStatesForReviewPaths(root, relPaths, resources = null, { readContent = true } = {}) {
   const repositoryRoot = gitTopLevelRoot(root);
   const normalizedPaths = [...new Set(relPaths.map((relPath) => normalizeRelPath(relPath)).filter(Boolean))];
-  if (!repositoryRoot) return new Map(normalizedPaths.map((relPath) => [relPath, null]));
+  // No path at all: Git would read "every file".
+  if (!repositoryRoot || !normalizedPaths.length) return new Map(normalizedPaths.map((relPath) => [relPath, null]));
   const treePaths = new Map(normalizedPaths.map((relPath) => [gitTreePathForRootRelative(root, relPath), relPath]));
   const pathspecs = [...treePaths.keys()].map(gitLiteralPathspec);
   try {
@@ -8544,6 +8548,7 @@ function writeDocReviewDecisionUnderLock(root, relPath, {
   suppressEvent = false,
   receiptSource = null,
   requestId = null,
+  reviewedAt = null,
 } = {}, trustedReviewFile = null, batchControl = null) {
   assertDocReviewEvidenceLockHeld(root);
   const file = trustedReviewFile || readReviewTrackedFile(root, relPath);
@@ -8660,7 +8665,7 @@ function writeDocReviewDecisionUnderLock(root, relPath, {
       status,
       ...(status !== "verified" && acceptedVersion ? { acceptedVersion } : {}),
       note: String(note || "").slice(0, 500),
-      reviewedAt: new Date().toISOString(),
+      reviewedAt: reviewedAt || new Date().toISOString(),
       contentHash: hashContent(file.content),
       reviewHash: reviewContentHash(file.content),
       resourceState,
@@ -10542,16 +10547,17 @@ function indexedGitReviewResource(root, revision, index, relPath) {
 
 function deriveSharedReviewManifest(root, review) {
   const direct = gitReviewNameStatus(root, review.baseRevision, review.proposalHead);
-  const directPaths = new Set(direct.map((change) => change.path));
   const prefixes = review.allowedPrefixes || [];
   const baseIndex = gitReviewTreeDocumentIndex(root, review.baseRevision, prefixes);
   // The proposed version is the one of the review room. When main moved, it holds the changes of main too.
   const proposed = sharedReviewProposedRevision(root, review);
   const headIndex = gitReviewTreeDocumentIndex(root, proposed, prefixes);
   // Only directly changed documents belong in review; dependencies remain navigable.
-  const changes = direct;
-  const files = [...new Set(changes.map((change) => change.path))];
   const stored = [...new Set((review.proposalFiles || []).map(exactSharedReviewPath))];
+  // A file that main holds already asks for no decision. Git proves it here again: a list that only lacks a file is refused.
+  const absent = direct.filter((change) => !stored.includes(change.path)), settled = new Set(absent.length ? sharedChangesAlreadyOnMain(root, review, absent) : []);
+  const changes = direct.filter((change) => !settled.has(change));
+  const files = [...new Set(changes.map((change) => change.path))];
   if (JSON.stringify([...files].sort()) !== JSON.stringify([...stored].sort())) {
     throw sharedReviewBatchConflict("Stored review authority does not match the exact proposal manifest", { derivedFiles: files, storedFiles: stored });
   }
@@ -10644,11 +10650,13 @@ function sharedAcceptanceEvidence(root, review, paths, { exact, hosted }) {
 function sharedReviewFileList(root, review, manifest, state, resources = readSharedReviewResources(root, manifest), indexStates = gitIndexStatesForReviewPaths(root, manifest.files, resources)) {
   const files = manifest.files.map((filePath) => {
     const unit = manifest.units.get(filePath), { decision, changed } = sharedReviewFileState(root, review, unit, state, { resources, indexStates });
-    return { path: filePath, kind: sharedReviewChangeKind(unit), status: unit.status || "", fromPath: unit.fromPath || null, reviewKind: unit.reviewKind || "proposal-change", decision, ...(changed ? { changed } : {}) };
+    return { path: filePath, kind: sharedReviewChangeKind(unit), status: unit.status || "", fromPath: unit.fromPath || null, reviewKind: unit.reviewKind || "proposal-change", decision, ...(changed ? { changed } : {}),
+      // It waits again: "main" or the "proposal" changed this file since the human decided.
+      ...(!decision && review.again?.[filePath] ? { again: review.again[filePath] } : {}) };
   });
   return {
     review, accepted: review.accepted || null, rejected: review.rejected || null, acceptedChangesRemain: sharedReviewChangesRemain(manifest, resources),
-    partialSend: sharedPartialSend(review, files), files,
+    partialSend: sharedPartialSend(review, files), files, closed: (review.alreadyOnMain || []).map((change) => ({ path: change.path, reason: "already-in-project" })),
   };
 }
 
@@ -10973,13 +10981,15 @@ function sharedReviewLockPath(review) {
   return path.join(sharedHome, "locks", `review-${createHash("sha256").update(identity).digest("hex").slice(0, 24)}.lock`);
 }
 
-function withSharedReviewDecisionLock(root, operation, { expectedRootIdentity = null } = {}) {
+/** `carry`: decisions go from one room to the next. `carry.held`: the lock of this exact proposal, when the room before holds it already. */
+function withSharedReviewDecisionLock(root, operation, { expectedRootIdentity = null, carry = null } = {}) {
   const resolvedRoot = path.resolve(root);
   assertManagedProjectRootIdentity(resolvedRoot, expectedRootIdentity);
-  const initial = readSharedReview(resolvedRoot);
-  return withFilesystemLock(sharedReviewLockPath(initial), ({ assertHeld }) => {
+  const initial = readSharedReview(resolvedRoot), lockPath = sharedReviewLockPath(initial);
+  const underLock = ({ assertHeld }) => {
     assertManagedProjectRootIdentity(resolvedRoot, expectedRootIdentity);
     const current = readSharedReview(resolvedRoot);
+    if (!carry) assertCurrentSharedReviewRoom(current);
     if (current.authorityId !== initial.authorityId || current.proposalHead !== initial.proposalHead) {
       throw sharedReviewBatchConflict("Shared review authority changed while waiting for its decision lock");
     }
@@ -10991,7 +11001,9 @@ function withSharedReviewDecisionLock(root, operation, { expectedRootIdentity = 
       assertDecisionHeld();
       return operation(current, assertDecisionHeld);
     }, { expectedRootIdentity });
-  }, {
+  };
+  if (carry?.held?.lockPath === lockPath) return underLock(carry.held);
+  return withFilesystemLock(lockPath, underLock, {
     timeoutMs: 5_000,
     staleMs: 15 * 60_000,
     busyMessage: "Another decision for this exact proposal is still in progress",
@@ -11071,8 +11083,59 @@ function sharedReviewBatchConflict(message, details = {}) {
   return error;
 }
 
-/** `hosted`: the review of a hosted team, where only a drawing or a picture can be corrected. */
-export function writeSharedProposalFileBatchDecision(root, input = {}, { expectedRootIdentity = null, hosted = false } = {}) {
+const sameSharedReviewSide = (left, right) => (!left && !right) || Boolean(left && right && left.state === right.state && left.contentHash === right.contentHash && left.mode === right.mode);
+
+/** What the human decided in the room before, for each file whose two texts are the same in the new one. `again`: why a decided file waits again.
+ * Only the signed state says what was decided. Missing, altered or damaged, it says nothing. */
+function sharedReviewDecisionsToCarry(source, reviewRoot, review) {
+  const kept = new Map(), again = {}, nothing = { kept: new Map(), again: {} };
+  let state, before;
+  try { state = trustedSharedReviewState(source.reviewRoot); before = deriveSharedReviewManifest(source.reviewRoot, source); } catch { return nothing; }
+  const after = deriveSharedReviewManifest(reviewRoot, review);
+  for (const filePath of after.files) {
+    const unit = after.units.get(filePath), old = before.units.get(filePath);
+    if (!old || unit.reviewKind === "dependency-review") continue;
+    const { entry, decision, current, from } = sharedReviewFileState(source.reviewRoot, source, old, state);
+    if (!decision) { if (!entry && source.again?.[filePath]) again[filePath] = source.again[filePath]; continue; }
+    if (!sameSharedReviewSide(old.base, unit.base) || !sameSharedReviewSide(old.fromBase, unit.fromBase)) { again[filePath] = "main"; continue; }
+    if (old.status !== unit.status || old.reviewKind !== unit.reviewKind || (old.fromPath || null) !== (unit.fromPath || null)
+      || !sameSharedReviewSide(old.head, unit.head) || !sameSharedReviewSide(old.fromHead, unit.fromHead)) { again[filePath] = "proposal"; continue; }
+    const item = { decision: decision === "rejected" ? "reject" : "accept", reviewedAt: String(entry.reviewedAt || "") };
+    if (item.decision === "reject") {
+      if (!workspaceResourceMatchesGit(current, unit.base) || (from && !workspaceResourceMatchesGit(from, unit.fromBase))) continue;
+    } else if (from && !workspaceResourceMatchesGit(from, unit.fromHead)) continue;
+    else if (!workspaceResourceMatchesGit(current, unit.head)) {
+      // The text of the human. It has to pass again what a new correction passes.
+      if (current.state !== "present" || current.resourceMode !== (unit.head.state === "present" ? unit.head.mode : "100644")) continue;
+      if (!isDocumentAssetPath(filePath)) { try { sharedTextCorrection(unit, current.bytes); } catch { continue; } }
+      item.bytes = current.bytes;
+    }
+    kept.set(filePath, item);
+  }
+  // The files of a new project are one decision: all of them stand, or none.
+  if (review.createsProject === true && (kept.size !== after.files.length || before.files.length !== after.files.length || [...kept.values()].some((item) => item.bytes))) return { kept: new Map(), again };
+  return { kept, again };
+}
+
+/** The new review room of a proposal takes the decisions of the one before, then `publish` makes it the current one.
+ * All of it goes under the decision lock of the room before: no decision is made there meanwhile, and none is lost. */
+export function carrySharedReviewDecisions({ source, reviewRoot, publish }) {
+  return withSharedReviewDecisionLock(source.reviewRoot, (current, assertHeld) => {
+    if (current.accepted || current.rejected) return publish();
+    const { kept, again } = sharedReviewDecisionsToCarry(current, reviewRoot, readSharedReview(reviewRoot));
+    if (kept.size) {
+      writeSharedProposalFileBatchDecision(reviewRoot, { expectedProposalHead: readSharedReview(reviewRoot).proposalHead, decision: "accept", files: [...kept.keys()] }, {
+        carry: { kept, held: { lockPath: sharedReviewLockPath(current), assertHeld } },
+      });
+    }
+    assertHeld();
+    return publish(again);
+  }, { carry: {} });
+}
+
+/** `hosted`: the review of a hosted team, where only a drawing or a picture can be corrected.
+ * `carry`: the decisions of the room before, each with its own answer, its own text and its own time. */
+export function writeSharedProposalFileBatchDecision(root, input = {}, { expectedRootIdentity = null, hosted = false, carry = null } = {}) {
   const batchStartedAt = performance.now();
   const timing = { projection: 0, events: 0 };
   assertExactObjectKeys(input, ["expectedProposalHead", "decision", "files", "correction"], "Shared review batch");
@@ -11081,7 +11144,8 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
   if (!["accept", "reject"].includes(decision)) throw sharedRequestError("decision must be accept or reject", 400, "shared_context_review_batch_decision_required");
   if (!Array.isArray(files) || files.length === 0) throw sharedRequestError("At least one proposal file is required", 400, "shared_context_review_batch_files_required");
   const tooMany = (maximum) => { if (files.length > maximum) throw sharedRequestError(`Too many proposal files selected (maximum ${maximum})`, 400, "shared_context_review_batch_too_large"); };
-  tooMany(MAX_BATCH_REVIEW_PATHS);
+  if (!carry) tooMany(MAX_BATCH_REVIEW_PATHS);
+  const decisionOn = (filePath) => (carry ? carry.kept.get(filePath).decision : decision);
   const requestedPaths = files.map((item) => {
     if (typeof item !== "string") throw sharedRequestError("Proposal review files must contain only canonical path strings", 400, "shared_context_review_batch_path_invalid");
     return exactSharedReviewPath(item);
@@ -11093,7 +11157,7 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
   return withSharedReviewDecisionLock(resolvedRoot, (review, assertHeld) => {
     if (String(expectedProposalHead) !== review.proposalHead) throw sharedReviewBatchConflict("The reviewed proposal commit does not match this batch request", { expectedProposalHead, currentProposalHead: review.proposalHead });
     // The files of a new project are one decision, whatever their number.
-    if (review.createsProject !== true) tooMany(MAX_SHARED_REVIEW_BATCH_PATHS);
+    if (!carry && review.createsProject !== true) tooMany(MAX_SHARED_REVIEW_BATCH_PATHS);
     const manifest = deriveSharedReviewManifest(resolvedRoot, review);
     if (review.createsProject === true) {
       const requestedBundle = [...requestedPaths].sort((left, right) => left.localeCompare(right, "en"));
@@ -11113,7 +11177,7 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
       const unit = manifest.units.get(filePath);
       if (!unit) throw sharedRequestError(`Path is outside the exact proposal review manifest: ${filePath}`, 400, "shared_context_review_batch_path_invalid");
       if (reviewState.reviews?.[filePath]?.status === "verified") throw sharedReviewBatchConflict(`Proposal file is already reviewed: ${filePath}`, { path: filePath });
-      if (decision === "reject" && unit.reviewKind === "dependency-review") throw sharedRequestError(`Dependency-only review cannot reject file changes: ${filePath}`, 400, "shared_context_dependency_reject_unsupported");
+      if (decisionOn(filePath) === "reject" && unit.reviewKind === "dependency-review") throw sharedRequestError(`Dependency-only review cannot reject file changes: ${filePath}`, 400, "shared_context_dependency_reject_unsupported");
       return { path: filePath, unit };
     });
   const selected = new Set(requestedPaths);
@@ -11147,20 +11211,20 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
     }
 
     const desiredMutations = new Map();
+    const correctedResource = (source, bytes) => ({ ...source, state: "present", bytes, contentHash: createHash("sha256").update(bytes).digest("hex"), mode: source.state === "present" ? source.mode : "100644" });
+    for (const { path: filePath, unit } of carry ? prepared : []) if (carry.kept.get(filePath).bytes) desiredMutations.set(filePath, correctedResource(unit.head, carry.kept.get(filePath).bytes));
     if (correction !== undefined) {
       if (hosted && !isDocumentAssetPath(requestedPaths[0])) throw sharedRequestError("A drawing correction must target exactly one accepted asset.", 400, "asset_correction_scope");
       if (decision !== "accept" || requestedPaths.length !== 1 || typeof correction !== "string") throw sharedRequestError("A correction must target exactly one accepted file.", 400, "asset_correction_scope");
       const bytes = Buffer.from(correction, "base64");
       if (!isDocumentAssetPath(requestedPaths[0])) sharedTextCorrection(prepared[0].unit, bytes);
       if (bytes.length > 20 * 1024 * 1024) throw sharedRequestError("Asset correction is too large.", 413, "asset_size");
-      const source = prepared[0].unit.head;
-      desiredMutations.set(requestedPaths[0], { ...source, state: "present", bytes, contentHash: createHash("sha256").update(bytes).digest("hex"), mode: source.state === "present" ? source.mode : "100644" });
+      desiredMutations.set(requestedPaths[0], correctedResource(prepared[0].unit.head, bytes));
     }
-    if (decision === "reject") {
-      for (const { unit } of prepared) {
-        desiredMutations.set(unit.path, unit.base);
-        if (unit.status === "R") desiredMutations.set(unit.fromPath, unit.fromBase);
-      }
+    for (const { unit } of prepared) {
+      if (decisionOn(unit.path) !== "reject") continue;
+      desiredMutations.set(unit.path, unit.base);
+      if (unit.status === "R") desiredMutations.set(unit.fromPath, unit.fromBase);
     }
     const stateFile = path.join(resolvedRoot, DOCQA_REVIEW_STATE);
     const ledgerFile = globalReviewLedgerPath(resolvedRoot);
@@ -11225,7 +11289,7 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
           authorityId: review.authorityId,
           baseRevision: review.baseRevision,
           proposalHead: review.proposalHead,
-          decision,
+          decision: decisionOn(filePath),
           changeKind: unit.reviewKind === "dependency-review" ? "dependency" : unit.status,
           path: filePath,
           fromPath: unit.fromPath || null,
@@ -11238,7 +11302,7 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
         if (isDocumentAssetPath(filePath)) {
           const entry = { status: "verified", asset: true, contentHash: currentResource.contentHash, reviewHash: currentResource.contentHash,
             resourceState: currentResource.state, resourceMode: currentResource.resourceMode,
-            resourceVersion: resourceVersionForReviewFile(resolvedRoot, filePath, current), reviewedAt: new Date().toISOString(),
+            resourceVersion: resourceVersionForReviewFile(resolvedRoot, filePath, current), reviewedAt: carry?.kept.get(filePath).reviewedAt || new Date().toISOString(),
             gitIndexVersion: batchControl.gitIndexStates.get(filePath)?.version || null, dependencyVersions: {}, structuralReceipt: receipt };
           if (!gitIndexStateMatchesReviewedResource(batchControl.gitIndexStates.get(filePath), entry)) throw sharedReviewBatchConflict("The staged image differs from the reviewed bytes.");
           batchControl.state.reviews[filePath] = entry;
@@ -11247,7 +11311,8 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
         }
         results.push(writeDocReviewDecisionUnderLock(resolvedRoot, filePath, {
           status: "verified",
-          note: decision === "accept" ? "Accepted in proposal file batch." : "Rejected in proposal file batch; proposal change restored to main.",
+          reviewedAt: carry?.kept.get(filePath).reviewedAt || null,
+          note: decisionOn(filePath) === "accept" ? "Accepted in proposal file batch." : "Rejected in proposal file batch; proposal change restored to main.",
           expectedResourceState: currentResource.state,
           expectedResourceVersion: resourceVersionForReviewFile(resolvedRoot, filePath, current),
           expectedContentHash: currentResource.contentHash,
@@ -11300,7 +11365,8 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
     const eventsStartedAt = performance.now();
     try {
       const eventIdentity = contextRoomEventIdentity(resolvedRoot);
-      appendContextRoomEvents(results.map((item) => ({
+      // A kept decision was said once already, when the human made it.
+      if (!carry) appendContextRoomEvents(results.map((item) => ({
         type: "review.decision",
         ...eventIdentity,
         resource: { path: item.path },
@@ -11333,7 +11399,7 @@ export function writeSharedProposalFileBatchDecision(root, input = {}, { expecte
       },
     });
     return result;
-  }, { expectedRootIdentity });
+  }, { expectedRootIdentity, carry });
 }
 
 /** The file waits again, in its proposed version. The files of a new project were decided together: they wait again together.
@@ -17912,11 +17978,13 @@ function runSharedReviewMaterializationProcessTask({
       const rawPush = Buffer.concat(chunks).toString("utf8");
       const push = rawPush ? JSON.parse(rawPush) : null;
       const { materializeSharedRepositoryReview, materializeSharedReview } = await import(moduleUrl);
+      const carry = keepDecisions === "keep" ? (await import(new URL("./context_room.mjs", moduleUrl))).carrySharedReviewDecisions : null;
       const options = {
         proposal,
         expectedHead,
         timeoutMs,
         keepDecisions: keepDecisions === "keep",
+        carry,
         ...(push ? { push } : {}),
       };
       const value = repository
@@ -18842,6 +18910,8 @@ function exactSharedReviewRoom(rooms, binding = {}) {
     const current = readSharedReview(opened.reviewRoot);
     if (current.accepted
       || current.rejected
+      || current.supersededBy
+      || current.carrying
       || current.authorityId !== metadata.authorityId
       || current.proposal !== binding.proposal
       || current.proposalHead !== binding.proposalHead
@@ -18882,7 +18952,7 @@ function rehydratePersistedSharedReviewRooms(rooms, routes) {
   for (const name of names) {
     try {
       const metadata = readJsonFile(path.join(authorityDirectory, name), null);
-      if (!metadata || metadata.accepted || metadata.rejected) continue;
+      if (!metadata || metadata.accepted || metadata.rejected || metadata.supersededBy || metadata.carrying) continue;
       const reviewRoot = path.resolve(String(metadata.reviewRoot || ""));
       const current = readSharedReview(reviewRoot);
       if (current.accepted

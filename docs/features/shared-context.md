@@ -58,7 +58,13 @@ When an agent opens or publishes a proposal, the answer can hold `alsoPending`: 
 
 ### Decisions when main moves
 
-A review room keeps its decisions for the same proposal head when accepted main touched none of its files and the repository configuration is unchanged. Otherwise the room is made again. Hosted mode always makes it again.
+The review always compares with accepted main as it is now: before is the file on main, after is that file with the proposed change. When main moves, or when the agent sends a new version, the room is made again for what changed.
+
+A decision is about two exact texts: the file on main and the proposed file, with their modes. When both are the same in the new room, the decision and the corrected text stay. Otherwise only that file waits again, and `review-files` gives it `again: "main"` or `again: "proposal"`. A renamed file keeps or loses its decision as one block; a proposal that creates a project keeps all its decisions or none.
+
+A file whose proposed result is already on main needs no decision. `review-files` lists it in `closed` with the reason `already-in-project`, and it does not block the send. When every file is closed, a human rejects the proposal to close it; it never closes alone.
+
+Nothing is kept when the signed state of the old room is missing or altered, when the repository configuration changed, for a dependency review, from a room that was sent or rejected, or in hosted mode. The old room stays readable, but takes no more decisions.
 
 ### Send a part
 

@@ -134,6 +134,7 @@ import { listLocalProposals } from "../src/local_proposals.mjs";
 import {
   appendAgentAnnotation,
   buildContextRoomDoctorReport,
+  carrySharedReviewDecisions,
   buildDocQaReport,
   previewTrustCurrentDocVersions,
   contextHubUiState,
@@ -1746,7 +1747,7 @@ if (command === "shared") {
     }
     if (action === "review") {
       if (!args.proposal || args.proposal === true) throw new Error("--proposal requires a proposal/* branch");
-      const result = materializeSharedReview(root, { proposal: args.proposal, keepDecisions: true });
+      const result = materializeSharedReview(root, { proposal: args.proposal, keepDecisions: true, carry: carrySharedReviewDecisions });
       const config = result.repositoryConfig;
       const projectId = result.metadata.projectId;
       const projectPrefix = `${config.projectsPath}/${projectId}`;
