@@ -17,8 +17,8 @@ let box = null, deaf = null, turn = 0, spot = null;
 let source = null, own = null, who = '', at = { project: '', proposal: '', repositoryId: '', head: '' }, listed = false, listError = null, moves = null, movesOf = '';
 /** The file on screen. */
 let file = '', data = null, drawn = '', step = -1, places = new Map(), folded = {}, field = null, pressed = false, sides = null, asset = null, views = 0;
-/** `base`: the text and the decisions of the moment the field opened. `astray`: the file where a change the person rejected has to be decided again. */
-let busy = '', failure = null, clash = '', renewed = '', shownAt = 0, shownTimer = 0, leaving = false, diagramTimer = 0, base = null, astray = '';
+/** `answered`: how many gestures ended. `base`: the text and the decisions of the moment the field opened. `astray`: the file where a change the person rejected has to be decided again. */
+let busy = '', answered = 0, failure = null, clash = '', renewed = '', shownAt = 0, shownTimer = 0, leaving = false, diagramTimer = 0, base = null, astray = '';
 /** The proposal of a team. `checked`: the server spoke of this version; `picked`: the files chosen together, null when nothing is chosen; `many`: how many files the menu shows. */
 let checked = false, picked = null, many = 40;
 /** The proposal of a project. `newer`: another version of the file on screen, not shown yet; `showsAside`: the files set aside are listed; `turned`: the subject whose gestures are open. */
@@ -71,7 +71,7 @@ const older = () => classic(at.proposal !== 'project' && at.repositoryId ? { vie
 const shared = () => Boolean(teamOf());
 /** The path the person reads: the one of the project. */
 const shown = path => source?.shown?.(path) ?? path, before = (path, change) => teamIn(source, change)?.shown(path) ?? path;
-const eyebrow = () => esc((shared() ? 'Shared proposal' : source.origin) + ' · ' + titled());
+const eyebrow = () => esc((shared() ? 'Shared proposal' : 'Proposal from an agent') + ' · ' + titled());
 const home = () => spot?.project.title || 'the project';
 const titled = () => subjectOf(entry(file))?.title || own.title;
 /** The list of the Hub may arrive after the proposal: the tab then says the name of the project, and drawBar the open menu. */
@@ -153,11 +153,13 @@ async function read(path) {
   return { got, media, clean: !media && versions.every(clear), odd: /\r(?!\n)/.test(before + '\n' + after), before, after, accepted, kind: got.kind, hash, token: [got.before?.hash, got.before?.mode, hash, got.after?.mode].join(':'), checks: got.documentChecks || [], checking: Boolean(got.documentChecksPending), signals: null, record: null };
 }
 export async function load(again = 1) {
-  const path = file, from = source, mine = ++turn, closed = () => entry(path)?.decision === 'closed', change = entry(path)?.change, other = () => again > 0 && entry(path)?.change !== change;
+  const path = file, from = source, mine = ++turn, since = answered, closed = () => entry(path)?.decision === 'closed', change = entry(path)?.change, other = () => again > 0 && entry(path)?.change !== change;
   if (!path || closed()) return;
   let next;
   try { next = await read(path); } catch (error) { next = { error }; }
   if (mine !== turn || from !== source || path !== file || busy) return;
+  // Asked before a decision and answered after it: it says nothing of that decision.
+  if (since !== answered) return load(again);
   if (next.error) {
     // The Hub does not answer for a moment: what is on screen stays.
     if (data && !data.error && !next.error.status) return;
@@ -170,7 +172,7 @@ export async function load(again = 1) {
   }
   if (next.got.revision !== (subjectOf(entry(path)) || own).revision || subjectOf(entry(path))?.cold) await relist();
   if (mine !== turn || !box) return;
-  if (other()) return load(0);
+  if (other() || since !== answered) return load(0);
   receive(next);
   void checks(path, next);
   void ahead();
@@ -352,7 +354,7 @@ async function decide(verdict, block = '') {
 }
 /** The work is over. A file that was opened meanwhile is read now. */
 export function free() {
-  busy = '';
+  busy = ''; answered++;
   if (box && file && !data) void load();
 }
 function saved(job, answer) {

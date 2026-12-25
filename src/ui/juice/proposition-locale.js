@@ -61,7 +61,6 @@ export function open(project) {
     /** The person takes files out of the proposal, or puts one back. Nothing is decided. */
     setAside: (change, paths, expectedRevision) => send(change, 'local-proposal-set-aside', { paths, expectedRevision }),
     putBack: (change, path) => send(change, 'local-proposal-restore', { path }),
-    origin: 'Proposal from an agent',
     /** Its rows in the lists of the app: { id, token, change }. */
     row: () => (hub.value?.items || []).filter(item => item.type === 'local-proposal' && item.projectId === project).map(item => ({ id: item.id, token: item.revisionToken, change: item.proposalId })),
   };

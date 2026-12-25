@@ -29,7 +29,7 @@ const reviews = {
   Aspen: docs("Alpha", "Bravo"), Rowan: docs("Alpha", "Bravo", "Charlie"), Linden: docs("Alpha", "Bravo"), Juniper: docs("Alpha", "Bravo"), Alder: docs("Alpha"),
   Poplar: { before: { "docs/old.md": short("Old"), "docs/name.md": short("Name") } }, Spruce: { before: { "docs/status.md": STATUS } }, Larch: docs("Alpha", "Bravo", "Charlie"),
   Holly: { before: { "docs/guide.html": PAGE("old") } }, Osier: { before: { "docs/flow.mmd": "flowchart LR\n  A[Agent] --> B[Human]\n" } },
-  Sorrel: docs("Alpha", "Bravo", "Charlie"), Fern: { before: { "docs/plan.md": plan(), "docs/zulu.md": short("Zulu") } }, Tansy: docs("Alpha", "Bravo"), Yarrow: { before: { "docs/menu.md": Buffer.from("# Menu\n\nLe café est prêt.\n", "latin1") } }, Heath: docs("Alpha"),
+  Sorrel: docs("Alpha", "Bravo", "Charlie"), Fern: { before: { "docs/plan.md": plan(), "docs/zulu.md": short("Zulu") } }, Tansy: docs("Alpha", "Bravo"), Yarrow: { before: { "docs/menu.md": Buffer.from("# Menu\n\nLe café est prêt.\n", "latin1") } }, Heath: docs("Alpha"), Sage: docs("Alpha", "Bravo", "Charlie"),
 };
 let hub, R;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub({ reviews }); R = hub.reviews; });
@@ -69,10 +69,41 @@ const decisions = (page) => { const all = []; page.on("request", (request) => { 
 /** What the Hub says still waits. */
 const queued = async (page, entry) => ((await (await page.request.get(hub.origin + "/api/context-hub")).json()).items || []).filter((item) => item.projectId === entry.id && item.type === "local-proposal").length;
 
+test("a reading of the file that was asked before its decision, and answered after it, does not undo the decision", async ({ page }) => {
+  // The answer about Bravo waits until the page leaves Bravo: that is just after its decision. The lists do not answer, they would hide the fault.
+  await page.addInitScript(() => {
+    const ask = window.fetch.bind(window), push = history.pushState.bind(history), late = window.late = { on: false, held: 0, go: null };
+    history.pushState = (...step) => { push(...step); late.go?.(); };
+    window.fetch = async (url, options) => {
+      if (late.on && /local-proposals(\?|$)/.test(url)) return new Promise(() => {});
+      const answer = await ask(url, options);
+      if (!late.on || !/local-proposal-file\?.*bravo/.test(url)) return answer;
+      const value = await answer.json();
+      late.held++;
+      await new Promise((go) => { late.go = go; });
+      return { ok: answer.ok, status: answer.status, headers: answer.headers, json: async () => value };
+    };
+  });
+  const entry = R.Sage, made = propose(entry, rewrite("Alpha", "Bravo", "Charlie")), ahead = page.waitForResponse(/local-proposal-file\?.*bravo/);
+  await review(page, made, "", "File 1 of 3");
+  await (await ahead).finished();
+  await page.evaluate(() => { window.late.on = true; });
+  await act(page, "later").click();
+  await expect(h1(page)).toHaveText("Bravo");
+  await expect.poll(() => page.evaluate(() => window.late.held)).toBe(1);
+  await expect(act(page, "accept")).toBeEnabled();
+  await act(page, "accept").click();
+  await expect(h1(page)).toHaveText("Charlie");
+  expect(entry.disk("docs/bravo.md")).toBe(short("Bravo", NEW));
+  await act(page, "stop").click();
+  await expect(results(page)).toHaveText(["Later", "Accepted", "Not decided"]);
+});
+
 test("four files: accept, reject, later, stop; Continue, reload and Back keep the place", async ({ page }) => {
   const entry = R.Maple, made = propose(entry, rewrite("Alpha", "Bravo", "Charlie", "Delta"));
   await review(page, made, "", "File 1 of 4");
   await expect(h1(page)).toHaveText("Alpha");
+  await expect(page.locator(".md-eyebrow")).toHaveText("Proposal from an agent · Rewrite the guide");
   await expect(page).toHaveURL(/file=docs%2Falpha\.md/);
   await pos(page).click();
   const menu = page.locator("#fileMenu");
