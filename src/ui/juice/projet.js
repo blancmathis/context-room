@@ -135,7 +135,7 @@ function strips() {
   const enter = (url, label) => '<a class="enter-review-btn" href="' + esc(url) + '" aria-label="' + esc(label) + '"><span>Enter review</span><span class="arrow" aria-hidden="true">→</span></a>', pill = count => '<span class="pending-count-pill">' + count + '</span>';
   const rows = [];
   if (n) rows.push(pill(n) + '<span class="review-strip-text"><span class="text-full">' + plural(n, 'change') + ' awaiting review</span><span class="text-short">' + (n === 1 ? 'change' : 'changes') + ' to review</span></span></div>' + enter(first ? reviewUrl(tree.id, first) : classic({ project: tree.id }), 'Enter review, ' + plural(n, 'change')));
-  for (const p of proposalsOf(project)) rows.push(pill(p.files) + '<span class="strip-name"><span class="review-strip-text">' + esc(p.title) + '</span><span class="strip-sub">' + (p.shared ? 'Shared proposal' : p.names ? esc(namesOf(p.names)) + ' · From agents' : 'Proposal from an agent') + '</span></span></div>' + enter(p.url, 'Enter review, ' + p.title));
+  for (const p of proposalsOf(project)) rows.push(pill(p.files) + '<span class="strip-name"><span class="review-strip-text">' + esc(p.title) + '</span><span class="strip-sub">' + esc(p.names ? namesOf(p.names) + ' · ' + p.from : p.from === 'Shared' ? 'Shared proposal' : 'Proposal from an agent') + '</span></span></div>' + enter(p.url, 'Enter review, ' + p.title));
   return rows.map((row, i) => '<div class="review-strip' + (i < rows.length - 1 ? ' has-next' : '') + '"><div class="review-strip-left">' + row + '</div>').join('');
 }
 

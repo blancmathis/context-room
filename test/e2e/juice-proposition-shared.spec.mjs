@@ -23,7 +23,7 @@ const SERVERS = (one, two = one) => JSON.stringify({ mcpServers: { first: { comm
 const teams = {
   Acacia: docs("Alpha", "Bravo", "Charlie"), Birch: { "docs/plan.md": PLAN() }, Cedar: docs("Alpha", "Bravo"), Elm: docs("Alpha", "Bravo"), Fir: docs("Alpha"), Gorse: docs("Alpha"), Hazel: docs("Alpha", "Bravo"),
   Iris: docs("Alpha"), Juniper: docs("Alpha"), Larch: { ...docs("Old", "Guide", "Zulu"), "docs/guide.md": GUIDE }, Maple: docs(...many), Oak: { ...docs("Bravo"), "docs/plan.md": PLAN() }, Poplar: docs("Alpha", "Bravo"), Rowan: docs("Alpha", "Bravo"), Spruce: docs("Alpha", "Bravo"), Tansy: docs("Alpha"),
-  Nettle: docs("Alpha"), Umber: { ...docs("Alpha", "Bravo", "Charlie"), "docs/.mcp.json": SERVERS("old") }, Violet: { "docs/guide.md": GUIDE }, Yarrow: docs("Alpha"), Zinnia: docs("Alpha", "Bravo"),
+  Myrtle: docs("Charlie"), Nettle: docs("Alpha"), Osier: { "docs/.mcp.json": SERVERS("old") }, Quince: docs("Bravo"), Rush: docs("Alpha"), Tulip: docs("Alpha", "Bravo"), Umber: { ...docs("Alpha", "Bravo", "Charlie"), "docs/.mcp.json": SERVERS("old") }, Violet: { "docs/guide.md": GUIDE }, Yarrow: docs("Alpha"), Zinnia: docs("Alpha", "Bravo"),
 };
 // Each opening reads real Git repositories.
 test.describe.configure({ timeout: 240_000 });
@@ -480,7 +480,7 @@ const roomOf = (made) => path.dirname(path.dirname(String(execFileSync("grep", [
 const undecidable = async (page) => { await expect(page.locator('[data-act="accept"], [data-act="reject"], [data-act="acceptproposal"], [data-act="rejectproposal"], [data-act="unreview"]').filter({ visible: true })).toHaveCount(0); };
 
 test.describe(() => {
-  hubOf("Nettle", "Umber", "Violet", "Yarrow", "Zinnia");
+  hubOf("Myrtle", "Nettle", "Osier", "Quince", "Rush", "Tulip", "Umber", "Violet", "Yarrow", "Zinnia");
   test("closed, to be recovered, unavailable, accepted without proof: said in words, and nothing can be decided", async ({ page }) => {
     const entry = T.Umber, made = entry.propose(rewrite("Alpha"), { title: "States" }), all = sent(page), item = await known(page, entry, made);
     for (const [patch, title, words] of [
@@ -505,7 +505,7 @@ test.describe(() => {
 
   test("the branch of the proposal is deleted by somebody else: this version cannot be decided", async ({ page }) => {
     allowed = [/status of 4\d\d/];
-    const entry = T.Umber, made = entry.propose(rewrite("Bravo"), { title: "Gone" }), commits = entry.commits();
+    const entry = T.Quince, made = entry.propose(rewrite("Bravo"), { title: "Gone" }), commits = entry.commits();
     await open(page, entry, made);
     execFileSync("git", ["update-ref", "-d", "refs/heads/" + made.branch], { cwd: entry.remote });
     await reread(page);
@@ -517,7 +517,7 @@ test.describe(() => {
 
   test("the repository of the team does not answer: it is said, files can be read, main is never said to have it", async ({ page }) => {
     allowed = [/status of [45]\d\d/];
-    const entry = T.Umber, made = entry.propose(rewrite("Charlie"), { title: "Offline" }), away = entry.remote + ".away";
+    const entry = T.Myrtle, made = entry.propose(rewrite("Charlie"), { title: "Offline" }), away = entry.remote + ".away";
     await open(page, entry, made);
     const commits = entry.commits();
     fs.renameSync(entry.remote, away);
@@ -539,7 +539,7 @@ test.describe(() => {
   });
 
   test("a file that did not change but relies on another one: Dependency review, accepted only", async ({ page }) => {
-    const entry = T.Umber, made = entry.propose(rewrite("Alpha", "Bravo"), { title: "Dependency" }), bravo = entry.scope + "docs/bravo.md";
+    const entry = T.Tulip, made = entry.propose(rewrite("Alpha", "Bravo"), { title: "Dependency" }), bravo = entry.scope + "docs/bravo.md";
     await page.route(/shared-context\/review-files?(\?|$)/, async (route) => {
       if (route.request().method() !== "GET") return route.continue();
       const answer = await route.fetch(), value = await answer.json();
@@ -547,7 +547,7 @@ test.describe(() => {
       await route.fulfill({ response: answer, json: value });
     });
     await open(page, entry, made, "docs/bravo.md");
-    await expect(page.locator(".dep-notice")).toContainText("Dependency review. This file did not change; another file of this proposal changes what it relies on.");
+    await expect(page.locator(".dep-notice").filter({ hasText: "Dependency review." })).toContainText("Dependency review. This file did not change; another file of this proposal changes what it relies on.");
     await expect(act(page, "reject")).toBeDisabled();
     await pos(page).click();
     await expect(page.locator("#fileMenu [data-act=pick]")).toHaveText([/^Alpha$/, /Bravo.*Dependency review/]);
@@ -563,7 +563,7 @@ test.describe(() => {
 
   test("hostile names and messages are only text", async ({ page }) => {
     allowed = [/status of 4\d\d/];
-    const entry = T.Umber, name = "docs/<img src=x onerror=window.hacked=1>.md", made = entry.propose({ [name]: "# " + HOSTILE + "\n\n<img src=x onerror=window.hacked=1>\n" }, { title: HOSTILE, name: "hostile", description: HOSTILE });
+    const entry = T.Rush, name = "docs/<img src=x onerror=window.hacked=1>.md", made = entry.propose({ [name]: "# " + HOSTILE + "\n\n<img src=x onerror=window.hacked=1>\n" }, { title: HOSTILE, name: "hostile", description: HOSTILE });
     const calm = async () => { await page.waitForTimeout(200); expect(await page.evaluate(() => [window.hacked, document.querySelectorAll('img[src="x"], [onerror]').length])).toEqual([undefined, 0]); };
     await open(page, entry, made);
     await expect(page.locator(".md-eyebrow")).toHaveText("Shared proposal · " + HOSTILE);
@@ -590,7 +590,7 @@ test.describe(() => {
   });
 
   test("a file with masked values is decided as a whole; the values are never shown", async ({ page }) => {
-    const entry = T.Umber, made = entry.propose({ "docs/.mcp.json": SERVERS("new") }, { title: "Servers" });
+    const entry = T.Osier, made = entry.propose({ "docs/.mcp.json": SERVERS("new") }, { title: "Servers" });
     await open(page, entry, made);
     await expect(page.locator(".dep-notice")).toContainText("This file holds masked values. It is accepted or rejected as a whole.");
     await expect(page.getByRole("button", { name: /^(Accept|Reject) this change$/ })).toHaveCount(0);
@@ -691,6 +691,8 @@ test.describe(() => {
     await expect(page.locator('[role="checkbox"][aria-checked="true"]')).toHaveCount(200);
     await expect(page.locator('[role="checkbox"]:disabled')).toHaveCount(5);
     // The second tap of a double tap, as soon as the window is there: it confirms nothing.
+    // The Hub says once that this review began, and the list is read again: that is over first.
+    await expect(async () => { const n = traffic.length; await page.waitForTimeout(1500); expect(traffic.length).toBe(n); }).toPass({ timeout: 60_000 });
     traffic.length = 0;
     await act(page, "acceptselected").evaluate(async (button) => {
       button.click();

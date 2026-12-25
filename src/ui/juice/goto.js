@@ -66,7 +66,7 @@ function groups(query) {
     documents.push({ title: documentLabel(file.path, file.title), sub: sub(file.projectTitle, folderOf(file.path)), match: file.snippet, url: docUrl(file.projectId, file.path) });
   }
   return [['Projects', pick(list)],
-    ['Proposals', pick(projects().flatMap(p => proposalsOf(p).map(x => ({ title: x.title, sub: sub(x.names?.join(', ') || p.title, x.shared ? 'Shared' : x.names ? 'From agents' : 'From an agent'), url: x.url }))))],
+    ['Proposals', pick(projects().flatMap(p => proposalsOf(p).map(x => ({ title: x.title, sub: sub(x.names?.join(', ') || p.title, x.from), url: x.url }))))],
     ['Documents', documents], ['Notebooks', notes?.hits(pick) || []],
     ['Agents', pick([{ title: 'Global', id: '' }, ...projects()].flatMap(p => [['Skills', 'skills'], ['MCP servers', 'mcp']].map(([title, section]) => ({ title, sub: p.title, url: href({ project: p.id, view: 'agents', section }) }))))], ['Settings', pick(settings())]];
 }
