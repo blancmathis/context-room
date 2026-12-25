@@ -22,7 +22,8 @@ function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "context-room-assembly-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, "docs"));
-  for (const [rel, content] of Object.entries(FILES)) fs.writeFileSync(path.join(root, rel), content);
+  // The mode a proposal expects, whatever the umask of the machine.
+  for (const [rel, content] of Object.entries(FILES)) { fs.writeFileSync(path.join(root, rel), content); fs.chmodSync(path.join(root, rel), 0o644); }
   const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
   const begin = (title) => beginLocalProposal(root, { title, allowedPaths: ["docs/"],
     files: Object.keys(FILES).filter((rel) => fs.existsSync(path.join(root, rel))).map((rel) => ({ path: rel, content: fs.readFileSync(path.join(root, rel)) })) });
