@@ -175,3 +175,64 @@ test("each branch is a subject; its room opens when one of its files is read; an
   await expect(act(page, "accept")).toBeEnabled({ timeout: 90_000 });
   await expect(pos(page)).toContainText("of 4");
 });
+
+test("the accepted files of a branch go on main while the others wait: two destinations, the same page, nothing read again", async ({ page }, info) => {
+  const entry = T.Clover, made = entry.propose(written("Ada", "Alpha", "Bravo", "Charlie"), { title: "Retry rules" }), all = sent(page);
+  subject(entry, "Glossary", { "docs/glossary.md": short("Glossary") });
+  await known(page, made); await teamServer(page, entry, [made]);
+  await page.goto(on(entry, made, "Alpha"));
+  await decide(page, info, "accept", "Bravo");
+  await decide(page, info, "reject", "Charlie");
+  await page.evaluate(() => { window.same = true; });
+  await stop(page, info);
+  await expect(heading(page, "This project")).toBeVisible(); await expect(heading(page, "Shared")).toBeVisible();
+  await expect(act(page, "acceptproposal")).toHaveText("Put 1 file on main");
+  await expect(page.locator(".finished-wrap")).toContainText("What you accept can go now, the other files stay in this proposal.");
+  await press(info, act(page, "acceptproposal"));
+  for (const words of ["Put 1 file on main?", "Your team gets the file you accepted.", "The rejected file stays as it is on main and leaves this proposal.", "The file without a decision stays in this proposal.", "Decisions another person started on it are not kept."]) await expect(dialog(page)).toContainText(words);
+  expect(ends(all)).toEqual(["accept-challenge"]);
+  expect(entry.main(at("Alpha"))).toBe(short("Alpha"));
+  await confirm(page, info);
+  await expect(page.locator(".finished-wrap")).toContainText("“Retry rules”: 1 file is now on main.");
+  expect([entry.main(at("Alpha")), entry.main(at("Bravo")), entry.main(at("Charlie"))]).toEqual([short("Alpha", by("Ada")), short("Bravo"), short("Charlie")]);
+  await expect(line(page, "Alpha")).toHaveCount(0); await expect(line(page, "Bravo")).toHaveCount(0);
+  await expect(line(page, "Charlie")).toContainText("Not decided"); await expect(line(page, "Glossary")).toContainText("Not decided");
+  const paths = [entry.scope + at("Alpha"), entry.scope + at("Bravo")];
+  expect(all.filter(([name]) => /^accept/.test(name)).map(([name, body]) => [name, [...body.paths].sort()])).toEqual([["accept-challenge", paths], ["accept", paths]]);
+  // The new version is known, and the last file is decided in it.
+  await press(info, page.locator(".finished-row a").filter({ hasText: "Charlie" }));
+  await decide(page, info, "accept");
+  await expect(line(page, "Charlie")).toContainText("Accepted");
+  await press(info, act(page, "acceptproposal"));
+  await expect(dialog(page)).toContainText("Your team gets every file change of this proposal.");
+  await confirm(page, info);
+  await expect(page.locator(".finished-wrap")).toContainText("“Retry rules” is now on main.");
+  expect(entry.main(at("Charlie"))).toBe(short("Charlie", by("Ada")));
+  await expect(line(page, "Glossary")).toContainText("Not decided");
+  expect(await page.evaluate(() => window.same)).toBe(true);
+  expect(ends(all)).toEqual(["accept-challenge", "accept", "accept-challenge", "accept"]);
+});
+
+test("the text on screen does not jump when a part of its branch goes on main from another tab", async ({ page, context }, info) => {
+  const entry = T.Heath, made = entry.propose({ ...written("Ada", "Alpha", "Bravo"), [at("Charlie")]: short("Charlie", Array.from({ length: 90 }, (_, i) => "\nLine " + i + " of a long page.\n").join("")) }, { title: "Retry rules" });
+  subject(entry, "Glossary", { "docs/glossary.md": short("Glossary") });
+  await known(page, made); await teamServer(page, entry, [made]);
+  await page.goto(on(entry, made, "Alpha"));
+  await decide(page, info, "accept", "Bravo");
+  await stop(page, info);
+  await press(info, page.locator(".finished-row a").filter({ hasText: "Charlie" }));
+  await expect(page.locator("#reviewProse")).toContainText("Line 80 of a long page.");
+  await expect(act(page, "accept")).toBeEnabled({ timeout: 90_000 });
+  await stop(page, info);
+  await press(info, act(page, "acceptproposal")); await confirm(page, info);
+  await expect(page.locator(".finished-wrap")).toContainText("1 file is now on main.");
+  await press(info, page.locator(".finished-row a").filter({ hasText: "Charlie" }));
+  await expect(page.locator("#reviewProse")).toContainText("Line 80 of a long page.");
+  const mark = page.getByText("Line 60 of a long page.");
+  await mark.scrollIntoViewIfNeeded();
+  const before = (await mark.boundingBox()).y;
+  await expect(act(page, "accept")).toBeEnabled({ timeout: 90_000 });
+  await page.waitForTimeout(1500);
+  expect(Math.abs((await mark.boundingBox()).y - before)).toBeLessThanOrEqual(1);
+  void context;
+});
