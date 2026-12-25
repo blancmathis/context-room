@@ -175,19 +175,33 @@ export function problemOf(project, tree = project) {
 /** What a row of the lists says: the folder is out of reach, or an update of the Shared project stopped halfway. */
 export const troubleOf = project => problemOf(project) || (contextHubProjectSharedRecovery(project) ? 'Recovery required' : '');
 export const isLocal = (project, tree) => Boolean(tree.root) && project.mode !== 'shared';
-/** A proposal of an agent of this device; the one of a team has its branch, its repository and its version in its address (proposalsOf). */
-export const proposalUrl = item => href({ view: 'proposal', project: item.projectId, proposal: item.proposalId });
+/** The agents of this device make one proposal for one folder. `proposalId`: one of its subjects, to open it there. The one of a team has its branch, its repository and its version in its address (proposalsOf). */
+export const proposalUrl = item => href({ view: 'proposal', project: item.projectId, proposal: item.proposalId || 'project' });
 export const waitingIn = project => project.toReviewCount ?? project.localReviewCount;
 /** Pictures, PDFs, office files and notebooks that wait in one folder: files of the review, not proposals. */
 export const assetsOf = id => (hub.value?.items || []).filter(item => isAsset(item) && item.projectId === id);
 export const isAsset = item => item.type === 'local-asset';
 /** Decided a moment ago (id → version): hidden until the Hub says the same. */
 export const gone = new Map();
+const isGone = item => gone.has(item.id) && gone.get(item.id) === (item.revisionToken || item.head);
+/** The subjects that agents sent for one folder, as one item: `parts` are these subjects, `names` their titles when there are several.
+ * A file that two subjects hold counts once. */
+export function joined(items) {
+  const folders = new Map(), live = items.filter(item => !isGone(item)), local = item => item.type === 'local-proposal';
+  for (const item of live) if (local(item)) folders.set(item.projectId, [...(folders.get(item.projectId) || []), item]);
+  return live.filter(item => !local(item) || folders.get(item.projectId)[0] === item).map(item => {
+    if (!local(item)) return item;
+    const parts = folders.get(item.projectId), files = [...new Set(parts.flatMap(p => p.files || []))], url = proposalUrl({ projectId: item.projectId });
+    return parts.length === 1 ? { ...item, parts, url } : { ...item, parts, url, id: 'local-proposals:' + item.projectId, title: item.projectTitle, names: parts.map(p => p.title || 'Proposal'), files, fileCount: files.length, revisionToken: parts.map(p => p.id + p.revisionToken).join() };
+  });
+}
+/** « Retry rules, Release notes + 2 ». */
+export const namesOf = names => names.slice(0, 2).join(', ') + (names.length > 2 ? ' + ' + (names.length - 2) : '');
 export function proposalsOf(project) {
-  return (hub.value?.items || []).filter(item => item.type !== 'local' && !isAsset(item) && !(gone.has(item.id) && gone.get(item.id) === (item.revisionToken || item.head)) && (item.projectKeys?.length ? item.projectKeys.includes(keyOf(project)) : item.projectKey ? item.projectKey === keyOf(project) : item.projectId === project.id))
+  return joined(hub.value?.items || []).filter(item => item.type !== 'local' && !isAsset(item) && (item.projectKeys?.length ? item.projectKeys.includes(keyOf(project)) : item.projectKey ? item.projectKey === keyOf(project) : item.projectId === project.id))
     .map(item => ({
-      id: item.id, title: item.title || 'Proposal', files: item.fileCount ?? item.files?.length ?? 0, shared: !item.type.startsWith('local-'),
-      url: item.type === 'local-proposal' ? proposalUrl(item) : href({ view: 'proposal', project: project.id, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
+      id: item.id, title: (item.names ? project.title : item.title) || 'Proposal', names: item.names, files: item.fileCount ?? item.files?.length ?? 0, shared: !item.type.startsWith('local-'),
+      url: item.url || href({ view: 'proposal', project: project.id, proposal: item.branch, repositoryId: item.repositoryId, proposalHead: item.head }),
     }));
 }
 const INSTRUCTIONS = /^(?:AGENTS|CLAUDE|SKILL)(?:\.[\w-]+)*\.md$/i;

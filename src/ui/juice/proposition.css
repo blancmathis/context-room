@@ -11,6 +11,12 @@
 .file-menu-why { margin-top: 8px; font-size: 13px; line-height: 1.5; color: var(--ink-secondary); overflow-wrap: anywhere; }
 .file-menu .menu-item { text-decoration: none; }
 .file-menu .menu-item.is-current { background: var(--bg-selected); color: var(--ink-white); }
+.subject-label { padding: 10px 10px 4px; font-size: 12px; font-weight: 600; color: var(--ink-secondary); overflow-wrap: anywhere; }
+.finished-row.subject-label { padding-block: 14px 6px; }
+.aside-toggle, .aside-row .finished-why { color: var(--ink-muted); }
+.aside-row .finished-why { white-space: normal; }
+.is-proposal .menu-item { padding-inline: 16px; }
+.aside-toggle[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .menu-item-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-item-side { display: inline-flex; flex-shrink: 0; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-muted); }
 .menu-item-side.is-accepted { color: var(--state-green); }
@@ -61,6 +67,10 @@ body:has(.pos-btn, .is-proposal) > .modal-backdrop .ask-actions > .yellow-btn { 
   .app-line:has(+ .is-proposal) { display: none; }
   .finished-wrap.is-proposal { margin: 72px auto; }
   .is-proposal .finished-row { padding: 2px 16px; }
+  .is-proposal .subject-label { padding-top: 12px; }
+  /* A newer version: one line over the text, which does not move. */
+  .mobile-progress-meta .review-status:has(+ [data-act="shownewer"]) { position: absolute; top: 100%; right: 0; left: 0; display: flex; align-items: center; min-height: 44px; margin: 0; padding: 0 90px 0 16px; background: var(--bg-row); border-bottom: 1px solid var(--line-divider); text-align: left; white-space: normal; }
+  .mobile-progress-meta [data-act="shownewer"] { position: absolute; top: 100%; right: 8px; }
   .mobile-progress-strip { background: var(--bg-canvas); }
   .is-review-screen .progress-track { height: 3px; }
   .mobile-progress-meta .pos-btn { font-weight: 400; color: var(--ink-secondary); }

@@ -1,10 +1,12 @@
 /** Juice — the decisions a human takes on what waits for review, each one in a small window. The server stays the only judge. */
 import { $, api, closeMenu, cue, emit, esc, folderOf, follow, hub, keyOf, nameOf, notLoaded, place, plural, pressed, projects, refreshHub, sheet, sidebar, toast, when } from './socle.js';
-import { doubts, hide, queue, tick } from './revue.js';
+import { doubts, hide, partsOf, queue, tick } from './revue.js';
 
 const MOST = 200; // items of one batch, as on the server
 const OWN = 'I am deciding this myself. An agent never decides a review.';
-const items = rows => rows.map(r => ({ id: r.id, revisionToken: r.token }));
+const items = rows => rows.flatMap(partsOf).map(p => ({ id: p.id, revisionToken: p.token }));
+/** The rows of one batch: the proposal of a folder counts for each of its subjects, and is never cut in two. */
+const first = rows => { let n = 0; return rows.filter((r, i) => (n += partsOf(r).length) <= MOST || !i); };
 const count = (n, word = 'change') => n === 1 ? 'the ' + word : n + ' ' + word + 's';
 const listed = (names, most = 3) => names.slice(0, most).join(', ') + (names.length > most ? ' and ' + (names.length - most) + ' more' : '');
 
@@ -119,7 +121,7 @@ const stop = (message, error) => Object.assign(error || new Error(message), { me
 
 /** The server took the decision: the rows leave now, the Hub is asked again behind. The sound is another one when nothing waits any more. */
 function settled(rows, heard = true) {
-  rows.forEach(r => hide(r.id, r.token));
+  rows.flatMap(partsOf).forEach(p => hide(p.id, p.token));
   if (heard) cue(queue().rows.length ? 'review-complete' : 'all-clear');
   emit();
   follow();
@@ -131,25 +133,25 @@ function attention(value) {
 }
 /** What the server kept back, with its own reason for each one. */
 function report(title, errors, rows, again) {
-  const why = new Map(errors.map(e => [e.id, e])), left = rows.filter(r => why.has(r.id)), retry = left.filter(r => !/stale|changed|conflict/.test(why.get(r.id).code || ''));
+  const why = new Map(errors.map(e => [e.id, e])), of = r => why.get(partsOf(r).find(p => why.has(p.id))?.id), left = rows.filter(of), retry = left.filter(r => !/stale|changed|conflict/.test(of(r).code || ''));
   ask({
     title, cancel: 'Close', ok: again && retry.length ? 'Try again' : '', run: () => () => again(retry),
-    html: '<div class="clean-list">' + left.slice(0, 20).map(r => '<div class="clean-row is-tall"><span>' + esc(r.title) + '</span><span>' + esc(why.get(r.id).message || 'Not accepted by the server') + '</span></div>').join('') + (left.length > 20 ? '<div class="clean-row"><span>+ ' + (left.length - 20) + ' more</span></div>' : '') + '</div>',
+    html: '<div class="clean-list">' + left.slice(0, 20).map(r => '<div class="clean-row is-tall"><span>' + esc(r.title) + '</span><span>' + esc(of(r).message || 'Not accepted by the server') + '</span></div>').join('') + (left.length > 20 ? '<div class="clean-row"><span>+ ' + (left.length - 20) + ' more</span></div>' : '') + '</div>',
   });
 }
 const staleText = (details, what) => {
   const n = details?.stale?.length || 0;
   return (n ? plural(n, 'change') + ' got a new version' : 'A change got a new version') + ' since this window opened. ' + what + ' Close, look at the new version, then decide again.';
 };
-const overflow = n => n > MOST ? 'One batch holds ' + MOST + ' at most: the other ' + (n - MOST) + ' stay selected.' : '';
+const overflow = n => n > 0 ? 'One batch holds ' + MOST + ' at most: the other ' + n + ' stay selected.' : '';
 
 // ---------- Accept and reject ----------
 export function accept(rows, done) {
-  const files = rows.filter(r => r.kind === 'file'), batch = files.slice(0, MOST), others = rows.length - files.length, requestId = crypto.randomUUID();
+  const files = rows.filter(r => r.kind === 'file'), batch = first(files), others = rows.length - files.length, requestId = crypto.randomUUID();
   const stay = others ? (others === 1 ? 'The proposal stays in the list: open it to accept it.' : 'The ' + others + ' proposals stay in the list: open them to accept them.') : '';
   if (!batch.length) { ask({ title: 'Open a proposal to accept it', text: stay, cancel: 'Close' }); return; }
   ask({
-    title: 'Accept ' + count(batch.length) + '?', text: [batch.length === 1 ? 'Its current version becomes the accepted one.' : 'Their current version becomes the accepted one.', stay, overflow(files.length)],
+    title: 'Accept ' + count(batch.length) + '?', text: [batch.length === 1 ? 'Its current version becomes the accepted one.' : 'Their current version becomes the accepted one.', stay, overflow(files.length - batch.length)],
     own: true, ok: 'Accept ' + batch.length, busy: 'Accepting…', yellow: true,
     async run() {
       let answer;
@@ -160,16 +162,17 @@ export function accept(rows, done) {
   });
 }
 function finish(batch, errors, verb, done, again) {
-  const kept = new Set(errors.map(e => e.id)), ok = batch.filter(r => !kept.has(r.id));
-  settled(ok, ok.length > 0);
+  // A proposal of several subjects can be refused in part: it stays, with the subjects that are left.
+  const kept = new Set(errors.map(e => e.id)), left = batch.map(r => r.parts ? { ...r, parts: r.parts.filter(p => kept.has(p.id)) } : r).filter(r => partsOf(r).some(p => kept.has(p.id))), ok = batch.filter(r => !left.some(l => l.id === r.id));
+  settled(batch.flatMap(partsOf).filter(p => !kept.has(p.id)), ok.length > 0);
   done?.(ok);
   if (!errors.length) return plural(ok.length, 'change') + ' ' + verb;
-  return () => { if (ok.length) toast(plural(ok.length, 'change') + ' ' + verb); report(plural(errors.length, 'change') + ' not ' + verb, errors, batch, rows => again(rows, done)); };
+  return () => { if (ok.length) toast(plural(ok.length, 'change') + ' ' + verb); report(plural(left.length, 'change') + ' not ' + verb, errors, left, rows => again(rows, done)); };
 }
 export async function reject(rows, done) {
-  const can = rows.filter(r => !r.shared && !r.stuck), batch = can.slice(0, MOST), files = batch.filter(r => r.kind === 'file').length, proposals = batch.length - files;
+  const can = rows.filter(r => !r.shared && !r.stuck), batch = first(can), files = batch.filter(r => r.kind === 'file').length, proposals = batch.length - files;
   const shared = rows.filter(r => r.shared).length, stuck = rows.filter(r => r.stuck && !r.shared).length;
-  const notes = [shared ? (shared === 1 ? 'The shared proposal is' : 'The ' + shared + ' shared proposals are') + ' decided on ' + (shared === 1 ? 'its' : 'their') + ' own page.' : '', stuck ? (stuck === 1 ? 'One change already waits' : stuck + ' changes already wait') + ' for a new version: not rejected again.' : '', overflow(can.length)];
+  const notes = [shared ? (shared === 1 ? 'The shared proposal is' : 'The ' + shared + ' shared proposals are') + ' decided on ' + (shared === 1 ? 'its' : 'their') + ' own page.' : '', stuck ? (stuck === 1 ? 'One change already waits' : stuck + ' changes already wait') + ' for a new version: not rejected again.' : '', overflow(can.length - batch.length)];
   if (!batch.length) { ask({ title: 'Nothing to reject here', text: notes, cancel: 'Close' }); return; }
   let challenge = null;
   if (batch.length > 1 || !files) {
@@ -213,12 +216,12 @@ const snoozeCall = async (path, body) => {
   }
 };
 export function snooze(rows, done) {
-  const batch = rows.slice(0, MOST);
+  const batch = first(rows);
   let choice = 2, exact = '';
   const deadline = () => exact ? new Date(exact) : new Date(Date.now() + CHOICES[choice][1]);
   if (!batch.length) return;
   ask({
-    title: 'Snooze ' + (batch.length === 1 ? '“' + batch[0].title + '”' : plural(batch.length, 'change')), text: ['Hidden until then, or until a new version arrives. Nothing is accepted.', overflow(rows.length)],
+    title: 'Snooze ' + (batch.length === 1 ? '“' + batch[0].title + '”' : plural(batch.length, 'change')), text: ['Hidden until then, or until a new version arrives. Nothing is accepted.', overflow(rows.length - batch.length)],
     html: '<div class="choice-row" role="radiogroup" aria-label="For how long"></div><label class="field-label" for="snoozeAt">Or an exact time</label><input class="field" id="snoozeAt" type="datetime-local">',
     ok: 'Snooze', busy: 'Snoozing…', yellow: true, ready: () => !exact || new Date(exact) > new Date(),
     look(mine) {
@@ -242,7 +245,7 @@ export function snoozedWindow() {
   const mine = board('Snoozed'), list = $('.decisions-list', mine.box);
   const draw = () => {
     const rows = queue().snoozed.sort((a, b) => Date.parse(a.until) - Date.parse(b.until));
-    list.innerHTML = rows.map(r => '<div class="decision-row"><div class="decision-text"><strong>' + esc(r.title) + '</strong> <span class="decision-time">· ' + esc(r.projectName) + ' · comes back ' + back(r.until) + '</span></div><button type="button" class="undo-btn" data-id="' + esc(r.id) + '" aria-label="Return now: ' + esc(r.title) + '">Return now</button></div>').join('') || empty('Nothing is snoozed.');
+    list.innerHTML = rows.map(r => '<div class="decision-row"><div class="decision-text"><strong>' + esc(r.title) + '</strong> <span class="decision-time">· ' + esc(r.under || r.projectName) + ' · comes back ' + back(r.until) + '</span></div><button type="button" class="undo-btn" data-id="' + esc(r.id) + '" aria-label="Return now: ' + esc(r.title) + '">Return now</button></div>').join('') || empty('Nothing is snoozed.');
   };
   draw();
   list.addEventListener('click', async event => {
@@ -250,7 +253,7 @@ export function snoozedWindow() {
     if (!row) return;
     button.disabled = true;
     try {
-      const answer = await snoozeCall('unsnooze', { reviewIds: [row.id] });
+      const answer = await snoozeCall('unsnooze', { reviewIds: partsOf(row).map(p => p.id) });
       attention(answer.attention);
       toast('“' + row.title + '” is back in the list');
     } catch (error) { toast(reason(error)); }
