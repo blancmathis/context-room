@@ -10595,7 +10595,8 @@ const sharedPartialGroups = (files) => ({
 /** Can the decided files of this review go on main without the others? */
 function sharedPartialSend(review, files) {
   const reason = review.accepted || review.rejected ? "This proposal is finished."
-    : sharedPartialSendRefusal(review) || (files.some((file) => !file.decision && file.reviewKind === "dependency-review") ? "Decide the files that depend on this proposal first." : "");
+    : sharedPartialSendRefusal(review) || (files.some((file) => !file.decision && file.reviewKind === "dependency-review") ? "Decide the files that depend on this proposal first." : "")
+      || (files.some((file) => file.changed) ? "Something else changed a file here. Put the proposed version back first." : "");
   return reason ? { available: false, reason } : { available: true };
 }
 
@@ -10616,10 +10617,10 @@ export function sharedPartialSelection(root, review, paths, { hosted = false } =
   const asked = new Set(paths.map(exactSharedReviewPath)), manifest = deriveSharedReviewManifest(root, review);
   const { files } = sharedReviewFileList(root, review, manifest, readDocReviewState(root)), groups = sharedPartialGroups(files), decided = [...groups.accepted, ...groups.rejected];
   if (groups.pending.length) {
-    const support = hosted ? { available: false, reason: "A hosted team sends a proposal whole." } : sharedPartialSend(review, files);
-    if (!support.available) throw sharedRequestError(support.reason, 409, "shared_context_partial_unsupported");
     const unsaved = [...new Set([...files.filter((file) => file.changed).map((file) => file.path), ...sharedReviewNotesOn(root, groups.pending)])];
     if (unsaved.length) throw sharedRequestError("Files that wait hold changes, comments or drawings that this send would lose", 409, "shared_context_partial_unsaved", { files: unsaved });
+    const support = hosted ? { available: false, reason: "A hosted team sends a proposal whole." } : sharedPartialSend(review, files);
+    if (!support.available) throw sharedRequestError(support.reason, 409, "shared_context_partial_unsupported");
   }
   if (asked.size !== paths.length || asked.size !== decided.length || decided.some((filePath) => !asked.has(filePath))) {
     throw sharedRequestError("The decided files changed; read the proposal again", 409, "shared_context_partial_selection_changed", { decided });

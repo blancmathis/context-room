@@ -312,7 +312,9 @@ test("the choice must be exactly what is decided, and a file that waits must be 
   put(room.root, DOCS + "three.md", "# Three\n\nWritten by hand.\n");
   const unsaved = (error) => { assert.deepEqual(error.details.files, files(["three.md"])); return code("shared_context_partial_unsaved")(error); };
   assert.throws(() => select(room, ["one.md", "two.md"]), unsaved); assert.throws(() => send(room, right), unsaved);
-  writeSharedProposalFileUnreview(room.root, { expectedProposalHead: room.head, path: DOCS + "three.md", restore: true });
+  // It is said with the list, before a person asks to send.
+  assert.deepEqual(read(room).partialSend, { available: false, reason: "Something else changed a file here. Put the proposed version back first." });
+  writeSharedProposalFileUnreview(room.root, { expectedProposalHead: room.head, path: DOCS + "three.md", restore: true }); assert.deepEqual(read(room).partialSend, { available: true });
   appendAgentAnnotation(room.root, { path: DOCS + "three.md", note: "Say why", source: "human" });
   assert.throws(() => select(room, ["one.md", "two.md"]), unsaved);
   fs.rmSync(path.join(room.root, ".context-room", "agent-annotations.json")); assert.equal(select(room, ["one.md", "two.md"]).pending.length, 1);

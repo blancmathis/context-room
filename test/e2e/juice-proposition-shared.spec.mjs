@@ -106,7 +106,7 @@ test.describe(() => {
     await expect(act(page, "accept")).toBeEnabled({ timeout: 60_000 });
     await accept(page, "end");
     await expect(results(page)).toHaveText(["Accepted", "Rejected", "Accepted"]);
-    await expect(sub(page)).toHaveText("Clarify the pricing page · 2 accepted · 1 rejected. Nothing is on main yet.");
+    await expect(sub(page)).toHaveText("Clarify the pricing page · 2 accepted · 1 rejected. None of these files is on main yet.");
     expect(entry.main("docs/alpha.md")).toBe(short("Alpha"));
     expect(all.filter((name) => /accept|reject/.test(name))).toEqual([]);
     await act(page, "acceptproposal").click();
@@ -278,7 +278,7 @@ test.describe(() => {
     expect(entry.commits()).toBe(commits);
     await page.unroute(/shared-context\/accept$/);
     await act(page, "refreshstatus").click();
-    await expect(sub(page)).toContainText("Nothing is on main yet.", { timeout: 60_000 });
+    await expect(sub(page)).toContainText("None of these files is on main yet.", { timeout: 60_000 });
     expect(all.filter((name) => name === "accept")).toHaveLength(1);
     await act(page, "acceptproposal").click();
     await confirm(page, "Put on main");
@@ -322,7 +322,8 @@ test.describe(() => {
     await page.keyboard.press("Escape");
     await act(page, "stop").click();
     await expect(end(page)).toHaveText("Review stopped");
-    await expect(sub(page)).toContainText("Nothing is on main yet. The proposal stays in your list until you decide every file.");
+    await expect(sub(page)).toContainText("None of these files is on main yet. What you accept can go now, the other files stay in this proposal.");
+    await expect(page.locator('[data-act="acceptproposal"]')).toHaveCount(0); // nothing is accepted yet
     await act(page, "select").click();
     await expect(act(page, "acceptselected")).toBeDisabled();
     const boxes = page.getByRole("checkbox");
@@ -627,6 +628,8 @@ test.describe(() => {
     await page.reload();
     await expect(end(page)).toHaveText("1 file left", { timeout: 40_000 });
     await expect(results(page)).toHaveText(["Changed since your decision", "Accepted"]);
+    // The accepted file could go alone, but not while something else holds a file of this review: it is said, and no button offers it.
+    await expect(sub(page)).toContainText("Nothing is on main yet. The proposal stays in your list until you decide every file. Something else changed a file here. Put the proposed version back first.");
     await expect(page.locator('[data-act="acceptproposal"]')).toHaveCount(0);
     const before = all.length;
     await page.locator(".finished-title a").first().click();
