@@ -17822,6 +17822,7 @@ function runSharedReviewMaterializationProcessTask({
   proposal = "",
   expectedHead = "",
   push = null,
+  keepDecisions = false,
 } = {}) {
   const moduleUrl = new URL("./shared_context.mjs", import.meta.url).href;
   const timeoutMs = DEFAULT_SHARED_DELIVERY_TIMEOUT_MS;
@@ -17834,7 +17835,7 @@ function runSharedReviewMaterializationProcessTask({
     }), "utf8")
     : Buffer.alloc(0);
   const script = `
-    const [moduleUrl, sourceRoot, repository, proposal, expectedHead, rawTimeoutMs] = process.argv.slice(1);
+    const [moduleUrl, sourceRoot, repository, proposal, expectedHead, rawTimeoutMs, keepDecisions] = process.argv.slice(1);
     const chunks = [];
     try {
       const timeoutMs = Number(rawTimeoutMs);
@@ -17854,6 +17855,7 @@ function runSharedReviewMaterializationProcessTask({
         proposal,
         expectedHead,
         timeoutMs,
+        keepDecisions: keepDecisions === "keep",
         ...(push ? { push } : {}),
       };
       const value = repository
@@ -17884,6 +17886,7 @@ function runSharedReviewMaterializationProcessTask({
       String(proposal || ""),
       String(expectedHead || ""),
       String(timeoutMs),
+      keepDecisions ? "keep" : "",
     ], {
       cwd: path.dirname(fileURLToPath(import.meta.url)),
       env: backgroundTaskEnvironment(),
@@ -18758,6 +18761,9 @@ function exactSharedReviewRoomKey({ repository = "", proposal = "", proposalHead
   }
 }
 
+/** The main a room was opened for. A room that kept its decisions was made on an older one. */
+const sharedReviewRoomMain = (opened) => String(opened?.mainRevision || opened?.metadata?.baseRevision || "");
+
 function exactSharedReviewRoom(rooms, binding = {}) {
   const key = exactSharedReviewRoomKey(binding);
   if (!key) return null;
@@ -18767,7 +18773,7 @@ function exactSharedReviewRoom(rooms, binding = {}) {
     || !sameContextHubRepository(metadata.repository, binding.repository)
     || metadata.proposal !== binding.proposal
     || metadata.proposalHead !== binding.proposalHead
-    || metadata.baseRevision !== binding.baseRevision) {
+    || sharedReviewRoomMain(opened) !== binding.baseRevision) {
     if (opened) rooms.delete(key);
     return null;
   }
@@ -18778,7 +18784,7 @@ function exactSharedReviewRoom(rooms, binding = {}) {
       || current.authorityId !== metadata.authorityId
       || current.proposal !== binding.proposal
       || current.proposalHead !== binding.proposalHead
-      || current.baseRevision !== binding.baseRevision) {
+      || current.baseRevision !== metadata.baseRevision) {
       rooms.delete(key);
       return null;
     }
@@ -22357,11 +22363,12 @@ export function createMemoryServer({
           sourceRoot: root,
           proposal: binding.proposal,
           expectedHead: binding.proposalHead,
+          keepDecisions: !hostedSharedProvider,
         });
         if (!sameContextHubRepository(result.metadata?.repository, binding.repository)
           || result.metadata?.proposal !== binding.proposal
           || result.metadata?.proposalHead !== binding.proposalHead
-          || result.metadata?.baseRevision !== binding.baseRevision) {
+          || sharedReviewRoomMain(result) !== binding.baseRevision) {
           throw sharedRequestError("Prepared review authority does not match the fresh Hub snapshot.", 409, "shared_context_review_materialization_mismatch");
         }
         const allowedPaths = sharedReviewAllowedPaths(result.repositoryConfig, result.metadata.projectId);
@@ -23050,6 +23057,7 @@ export function createMemoryServer({
                 proposal: reviewProposal,
                 expectedHead: reviewHead,
                 push,
+                keepDecisions: !hostedSharedProvider,
               });
             } catch (error) {
               if (hostedSharedProvider && error?.code === "shared-proposal-stale") {
@@ -23075,7 +23083,7 @@ export function createMemoryServer({
               repository: result.metadata.repository,
               proposal: result.metadata.proposal,
               proposalHead: result.metadata.proposalHead,
-              baseRevision: result.metadata.baseRevision,
+              baseRevision: sharedReviewRoomMain(result),
             });
             if (!reviewKey) {
               throw sharedRequestError("The materialized proposal review has an invalid exact revision binding.", 409, "shared_context_review_materialization_mismatch");

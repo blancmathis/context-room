@@ -10073,7 +10073,7 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
 }
 
 export function materializeSharedReview(root, options = {}) {
-  const { proposal, expectedHead = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS } = options;
+  const { proposal, expectedHead = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS, keepDecisions = false } = options;
   const initialConnection = readSharedProjectConnection(root);
   if (initialConnection) authenticatedSharedGit(initialConnection.repository, push, timeoutMs);
   return withSharedRegistryLock(() => {
@@ -10085,24 +10085,31 @@ export function materializeSharedReview(root, options = {}) {
         { allowOffline: false, push, timeoutMs },
         { registryLockHeld: true, repositoryLockHeld: true },
       );
-      return materializeSharedReviewFromState(synced, { proposal, expectedHead });
+      return materializeSharedReviewFromState(synced, { proposal, expectedHead, keepDecisions });
     });
   });
 }
 
 export function materializeSharedRepositoryReview(repository, options = {}) {
-  const { proposal, expectedHead = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS } = options;
+  const { proposal, expectedHead = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS, keepDecisions = false } = options;
   const safeRemote = registeredRepositoryTransport(repository);
   authenticatedSharedGit(safeRemote, push, timeoutMs);
   return withSharedRepositoryCloneLock(safeRemote, () => {
     const synced = syncSharedRepositoryStateUnderLock(safeRemote, { allowOffline: false, push, timeoutMs });
-    return materializeSharedReviewFromState(synced, { proposal, expectedHead });
+    return materializeSharedReviewFromState(synced, { proposal, expectedHead, keepDecisions });
   });
 }
 
-function reusableSharedReview(synced, match) {
+/** The whole configuration, not only the fields that end a proposal: a room is kept only under the rules it was made with. */
+function sharedRepositoryConfigIsUnchanged(checkout, review, currentConfig) {
+  return JSON.stringify(reviewedSharedRepositoryConfig(checkout, review)) === JSON.stringify(normalizedRepositoryConfig(currentConfig));
+}
+
+/** `keepDecisions`: a room made on an older main stands while main touched none of its files. What the human decided in it stays. */
+function reusableSharedReview(synced, match, { keepDecisions = false } = {}) {
   const authorityRoot = path.join(sharedHome(), "review-authority");
   if (!fs.existsSync(authorityRoot)) return null;
+  const checkout = keepDecisions ? repositoryCheckout(synced.connection.repository) : "";
   const candidates = fs.readdirSync(authorityRoot)
     .filter((name) => /^[a-f0-9-]{36}\.json$/i.test(name))
     .map((name) => {
@@ -10115,7 +10122,7 @@ function reusableSharedReview(synced, match) {
       && review.repository === synced.connection.repository
       && review.proposal === match.branch
       && review.proposalHead === match.head
-      && review.baseRevision === synced.revision
+      && (keepDecisions || review.baseRevision === synced.revision)
     ))
     .sort((left, right) => String(right.createdAt || "").localeCompare(String(left.createdAt || "")));
   for (const candidate of candidates) {
@@ -10124,10 +10131,15 @@ function reusableSharedReview(synced, match) {
       if (!fs.existsSync(reviewRoot)) continue;
       const review = readSharedReview(reviewRoot, { repositoryLockHeld: true });
       if (tryGit(reviewRoot, ["rev-parse", "HEAD"]) !== review.baseRevision) continue;
+      if (review.baseRevision !== synced.revision) {
+        assertSharedReviewBaseCurrent(checkout, review, synced.revision, review.proposalChanges);
+        if (!sharedRepositoryConfigIsUnchanged(checkout, review, synced.repositoryConfig)) continue;
+        sharedReviewProposedRevision(reviewRoot, review);
+      }
       const workspace = reviewWorkspaceChanges(reviewRoot, review.baseRevision);
       assertPathsInProposalScope(workspace.files, match);
       assertReviewWorkspaceFiles(reviewRoot, workspace.files);
-      return { reviewRoot, metadata: review, repositoryConfig: synced.repositoryConfig, reused: true };
+      return { reviewRoot, metadata: review, mainRevision: synced.revision, repositoryConfig: synced.repositoryConfig, reused: true };
     } catch {}
   }
   return null;
@@ -10157,7 +10169,7 @@ export function sharedReviewProposedRevision(reviewRoot, { baseRevision, proposa
   return revision;
 }
 
-function materializeSharedReviewFromState(synced, { proposal, expectedHead = "" } = {}) {
+function materializeSharedReviewFromState(synced, { proposal, expectedHead = "", keepDecisions = false } = {}) {
   const match = listRemoteSharedProposals(synced, { requiredProposal: proposal }).find((item) => item.branch === proposal);
   if (!match) {
     const error = sharedContextError(
@@ -10181,7 +10193,7 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "" 
     const observedHead = safeRevision(expectedHead, "expected proposal head");
     if (match.head !== observedHead) throw staleSharedProposalError(match.branch, observedHead, match.head);
   }
-  const reusable = reusableSharedReview(synced, match);
+  const reusable = reusableSharedReview(synced, match, { keepDecisions });
   if (reusable) return reusable;
   const checkout = repositoryCheckout(synced.connection.repository);
   const proposalChanges = gitNameStatusChanges(checkout, synced.revision, match.head).map((change) => ({
@@ -10246,7 +10258,7 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "" 
       proposal: match.branch,
       proposalHead: match.head,
     });
-    return { reviewRoot, metadata, repositoryConfig: synced.repositoryConfig };
+    return { reviewRoot, metadata, mainRevision: synced.revision, repositoryConfig: synced.repositoryConfig };
   } catch (error) {
     if (worktreeCreated) {
       try { runGit(checkout, ["worktree", "remove", "--force", reviewRoot], { stdio: ["ignore", "ignore", "ignore"] }); } catch {}

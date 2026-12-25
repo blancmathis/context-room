@@ -1746,7 +1746,7 @@ if (command === "shared") {
     }
     if (action === "review") {
       if (!args.proposal || args.proposal === true) throw new Error("--proposal requires a proposal/* branch");
-      const result = materializeSharedReview(root, { proposal: args.proposal });
+      const result = materializeSharedReview(root, { proposal: args.proposal, keepDecisions: true });
       const config = result.repositoryConfig;
       const projectId = result.metadata.projectId;
       const projectPrefix = `${config.projectsPath}/${projectId}`;
