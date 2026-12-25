@@ -44,12 +44,13 @@ export function open(project, proposal, { repositoryId = '', head = '', room = n
   /** A part of this version is on main: the proposal goes on with the files that wait, in its new version. */
   const advance = next => { past.add(head); head = next; room = null; last = null; reading = null; stale = ''; sent++; void sync(); };
   const renewed = () => { const now = item()?.head; return Boolean(head && now && now !== head && !past.has(now) && now !== stale) && now; };
-  const main = () => Number(item()?.mainAdvancedBy || 0);
+  /** What is left after a send starts from main as it is: the list does not know it yet. */
+  const main = () => past.has(item()?.head) ? 0 : Number(item()?.mainAdvancedBy || 0);
   async function enter() {
     if (room) return room;
     return opening ||= (async () => {
       if (!hub.value) await refreshHub();
-      if (!item() || head && item().head !== head) await sync();
+      if (!item() || head && item().head !== head && !past.has(item().head)) await sync();
       const one = item(), advanced = main();
       head ||= one?.head || '';
       try {

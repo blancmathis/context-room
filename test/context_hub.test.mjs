@@ -773,6 +773,66 @@ test("Context Hub revalidates current cached refs before reusing a warm proposal
   }
 });
 
+test("Context Hub opens the version its refs know while its snapshot is one version behind", async (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-hub-late-snapshot-"));
+  withHubHome(t, path.join(base, "hub"));
+  withSharedHome(t, path.join(base, "shared-home"));
+  const shared = makeHubSharedFixture(base);
+  const root = makeProject(base, "Late snapshot");
+  const { proposal, published } = publishHubSharedProposal(root, shared);
+  registerContextHubSharedRepository(shared.remote);
+  registerContextHubProject(root, { shared: { repository: shared.remote, projectId: "demo" } });
+  const late = contextHubUiState(root, { refreshShared: true, force: true });
+  const target = late.proposals.find((item) => item.branch === proposal.branch);
+  assert.equal(target?.head, published.head);
+  writeHubFile(proposal.root, "projects/demo/docs/README.md", "# Demo\n\nProposed identity-safe text, second version.\n");
+  const next = publishSharedProposal(root, { proposal: proposal.branch, description: "Say it is the second version." });
+  assert.notEqual(next.head, published.head);
+  writeContextHubSnapshot(late);
+
+  const materialized = [];
+  const room = createMemoryServer({
+    root,
+    contextHubSnapshotRefresh: async () => late,
+    sharedReviewMaterializationTask: async ({ repository, proposal: branch, expectedHead }) => {
+      materialized.push(expectedHead);
+      return materializeSharedRepositoryReview(repository, { proposal: branch, expectedHead });
+    },
+  });
+  await new Promise((resolve) => room.server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    if (room.server.listening) await new Promise((resolve) => room.server.close(resolve));
+    await room.waitForShutdown();
+  });
+  const open = async (expectedHead, selector) => {
+    const response = await fetch(`http://127.0.0.1:${room.server.address().port}/api/context-hub/review`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-context-room-project": room.projectId,
+        "x-context-room-owner-nonce": room.ownerMutationNonce,
+      },
+      body: JSON.stringify({ repositoryId: target.repositoryId, proposal: selector, expectedHead }),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+
+  for (const selector of [target.id, proposal.branch]) {
+    // The version of the snapshot is no longer the version of the branch; the other one was never published.
+    for (const wrong of [published.head, "0".repeat(40)]) {
+      const refused = await open(wrong, selector);
+      assert.equal(refused.status, 409, JSON.stringify(refused.body));
+      assert.equal(refused.body.code, "shared_context_proposal_head_mismatch");
+    }
+  }
+  assert.deepEqual(materialized, []);
+  assert.equal(readContextHubSnapshot()?.state.proposals.find((item) => item.id === target.id)?.head, published.head, "the snapshot must still be late");
+  const opened = await open(next.head, target.id);
+  assert.equal(opened.status, 201, JSON.stringify(opened.body));
+  assert.equal(opened.body.review.proposalHead, next.head);
+  assert.deepEqual(materialized, [next.head]);
+});
+
 test("Context Hub rejects terminal and conflicting proposal cards before materialization", async (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-hub-proposal-precheck-"));
   withHubHome(t, path.join(base, "hub"));

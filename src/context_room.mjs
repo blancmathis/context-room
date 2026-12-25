@@ -26141,14 +26141,20 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     let observedBaseRevision = /^[a-f0-9]{40}$/.test(snapshotBaseRevision)
       ? snapshotBaseRevision
       : "";
-    let target = hostedSharedProvider
-      ? hostedSharedProvider.findProposal(repositoryId, proposalSelector, { expectedHead, mutation: true, aliases: false })
-      : resolveContextHubProposalSelection(current.proposals || [], proposalSelector, {
-          repositorySelector: repositoryId,
-          expectedHead,
-          mutation: true,
-          aliases: false,
-        });
+    let target = null;
+    try {
+      target = hostedSharedProvider
+        ? hostedSharedProvider.findProposal(repositoryId, proposalSelector, { expectedHead, mutation: true, aliases: false })
+        : resolveContextHubProposalSelection(current.proposals || [], proposalSelector, {
+            repositorySelector: repositoryId,
+            expectedHead,
+            mutation: true,
+            aliases: false,
+          });
+    } catch (error) {
+      // The snapshot can be older than the refs of this device, as right after a partial send: the refs decide below.
+      if (hostedSharedProvider || error.code !== "shared_context_proposal_head_mismatch") throw error;
+    }
     const exactSnapshotTarget = target;
     // Never let a later cache observation downgrade a terminal, recovery, or
     // conflicting state already projected on the selected exact card.
