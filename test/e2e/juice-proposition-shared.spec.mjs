@@ -23,6 +23,8 @@ const SERVERS = (one, two = one) => JSON.stringify({ mcpServers: { first: { comm
 const teams = {
   Acacia: docs("Alpha", "Bravo", "Charlie"), Birch: { "docs/plan.md": PLAN() }, Cedar: docs("Alpha", "Bravo"), Elm: docs("Alpha", "Bravo"), Fir: docs("Alpha"), Gorse: docs("Alpha"), Hazel: docs("Alpha", "Bravo"),
   Iris: docs("Alpha"), Juniper: docs("Alpha"), Larch: { ...docs("Old", "Guide", "Zulu"), "docs/guide.md": GUIDE }, Maple: docs(...many), Oak: { ...docs("Bravo"), "docs/plan.md": PLAN() }, Poplar: docs("Alpha", "Bravo"), Rowan: docs("Alpha", "Bravo"), Spruce: docs("Alpha", "Bravo"), Tansy: docs("Alpha"),
+  Alder: docs("Alpha", "Bravo", "Charlie"), Aspen: docs("Alpha", "Bravo"), Beech: docs("Alpha", "Bravo"), Clover: docs("Alpha", "Bravo"),
+  Sorrel: docs("Alpha", "Bravo"), Willow: docs("Alpha", "Bravo"),
   Myrtle: docs("Charlie"), Nettle: docs("Alpha"), Osier: { "docs/.mcp.json": SERVERS("old") }, Quince: docs("Bravo"), Rush: docs("Alpha"), Tulip: docs("Alpha", "Bravo"), Umber: { ...docs("Alpha", "Bravo", "Charlie"), "docs/.mcp.json": SERVERS("old") }, Violet: { "docs/guide.md": GUIDE }, Yarrow: docs("Alpha"), Zinnia: docs("Alpha", "Bravo"),
 };
 // Each opening reads real Git repositories.
@@ -239,7 +241,9 @@ test.describe(() => {
     await expect(act(page, "accept")).toBeEnabled({ timeout: 40_000 });
     expect(made.head).not.toBe(old);
     await pos(page).click();
-    await expect(page.locator("#fileMenu .pending-dot")).toHaveCount(2);
+    // The agent did not touch the first file: what the person decided on it stays.
+    await expect(page.locator("#fileMenu .pending-dot")).toHaveCount(1);
+    await expect(page.locator("#fileMenu .menu-item-side.is-accepted")).toHaveCount(1);
     expect(entry.commits()).toBe(commits);
     expect(all.filter((name) => /^(accept|reject)/.test(name))).toEqual([]);
   });
@@ -356,7 +360,7 @@ test.describe(() => {
     await reread(page);
     await expect.poll(async () => (await repositoryOf(page, entry, made))?.mainAdvancedBy, { timeout: 45_000 }).toBe(1);
     await page.reload();
-    await expect(page.locator(".dep-notice").first()).toHaveText("Main advanced by 1 commit. Re-review required.", { timeout: 60_000 });
+    await expect(page.locator(".dep-notice").first()).toHaveText("Main advanced by 1 commit.", { timeout: 60_000 });
     // What was decided on the older main is asked again: the end stays the end, and says that a file is left.
     await expect(end(page)).toHaveText("1 file left");
     await expect(act(page, "unreview")).toHaveCount(0);
@@ -479,6 +483,149 @@ const isHub = (url) => url.pathname === "/api/context-hub";
 /** The review room of this version, on this disk. */
 const roomOf = (made) => path.dirname(path.dirname(String(execFileSync("grep", ["-rl", "--include=shared-review.json", made.head, hub.base])).trim().split("\n")[0]));
 const undecidable = async (page) => { await expect(page.locator('[data-act="accept"], [data-act="reject"], [data-act="acceptproposal"], [data-act="rejectproposal"], [data-act="unreview"]').filter({ visible: true })).toHaveCount(0); };
+
+// The same file with another title: main moves, and the change of the agent still applies.
+const retitled = (title, more = "") => short(title, more).replace("# " + title, "# " + title + " guide");
+test.describe(() => {
+  hubOf("Alder", "Aspen", "Beech", "Clover");
+  const moved = async (page, entry, made, changes) => { entry.advance(changes); await reread(page); await expect.poll(async () => (await repositoryOf(page, entry, made))?.mainAdvancedBy, { timeout: 45_000 }).toBe(1); };
+  test("main moves during the review: only the file it changed is asked again, and a file it already has is closed", async ({ page }) => {
+    const entry = T.Alder, made = entry.propose(rewrite("Alpha", "Bravo", "Charlie"));
+    await open(page, entry, made, "", "File 1 of 3");
+    await accept(page, "File 2 of 3");
+    await accept(page, "File 3 of 3");
+    await moved(page, entry, made, { [file("Alpha")]: retitled("Alpha"), [file("Charlie")]: short("Charlie", NEW) });
+    // The file on screen: nothing is left to decide in it, and nobody touched the page.
+    await expect(page.locator("#screen")).toContainText("Closed without a decision", { timeout: 60_000 });
+    await expect(page.locator("#screen")).toContainText("docs/charlie.md: already in the project.");
+    await expect(page.locator('[data-act="accept"], [data-act="reject"]').filter({ visible: true })).toHaveCount(0);
+    await act(page, "stop").click();
+    await expect(results(page)).toHaveText(["Not decided", "Accepted", "Closed"]);
+    await page.getByRole("link", { name: "Continue", exact: true }).click();
+    await expect(page.locator(".dep-notice").filter({ hasText: "since your decision" })).toHaveText("Main changed this file since your decision.", { timeout: 60_000 });
+    // Before is main as it is now.
+    await expect(page.locator("#screen")).toContainText("Alpha guide");
+    await expect(page.locator(".diff-passage")).toHaveCount(1);
+    await accept(page, "end");
+    await expect(results(page)).toHaveText(["Accepted", "Accepted", "Closed"]);
+    await act(page, "acceptproposal").click();
+    await confirm(page, "Put on main");
+    await expect(end(page)).toHaveText("On main", { timeout: 60_000 });
+    expect([entry.main(file("Alpha")), entry.main(file("Bravo")), entry.main(file("Charlie"))]).toEqual([retitled("Alpha", NEW), short("Bravo", NEW), short("Charlie", NEW)]);
+  });
+
+  test("main already has every change: the page says it, and one gesture closes the proposal", async ({ page }) => {
+    const entry = T.Aspen, made = entry.propose(rewrite("Alpha", "Bravo")), all = sent(page);
+    await open(page, entry, made, "", "File 1 of 2");
+    await moved(page, entry, made, { [file("Alpha")]: retitled("Alpha", NEW), [file("Bravo")]: retitled("Bravo", NEW) });
+    const commits = entry.commits();
+    await expect(page.locator("#screen")).toContainText("Closed without a decision", { timeout: 60_000 });
+    await act(page, "stop").click();
+    await expect(end(page)).toHaveText("Nothing to decide");
+    await expect(sub(page)).toContainText("Main already has every change of this proposal. Reject the proposal to close it.");
+    await expect(results(page)).toHaveText(["Closed", "Closed"]);
+    await expect(act(page, "acceptproposal")).toHaveCount(0);
+    expect(all.filter((name) => /^(accept|reject)/.test(name)), "it never closes by itself").toEqual([]);
+    await page.reload();
+    await expect(end(page)).toHaveText("Nothing to decide", { timeout: 60_000 });
+    await act(page, "rejectproposal").click();
+    await confirm(page, "Reject proposal");
+    await expect(end(page)).toHaveText("Proposal rejected", { timeout: 60_000 });
+    expect(entry.commits()).toBe(commits);
+    expect(rejectedBranch(entry, made)).toBeTruthy();
+  });
+
+  test("two branches in the proposal of a project: the one main already has is closed, the other one waits", async ({ page }) => {
+    const entry = T.Beech, made = entry.propose(rewrite("Alpha")), other = entry.propose(rewrite("Bravo"), { title: "Second change", name: "second" });
+    await known(page, entry, other);
+    await open(page, entry, made);
+    await expect(page).toHaveURL(/proposal=project/);
+    await moved(page, entry, made, { [file("Alpha")]: retitled("Alpha", NEW) });
+    await expect(page.locator("#screen")).toContainText("Closed without a decision", { timeout: 60_000 });
+    await expect(page.locator("#screen strong").first()).toHaveText("docs/alpha.md");
+    await act(page, "stop").click();
+    await expect(results(page)).toHaveText(["Not decided", "Closed"]); // the newest branch first
+    await act(page, "rejectproposal").click();
+    await expect(dialog(page)).toContainText("Reject “Clarify the pricing page”?");
+    await confirm(page, "Reject proposal");
+    await expect(results(page)).toHaveText(["Not decided"], { timeout: 60_000 });
+    expect(rejectedBranch(entry, made)).toBeTruthy();
+    expect(entry.branches()[other.branch]).toBe(other.head);
+  });
+
+  test("main moves while the decision leaves: a text that was not on screen is never decided", async ({ page }) => {
+    allowed = [/status of 4\d\d/];
+    const entry = T.Clover, made = entry.propose(rewrite("Alpha", "Bravo"));
+    let free, gate = null;
+    await page.route(/shared-context\/review-file\?/, async (route) => { await gate; await route.continue().catch(() => {}); });
+    await open(page, entry, made, "", "File 1 of 2");
+    await expect(page.locator(".diff-passage")).toHaveCount(1);
+    gate = new Promise((done) => { free = done; });
+    const again = page.waitForResponse((answer) => /shared-context\/review-files$/.test(new URL(answer.url()).pathname), { timeout: 90_000 });
+    await moved(page, entry, made, { [file("Alpha")]: retitled("Alpha") });
+    await again;
+    // The older text is still on screen.
+    await expect(page.locator("#screen")).not.toContainText("Alpha guide");
+    await act(page, "accept").click();
+    free(); gate = null;
+    await expect(page.getByText("This file changed meanwhile. Look at it again.").first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator("#screen")).toContainText("Alpha guide", { timeout: 60_000 });
+    await expect(pos(page)).toContainText("File 1 of 2");
+    await accept(page, "File 2 of 2");
+  });
+});
+
+/** Somebody put on main the very texts of a proposal: its branch is still there, and no decision here says how main got them. */
+test.describe(() => {
+  hubOf("Sorrel", "Willow");
+  const taken = async (page, entry, made, changes) => { entry.advance(changes); await reread(page); await expect.poll(async () => Boolean(await repositoryOf(page, entry, made)), { timeout: 60_000 }).toBe(false); };
+  const ALREADY = "Main already has every change of this proposal.";
+  test("main has the very texts of a proposal: no list asks for it any more, and its address says why", async ({ page }) => {
+    allowed = [/status of 4\d\d/];
+    const entry = T.Sorrel, made = entry.propose(rewrite("Alpha", "Bravo"), { title: "Same texts" }), all = sent(page), lists = [hub.origin + "/?hub=1", hub.origin + "/?hub=1&project=" + encodeURIComponent(entry.id)];
+    const { repositoryId } = await known(page, entry, made);
+    for (const list of lists) { await page.goto(list); await expect(page.getByText("Same texts").filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 }); }
+    await open(page, entry, made, "", "File 1 of 2");
+    const commits = entry.commits() + 1;
+    await taken(page, entry, made, rewrite("Alpha", "Bravo"));
+    // The page was open while it happened. A gesture that comes too late decides nothing.
+    await act(page, "accept").click({ timeout: 5_000 }).catch(() => {});
+    await expect(end(page)).toHaveText("Already on main", { timeout: 60_000 });
+    await expect(sub(page)).toContainText(ALREADY);
+    await undecidable(page);
+    for (const at of [urlOf(entry, made, repositoryId), urlOf(entry, made, repositoryId, file("Alpha"))]) {
+      await page.goto(at);
+      await expect(end(page)).toHaveText("Already on main", { timeout: 60_000 });
+      await expect(sub(page)).toContainText(ALREADY);
+      await undecidable(page);
+      await act(page, "refreshstatus").click();
+      await expect(act(page, "refreshstatus")).toBeEnabled({ timeout: 60_000 });
+      await expect(end(page)).toHaveText("Already on main");
+    }
+    // The proposal of the project, then the lists: no subject is left that can be neither opened nor closed.
+    await page.goto(lists[1] + "&view=proposal&proposal=project");
+    await expect(page.locator("#screen")).toContainText("This proposal is closed", { timeout: 60_000 });
+    await undecidable(page);
+    for (const [i, list] of lists.entries()) { await page.goto(list); await page.waitForLoadState("networkidle"); await expect(page.locator("#screen")).toContainText(["Awaiting review", "Sorrel"][i], { timeout: 60_000 }); await expect(page.getByText("Same texts")).toHaveCount(0); }
+    expect([entry.commits(), entry.branches()[made.branch], rejectedBranch(entry, made)]).toEqual([commits, made.head, undefined]);
+    expect(all.filter((name) => /^(accept|reject)/.test(name))).toEqual([]);
+  });
+
+  test("two branches, main has the very texts of one: it says so, the other one is decided", async ({ page }) => {
+    allowed = [/status of 4\d\d/];
+    const entry = T.Willow, made = entry.propose(rewrite("Alpha"), { title: "Same texts" }), other = entry.propose(rewrite("Bravo"), { title: "Second change", name: "second" });
+    await known(page, entry, other);
+    await open(page, entry, made);
+    await expect(page).toHaveURL(/proposal=project/);
+    await taken(page, entry, made, rewrite("Alpha"));
+    await expect(page.locator("#screen")).toContainText(ALREADY, { timeout: 60_000 });
+    await page.reload();
+    await expect(pos(page)).toContainText("File 1 of 1", { timeout: 60_000 });
+    await expect(page.locator("#screen")).not.toContainText("Same texts");
+    await accept(page, "end");
+    await expect(results(page)).toHaveText(["Accepted"]);
+  });
+});
 
 test.describe(() => {
   hubOf("Myrtle", "Nettle", "Osier", "Quince", "Rush", "Tulip", "Umber", "Violet", "Yarrow", "Zinnia");

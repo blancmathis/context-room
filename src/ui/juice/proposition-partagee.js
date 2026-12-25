@@ -2,7 +2,7 @@
  * a decision that is taken back, several files at once, and what goes on main or is rejected.
  * One exact version is reviewed: its head. The server opens a room for it and stays the only judge; nothing here decides alone.
  * `open`: one branch. `openAll`: the proposal of a project, where each branch is a subject beside those of this device. Then the gestures of proposition.js that only a team has. */
-import { contextHubStatusLabel, contextRoomProposalBlockedState, contextRoomProposalOpenFailure, contextRoomProposalReviewState, terminalAcceptanceResponseIsVerified, terminalRejectionResponseIsVerified } from '/assets/ui/shared-proposal.mjs';
+import { contextHubStatusLabel, contextRoomProposalBlockedState, contextRoomProposalOpenFailure, terminalAcceptanceResponseIsVerified, terminalRejectionResponseIsVerified } from '/assets/ui/shared-proposal.mjs';
 import { bytesOf, extensionOf, isOpaque, pictureType, textOf } from '/assets/ui/proposal-media.mjs';
 import { $, act, api, closeMenu, emit, esc, go, href, hub, isLocal, isTeam, nameOf, plural, projectAt, refreshHub, toast, waitsAt } from './socle.js';
 import { hide } from './revue.js';
@@ -22,6 +22,7 @@ const STALE = { phase: 'stale', text: ['This proposal has a newer version. You c
 function told({ phase, message, details }) {
   if (phase === 'stale') return STALE;
   const status = details?.reviewStatus;
+  if (status === 'external_merge_recovery_required') return { phase, title: 'Already on main', text: ['Main already has every change of this proposal. Nothing is left to decide.'] };
   return { phase, title: phase === 'terminal' ? status === 'accepted' ? contextHubStatusLabel(status) : 'Closed' : TITLES[phase] || TITLES.error, text: [message, NO_DECISION] };
 }
 
@@ -34,7 +35,8 @@ export function open(project, proposal, { repositoryId = '', head = '', room = n
   let stale = '';
   /** The reading of the files that is on its way, and how many decisions were sent: an answer older than a decision is not kept. */
   let reading = null, sent = 0;
-  let seen = false;
+  /** `gone`: why it left the list of the team. */
+  let seen = false, gone = null;
   const item = () => {
     const one = (hub.value?.items || []).find(each => each.type === 'shared' && each.branch === proposal && (repositoryId ? each.repositoryId === repositoryId : each.projectId === project)) || null;
     seen ||= Boolean(one);
@@ -46,6 +48,16 @@ export function open(project, proposal, { repositoryId = '', head = '', room = n
   const renewed = () => { const now = item()?.head; return Boolean(head && now && now !== head && !past.has(now) && now !== stale) && now; };
   /** What is left after a send starts from main as it is: the list does not know it yet. */
   const main = () => past.has(item()?.head) ? 0 : Number(item()?.mainAdvancedBy || 0);
+  const ask = () => api('/api/context-hub/review', { method: 'POST', project, body: { proposal, repositoryId: repositoryId || item()?.repositoryId, expectedHead: head } });
+  const reason = error => told(contextRoomProposalOpenFailure(Object.assign(new Error(error.message), { code: error.code, status: error.status, details: error.details?.details || error.details })));
+  /** It is not in the list any more: the server says if main has it all. */
+  function lost() {
+    if (!gone) {
+      gone = told({ phase: 'not_found', message: 'This exact proposal is not in the list of the team any more.' });
+      if (head) void ask().catch(error => { if (error.details && reason(error).title === 'Already on main') { gone = reason(error); emit(); } });
+    }
+    return gone;
+  }
   async function enter() {
     if (room) return room;
     return opening ||= (async () => {
@@ -54,18 +66,22 @@ export function open(project, proposal, { repositoryId = '', head = '', room = n
       const one = item(), advanced = main();
       head ||= one?.head || '';
       try {
-        const made = await api('/api/context-hub/review', { method: 'POST', project, body: { proposal, repositoryId: repositoryId || one?.repositoryId, expectedHead: head } });
+        const made = await ask();
         if (made.review?.proposalHead !== head) throw Object.assign(new Error('The server opened another version.'), { code: 'shared_context_review_stale' });
         return room = { url: made.url.replace(/\/?$/, '/'), project: made.projectId, review: made.review, main: advanced };
       } catch (error) {
-        if (error.name !== 'TypeError') error.state = told(contextRoomProposalOpenFailure(Object.assign(new Error(error.message), { code: error.code, status: error.status, details: error.details?.details || error.details })));
+        if (error.name !== 'TypeError') error.state = reason(error);
         throw error;
       }
     })().finally(() => { opening = null; });
   }
   const call = async (route, body) => { const { url, project: own } = await enter(); return api(url + 'api/shared-context/' + route, body ? { method: 'POST', room: own, body: { expectedProposalHead: head, ...body } } : { room: own }); };
   const read = (route, query) => call(route + (query ? '?' + new URLSearchParams(query) : ''));
-  const shape = () => ({ title: title(), why: room?.review.description || '', at: item()?.updatedAt || room?.review.createdAt || '', revision: head, remains: last.acceptedChangesRemain, files: last.files });
+  /** The review where each file was read with these two texts. A decision is only about the texts that were on screen. */
+  const readIn = new Map(), sign = got => [got.before?.hash, got.before?.mode, got.after?.hash, got.after?.mode].join(':');
+  async function readFile(path) { const at = await enter(), got = await read('review-file', { path }); readIn.set(path + '\n' + sign(got), at); return got; }
+  async function stillThere(path, token) { if (token && readIn.get(path + '\n' + token) !== await enter() && token !== sign(await read('review-file', { path }))) throw new Error('This file changed meanwhile. Look at it again.'); }
+  const shape = () => ({ title: title(), why: room?.review.description || '', at: item()?.updatedAt || room?.review.createdAt || '', revision: head, remains: last.acceptedChangesRemain, files: last.files, closed: last.closed || [] });
   const list = () => { const mine = reading ||= readList().finally(() => { if (reading === mine) reading = null; }); return mine; };
   async function readList() {
     const newer = room && renewed();
@@ -101,13 +117,13 @@ export function open(project, proposal, { repositoryId = '', head = '', room = n
     /** How many files one decision takes, unless they are decided together. */
     limit: 200,
     list, batch, shown, sync,
-    file: path => read('review-file', { path }),
+    file: readFile,
     /** The server does not say which blocks only moved in the proposal of a team. */
     moves: async () => ({ files: [] }),
     checks: path => read('review-file', { path }),
     resource: (path, side) => read('review-file-resource', { path, side }),
-    /** `corrected`: { content } or { contentBase64 }, the version of the person. */
-    decide: (path, decision, _revision, { content, contentBase64 } = {}) => batch(decision, [path], content !== undefined ? { correction: base64(content) } : contentBase64 ? { correction: contentBase64 } : {}),
+    /** `corrected`: { content } or { contentBase64 }, the version of the person. `token`: the texts on screen. */
+    decide: async (path, decision, _revision, { content, contentBase64 } = {}, _change, token) => await stillThere(path, token) || batch(decision, [path], content !== undefined ? { correction: base64(content) } : contentBase64 ? { correction: contentBase64 } : {}),
     /** `restore`: something else changed the file in the review room. The proposed version is put back in its place. */
     unreview: async (path, restore = false) => after([path], '', await call('unreview-file', { path, ...(restore ? { restore } : {}) })),
     row() { const one = item(); return one && { id: one.id, token: one.revisionToken || one.head }; },
@@ -118,7 +134,8 @@ export function open(project, proposal, { repositoryId = '', head = '', room = n
     /** Why nothing can be decided, or null. */
     state() {
       const one = item();
-      if (!one) return seen && hub.value ? told({ phase: 'not_found', message: 'This exact proposal is not in the list of the team any more.' }) : null;
+      if (!one) return seen && hub.value ? lost() : null;
+      gone = null;
       if (past.has(one.head)) return null;
       if (head && one.head !== head) return room && stale !== one.head ? null : STALE;
       const blocked = contextRoomProposalBlockedState(one);
@@ -126,12 +143,13 @@ export function open(project, proposal, { repositoryId = '', head = '', room = n
     },
     /** Main moved since the room was opened, or there is another version: the files are read again. */
     behind: () => Boolean(room && item() && (room.main !== main() || renewed())),
-    /** What to know above every file. */
-    notes() {
-      const one = item(), state = one && contextRoomProposalReviewState(one), n = main(), status = hub.value?.sharedRepositories?.find(r => r.id === one?.repositoryId)?.status;
+    /** What to know above every file, and about this one. */
+    notes(file) {
+      const one = item(), n = main(), status = hub.value?.sharedRepositories?.find(r => r.id === one?.repositoryId)?.status;
       return [
         status && status.online === false ? status.revision ? 'Shared is offline. Review and navigation use cached accepted main @' + String(status.revision).slice(0, 7) + '.' : 'Shared is offline and no accepted main snapshot is cached on this device.' : '',
-        n ? 'Main advanced by ' + plural(n, 'commit') + '.' + (state?.key === 'updated' ? ' ' + state.label + '.' : '') : '',
+        n ? 'Main advanced by ' + plural(n, 'commit') + '.' : '',
+        file?.again && !file.decision ? (file.again === 'main' ? 'Main' : 'The agent') + ' changed this file since your decision.' : '',
       ].filter(Boolean);
     },
     /** A proposal that creates a project is decided as a whole. */
@@ -204,17 +222,18 @@ export function openAll(project, { repositoryId = '', first = false } = {}) {
   // One that did not answer is asked again with the next list of the Hub, not before.
   const quiet = id => trouble.has(id) || lapsed.get(id) === hub.value;
   function whole() {
-    const subjects = { ...mine?.subjects }, all = [], holders = new Map();
+    const subjects = { ...mine?.subjects }, all = [], closed = [...(mine?.closed || [])], holders = new Map();
     for (const [id, team] of teams) {
       const got = lists.get(id), item = team.item();
       subjects[id] = { title: team.title(), why: got?.why || item?.description || '', at: item?.updatedAt || got?.at || '', revision: team.head(), remains: got?.remains, cold: !got };
+      for (const f of got?.closed || []) closed.push({ ...f, path: id + ':/' + f.path, change: id });
       for (const f of got?.files || (item?.files || []).map(path => ({ path }))) {
         const key = item?.repositoryId + '\n' + f.path;
         holders.set(key, [...(holders.get(key) || []), id]);
         all.push({ ...f, path: id + ':/' + f.path, change: id, key });
       }
     }
-    return { closed: [], ...mine, subjects, files: [...(mine?.files || []), ...all.map(({ key, ...f }) => ({ ...f, also: holders.get(key).filter(id => id !== f.change).map(id => subjects[id].title) }))] };
+    return { ...mine, closed, subjects, files: [...(mine?.files || []), ...all.map(({ key, ...f }) => ({ ...f, also: holders.get(key).filter(id => id !== f.change).map(id => subjects[id].title) }))] };
   }
   /** A gesture on one subject: its answer takes its place in the whole. */
   const on = async (change, team, here) => {
@@ -252,7 +271,7 @@ export function openAll(project, { repositoryId = '', first = false } = {}) {
     moves: files => { const own = files.filter(f => mine?.subjects[f.change]); return own.length ? local.moves(own) : { files: [] }; },
     checks: (path, change) => teams.has(change) ? teams.get(change).checks(real(path)) : local.checks(path, change),
     resource: (path, side, revision, change) => teams.has(change) ? teams.get(change).resource(real(path), side) : local.resource(path, side, revision, change),
-    decide: (path, decision, revision, corrected, change) => on(change, team => team.decide(real(path), decision, revision, corrected), () => local.decide(path, decision, revision, corrected, change)),
+    decide: (path, decision, revision, corrected, change, token) => on(change, team => team.decide(real(path), decision, revision, corrected, change, token), () => local.decide(path, decision, revision, corrected, change)),
     unreview: (path, restore, change) => on(change, team => team.unreview(real(path), restore)),
     batch: (decision, paths, change) => on(change, team => team.batch(decision, paths.map(real))),
     async compare(path, revision, change) { mine = await local.compare(path, revision, change); return { ...whole(), settled: mine.settled }; },
@@ -289,7 +308,7 @@ export function parts(from = page.source, mine = page.own) {
   return ids.map(id => {
     const team = page.teamIn(from, id), files = mine.files.filter(f => f.change === id), how = result => files.filter(f => f.decision === result), accepted = how('accepted'), rejected = how('rejected'), waits = files.filter(f => !f.decision);
     const { title, remains } = id ? mine.subjects[id] : mine, n = accepted.filter(f => f.reviewKind !== 'dependency-review').length, asked = page.slot(id, mine).asked, halt = id ? from.halt(id) : null, partial = team.partial();
-    return { id, team, title: title || 'Proposal', files, accepted, rejected, waits, asked, halt, partial, n, head: team.head(), over: files.length > 0 && !waits.length && (!accepted.length || remains === false),
+    return { id, team, title: title || 'Proposal', files, accepted, rejected, waits, asked, halt, partial, n, head: team.head(), over: files.length + mine.closed.filter(f => f.change === id).length > 0 && !waits.length && (!accepted.length || remains === false),
       can: !asked && !halt && n > 0 && (waits.length ? partial.available && !team.together() : remains !== false) };
   });
 }
@@ -524,6 +543,7 @@ export async function newest(change) {
 export function unsent(teams, done) {
   const left = teams.some(p => p.waits.length), some = teams.some(p => p.partial.available), none = some || done.length ? 'None of these files is on main yet.' : 'Nothing is on main yet.', why = !some && teams.some(p => p.accepted.length) && teams.find(p => p.waits.length && p.partial.reason)?.partial.reason;
   if (teams.some(p => p.asked)) return 'The last answer did not arrive: main is not confirmed.';
+  if (teams.every(p => !p.files.length)) return 'Main already has every change of this proposal. Reject the proposal to close it.';
   if (left) return none + (some ? ' What you accept can go now, the other files stay in this proposal.' : ' The proposal stays in your list until you decide every file.' + (why ? ' ' + why : ''));
   return teams.some(p => p.can) ? none : 'No accepted change remains: reject the proposal to close it.';
 }
