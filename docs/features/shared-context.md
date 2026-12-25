@@ -74,7 +74,9 @@ The human can send the decided files while others still wait. `accept-challenge`
 | 409 `shared_context_partial_selection_changed` | `paths` is not the exact list; `decided` gives it |
 | 409 `shared_context_partial_nothing_to_send` | No decided file is accepted |
 
-An agent whose copy is still on the reviewed head joins the new head when it opens or publishes the proposal. Only its work done since then comes along: a sent or refused file does not come back. A conflict returns to the agent, and nothing is published before it is solved. The agent can also merge accepted main into its copy: what the merge took from main as it is does not count as its work.
+An agent whose copy is on an earlier version joins the current one when it opens or publishes the proposal: after a part is sent, and after another agent published. All its own work comes along: what it committed stays committed, and the rest comes back not committed. A sent or refused file does not come back. A conflict returns to the agent, and nothing is published before it is solved.
+
+The agent can also merge accepted main into its copy. What the merge took from main as it is does not count as its work. A text of main that the agent took back does.
 
 ### Refusals that protect the work of an agent
 
@@ -83,6 +85,7 @@ Opening and publishing refuse to go on when the next step would lose text, or pu
 | Refusal | Cause |
 | --- | --- |
 | 409 `shared-proposal-ignored-file` | Git ignores a local file, and the revision to bring in has a file at the same path. Git would replace the local one without a word |
+| 409 `shared-proposal-copy-deleted` | The folder of the copy was deleted by hand, and its last commit is on no branch. A new copy would lose this commit |
 | 409 `shared-proposal-copy-elsewhere` | The copy is on no branch or on another branch, and the proposal must follow the shared one |
 | 409 `shared-proposal-rebase-conflict` | A rebase in the copy is not finished |
 | 409 `shared-proposal-sent-part-missing` | A part of this proposal was sent, and accepted main no longer holds it |

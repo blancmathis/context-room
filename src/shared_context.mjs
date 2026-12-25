@@ -7570,7 +7570,22 @@ function throwAtomicPushError(error, operation) {
   );
 }
 
-function ensureProposalWorktree(checkout, repository, proposal, main) {
+/** A folder deleted by hand is still in the list of Git, and Git refuses to make it again. A commit made there on no branch has no other name than this list. */
+function forgetDeletedCopy(checkout, root, branch) {
+  const paths = [root, path.join(fs.realpathSync(path.dirname(root)), path.basename(root))];
+  const copy = String(runGit(checkout, ["worktree", "list", "--porcelain", "-z"])).split("\0\0").map((block) => block.split("\0")).find(([first]) => paths.includes(first.replace(/^worktree /, "")));
+  if (!copy) return;
+  const head = copy.find((line) => line.startsWith("HEAD "))?.slice(5) || "";
+  if (gitObjectExists(checkout, head + "^{commit}") && !String(runGit(checkout, ["for-each-ref", "--count=1", "--contains", head], { stdio: ["ignore", "pipe", "pipe"] })).trim()) {
+    const keep = "my-work-" + head.slice(0, 8);
+    const error = sharedContextError("shared-proposal-copy-deleted", `The folder of this proposal copy was deleted, and its last commit ${head.slice(0, 12)} is on no branch: a new copy would lose it. Nothing was changed. Run git -C '${checkout}' branch ${keep} ${head}, then open the proposal again. This work is then on the branch ${keep}.`, { proposal: branch, root, commit: head });
+    error.statusCode = 409;
+    throw error;
+  }
+  tryGit(checkout, ["worktree", "remove", "--force", root]);
+}
+
+function ensureProposalWorktree(checkout, repository, proposal) {
   const proposalRoot = path.join(repositoryCacheRoot(repository), "proposals", hashKey(proposal.branch));
   if (fs.existsSync(proposalRoot)) {
     const actualHead = tryGit(proposalRoot, ["rev-parse", "HEAD"]);
@@ -7578,19 +7593,19 @@ function ensureProposalWorktree(checkout, repository, proposal, main) {
     return proposalRoot;
   }
   fs.mkdirSync(path.dirname(proposalRoot), { recursive: true });
-  // A folder deleted by hand is still in the list of Git, and Git refuses to make it again.
-  tryGit(checkout, ["worktree", "remove", "--force", proposalRoot]);
-  const localHead = tryGit(checkout, ["rev-parse", `refs/heads/${proposal.branch}^{commit}`]);
-  if (localHead && safeRevision(localHead, "local proposal head") !== proposal.head
-    && !sharedRemainderPath(checkout, main, proposal.branch, namedEarlierHeads(checkout, "", proposal.head), localHead, proposal.head)) {
-    throw new Error(`Local proposal branch diverges from origin/${proposal.branch}; resolve it before resuming this session`);
-  }
-  if (localHead) {
-    runGit(checkout, ["worktree", "add", proposalRoot, proposal.branch], { stdio: ["ignore", "ignore", "pipe"] });
-  } else {
-    runGit(checkout, ["worktree", "add", "-b", proposal.branch, proposalRoot, proposal.head], { stdio: ["ignore", "ignore", "pipe"] });
-  }
+  forgetDeletedCopy(checkout, proposalRoot, proposal.branch);
+  const existing = tryGit(checkout, ["rev-parse", `refs/heads/${proposal.branch}^{commit}`]);
+  runGit(checkout, ["worktree", "add", ...(existing ? [proposalRoot, proposal.branch] : ["-b", proposal.branch, proposalRoot, proposal.head])], { stdio: ["ignore", "ignore", "pipe"] });
   return proposalRoot;
+}
+
+/** The copy as this machine knows it, its folder made again when it is gone. What it was last opened on stays: only that tells its own work from the rest. */
+function proposalCopyEntry(checkout, repository, branch, known, remote) {
+  if (known && fs.existsSync(known.root)) return known;
+  const head = remote?.head || tryGit(checkout, ["rev-parse", `refs/heads/${branch}^{commit}`]);
+  if (!head) throw new Error(`Proposal worktree cannot be restored because its branch is unavailable: ${branch}`);
+  const root = ensureProposalWorktree(checkout, repository, { branch, head });
+  return known ? { ...known, root } : proposalRegistryEntryFromRemote(remote, root);
 }
 
 function proposalRegistryEntryFromRemote(proposal, proposalRoot) {
@@ -7682,12 +7697,13 @@ export function ensureSharedProposal(root, {
       });
     }
     if (match.kind === "local") {
-      const localHead = tryGit(match.entry.root, ["rev-parse", "HEAD"]);
-      if (localHead) joinSharedRemainder(synced, checkout, match.entry, registry, remoteProposalByBranch.get(match.entry.branch)?.head, localHead);
+      followSharedProposal(synced, checkout, match.entry, registry, remoteProposalByBranch.get(match.entry.branch));
       return noticed({ ...match.entry, reused: true });
     }
-    const proposalRoot = ensureProposalWorktree(checkout, connection.repository, match.proposal, synced.revision);
-    const entry = proposalRegistryEntryFromRemote(match.proposal, proposalRoot);
+    const copy = proposalCopyEntry(checkout, connection.repository, match.proposal.branch, registry.proposals?.[match.proposal.branch] || null, match.proposal);
+    const entry = { ...copy, ...proposalRegistryEntryFromRemote(match.proposal, copy.root), baseRevision: copy.baseRevision, lastPublishedHead: copy.lastPublishedHead };
+    followSharedProposal(synced, checkout, entry, registry, match.proposal);
+    registry.proposals ||= {};
     registry.proposals[entry.branch] = entry;
     writeProposalRegistry(connection.repository, registry);
     return noticed({ ...entry, reused: true });
@@ -7803,7 +7819,7 @@ function assertNoOpenRebase(entry) {
   const files = tryGit(entry.root, ["diff", "--name-only", "--diff-filter=U"]).split("\n").filter(Boolean);
   const open = ["rebase-merge", "rebase-apply"].some((name) => fs.existsSync(path.resolve(entry.root, tryGit(entry.root, ["rev-parse", "--git-path", name]))));
   if (!files.length && !open) return;
-  throw sharedContextError("shared-proposal-rebase-conflict", `Proposal rebase conflict remains unresolved: ${files.join(", ") || "the rebase is not finished"}. Resolve it in ${entry.root}, then ${open ? "run git rebase --continue" : "commit it"} there.`, { proposal: entry.branch, files, root: entry.root });
+  throw sharedContextError("shared-proposal-rebase-conflict", `Proposal rebase conflict remains unresolved: ${files.join(", ") || "the rebase is not finished"}. Resolve it in ${entry.root}, then ${open ? "run git -c core.editor=true rebase --continue" : "commit it"} there.`, { proposal: entry.branch, files, root: entry.root });
 }
 
 /** Git moves the proposal branch, not the copy: work held elsewhere would stay behind without a word. */
@@ -7819,56 +7835,93 @@ function assertCopyOnProposalBranch(entry) {
 
 const ignoredFiles = (cwd) => splitNull(runGit(cwd, ["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--"], { encoding: null }));
 
-/** Git replaces an ignored file without a word when the revision it goes to has the same path: nothing would keep that text. */
+/** The paths Git cannot write without taking the place of an ignored file. A file where the other has a folder counts, and a Mac disk does not tell the case of a name. */
+function pathsOnIgnoredFiles(ignored, files) {
+  const above = (name) => name.split("/").slice(0, -1).map((_, index, parts) => parts.slice(0, index + 1).join("/"));
+  const own = new Set(ignored.map((file) => file.replace(/\/$/, "").toLowerCase())), folders = new Set([...own].flatMap(above));
+  return own.size ? files.filter((file) => { const name = file.toLowerCase(); return own.has(name) || folders.has(name) || above(name).some((folder) => own.has(folder)); }) : [];
+}
+
+/** Git replaces an ignored file without a word when the revision it goes to has the same path: nothing would keep that text. Gives the ignored files. */
 function assertNoIgnoredFileReplaced(entry, revision) {
-  const held = ignoredFiles(entry.root).map((file) => file.toLowerCase() + "/");
-  if (!held.length) return;
-  // A file where the other has a folder is replaced too, and a Mac disk does not tell the case of a name.
-  const files = splitNull(runGit(entry.root, ["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=D", "-z", revision, "--"], { encoding: null }))
-    .filter((file) => held.some((own) => own.startsWith(file.toLowerCase() + "/") || (file.toLowerCase() + "/").startsWith(own)));
-  if (!files.length) return;
+  const ignored = ignoredFiles(entry.root);
+  const files = ignored.length ? pathsOnIgnoredFiles(ignored, splitNull(runGit(entry.root, ["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=D", "-z", revision, "--"], { encoding: null }))) : [];
+  if (!files.length) return ignored;
   const error = sharedContextError("shared-proposal-ignored-file", `The proposal must follow a version that brings ${files.join(", ")}, and Git ignores your own file at this path: its text would be lost. Nothing was changed in ${entry.root}. Move this file out of there, then try again.`, { proposal: entry.branch, files, root: entry.root });
   error.statusCode = 409;
   throw error;
 }
 
-/** Two versions as Git merges them. Where both changed the same place, the first one stays. */
+/** Two versions as Git merges them, and the entries of each file it could not merge. */
 function joinedTree(cwd, first, second) {
-  const join = (...options) => spawnSync("git", ["merge-tree", "--write-tree", "--no-messages", ...options, first, second], { cwd, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
-  let run = join("-X", "ours");
-  if (![0, 1].includes(run.status)) run = join(); // Git before 2.43: the two texts stay between marks, and the rebase asks.
-  const tree = String(run.stdout || "").split("\n")[0].trim();
+  const run = spawnSync("git", ["-c", "merge.directoryRenames=false", "merge-tree", "--write-tree", "--no-messages", "-z", first, second], { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const [tree, ...lines] = String(run.stdout || "").split("\0"), apart = new Map();
   if (![0, 1].includes(run.status) || !/^[a-f0-9]{40,64}$/.test(tree)) throw new Error(run.stderr || "Unable to read what the merge took from shared main");
-  return tree;
+  for (const [, object, file] of lines.map((line) => /^\d+ ([a-f0-9]+) [123]\t(.*)$/s.exec(line)).filter(Boolean)) apart.set(file, [...(apart.get(file) || []), object]);
+  return { tree, apart };
 }
 
-/** The files the person or the agent changed since `base`. What a merge took from main as it is there is not their work. */
+/** The last version of main this copy holds, a merge that is still open included. */
+function mergedMain(cwd, main) {
+  const open = tryGit(cwd, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]);
+  return tryGit(cwd, ["merge-base", main, "HEAD", ...(open ? [open] : [])]);
+}
+
+/** The files the person or the agent changed since `base`. What a merge took from main as it is there is not their work; a text of main they took back is. */
 function workFiles(cwd, base, main) {
-  const files = changedFiles(cwd, base);
-  const tip = ["MERGE_HEAD", "HEAD"].map((name) => tryGit(cwd, ["merge-base", main, name])).find((revision) => revision && !gitIsAncestor(cwd, revision, base));
-  if (!tip) return files;
-  const own = new Set(["diff --name-only --no-renames -z " + tip + " --", "ls-files --others --exclude-standard -z --"].flatMap((line) => splitNull(runGit(cwd, line.split(" "), { encoding: null }))));
-  return files.filter((file) => own.has(file));
+  const common = mergedMain(cwd, main);
+  if (!common || gitIsAncestor(cwd, common, base)) return changedFiles(cwd, base);
+  return [...new Set([["diff", "--name-only", "--no-renames", "-z", common, "--"], ["ls-files", "--others", "--exclude-standard", "-z", "--"]].flatMap((args) => splitNull(runGit(cwd, args, { encoding: null }))))];
 }
 
-/** A rebase drops what only a merge commit holds, so the merge goes first: the same files, in one commit for what was committed and one for what was not.
- * Gives the commit where the work starts. It holds what the merge took from main: a text that main removed since does not come back as the work of the agent. */
-function straightenMergedWork(entry, base, main, message, carried, env) {
-  const cwd = entry.root, git = (args, options) => String(runGit(cwd, args, options)).trim(), tree = (revision) => git(["rev-parse", revision + "^{tree}"]);
-  const common = tryGit(cwd, ["merge-base", main, "HEAD"]);
-  const known = common && gitIsAncestor(cwd, base, common) ? common : base;
-  if (!git(["rev-list", "--merges", "-n", "1", known + "..HEAD"])) return known;
-  const withMain = (revision) => !common || gitIsAncestor(cwd, common, revision) ? tree(revision) : joinedTree(cwd, revision, common);
-  const commit = (content, text, ...parents) => git(["commit-tree", content, ...parents.flatMap((parent) => ["-p", parent]), "-m", text], { env });
-  const step = (content, parent, text) => content === tree(parent) ? parent : commit(content, text, parent);
-  const start = !common || gitIsAncestor(cwd, common, known) ? known : commit(withMain(known), message, known, common);
-  const below = carried ? step(withMain("HEAD^"), start, message) : start;
-  runGit(cwd, ["reset", "--soft", step(tree("HEAD"), below, carried || message)], { stdio: ["ignore", "ignore", "pipe"] });
-  return start;
+const treeOf = (cwd, revision) => String(runGit(cwd, ["rev-parse", revision + "^{tree}"])).trim();
+
+function commitOfTree(cwd, tree, message, env, ...parents) {
+  return String(runGit(cwd, ["commit-tree", tree, ...parents.flatMap((parent) => ["-p", parent]), "-m", message], { env })).trim();
 }
 
-function proposalAheadOfCopyError(entry) {
-  return new Error(`Proposal advanced remotely while its local worktree has unpublished changes: ${entry.branch}. Nothing was changed in ${entry.root}. Run git stash -u there, open the proposal again, then run git stash pop there.`);
+/** These files as `source` has them; those it does not have go away. */
+function treeWithFilesOf(cwd, tree, files, source) {
+  const wanted = new Set(files);
+  return wanted.size ? treeWithEntries(cwd, tree, { removed: [...wanted], entries: gitTreeEntries(cwd, source).filter((entry) => wanted.has(entry.path)) }) : tree;
+}
+
+/** The commit where the work of the copy starts, and the one it arrives on.
+ * When the copy took a version of main that neither of them has, both take it here: main is then not the work of the agent, and a text of main the agent took back is. */
+function replayEnds(cwd, base, onto, main, message, env) {
+  const common = mergedMain(cwd, main), holds = (revision) => !common || gitIsAncestor(cwd, common, revision);
+  if (holds(base)) return { common, start: base, onto };
+  if (holds(onto) && gitIsAncestor(cwd, base, common)) return { common, start: common, onto };
+  const own = joinedTree(cwd, base, common), there = holds(onto) ? { tree: treeOf(cwd, onto), apart: new Map() } : joinedTree(cwd, onto, common);
+  // Main and the proposal as it is now disagree: each version of the proposal keeps its text there, and Git compares them with the work.
+  const apart = [...there.apart.keys()];
+  // They disagreed before only: the copy made a choice, the proposal made one too. A text that nobody wrote makes Git ask when the two choices differ.
+  const written = new Map(gitTreeEntries(cwd, own.tree).map((entry) => [entry.path, entry.object]));
+  const chosen = [...own.apart].filter(([file, objects]) => !there.apart.has(file) && (!written.has(file) || objects.includes(written.get(file)))).map(([file]) => file);
+  const nobody = chosen.length ? String(execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd, encoding: "utf8", input: "Shared main and the proposal both changed this file.\n" })).trim() : "";
+  const start = treeWithEntries(cwd, treeWithFilesOf(cwd, own.tree, apart, base), { removed: chosen, entries: chosen.map((file) => ({ mode: "100644", object: nobody, path: file })) });
+  return {
+    common,
+    start: commitOfTree(cwd, start, message, env, base, common),
+    onto: holds(onto) ? onto : commitOfTree(cwd, treeWithFilesOf(cwd, there.tree, apart, onto), message, env, onto, common),
+  };
+}
+
+/** A rebase drops what only a merge commit holds, and writes again each file that a commit had, even one that Git ignores since.
+ * In both cases the same files go first in one commit for what was committed and one for what was not. */
+function straightenWork(entry, { common, start }, ignored, message, carried, env) {
+  const cwd = entry.root, git = (...args) => String(runGit(cwd, args)).trim(), since = start + "..HEAD";
+  const rewritten = () => pathsOnIgnoredFiles(ignored, splitNull(runGit(cwd, ["log", "--format=", "--name-only", "--no-renames", "-z", since], { encoding: null })));
+  if (!git("rev-list", "--merges", "-n", "1", since) && !rewritten().length) return;
+  const step = (tree, parent, text) => tree === treeOf(cwd, parent) ? parent : commitOfTree(cwd, tree, text, env, parent);
+  let below = start;
+  if (carried) {
+    const held = !common || gitIsAncestor(cwd, common, "HEAD^") ? { tree: treeOf(cwd, "HEAD^"), apart: new Map() } : joinedTree(cwd, "HEAD^", common);
+    const committed = treeWithFilesOf(cwd, held.tree, [...held.apart.keys()], "HEAD");
+    const gone = splitNull(runGit(cwd, ["diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", committed, "HEAD", "--"], { encoding: null }));
+    below = step(treeWithFilesOf(cwd, committed, pathsOnIgnoredFiles(ignored, gone), "HEAD"), start, message);
+  }
+  runGit(cwd, ["reset", "--soft", step(treeOf(cwd, "HEAD"), below, carried || message)], { stdio: ["ignore", "ignore", "pipe"] });
 }
 
 /** Follows every partial send between this copy and the proposal; the head does not move when there was none. */
@@ -7882,8 +7935,42 @@ function joinSharedRemainder(synced, checkout, entry, registry, currentHead, hea
   }
 }
 
-/** After a partial send, brings the copy of the agent from the reviewed head to the remainder: only the work done since comes along. */
-function resumeSharedProposalCopy(synced, entry, registry, { from, to, behind }, commitEnv = {}) {
+/** The agent put its copy on a newer main by itself, and each file of the proposal is still there: the publication goes on from it. */
+function broughtMain(entry, main) {
+  const cwd = entry.root, common = mergedMain(cwd, main), differ = (from, to) => splitNull(runGit(cwd, ["diff", "--name-only", "--no-renames", "-z", from, to, "--"], { encoding: null }));
+  if (!common || gitIsAncestor(cwd, common, entry.baseRevision)) return false;
+  const here = new Set(differ(common, "HEAD")), there = new Set(differ(common, entry.lastPublishedHead));
+  return differ(entry.baseRevision, entry.lastPublishedHead).every((file) => here.has(file) || !there.has(file));
+}
+
+/** Brings the copy of the agent to the proposal as it is now, with the work that is only there, committed or not. The agent has something to do only when the same passage changed. */
+function followSharedProposal(synced, checkout, entry, registry, remote) {
+  let head = tryGit(entry.root, ["rev-parse", "HEAD"]);
+  if (!head) throw new Error(`Proposal workspace is not a Git worktree: ${entry.root}`);
+  if (!remote?.head) return head;
+  head = joinSharedRemainder(synced, checkout, entry, registry, remote.head, head);
+  const to = { head: remote.head, baseRevision: remote.baseRevision || entry.baseRevision }, last = entry.lastPublishedHead;
+  const ahead = gitIsAncestor(entry.root, to.head, head), behind = !ahead && gitIsAncestor(entry.root, head, to.head);
+  if (ahead && last === to.head) return head;
+  assertNoOpenRebase(entry);
+  if (ahead) return resumeSharedProposalCopy(synced, entry, registry, { from: to.head, to });
+  if (behind && !tryGit(entry.root, ["status", "--porcelain=v1"])) {
+    assertNoIgnoredFileReplaced(entry, to.head);
+    runGit(entry.root, ["merge", "--ff-only", to.head], { stdio: ["ignore", "ignore", "pipe"] });
+    registry.proposals ||= {};
+    registry.proposals[entry.branch] = Object.assign(entry, { baseRevision: to.baseRevision, lastPublishedHead: to.head });
+    writeProposalRegistry(synced.connection.repository, registry);
+    return to.head;
+  }
+  if (!behind && last === to.head && (entry.conflict || broughtMain(entry, synced.revision))) return head;
+  if (!behind) assertSentPartsOnMain(checkout, synced.revision, entry, last);
+  if (behind || (last && gitIsAncestor(entry.root, last, head))) return resumeSharedProposalCopy(synced, entry, registry, { from: behind ? head : last, to });
+  const keep = "my-work-" + head.slice(0, 8);
+  throw new Error(`Local proposal branch diverges from origin/${entry.branch}, and nothing tells which part of it is your own work. Nothing was changed in ${entry.root}. Commit what is not committed there, then run git branch ${keep} and git checkout --no-overwrite-ignore -B ${entry.branch} origin/${entry.branch}. Open the proposal again, and bring your own changes back from ${keep}.`);
+}
+
+/** Brings the copy from `from`, the last version it holds, to `to`: only the work done since comes along. */
+function resumeSharedProposalCopy(synced, entry, registry, { from, to }, commitEnv = {}) {
   const { connection } = synced, carriedKey = "Context-Room-Carried-Work", next = { ...entry, baseRevision: to.baseRevision };
   assertSharedProposalWorkspaceRootNoFollow(synced, entry);
   assertNoOpenRebase(entry);
@@ -7893,12 +7980,11 @@ function resumeSharedProposalCopy(synced, entry, registry, { from, to, behind },
   registry.proposals[entry.branch] = entry;
   if (from !== to.head) {
     assertCopyOnProposalBranch(entry);
-    assertNoIgnoredFileReplaced(entry, to.head);
     const message = proposalCommitMessage(next, "Work in progress"), carriedMessage = message + "\n" + carriedKey + ": " + from;
+    const ends = replayEnds(entry.root, from, to.head, synced.revision, message, env), ignored = assertNoIgnoredFileReplaced(entry, ends.onto);
     // A run that was cut can have made this commit already.
-    let carried = commitTrailerMap(entry.root, tryGit(entry.root, ["rev-parse", "HEAD"]))[carriedKey] === from ? carriedMessage : "";
+    let carried = commitTrailerMap(entry.root, tryGit(entry.root, ["rev-parse", "HEAD"]))[carriedKey] === from && gitIsAncestor(entry.root, from, "HEAD^") ? carriedMessage : "";
     if (tryGit(entry.root, ["status", "--porcelain=v1"])) {
-      if (behind) throw proposalAheadOfCopyError(entry);
       const identity = proposalIdentity(readSharedRepositoryConfig(entry.root), entry.branch, { root: entry.root, catalog: synced.catalog });
       const files = workFiles(entry.root, from, synced.revision);
       assertPathsInProposalScope(files, identity);
@@ -7907,9 +7993,9 @@ function resumeSharedProposalCopy(synced, entry, registry, { from, to, behind },
       carried = carriedMessage;
       run(["commit", "-m", carried]);
     }
-    const start = straightenMergedWork(entry, from, synced.revision, message, carried, env);
+    straightenWork(entry, ends, ignored, message, carried, env);
     try {
-      run(["rebase", "--onto", to.head, start, entry.branch]);
+      run(["rebase", "--onto", ends.onto, ends.start, entry.branch]);
     } catch (error) {
       const files = tryGit(entry.root, ["diff", "--name-only", "--diff-filter=U"]).split("\n").filter(Boolean);
       if (!files.length) throw error;
@@ -7921,17 +8007,17 @@ function resumeSharedProposalCopy(synced, entry, registry, { from, to, behind },
         resource: { proposal: entry.branch, files },
         data: { mainRevision: to.baseRevision },
       });
-      throw sharedContextError("shared-proposal-rebase-conflict", `Proposal rebase conflict: ${files.join(", ")}. A part of the proposal was sent and the same passage changed. Resolve it in ${entry.root}, then run git rebase --continue there.`, { proposal: entry.branch, files, root: entry.root });
+      throw sharedContextError("shared-proposal-rebase-conflict", `Proposal rebase conflict: ${files.join(", ")}. The proposal advanced and the same passage changed. Resolve it in ${entry.root}, then run git -c core.editor=true rebase --continue there.`, { proposal: entry.branch, files, root: entry.root });
     }
   }
   // Work that was not committed is given back not committed.
   const tip = safeRevision(tryGit(entry.root, ["rev-parse", "HEAD"]), "proposal head");
-  if (tip !== to.head && commitTrailerMap(entry.root, tip)[carriedKey]) run(["reset", "--mixed", "--quiet", "HEAD^"]);
+  if (tip !== to.head && commitTrailerMap(entry.root, tip)[carriedKey] && gitIsAncestor(entry.root, to.head, "HEAD^")) run(["reset", "--mixed", "--quiet", "HEAD^"]);
   Object.assign(entry, { baseRevision: to.baseRevision, lastPublishedHead: to.head, updatedAt: new Date().toISOString() });
   delete entry.conflict;
-  // Commits made before the send still name the old base: the last word on it must be the new one.
-  const named = tryGit(entry.root, ["log", "--format=%(trailers:key=Context-Room-Base,valueonly)", to.head + "..HEAD"]).split("\n").find(Boolean);
-  if (named && named.trim() !== to.baseRevision) run(["commit", "--allow-empty", "-m", proposalCommitMessage(entry, "Carry the work over a partial send")]);
+  // Commits made before still name the old base: the last word on it must be the new one.
+  const named = tryGit(entry.root, ["log", "--first-parent", "--format=%(trailers:key=Context-Room-Base,valueonly)", to.head + "..HEAD"]).split("\n").find(Boolean);
+  if (named && named.trim() !== to.baseRevision) run(["commit", "--allow-empty", "-m", proposalCommitMessage(entry, "Carry the work over to the current version")]);
   writeProposalRegistry(connection.repository, registry);
   return safeRevision(tryGit(entry.root, ["rev-parse", "HEAD"]), "proposal head");
 }
@@ -8002,49 +8088,25 @@ function openSharedProposalWorkspaceFromStateLocked(synced, options = {}) {
       );
     }
   }
-  let entry = registry.proposals?.[branch] || null;
-  if (!entry && !remote) throw new Error(`Open proposal not found: ${branch}`);
-  if (!remote && entry?.lastPublishedHead) {
+  const known = registry.proposals?.[branch] || null;
+  if (!known && !remote) throw new Error(`Open proposal not found: ${branch}`);
+  if (!remote && known?.lastPublishedHead) {
     throw sharedProposalStateError({
       branch,
-      head: entry.lastPublishedHead,
+      head: known.lastPublishedHead,
       reviewStatus: "externally_deleted",
       authorityViolation: true,
       available: false,
       authorityMessage: "The published proposal ref is unavailable without a recorded terminal decision; restore and recover it before editing",
     }, "reopened");
   }
-  if (!entry) entry = proposalRegistryEntryFromRemote(remote, ensureProposalWorktree(checkout, connection.repository, remote, synced.revision));
-  if (!fs.existsSync(entry.root)) {
-    const head = remote?.head || tryGit(checkout, ["rev-parse", `refs/heads/${branch}^{commit}`]);
-    if (!head) throw new Error(`Proposal worktree cannot be restored because its branch is unavailable: ${branch}`);
-    entry = { ...entry, root: ensureProposalWorktree(checkout, connection.repository, { branch, head }, synced.revision) };
-  }
-  let head = tryGit(entry.root, ["rev-parse", "HEAD"]);
-  if (!head) throw new Error(`Proposal workspace is not a Git worktree: ${entry.root}`);
-  head = joinSharedRemainder(synced, checkout, entry, registry, remote?.head, head);
-  if (remote?.head && remote.head !== head) {
-    const remoteIsAhead = gitIsAncestor(entry.root, head, remote.head);
-    const localIsAhead = gitIsAncestor(entry.root, remote.head, head);
-    if (remoteIsAhead) {
-      if (tryGit(entry.root, ["status", "--porcelain=v1"])) throw proposalAheadOfCopyError(entry);
-      assertNoIgnoredFileReplaced(entry, remote.head);
-      runGit(entry.root, ["merge", "--ff-only", remote.head], { stdio: ["ignore", "ignore", "pipe"] });
-      head = remote.head;
-    } else if (!localIsAhead) {
-      assertSentPartsOnMain(checkout, synced.revision, entry, entry.lastPublishedHead);
-      throw new Error(`Local proposal branch diverges from origin/${branch}; resolve it before editing. Nothing was changed in ${entry.root}. Run git rebase origin/${branch} there and solve what it asks, up to git rebase --continue. Then open the proposal again.`);
-    }
-  }
+  const entry = proposalCopyEntry(checkout, connection.repository, branch, known, remote);
+  const head = followSharedProposal(synced, checkout, entry, registry, remote);
   if (expectedHeadProvided && head !== observedRemoteHead) {
     throw staleSharedProposalError(branch, observedRemoteHead, head);
   }
   registry.proposals ||= {};
-  registry.proposals[branch] = {
-    ...entry,
-    ...(remote?.head ? { lastPublishedHead: remote.head } : {}),
-    updatedAt: new Date().toISOString(),
-  };
+  registry.proposals[branch] = { ...entry, updatedAt: new Date().toISOString() };
   writeProposalRegistry(connection.repository, registry);
   return withAlsoPending({
     ...registry.proposals[branch],
@@ -8213,12 +8275,14 @@ function publishSharedProposalFromStateLocked(synced, options = {}) {
       ? safeRevision(entry.lastPublishedHead, "last published proposal head")
       : "";
   // A head that partial sends alone turned into the current one is not stale: its author misses nothing but what the human decided.
-  const resume = observedRemoteHead && previousRemoteHead && observedRemoteHead !== previousRemoteHead
-    ? sharedRemainderPath(entry.root, synced.revision, entry.branch, [observedRemoteHead], tryGit(entry.root, ["rev-parse", "HEAD"]), previousRemoteHead)
-    : null;
-  if (observedRemoteHead !== previousRemoteHead && (observedRemoteHead || previousRemoteHead) && (resume?.to.head !== previousRemoteHead || resume.behind)) {
-    assertSentPartsOnMain(entry.root, synced.revision, entry, observedRemoteHead);
-    throw staleSharedProposalError(entry.branch, observedRemoteHead, previousRemoteHead);
+  // When the head that is named is the current one, the copy must come from it too: it would take away what it never had.
+  const start = previousRemoteHead && observedRemoteHead === previousRemoteHead ? entry.lastPublishedHead : observedRemoteHead;
+  let resume = null;
+  if (start !== previousRemoteHead && start !== observedRemoteHead && gitIsAncestor(entry.root, previousRemoteHead, "HEAD")) resume = { from: previousRemoteHead, to: { head: previousRemoteHead, baseRevision: "" } };
+  else if (start && previousRemoteHead && start !== previousRemoteHead) resume = sharedRemainderPath(entry.root, synced.revision, entry.branch, [start], tryGit(entry.root, ["rev-parse", "HEAD"]), previousRemoteHead);
+  if (start !== previousRemoteHead && (resume?.to.head !== previousRemoteHead || resume.behind)) {
+    assertSentPartsOnMain(entry.root, synced.revision, entry, start);
+    throw staleSharedProposalError(entry.branch, start, previousRemoteHead);
   }
   const initialProposalState = remoteProposalState(entry.root, entry.branch, previousRemoteHead);
   if (initialProposalState.status === "invalid") {
@@ -8274,6 +8338,7 @@ function publishSharedProposalFromStateLocked(synced, options = {}) {
       .find((item) => item.branch === entry.branch) || null;
     if (remoteProposal) {
       assertActiveSharedProposalReviewState(remoteProposal, "published again");
+      if (resume) resume.to.baseRevision ||= remoteProposal.baseRevision;
     } else {
       const rejection = proposalRejectionEvidence(
         synced,
@@ -8310,7 +8375,7 @@ function publishSharedProposalFromStateLocked(synced, options = {}) {
   if (resume) resumeSharedProposalCopy(synced, entry, registry, resume, commitEnv);
   // A copy on no branch is published as it is, unless it leaves commits of the branch behind.
   if (synced.revision !== entry.baseRevision || !gitIsAncestor(entry.root, "refs/heads/" + entry.branch, "HEAD")) assertCopyOnProposalBranch(entry);
-  if (synced.revision !== entry.baseRevision) assertNoIgnoredFileReplaced(entry, synced.revision);
+  const ignored = synced.revision !== entry.baseRevision ? assertNoIgnoredFileReplaced(entry, synced.revision) : [];
   const pendingFiles = workFiles(entry.root, entry.baseRevision, synced.revision);
   assertPathsInProposalScope(pendingFiles, identity);
   assertProjectCreationProposalBundle(pendingFiles, identity);
@@ -8343,9 +8408,10 @@ function publishSharedProposalFromStateLocked(synced, options = {}) {
   const rebased = synced.revision !== previousBaseRevision;
   if (rebased) {
     assertSharedProposalPolicyNoFollow(synced, entry, identity, pendingFiles);
-    const start = straightenMergedWork(entry, previousBaseRevision, synced.revision, proposalCommitMessage(entry, message), "", commitEnv);
+    const text = proposalCommitMessage(entry, message), ends = replayEnds(entry.root, previousBaseRevision, synced.revision, synced.revision, text, commitEnv);
+    straightenWork(entry, ends, ignored, text, "", commitEnv);
     try {
-      runGit(entry.root, ["rebase", "--onto", synced.revision, start, entry.branch], { stdio: ["ignore", "ignore", "pipe"], env: commitEnv });
+      runGit(entry.root, ["rebase", "--onto", ends.onto, ends.start, entry.branch], { stdio: ["ignore", "ignore", "pipe"], env: commitEnv });
     } catch (error) {
       const files = tryGit(entry.root, ["diff", "--name-only", "--diff-filter=U"]).split("\n").filter(Boolean);
       entry.conflict = { status: "conflict", mainRevision: synced.revision, files, updatedAt: new Date().toISOString() };
