@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect as quick } from "@playwright/test";
@@ -13,7 +12,7 @@ test.describe.configure({ timeout: 240_000 });
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {}));
 
 // One project, one proposal: what the agents of this device ask for, and the branches of its team. Main and the branches are read in the bare repository of a temporary Hub.
-// The gesture that sends a part of a branch is played here, as its contract says it (teamServer); everything else is the real server.
+// The real server answers, the sending of a part included; teamServer only loses or refuses an answer.
 const expect = quick.configure({ timeout: 40_000 });
 const short = (title, more = "") => "# " + title + "\n\nThis page says how " + title.toLowerCase() + " works.\n" + more;
 const at = (title) => "docs/" + slug(title) + ".md", by = (name) => "\nWritten again by " + name + ".\n";
@@ -73,49 +72,20 @@ const decide = async (page, info, name, next) => { await expect(act(page, name))
 const stop = async (page, info) => { await press(info, act(page, "stop")); await expect(end(page)).toBeVisible(); };
 const confirm = async (page, info) => { const ok = dialog(page).getByRole("button", { name: "Put on main" }); await expect(ok).toBeEnabled(); await press(info, ok); };
 
-/** The end of a part of a branch, as its contract says: the paths are exactly the decided files; main gets the accepted ones; the branch goes on with the files that wait.
- * "available": what the server says of it, null for a server that does not know it. "answer": what becomes of the answer to an end, by branch. */
-async function teamServer(page, entry, branches, { available = { available: true }, answer = {} } = {}) {
-  const views = new Map(), lists = new Map(), over = new Map(), challenges = new Map(), roomOf = (url) => new URL(url).pathname.split("/api/shared-context/")[0];
-  const git = (made, ...args) => String(execFileSync("git", ["-C", made.root, "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", ...args], { stdio: ["ignore", "pipe", "pipe"] })).trim();
-  const fail = (route, status, code, details) => route.fulfill({ status, json: { error: "Refused: " + code, code, details } });
-  await page.route((url) => url.pathname === "/api/context-hub/review", async (route) => {
-    const response = await route.fetch({ maxRetries: 2 }), value = await response.json();
-    if (value.review) views.set(new URL(value.url, hub.origin).pathname.replace(/\/$/, ""), value.review);
-    await route.fulfill({ response, json: value });
-  });
-  await page.route(/\/api\/shared-context\/(review-files|accept-challenge|accept)(\?|$)/, async (route) => {
-    const request = route.request(), room = roomOf(request.url()), name = new URL(request.url()).pathname.split("/").pop(), body = request.method() === "POST" ? request.postDataJSON() : null;
-    if (name === "review-files") {
-      if (over.has(room)) return body ? fail(route, 409, "shared_context_review_stale") : route.fulfill({ json: { files: [], accepted: over.get(room) } });
-      const response = await route.fetch(body ? {} : { maxRetries: 2 }), value = await response.json(), list = body ? value.reviewFiles : value;
-      if (list?.files) lists.set(room, list.files);
-      if (!body && response.ok() && available) value.partialSend = available;
+/** Everything is the real server. "available": what it says of sending a part instead, null for a server that does not know it. "answer": what becomes of an end, by branch: "refused" before the server, "lost" after it. */
+async function teamServer(page, branches, { available, answer = {} } = {}) {
+  await page.route(/\/api\/shared-context\/(review-files|accept)(\?|$)/, async (route) => {
+    const request = route.request(), body = request.method() === "POST" ? request.postDataJSON() : null;
+    if (/review-files$/.test(new URL(request.url()).pathname)) {
+      if (body || available === undefined) return route.continue();
+      const response = await route.fetch({ maxRetries: 2 }), value = await response.json();
+      if (response.ok()) { if (available) value.partialSend = available; else delete value.partialSend; }
       return route.fulfill({ response, json: value });
     }
-    const made = branches.find((one) => one.head === body.expectedProposalHead);
-    if (name === "accept" && answer[made?.branch] === "refused") return fail(route, 409, "shared_context_main_moved");
-    if (!body.paths) return route.continue();
-    const decided = (lists.get(room) || []).filter((f) => f.decision).map((f) => f.path), short = (list) => list.map((one) => one.slice(entry.scope.length));
-    if ([...body.paths].sort().join() !== decided.sort().join()) return fail(route, 409, "shared_context_partial_selection_changed", { decided });
-    const files = lists.get(room), kept = short(files.filter((f) => f.decision === "accepted").map((f) => f.path)), refused = short(files.filter((f) => f.decision === "rejected").map((f) => f.path)), left = files.filter((f) => !f.decision).map((f) => f.path);
-    if (!kept.length) return fail(route, 409, "shared_context_partial_nothing_to_send");
-    const { authorityId, proposal, proposalHead, defaultBranch = "main" } = views.get(room);
-    if (name === "accept-challenge") { const id = "partial-" + challenges.size; challenges.set(id, [...body.paths].join()); return route.fulfill({ json: { challengeId: id, action: "accept", proposalHead, authorityId } }); }
-    if (challenges.get(body.challengeId) !== [...body.paths].join()) return fail(route, 409, "shared_context_challenge_invalid");
-    challenges.delete(body.challengeId);
-    entry.advance(Object.fromEntries(kept.map((file) => [file, git(made, "show", made.head + ":" + entry.scope + file) + "\n"])));
-    const commit = String(execFileSync("git", ["-C", entry.remote, "rev-parse", "main"])).trim();
-    git(made, "fetch", "-q", entry.remote, "main"); const words = git(made, "log", "-1", "--format=%B"); git(made, "merge", "-q", "-m", words, "FETCH_HEAD");
-    if (refused.length) { git(made, "checkout", "-q", commit, "--", ...refused.map((file) => entry.scope + file)); git(made, "commit", "-q", "-m", words); }
-    // The branch, and the one that says it is still open.
-    const heads = Object.entries(entry.branches()).filter(([, head]) => head === made.head).map(([name]) => name);
-    git(made, "push", "-q", entry.remote, ...heads.map((name) => "HEAD:refs/heads/" + name));
-    made.head = git(made, "rev-parse", "HEAD");
-    const partial = { sent: body.paths.filter((one) => kept.includes(one.slice(entry.scope.length))), rejected: refused.map((file) => entry.scope + file), remaining: left, head: made.head };
-    over.set(room, { commit, partial });
-    if (answer[made.branch] === "lost") return route.abort("failed");
-    return route.fulfill({ json: { accepted: true, deliveryVerified: true, proposal, proposalHead, commit, verifiedRemoteHead: commit, defaultBranch, hubRefresh: { status: "pending" }, flashToken: "a".repeat(32), partial } });
+    const what = answer[branches.find((one) => one.head === body.expectedProposalHead)?.branch];
+    if (what === "refused") return route.fulfill({ status: 409, json: { error: "Refused: main moved", code: "shared_context_main_moved" } });
+    if (what === "lost") { await route.fetch({ timeout: 120_000 }); return route.abort("failed"); }
+    return route.continue();
   });
 }
 
@@ -179,7 +149,7 @@ test("each branch is a subject; its room opens when one of its files is read; an
 test("the accepted files of a branch go on main while the others wait: two destinations, the same page, nothing read again", async ({ page }, info) => {
   const entry = T.Clover, made = entry.propose(written("Ada", "Alpha", "Bravo", "Charlie"), { title: "Retry rules" }), all = sent(page);
   subject(entry, "Glossary", { "docs/glossary.md": short("Glossary") });
-  await known(page, made); await teamServer(page, entry, [made]);
+  await known(page, made); await teamServer(page, [made]);
   await page.goto(on(entry, made, "Alpha"));
   await decide(page, info, "accept", "Bravo");
   await decide(page, info, "reject", "Charlie");
@@ -216,7 +186,7 @@ test("the accepted files of a branch go on main while the others wait: two desti
 test("the text on screen does not jump when a part of its branch goes on main from another tab", async ({ page, context }, info) => {
   const entry = T.Heath, made = entry.propose({ ...written("Ada", "Alpha", "Bravo"), [at("Charlie")]: short("Charlie", Array.from({ length: 90 }, (_, i) => "\nLine " + i + " of a long page.\n").join("")) }, { title: "Retry rules" });
   subject(entry, "Glossary", { "docs/glossary.md": short("Glossary") });
-  await known(page, made); await teamServer(page, entry, [made]);
+  await known(page, made); await teamServer(page, [made]);
   await page.goto(on(entry, made, "Alpha"));
   await decide(page, info, "accept", "Bravo");
   await stop(page, info);
@@ -240,7 +210,7 @@ test("the text on screen does not jump when a part of its branch goes on main fr
 test("two branches leave one after the other; the first failure stops, and it is said what is on main; the same file is under each", async ({ page }, info) => {
   allowed = [/status of 409/];
   const entry = T.Dahlia, one = entry.propose(written("Ada", "Alpha", "Bravo"), { title: "Retry rules" }), two = entry.propose(written("Lin", "Bravo", "Charlie"), { title: "Release notes" }), all = sent(page), answer = { [two.branch]: "refused" };
-  await known(page, one, two); await teamServer(page, entry, [one, two], { answer });
+  await known(page, one, two); await teamServer(page, [one, two], { answer });
   await page.goto(on(entry, one, "Bravo"));
   await expect(page.locator('[data-part="checks"]')).toContainText("Also in “Release notes”");
   await page.goto(on(entry, one, "Alpha")); await decide(page, info, "accept");
@@ -270,7 +240,7 @@ test("the answer of a part is lost: it is found again, and never sent twice", as
   allowed = [/ERR_FAILED|Load failed|Failed to load|network/i];
   const entry = T.Fern, made = entry.propose(written("Ada", "Alpha", "Bravo"), { title: "Retry rules" }), all = sent(page);
   subject(entry, "Glossary", { "docs/glossary.md": short("Glossary") });
-  await known(page, made); await teamServer(page, entry, [made], { answer: { [made.branch]: "lost" } });
+  await known(page, made); await teamServer(page, [made], { answer: { [made.branch]: "lost" } });
   await page.goto(on(entry, made, "Alpha")); await decide(page, info, "accept", "Bravo");
   await stop(page, info);
   const commits = entry.commits();
@@ -283,7 +253,7 @@ test("the answer of a part is lost: it is found again, and never sent twice", as
 
 for (const [name, available, why] of [["a server that does not know it", null, ""], ["a server that says why it cannot", { available: false, reason: "This repository is hosted." }, "This repository is hosted."]]) test("a part cannot go, " + name + ": the whole proposal, when every file is decided", async ({ page }, info) => {
   const entry = T.Fern, title = available ? "Hosted" : "Older server", made = entry.propose(written(title, ...(available ? ["Alpha", "Charlie"] : ["Bravo", "Charlie"])), { title });
-  await known(page, made); await teamServer(page, entry, [made], { available });
+  await known(page, made); await teamServer(page, [made], { available });
   await page.goto(on(entry, made, available ? "Alpha" : "Bravo")); await decide(page, info, "accept", "Charlie");
   await stop(page, info);
   await expect(act(page, "acceptproposal")).toHaveCount(0);
@@ -315,7 +285,7 @@ for (const theme of ["light", "dark"]) test("drawing, targets and contrast, " + 
   const entry = T.Clover, made = entry.propose(written(theme, "Alpha", "Bravo"), { title: "Billing words " + theme, name: "billing-" + theme }), other = entry.propose(written(theme + " again", "Bravo", "Charlie"), { title: "Support hours " + theme, name: "support-" + theme });
   await page.emulateMedia({ colorScheme: theme });
   subject(entry, "Style guide " + theme, { ["docs/style-" + theme + ".md"]: short("Style " + theme) });
-  await known(page, made, other); await teamServer(page, entry, [made, other]);
+  await known(page, made, other); await teamServer(page, [made, other]);
   await page.goto(on(entry, made, "Alpha")); await decide(page, info, "accept");
   await expect(page.locator(".md-h1")).not.toHaveText("Alpha");
   await page.goto(on(entry, made, "Bravo"));
