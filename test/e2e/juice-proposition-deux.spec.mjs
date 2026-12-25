@@ -265,3 +265,18 @@ test("two branches leave one after the other; the first failure stops, and it is
   await expect.poll(() => entry.main(at("Charlie"))).toBe(short("Charlie", by("Lin")));
   await expect.poll(() => entry.main(at("Alpha"))).toBe(short("Alpha", by("Ada")));
 });
+
+test("the answer of a part is lost: it is found again, and never sent twice", async ({ page }, info) => {
+  allowed = [/ERR_FAILED|Load failed|Failed to load|network/i];
+  const entry = T.Fern, made = entry.propose(written("Ada", "Alpha", "Bravo"), { title: "Retry rules" }), all = sent(page);
+  subject(entry, "Glossary", { "docs/glossary.md": short("Glossary") });
+  await known(page, made); await teamServer(page, entry, [made], { answer: { [made.branch]: "lost" } });
+  await page.goto(on(entry, made, "Alpha")); await decide(page, info, "accept", "Bravo");
+  await stop(page, info);
+  const commits = entry.commits();
+  await press(info, act(page, "acceptproposal")); await confirm(page, info);
+  await expect(page.locator(".finished-wrap")).toContainText("“Retry rules”: 1 file is now on main.");
+  await expect(line(page, "Bravo")).toContainText("Not decided");
+  expect(entry.commits()).toBe(commits + 1);
+  expect(ends(all)).toEqual(["accept-challenge", "accept"]);
+});
