@@ -310,3 +310,30 @@ test("the repository of the team does not answer: the page of two branches says 
     await expect(page.locator(".dep-notice").filter({ hasText: "Shared is offline. Review and navigation use cached accepted main @" })).toBeVisible({ timeout: 60_000 });
   } finally { fs.renameSync(entry.remote + ".away", entry.remote); }
 });
+
+for (const theme of ["light", "dark"]) test("drawing, targets and contrast, " + theme, async ({ page }, info) => {
+  const entry = T.Clover, made = entry.propose(written(theme, "Alpha", "Bravo"), { title: "Billing words " + theme, name: "billing-" + theme }), other = entry.propose(written(theme + " again", "Bravo", "Charlie"), { title: "Support hours " + theme, name: "support-" + theme });
+  await page.emulateMedia({ colorScheme: theme });
+  subject(entry, "Style guide " + theme, { ["docs/style-" + theme + ".md"]: short("Style " + theme) });
+  await known(page, made, other); await teamServer(page, entry, [made, other]);
+  await page.goto(on(entry, made, "Alpha")); await decide(page, info, "accept");
+  await expect(page.locator(".md-h1")).not.toHaveText("Alpha");
+  await page.goto(on(entry, made, "Bravo"));
+  await expect(act(page, "accept")).toBeEnabled({ timeout: 90_000 });
+  const sizes = phone(info) ? [[390, 844]] : [[1440, 900], [820, 1180], [390, 844]];
+  const look = async (name) => {
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height }); await page.waitForTimeout(400);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+      expect((await new AxeBuilder({ page }).include("#screen").analyze()).violations.map((one) => one.id + " " + one.nodes.map((node) => node.target).join(" | "))).toEqual([]);
+      if (phone(info)) expect(await page.locator("#screen button, #screen .finished-wrap a").evaluateAll((all) => all.filter((node) => node.offsetParent && (node.offsetHeight < 44 || node.offsetWidth < 44)).map((node) => node.outerHTML.slice(0, 120)))).toEqual([]);
+      await page.screenshot({ path: info.outputPath([name, width, theme].join("-") + ".png") });
+    }
+  };
+  await look("file");
+  await press(info, pos(page)); await look("menu"); await page.keyboard.press("Escape");
+  await stop(page, info); await look("end");
+  await press(info, act(page, "acceptproposal")); await expect(dialog(page)).toContainText("on main?"); await look("window");
+  await page.keyboard.press("Escape");
+  await expect(act(page, "acceptproposal")).toBeFocused();
+});
