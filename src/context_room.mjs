@@ -19201,9 +19201,11 @@ function contextHubStateWithAttention(state = {}, localAttention = null) {
     attention,
     projects: projects.map((project) => {
       const priorityId = contextHubProjectPriorityId(project);
-      // T-c1 L10: one number to review per project, the one its page shows: files, Shared proposals, local proposals and new images.
-      const toReviewCount = Number(project.localReviewCount || 0) + Number(project.sharedProposalCount || 0)
-        + proposalItems.filter((item) => item.projectKey === project.projectKey).length;
+      // T-c1 L10: one number to review per project, the one its page shows: its files, its new images, and its proposal.
+      // A project has one proposal: the subjects of its agents and its Shared branches count as one together (projectToReviewCount in app.mjs).
+      const mine = proposalItems.filter((item) => item.projectKey === project.projectKey);
+      const proposed = Number(project.sharedProposalCount || 0) > 0 || mine.some((item) => item.type === "local-proposal");
+      const toReviewCount = Number(project.localReviewCount || 0) + mine.filter((item) => item.type === "local-asset").length + (proposed ? 1 : 0);
       return { ...project, toReviewCount, priorityId, priorityRank: ranks.has(priorityId) ? ranks.get(priorityId) : null };
     }),
   };

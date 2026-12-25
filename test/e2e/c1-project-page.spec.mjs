@@ -668,13 +668,14 @@ test("@layout the Projects list gives the row to the name, shows the count alone
     const shared = list.locator('[data-global-project-key="shared:c1:1"]');
     await expect(shared).toBeVisible();
     await expect(shared.locator("strong")).toHaveText("Peerlab Site");
-    await expect(list.getByRole("button", { name: "Peerlab Site · 2 to review" })).toHaveText("2");
+    // Two Shared branches of one project are one proposal.
+    await expect(list.getByRole("button", { name: "Peerlab Site · 1 to review" })).toHaveText("1");
     // The list waits while the pointer is on it: move away, then redraw with a new count.
     await page.mouse.move(900, 500);
-    await list.getByRole("button", { name: "Peerlab Site · 2 to review" }).focus();
-    extra[1].sharedProposalCount = 3;
+    await list.getByRole("button", { name: "Peerlab Site · 1 to review" }).focus();
+    extra[1].localReviewCount = 2;
     await expect.poll(() => page.evaluate(() => {
-      state.contextHub.projects.find((project) => project.projectKey === "shared:c1:1").sharedProposalCount = 3;
+      state.contextHub.projects.find((project) => project.projectKey === "shared:c1:1").localReviewCount = 2;
       renderGlobalProjectExplorer();
       const row = document.querySelector('#globalProjectList [data-global-project-key="shared:c1:1"]');
       return { count: row?.nextElementSibling?.textContent, open: row?.closest("details")?.open };

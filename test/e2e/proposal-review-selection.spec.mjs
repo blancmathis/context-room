@@ -837,7 +837,7 @@ test("@daily home previews show files alongside proposals, including local propo
   });
   await expect(details).toBeFocused();
   await expect(page.locator("#proposalReviewPage")).toBeHidden();
-  await expect(page.locator("#reviewSummary")).toContainText("6changes across 2 projectsincluding3proposals");
+  await expect(page.locator("#reviewSummary")).toContainText("5changes across 2 projectsincluding2proposals");
   await page.locator("#reviewQueueTools > summary").click();
   const filter = page.locator("#contextRoomReviewSourceFilter");
   await filter.selectOption({ label: "Proposals" });

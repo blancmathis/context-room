@@ -350,7 +350,7 @@ test("@layout at 820 px the Explorer does not cover the project page and the bac
   })).toBe(true);
   // The page can be interactive before the review snapshot has arrived.
   await expect(head.locator("[data-pp-home]")).toHaveAttribute("title", /^All projects · [1-9]\d* to review$/);
-  const total = await page.evaluate(() => state.contextHub.projects.reduce((sum, item) => sum + Number(item.localReviewCount || 0) + Number(item.sharedProposalCount || 0), 0));
+  const total = await page.evaluate(() => state.contextHub.projects.reduce((sum, item) => sum + Number(item.localReviewCount || 0) + (item.sharedProposalCount ? 1 : 0), 0));
   expect(total).toBeGreaterThan(0);
   await expect(head.locator("[data-pp-home]")).toHaveAttribute("title", "All projects · " + total + " to review");
 
