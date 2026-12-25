@@ -1,0 +1,348 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { acceptSharedReview, connectSharedContext, createSharedProposal, initializeSharedRepository, listSharedRepositoryProposals, materializeSharedRepositoryReview, openSharedProposalWorkspace, openSharedRepositoryProposalWorkspace, proposeSharedProject, publishSharedProposal, publishSharedRepositoryProposal, sharedPartialSliceName } from "../src/shared_context.mjs";
+import { appendAgentAnnotation, createMemoryServer, initializeContextRoomProject, readSharedReviewFiles, sharedPartialSelection, writeSharedProposalFileBatchDecision, writeSharedProposalFileUnreview } from "../src/context_room.mjs";
+import { contextRoomEventJournalPath, readContextRoomEvents } from "../src/event_journal.mjs";
+
+const HERE = path.dirname(path.dirname(fileURLToPath(import.meta.url))), DOCS = "projects/demo/docs/", BRANCH = "proposal/demo/pricing";
+const git = (cwd, ...args) => String(execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 })).trim();
+const put = (root, rel, content) => { const target = path.join(root, rel); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, content); };
+const known = (root) => { git(root, "config", "user.email", "review@example.test"); git(root, "config", "user.name", "Review Test"); };
+const PICTURE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const three = (root) => { put(root, DOCS + "one.md", "# One\n\nProposed.\n"); put(root, DOCS + "two.md", "# Two\n\nProposed.\n"); put(root, DOCS + "three.md", "# Three\n\nProposed.\n"); };
+
+/** The files of one person: the environment names their homes. */
+function useHome(base, name) {
+  const home = path.join(base, name);
+  Object.assign(process.env, { HOME: home, CONTEXT_ROOM_SHARED_HOME: path.join(home, ".context-room", "shared"), CONTEXT_ROOM_HUB_HOME: path.join(home, ".context-room", "hub") });
+  fs.mkdirSync(process.env.CONTEXT_ROOM_SHARED_HOME, { recursive: true });
+  return home;
+}
+/** A team repository on the disk only, with one proposal of the person "a". */
+function fixture(t, { change = three, before = () => {} } = {}) {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "shared-partial-"))), keep = ["HOME", "CONTEXT_ROOM_SHARED_HOME", "CONTEXT_ROOM_HUB_HOME"].map((name) => [name, process.env[name]]);
+  t.after(() => { for (const [name, value] of keep) if (value === undefined) delete process.env[name]; else process.env[name] = value; execFileSync("chmod", ["-R", "u+w", base]); fs.rmSync(base, { recursive: true, force: true }); });
+  useHome(base, "a");
+  const remote = path.join(base, "remote.git"), seed = path.join(base, "seed"), project = path.join(base, "project");
+  fs.mkdirSync(project);
+  git(base, "init", "--bare", "--initial-branch=main", remote); git(base, "clone", remote, seed); known(seed);
+  initializeSharedRepository(seed, { name: "Fixture" });
+  put(seed, "projects.json", JSON.stringify({ version: 1, projects: [{ id: "demo", title: "Demo" }] }, null, 2) + "\n");
+  for (const name of ["one", "two", "three"]) put(seed, DOCS + name + ".md", "# " + name[0].toUpperCase() + name.slice(1) + "\n\nAccepted.\n");
+  put(seed, DOCS + "guide.md", "# Guide\n\nOne.\n\nTwo.\n\nThree.\n\nFour.\n"); put(seed, DOCS + "old.md", "# Old\n\nNot true any more.\n"); put(seed, DOCS + "other.md", "# Other\n");
+  before(seed);
+  git(seed, "add", "."); git(seed, "commit", "-m", "Start"); git(seed, "push", "origin", "main");
+  initializeContextRoomProject(project, { title: "Demo", allowedPaths: ["README.md"], watchAllow: [] });
+  connectSharedContext(project, { repository: remote, projectId: "demo" });
+  const agent = createSharedProposal(project, { title: "Clarify the pricing", description: "Why it changes.", branch: BRANCH });
+  known(agent.root); change(agent.root);
+  return { base, remote, seed, project, agent: agent.root, branch: BRANCH, head: publishSharedProposal(project, { proposal: BRANCH }).head, main: git(remote, "rev-parse", "main") };
+}
+/** The review room of this head, for one person. */
+function open(fx, home = "a", options = {}) {
+  useHome(fx.base, home);
+  const opened = materializeSharedRepositoryReview(fx.remote, { proposal: fx.branch, expectedHead: fx.head, ...options });
+  if (!fs.existsSync(path.join(opened.reviewRoot, ".context-room", "config.json")) || opened.reviewRoot !== fx.root) initializeContextRoomProject(opened.reviewRoot, { allowedPaths: ["projects/demo/"], watchAllow: ["projects/demo/"] });
+  return { ...fx, home, root: opened.reviewRoot };
+}
+const files = (names) => names.map((name) => DOCS + name);
+const decide = (room, decision, names, extra = {}) => { useHome(room.base, room.home); return writeSharedProposalFileBatchDecision(room.root, { expectedProposalHead: room.head, decision, files: files(names), ...extra }); };
+const read = (room) => { useHome(room.base, room.home); return readSharedReviewFiles(room.root); };
+const choice = (room) => { const all = read(room), named = (decision) => all.files.filter((file) => file.decision === decision).map((file) => file.path); return { accepted: named("accepted"), rejected: named("rejected"), pending: named("") }; };
+const select = (room, names) => { const { review } = read(room); return sharedPartialSelection(room.root, review, files(names)); };
+const send = (room, partial = choice(room)) => { useHome(room.base, room.home); return acceptSharedReview(room.root, { message: "Send a part", partial }); };
+/** One accepted, one refused, one that waits. */
+const usual = (fx, home = "a") => { const room = open(fx, home); decide(room, "accept", ["one.md"]); decide(room, "reject", ["two.md"]); return room; };
+const ref = (fx, name) => { try { return git(fx.remote, "rev-parse", "--verify", "--quiet", name); } catch { return ""; } };
+const stateRef = (branch) => "refs/heads/context-room-state/" + createHash("sha256").update(branch).digest("hex");
+const show = (fx, revision, name) => git(fx.remote, "show", revision + ":" + DOCS + name);
+const names = (fx, from, to) => git(fx.remote, "diff", "--name-only", "--no-renames", from, to).split("\n").filter(Boolean).map((file) => file.replace(DOCS, ""));
+const refs = (fx) => git(fx.remote, "for-each-ref", "--format=%(refname) %(objectname)");
+const code = (expected) => (error) => { assert.equal(error.code, expected, error.message); assert.equal(error.statusCode, 409); return true; };
+const teammate = (fx, rel, content) => { git(fx.seed, "pull", "-q", "origin", "main"); put(fx.seed, rel, content); git(fx.seed, "add", "."); git(fx.seed, "commit", "-m", "Teammate"); git(fx.seed, "push", "origin", "main"); return git(fx.seed, "rev-parse", "HEAD"); };
+/** Main took exactly these files, the proposal keeps exactly those. */
+function assertSent(fx, result, sent, left) {
+  assert.equal(ref(fx, "main"), result.commit); assert.equal(ref(fx, fx.branch), result.partial.head); assert.equal(ref(fx, stateRef(fx.branch)), result.partial.head);
+  assert.equal(git(fx.remote, "rev-parse", result.partial.head + "^"), result.commit);
+  assert.deepEqual(names(fx, result.previousMain, result.commit).sort(), [...sent].sort()); assert.deepEqual(names(fx, result.commit, result.partial.head).sort(), [...left].sort());
+  assert.equal(ref(fx, sharedPartialSliceName(fx.branch, result.proposalHead)), "", "a slice is never a branch");
+}
+
+/** The same work in another process, with another home and, when asked, with another version of the code. */
+function child(fx, home, action, spec, source = HERE) {
+  const script = `
+    import fs from "node:fs"; import path from "node:path";
+    const [shared, room, action, raw] = process.argv.slice(1), spec = JSON.parse(raw), api = await import(shared);
+    const docs = "projects/demo/docs/";
+    const work = {
+      accept: () => api.acceptSharedReview(spec.root, { message: "Send", ...(spec.partial ? { partial: spec.partial } : {}) }),
+      publish: () => { const opened = api.openSharedRepositoryProposalWorkspace(spec.remote, { proposal: spec.branch, expectedHead: spec.head }); fs.writeFileSync(path.join(opened.root, docs + spec.file), spec.content); return api.publishSharedRepositoryProposal(spec.remote, { proposal: spec.branch, expectedHead: spec.head, title: "Clarify the pricing", description: "Said again." }); },
+      list: () => api.listSharedRepositoryProposals(spec.remote, { allowOffline: false }),
+      whole: async () => {
+        const pages = await import(room), listed = api.listSharedRepositoryProposals(spec.remote, { allowOffline: false });
+        const opened = api.materializeSharedRepositoryReview(spec.remote, { proposal: spec.branch, expectedHead: spec.head });
+        pages.initializeContextRoomProject(opened.reviewRoot, { allowedPaths: ["projects/demo/"], watchAllow: ["projects/demo/"] });
+        const found = pages.readSharedReviewFiles(opened.reviewRoot).files.map((file) => file.path);
+        pages.writeSharedProposalFileBatchDecision(opened.reviewRoot, { expectedProposalHead: spec.head, decision: "accept", files: found });
+        return { listed, found, accepted: api.acceptSharedReview(opened.reviewRoot, { message: "Send the rest" }), after: api.listSharedRepositoryProposals(spec.remote, { allowOffline: false }) };
+      },
+    };
+    let answer;
+    try { answer = { ok: true, result: await work[action]() }; } catch (error) { answer = { ok: false, error: { code: error.code || "", statusCode: error.statusCode || 0, message: error.message } }; }
+    process.stdout.write("\\n@@" + JSON.stringify(answer));
+  `;
+  const root = path.join(fx.base, home), url = (name) => pathToFileURL(path.join(source, "src", name)).href;
+  const running = spawn(process.execPath, ["--input-type=module", "-e", script, url("shared_context.mjs"), url("context_room.mjs"), action, JSON.stringify(spec)], {
+    env: { ...process.env, HOME: root, CONTEXT_ROOM_SHARED_HOME: path.join(root, ".context-room", "shared"), CONTEXT_ROOM_HUB_HOME: path.join(root, ".context-room", "hub"), GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.test", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.test" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let out = "", errors = "";
+  running.stdout.on("data", (chunk) => { out += chunk; }); running.stderr.on("data", (chunk) => { errors += chunk; });
+  return new Promise((resolve, reject) => { running.once("error", reject); running.once("close", () => { try { resolve(JSON.parse(out.slice(out.lastIndexOf("\n@@") + 3))); } catch { reject(new Error("Child " + action + ": " + errors + out)); } }); });
+}
+const hook = (fx, name, body) => { const file = path.join(fx.remote, "hooks", name); fs.writeFileSync(file, "#!/bin/sh\n" + body, { mode: 0o755 }); return () => fs.rmSync(file, { force: true }); };
+/** The shared repository holds one push, the first that takes main ("send") or the first that does not ("publication"), until it is released. */
+function hold(t, fx, which) {
+  const started = path.join(fx.base, which + ".started"), release = path.join(fx.base, which + ".release"), q = (file) => "'" + file + "'";
+  t.after(() => { try { fs.writeFileSync(release, ""); } catch { /* the folder is gone, and the push with it */ } });
+  hook(fx, "pre-receive", "main=0\nwhile read old new ref; do [ \"$ref\" = refs/heads/main ] && main=1; done\n[ $main = " + (which === "send" ? 1 : 0) + " ] || exit 0\nmkdir " + q(started) + " 2>/dev/null || exit 0\nwhile [ ! -f " + q(release) + " ]; do sleep 0.02; done\n");
+  return { release: () => fs.writeFileSync(release, ""), started: async () => { const limit = Date.now() + 20_000; while (!fs.existsSync(started) && Date.now() < limit) await new Promise((resolve) => setTimeout(resolve, 20)); assert.ok(fs.existsSync(started), "the push never came"); } };
+}
+
+test("two people send a part at the same time: one wins, and no ref moves by half", { timeout: 120_000 }, async (t) => {
+  const fx = fixture(t), a = usual(fx, "a"), b = open(fx, "b");
+  decide(b, "accept", ["three.md"]);
+  const partialA = choice(a), partialB = choice(b), gate = hold(t, fx, "send");
+  const slow = child(fx, "a", "accept", { root: a.root, partial: partialA });
+  await gate.started();
+  const fast = await child(fx, "b", "accept", { root: b.root, partial: partialB });
+  assert.equal(fast.ok, true, JSON.stringify(fast)); assertSent(fx, fast.result, ["three.md"], ["one.md", "two.md"]);
+  const before = refs(fx); gate.release();
+  const lost = await slow;
+  assert.equal(lost.ok, false, JSON.stringify(lost)); assert.match(lost.error.message, /Proposal changed after review/);
+  assert.equal(refs(fx), before, "the send that lost moved nothing");
+  assert.equal(git(fx.remote, "rev-list", "--count", fx.main + "..main"), "1");
+});
+
+test("the same choice sent by two people is one delivery", { timeout: 120_000 }, async (t) => {
+  const fx = fixture(t), a = usual(fx, "a"), b = usual(fx, "b"), partial = choice(a), other = choice(b), gate = hold(t, fx, "send");
+  const slow = child(fx, "a", "accept", { root: a.root, partial });
+  await gate.started();
+  const fast = await child(fx, "b", "accept", { root: b.root, partial: other }); gate.release();
+  const late = await slow;
+  assert.equal(fast.ok, true, JSON.stringify(fast)); assert.equal(late.ok, true, JSON.stringify(late));
+  assert.equal(late.result.commit, fast.result.commit); assert.deepEqual(late.result.partial, fast.result.partial);
+  assert.equal(git(fx.remote, "rev-list", "--count", fx.main + "..main"), "1");
+});
+
+test("an agent publishes while a part is sent: the publication wins, the send moves nothing", { timeout: 120_000 }, async (t) => {
+  const fx = fixture(t), room = usual(fx), partial = choice(room), gate = hold(t, fx, "send");
+  const sending = child(fx, "a", "accept", { root: room.root, partial });
+  await gate.started();
+  const published = await child(fx, "b", "publish", { remote: fx.remote, branch: fx.branch, head: fx.head, file: "three.md", content: "# Three\n\nAgain.\n" });
+  assert.equal(published.ok, true, JSON.stringify(published));
+  const before = refs(fx); gate.release();
+  const sent = await sending;
+  assert.equal(sent.ok, false, JSON.stringify(sent)); assert.match(sent.error.message, /Proposal changed after review/);
+  assert.equal(refs(fx), before); assert.equal(ref(fx, "main"), fx.main); assert.equal(ref(fx, fx.branch), published.result.head);
+});
+
+test("a part is sent while an agent publishes: the send wins, the publication moves nothing", { timeout: 120_000 }, async (t) => {
+  const fx = fixture(t), room = usual(fx), partial = choice(room), gate = hold(t, fx, "publication");
+  const publishing = child(fx, "b", "publish", { remote: fx.remote, branch: fx.branch, head: fx.head, file: "three.md", content: "# Three\n\nAgain.\n" });
+  await gate.started();
+  const sent = await child(fx, "a", "accept", { root: room.root, partial });
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  const before = refs(fx); gate.release();
+  const published = await publishing;
+  assert.equal(published.ok, false, JSON.stringify(published)); assert.equal(refs(fx), before);
+  assertSent(fx, sent.result, ["one.md"], ["three.md"]);
+});
+
+test("a push cut before it arrives changes nothing, and the send can start again", { timeout: 120_000 }, (t) => {
+  const fx = fixture(t), room = usual(fx), before = refs(fx), mend = hook(fx, "pre-receive", "kill -9 $PPID\nexit 1\n");
+  assert.throws(() => send(room)); assert.equal(refs(fx), before); assert.equal(read(room).accepted, null); assert.equal(read(room).partialSend.available, true);
+  mend();
+  assertSent(fx, send(room), ["one.md"], ["three.md"]);
+});
+
+test("a push cut after it arrived is a send that is done: one commit only", { timeout: 120_000 }, (t) => {
+  const fx = fixture(t), room = usual(fx), mend = hook(fx, "reference-transaction", "[ \"$1\" = committed ] || exit 0\ngrep -q 'refs/heads/main$' && : > '" + path.join(fx.base, "cut") + "' && kill -9 $PPID\nexit 0\n");
+  const result = send(room);
+  mend(); assert.ok(fs.existsSync(path.join(fx.base, "cut"))); assertSent(fx, result, ["one.md"], ["three.md"]);
+  assert.deepEqual(send(room), result, "asked again, it answers the same");
+  assert.equal(git(fx.remote, "rev-list", "--count", fx.main + "..main"), "1");
+});
+
+test("an answer that never came back is found again without a new send", { timeout: 120_000 }, (t) => {
+  const fx = fixture(t), room = usual(fx), result = send(room), receipts = path.join(process.env.CONTEXT_ROOM_SHARED_HOME, "review-authority"), before = refs(fx);
+  for (const name of fs.readdirSync(receipts).filter((name) => name.endsWith(".json"))) { const file = path.join(receipts, name), value = JSON.parse(fs.readFileSync(file, "utf8")); delete value.accepted; delete value.acceptedAt; fs.writeFileSync(file, JSON.stringify(value)); }
+  const found = read(room);
+  assert.equal(found.accepted.commit, result.commit); assert.deepEqual(found.accepted.partial, result.partial);
+  const again = send(room);
+  assert.equal(again.commit, result.commit); assert.deepEqual(again.partial, result.partial); assert.equal(refs(fx), before);
+});
+
+test("the code of before reads, opens and sends what a partial send left", { timeout: 240_000 }, async (t) => {
+  let source = process.env.CONTEXT_ROOM_PREVIOUS_SOURCE;
+  const fx = fixture(t), room = usual(fx);
+  if (!source) {
+    source = path.join(fx.base, "previous"); fs.mkdirSync(source);
+    try { execFileSync("git", ["archive", "-o", source + ".tar", "d019eef4"], { cwd: HERE, stdio: "ignore" }); } catch { return t.skip("the commit d019eef4 is not in this copy, and CONTEXT_ROOM_PREVIOUS_SOURCE is not set"); }
+    execFileSync("tar", ["-xf", source + ".tar", "-C", source]); fs.symlinkSync(fs.realpathSync(path.join(HERE, "node_modules")), path.join(source, "node_modules"));
+  }
+  const sent = send(room), spec = { remote: fx.remote, branch: fx.branch, head: sent.partial.head };
+  const listed = await child(fx, "a", "list", spec, source);
+  assert.equal(listed.ok, true, JSON.stringify(listed));
+  const item = listed.result.proposals.find((one) => one.branch === fx.branch);
+  assert.deepEqual([listed.result.proposals.length, item.head, Boolean(item.authorityViolation)], [1, sent.partial.head, false]);
+  for (const home of ["a"]) {
+    const whole = await child(fx, home, "whole", spec, source);
+    assert.equal(whole.ok, true, JSON.stringify(whole)); assert.deepEqual(whole.result.found, files(["three.md"]));
+    assert.equal(whole.result.accepted.accepted, true); assert.equal(whole.result.after.proposals.some((one) => one.authorityViolation), false);
+  }
+  assert.match(show(fx, "main", "three.md"), /Proposed/); assert.match(show(fx, "main", "one.md"), /Proposed/); assert.match(show(fx, "main", "two.md"), /Accepted/);
+});
+
+test("one accepted, one refused, one that waits: main takes the first, the proposal keeps the third", (t) => {
+  const fx = fixture(t), room = open(fx);
+  assert.deepEqual(read(room).partialSend, { available: true });
+  decide(room, "accept", ["one.md"]); decide(room, "reject", ["two.md"]);
+  const result = send(room, select(room, ["one.md", "two.md"]));
+  assertSent(fx, result, ["one.md"], ["three.md"]);
+  assert.equal(result.proposalHead, fx.head); assert.equal(result.proposal, fx.branch);
+  assert.deepEqual(result.partial, { sent: files(["one.md"]), rejected: files(["two.md"]), remaining: files(["three.md"]), head: result.partial.head });
+  assert.match(show(fx, "main", "two.md"), /Accepted/); assert.match(show(fx, fx.branch, "two.md"), /Accepted/);
+  const old = read(room); assert.equal(old.accepted.commit, result.commit); assert.deepEqual(old.accepted.partial, result.partial); assert.equal(old.partialSend.available, false);
+  const said = git(fx.remote, "show", "-s", "--format=%an <%ae>%n%B", fx.branch), was = git(fx.remote, "show", "-s", "--format=%an <%ae>%n%B", fx.head);
+  assert.equal(said.replace(/^Context-Room-(Base|Remainder-Of):.*\n?/gm, "").trim(), was.replace(/^Context-Room-Base:.*\n?/gm, "").trim(), "author, title, description and session stay");
+  assert.equal(git(fx.remote, "show", "-s", "--format=%(trailers:key=Context-Room-Base,valueonly)", fx.branch), result.commit);
+  assert.equal(git(fx.remote, "show", "-s", "--format=%(trailers:key=Context-Room-Remainder-Of,valueonly)", fx.branch), fx.head);
+  assert.deepEqual(readContextRoomEvents({ types: "proposal.*" }).events.map((event) => event.type).filter((type) => /partially_sent|completed/.test(type)), ["proposal.partially_sent"], "the proposal is not finished");
+  const listed = listSharedRepositoryProposals(fx.remote).proposals;
+  assert.equal(listed.length, 1); assert.deepEqual([listed[0].head, listed[0].reviewStatus, Boolean(listed[0].authorityViolation)], [result.partial.head, "ready", false]);
+  const next = open({ ...fx, head: result.partial.head, root: room.root });
+  assert.notEqual(next.root, room.root); assert.deepEqual(read(next).files.map((file) => [file.path, file.decision]), [[DOCS + "three.md", ""]]);
+});
+
+test("a slice that another Hub never saw raises no alert there", (t) => {
+  const fx = fixture(t); useHome(fx.base, "b"); listSharedRepositoryProposals(fx.remote);
+  const room = usual(fx), result = send(room);
+  for (const home of ["b", "c"]) {
+    useHome(fx.base, home);
+    const listed = listSharedRepositoryProposals(fx.remote).proposals;
+    assert.deepEqual(listed.map((item) => [item.branch, item.head, item.reviewStatus, Boolean(item.authorityViolation)]), [[fx.branch, result.partial.head, "ready", false]]);
+    assert.equal(fs.existsSync(contextRoomEventJournalPath()) && /violation/.test(fs.readFileSync(contextRoomEventJournalPath(), "utf8")), false);
+  }
+});
+
+test("a text the human corrected goes on main as they wrote it, and the rest does not undo it", (t) => {
+  const fx = fixture(t), room = open(fx), mine = "# One\n\nProposed, and better.\n";
+  decide(room, "accept", ["one.md"], { correction: Buffer.from(mine).toString("base64") });
+  const result = send(room);
+  assertSent(fx, result, ["one.md"], ["two.md", "three.md"]);
+  assert.equal(show(fx, "main", "one.md") + "\n", mine); assert.equal(show(fx, fx.branch, "one.md") + "\n", mine);
+});
+
+test("two sends in a row, then the last one whole", (t) => {
+  const fx = fixture(t), first = open(fx); decide(first, "accept", ["one.md"]);
+  const one = send(first), next = open({ ...fx, head: one.partial.head, root: first.root }); decide(next, "reject", ["two.md"]);
+  assert.throws(() => send(next), code("shared_context_partial_nothing_to_send"));
+  writeSharedProposalFileUnreview(next.root, { expectedProposalHead: next.head, path: DOCS + "two.md" }); decide(next, "accept", ["two.md"]);
+  const two = send(next); assertSent(fx, two, ["two.md"], ["three.md"]);
+  assert.deepEqual(git(fx.remote, "show", "-s", "--format=%(trailers:key=Context-Room-Remainder-Of,valueonly)", fx.branch).split("\n"), [fx.head, one.partial.head]);
+  const last = open({ ...fx, head: two.partial.head, root: next.root }); decide(last, "accept", ["three.md"]);
+  assert.equal(select(last, ["three.md"]), null, "nothing waits: it goes whole");
+  useHome(fx.base, "a"); const done = acceptSharedReview(last.root, { message: "Send" });
+  assert.equal(done.partial, undefined); assert.deepEqual(names(fx, fx.main, "main").sort(), ["one.md", "three.md", "two.md"]);
+  assert.deepEqual(listSharedRepositoryProposals(fx.remote).proposals.filter((item) => item.authorityViolation), []);
+});
+
+test("main moves elsewhere: the part still goes. Main moves on a file of the proposal: the review starts again", (t) => {
+  const fx = fixture(t), room = usual(fx), moved = teammate(fx, DOCS + "other.md", "# Other\n\nTeammate.\n"), result = send(room);
+  assert.equal(result.previousMain, moved); assertSent(fx, result, ["one.md"], ["three.md"]); assert.match(show(fx, fx.branch, "other.md"), /Teammate/);
+  const next = fixture(t), again = usual(next); teammate(next, DOCS + "three.md", "# Three\n\nTeammate.\n");
+  const before = refs(next); assert.throws(() => send(again)); assert.equal(refs(next), before); assert.equal(read(again).accepted, null);
+});
+
+test("a rename, a deletion and pictures go in one block", (t) => {
+  const change = (root) => {
+    fs.rmSync(path.join(root, DOCS + "old.md")); fs.renameSync(path.join(root, DOCS + "guide.md"), path.join(root, DOCS + "handbook.md"));
+    put(root, DOCS + "dot.png", PICTURE); put(root, DOCS + "two.md", "# Two\n\nProposed.\n"); put(root, DOCS + "a file [1].md", "# Odd name\n");
+  };
+  const fx = fixture(t, { change }), room = open(fx); decide(room, "accept", ["handbook.md", "dot.png", "a file [1].md"]);
+  const result = send(room);
+  assertSent(fx, result, ["guide.md", "handbook.md", "dot.png", "a file [1].md"], ["old.md", "two.md"]);
+  assert.equal(execFileSync("git", ["show", "main:" + DOCS + "dot.png"], { cwd: fx.remote }).equals(PICTURE), true);
+  // The other way: they wait, and the text goes.
+  const other = fixture(t, { change }), text = open(other); decide(text, "accept", ["two.md", "old.md"]);
+  assertSent(other, send(text), ["two.md", "old.md"], ["guide.md", "handbook.md", "dot.png", "a file [1].md"]);
+  const next = open({ ...other, head: ref(other, other.branch), root: text.root });
+  assert.deepEqual(read(next).files.map((file) => [file.path.replace(DOCS, ""), file.status]).sort(), [["a file [1].md", "A"], ["dot.png", "A"], ["handbook.md", "R"]]);
+});
+
+test("the choice must be exactly what is decided, and a file that waits must be the proposed one", (t) => {
+  const fx = fixture(t), room = usual(fx), before = refs(fx), decided = files(["one.md", "two.md"]);
+  for (const wrong of [["one.md"], ["one.md", "two.md", "three.md"], ["one.md", "three.md"]]) assert.throws(() => select(room, wrong), (error) => { assert.deepEqual([...error.details.decided].sort(), decided); return code("shared_context_partial_selection_changed")(error); });
+  const right = choice(room);
+  for (const partial of [{ ...right, pending: [] }, { ...right, rejected: [] }, { ...right, accepted: [...right.accepted, ...right.accepted] }]) assert.throws(() => send(room, partial), code("shared_context_partial_selection_changed"));
+  assert.throws(() => send(room, { accepted: right.accepted, rejected: right.pending, pending: right.rejected }));
+  put(room.root, DOCS + "three.md", "# Three\n\nWritten by hand.\n");
+  const unsaved = (error) => { assert.deepEqual(error.details.files, files(["three.md"])); return code("shared_context_partial_unsaved")(error); };
+  assert.throws(() => select(room, ["one.md", "two.md"]), unsaved); assert.throws(() => send(room, right), unsaved);
+  writeSharedProposalFileUnreview(room.root, { expectedProposalHead: room.head, path: DOCS + "three.md", restore: true });
+  appendAgentAnnotation(room.root, { path: DOCS + "three.md", note: "Say why", source: "human" });
+  assert.throws(() => select(room, ["one.md", "two.md"]), unsaved);
+  fs.rmSync(path.join(room.root, ".context-room", "agent-annotations.json")); assert.equal(select(room, ["one.md", "two.md"]).pending.length, 1);
+  put(room.root, ".context-room/lisiere/sessions/drawing/session.json", JSON.stringify({ source: { path: DOCS + "three.md" } }));
+  assert.throws(() => select(room, ["one.md", "two.md"]), unsaved); assert.equal(refs(fx), before);
+  const nothing = open(fixture(t)); decide(nothing, "reject", ["two.md"]);
+  assert.throws(() => select(nothing, ["two.md"]), code("shared_context_partial_nothing_to_send"));
+});
+
+test("a new project is sent whole", (t) => {
+  const fx = fixture(t), made = proposeSharedProject(fx.remote, { projectId: "orbit", title: "Orbit", path: "README.md", description: "Create the canonical Orbit documentation space." });
+  const room = { ...fx, home: "a", head: made.proposal.head, root: materializeSharedRepositoryReview(fx.remote, { proposal: made.proposal.branch, expectedHead: made.proposal.head }).reviewRoot };
+  known(room.root); const all = read(room), [first, ...rest] = all.files.map((file) => file.path);
+  assert.equal(all.partialSend.available, false); assert.ok(all.partialSend.reason); assert.ok(rest.length);
+  assert.throws(() => sharedPartialSelection(room.root, all.review, [first]), code("shared_context_partial_unsupported"));
+  assert.throws(() => send(room), code("shared_context_partial_unsupported"));
+});
+
+for (const scope of ["skills", "instructions"]) test("Shared " + scope + " are sent whole", (t) => {
+  const change = (root) => { for (const name of ["first", "second"]) scope === "skills" ? put(root, "skills/global/" + name + "/SKILL.md", "---\nname: " + name + "\ndescription: A skill for the test.\n---\n\n# " + name + "\n") : put(root, "instructions/team/" + name + ".md", "# " + name + "\n"); };
+  const before = (seed) => { put(seed, "instructions/team/AGENTS.md", "# Team\n"); put(seed, "instruction-locations.json", JSON.stringify({ version: 1, collections: [{ id: "team", title: "Team", path: "instructions/team" }], assignments: [{ id: "team-project", collectionId: "team", scope: "project", projectIds: ["demo"], files: [{ source: "AGENTS.md", target: "AGENTS.md", providers: ["codex"] }] }] }, null, 2) + "\n"); };
+  const fx = fixture(t, scope === "instructions" ? { before } : {}), branch = "proposal/" + scope + "/many", opened = createSharedProposal(fx.project, { title: "Many", branch, scope });
+  known(opened.root); change(opened.root);
+  const head = publishSharedProposal(fx.project, { proposal: branch }).head, root = materializeSharedRepositoryReview(fx.remote, { proposal: branch, expectedHead: head }).reviewRoot;
+  initializeContextRoomProject(root, { allowedPaths: [scope + "/"], watchAllow: [scope + "/"] });
+  const room = { ...fx, home: "a", branch, head, root }, all = read(room), first = all.files[0].path;
+  assert.equal(all.partialSend.available, false); assert.ok(all.files.length > 1);
+  writeSharedProposalFileBatchDecision(root, { expectedProposalHead: head, decision: "accept", files: [first] });
+  assert.throws(() => sharedPartialSelection(root, all.review, [first]), code("shared_context_partial_unsupported")); assert.throws(() => send(room), code("shared_context_partial_unsupported"));
+});
+
+test("the page confirms and sends one exact choice", { timeout: 120_000 }, async (t) => {
+  const fx = fixture(t), room = usual(fx), server = createMemoryServer({ root: room.root, contextHubRoot: fx.project });
+  await new Promise((resolve) => server.server.listen(0, "127.0.0.1", resolve)); t.after(() => server.server.close());
+  const origin = "http://127.0.0.1:" + server.server.address().port, nonce = /<meta name="context-room-owner-nonce" content="([^"]+)"/.exec(await (await fetch(origin + "/?ui=classic")).text())?.[1] || "";
+  assert.ok(nonce);
+  const post = async (route, body) => { const response = await fetch(origin + "/api/shared-context/" + route, { method: "POST", headers: { "content-type": "application/json", "x-context-room-project": server.projectId, "x-context-room-owner-nonce": nonce }, body: JSON.stringify({ expectedProposalHead: fx.head, ...body }) }); return { status: response.status, body: await response.json() }; };
+  const paths = files(["one.md", "two.md"]);
+  assert.deepEqual([(await post("accept-challenge", {})).body.code, (await post("accept-challenge", { paths: paths.slice(0, 1) })).body.code, (await post("accept-challenge", { paths: "one" })).status], ["shared_context_review_incomplete", "shared_context_partial_selection_changed", 400]);
+  const stale = await post("accept-challenge", { paths }); assert.equal(stale.status, 201, JSON.stringify(stale.body));
+  decide(room, "accept", ["three.md"]);
+  const all = files(["one.md", "two.md", "three.md"]), refused = await post("accept", { paths: all, challengeId: stale.body.challengeId });
+  assert.notEqual(refused.status, 200, "a confirmation for one choice does not send another"); assert.equal(ref(fx, "main"), fx.main);
+  writeSharedProposalFileUnreview(room.root, { expectedProposalHead: fx.head, path: DOCS + "three.md" });
+  const challenge = await post("accept-challenge", { paths }); assert.equal(challenge.status, 201, JSON.stringify(challenge.body));
+  const sent = await post("accept", { paths, challengeId: challenge.body.challengeId });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body)); assert.equal(sent.body.proposalHead, fx.head);
+  assertSent(fx, sent.body, ["one.md"], ["three.md"]); assert.deepEqual(sent.body.partial.sent, files(["one.md"]));
+});

@@ -107,6 +107,8 @@ import {
   readAcceptedSharedMetadataProfiles,
   readSharedRevisionDocuments,
   readSharedReview,
+  recoveredSharedPartialSend,
+  sharedPartialSendRefusal,
   sharedReviewProposedRevision,
   rejectSharedRepositoryProposal,
   setSharedSkillLocationOverride,
@@ -10579,17 +10581,73 @@ export function readSharedDocumentAsset(root, rel) {
 /** The files of an open Shared review, with the exact human decision of each one. */
 export function readSharedReviewFiles(root) {
   const review = readSharedReview(root), manifest = deriveSharedReviewManifest(root, review);
-  return sharedReviewFileList(root, review, manifest, readDocReviewState(root, { readOnly: true }));
+  const read = sharedReviewFileList(root, review, manifest, readDocReviewState(root, { readOnly: true }));
+  // The answer of a partial send can be lost: the shared repository still says what went on main.
+  return read.accepted || read.rejected ? read : { ...read, accepted: recoveredSharedPartialSend(root, review, sharedPartialGroups(read.files)) };
+}
+
+const sharedPartialGroups = (files) => ({
+  accepted: files.filter((file) => file.decision === "accepted").map((file) => file.path),
+  rejected: files.filter((file) => file.decision === "rejected").map((file) => file.path),
+  pending: files.filter((file) => !file.decision).map((file) => file.path),
+});
+
+/** Can the decided files of this review go on main without the others? */
+function sharedPartialSend(review, files) {
+  const reason = review.accepted || review.rejected ? "This proposal is finished."
+    : sharedPartialSendRefusal(review) || (files.some((file) => !file.decision && file.reviewKind === "dependency-review") ? "Decide the files that depend on this proposal first." : "");
+  return reason ? { available: false, reason } : { available: true };
+}
+
+/** Words or drawings of the human on these files. They live in the review room, and the room ends with the send. */
+function sharedReviewNotesOn(root, files) {
+  const noted = new Set(readAgentAnnotations(root).annotations.filter((item) => !item.resolved).map((item) => item.path));
+  const folder = path.join(root, CONFIG_DIR, "lisiere", "sessions");
+  for (const entry of fs.existsSync(folder) ? fs.readdirSync(folder) : []) {
+    // A drawing that cannot be read could belong to any file.
+    try { noted.add(String(JSON.parse(fs.readFileSync(path.join(folder, entry, "session.json"), "utf8")).source.path)); } catch { files.forEach((filePath) => noted.add(filePath)); }
+  }
+  return files.filter((filePath) => noted.has(filePath));
+}
+
+/** The exact choice a human sends when files still wait. `paths`: what they saw as decided. Null when nothing waits: the proposal goes whole. */
+export function sharedPartialSelection(root, review, paths, { hosted = false } = {}) {
+  if (!Array.isArray(paths) || !paths.length || paths.length > MAX_BATCH_REVIEW_PATHS) throw sharedRequestError("paths must name the decided files", 400, "shared_context_partial_paths_invalid");
+  const asked = new Set(paths.map(exactSharedReviewPath)), manifest = deriveSharedReviewManifest(root, review);
+  const { files } = sharedReviewFileList(root, review, manifest, readDocReviewState(root)), groups = sharedPartialGroups(files), decided = [...groups.accepted, ...groups.rejected];
+  if (groups.pending.length) {
+    const support = hosted ? { available: false, reason: "A hosted team sends a proposal whole." } : sharedPartialSend(review, files);
+    if (!support.available) throw sharedRequestError(support.reason, 409, "shared_context_partial_unsupported");
+    const unsaved = [...new Set([...files.filter((file) => file.changed).map((file) => file.path), ...sharedReviewNotesOn(root, groups.pending)])];
+    if (unsaved.length) throw sharedRequestError("Files that wait hold changes, comments or drawings that this send would lose", 409, "shared_context_partial_unsaved", { files: unsaved });
+  }
+  if (asked.size !== paths.length || asked.size !== decided.length || decided.some((filePath) => !asked.has(filePath))) {
+    throw sharedRequestError("The decided files changed; read the proposal again", 409, "shared_context_partial_selection_changed", { decided });
+  }
+  if (!groups.pending.length) return null;
+  if (!files.some((file) => file.decision === "accepted" && file.reviewKind === "proposal-change")) throw sharedRequestError("No accepted file to send", 409, "shared_context_partial_nothing_to_send");
+  const proven = new Set(buildDocQaReport(root).reviewedPaths || []), missing = decided.filter((filePath) => !proven.has(filePath));
+  if (missing.length) throw sharedRequestError(`Human review is incomplete: ${missing.length} file(s) remain without current review proof`, 409, "shared_context_review_incomplete", { paths: missing });
+  return groups;
+}
+
+/** What a terminal acceptance is about: the whole review, or the decided files of `paths`. The confirmation is bound to its digest. */
+function sharedAcceptanceEvidence(root, review, paths, { exact, hosted }) {
+  const partial = paths === undefined ? null : sharedPartialSelection(root, review, paths, { hosted });
+  if (!partial) return exact ? assertExactWholeFileSharedReview(root, review) : (assertGenericSharedReviewComplete(root, review), { digest: sharedReviewResultDigest(root, review) });
+  const digest = createHash("sha256").update(JSON.stringify({ review: sharedReviewResultDigest(root, review), partial })).digest("hex");
+  return { digest, partial };
 }
 
 /** `resources` and `indexStates`: what a decision has just read again under its lock. */
 function sharedReviewFileList(root, review, manifest, state, resources = readSharedReviewResources(root, manifest), indexStates = gitIndexStatesForReviewPaths(root, manifest.files, resources)) {
+  const files = manifest.files.map((filePath) => {
+    const unit = manifest.units.get(filePath), { decision, changed } = sharedReviewFileState(root, review, unit, state, { resources, indexStates });
+    return { path: filePath, kind: sharedReviewChangeKind(unit), status: unit.status || "", fromPath: unit.fromPath || null, reviewKind: unit.reviewKind || "proposal-change", decision, ...(changed ? { changed } : {}) };
+  });
   return {
     review, accepted: review.accepted || null, rejected: review.rejected || null, acceptedChangesRemain: sharedReviewChangesRemain(manifest, resources),
-    files: manifest.files.map((filePath) => {
-      const unit = manifest.units.get(filePath), { decision, changed } = sharedReviewFileState(root, review, unit, state, { resources, indexStates });
-      return { path: filePath, kind: sharedReviewChangeKind(unit), status: unit.status || "", fromPath: unit.fromPath || null, reviewKind: unit.reviewKind || "proposal-change", decision, ...(changed ? { changed } : {}) };
-    }),
+    partialSend: sharedPartialSend(review, files), files,
   };
 }
 
@@ -26744,7 +26802,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   if (req.method === "GET" && url.pathname.startsWith("/api/shared-context/review-file") && !hostedSharedProvider) {
     if (!fs.existsSync(path.join(root, SHARED_REVIEW_CONFIG))) throw sharedRequestError("No Shared review is open in this project.", 409, "shared_review_not_open");
     const rel = url.searchParams.get("path") || "";
-    if (url.pathname === "/api/shared-context/review-files") { sendJson(res, 200, readSharedReviewFiles(root)); return; }
+    if (url.pathname === "/api/shared-context/review-files") { sendJson(res, 200, { ...readSharedReviewFiles(root), ...(remoteAcceptanceRequired ? { partialSend: { available: false, reason: "A hosted team sends a proposal whole." } } : {}) }); return; }
     if (url.pathname === "/api/shared-context/review-file") {
       const review = readSharedReviewFile(root, rel);
       const checks = /\.md$/i.test(rel) && review.after && !review.decision && !review.changed ? await documentChecksWithinGrace(documentChecksRun(root, { path: rel })) : { documentChecks: [] };
@@ -26829,9 +26887,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       if (expectedProposalHead !== review.proposalHead) {
         throw sharedRequestError("The reviewed proposal commit does not match this acceptance request", 409, "shared_context_proposal_head_mismatch");
       }
-      const exact = remoteAcceptanceRequired
-        ? assertExactWholeFileSharedReview(root, review)
-        : (assertGenericSharedReviewComplete(root, review), { digest: sharedReviewResultDigest(root, review) });
+      const exact = sharedAcceptanceEvidence(root, review, body.paths, { exact: remoteAcceptanceRequired, hosted: Boolean(hostedSharedProvider) || remoteAcceptanceRequired });
       const challenge = terminalDecisionChallenges.issue({
         principal: terminalReviewChallengePrincipal(principal, exact.digest),
         authorityId: review.authorityId,
@@ -26881,9 +26937,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     try {
       const confirmed = withSharedReviewDecisionLock(root, (review) => {
         if (expectedProposalHead !== review.proposalHead) throw sharedReviewBatchConflict("The reviewed proposal commit changed before terminal acceptance");
-        const exact = remoteAcceptanceRequired
-          ? assertExactWholeFileSharedReview(root, review)
-          : (assertGenericSharedReviewComplete(root, review), { digest: sharedReviewResultDigest(root, review) });
+        const exact = sharedAcceptanceEvidence(root, review, body.paths, { exact: remoteAcceptanceRequired, hosted: Boolean(hostedSharedProvider) || remoteAcceptanceRequired });
         try {
           terminalDecisionChallenges.consume(challengeId, {
             principal: terminalReviewChallengePrincipal(principal, exact.digest),
@@ -26902,12 +26956,10 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       assertManagedProjectRootIdentity(root, expectedRootIdentity);
       const accepted = withSharedReviewDecisionLock(root, (review) => {
         if (expectedProposalHead !== review.proposalHead) throw sharedReviewBatchConflict("The reviewed proposal commit changed before terminal acceptance");
-        const exact = remoteAcceptanceRequired
-          ? assertExactWholeFileSharedReview(root, review)
-          : (assertGenericSharedReviewComplete(root, review), { digest: sharedReviewResultDigest(root, review) });
+        const exact = sharedAcceptanceEvidence(root, review, body.paths, { exact: remoteAcceptanceRequired, hosted: Boolean(hostedSharedProvider) || remoteAcceptanceRequired });
         if (exact.digest !== confirmed.digest) throw sharedReviewBatchConflict("Human review evidence changed after terminal confirmation", { expectedReviewResultDigest: confirmed.digest, currentReviewResultDigest: exact.digest });
         assertManagedProjectRootIdentity(root, expectedRootIdentity);
-        const acceptedResult = acceptSharedReview(root, { message: body.message, actor: requestIdentity?.kind === "human" ? requestIdentity : null, push });
+        const acceptedResult = acceptSharedReview(root, { message: body.message, actor: requestIdentity?.kind === "human" ? requestIdentity : null, push, ...(exact.partial ? { partial: exact.partial } : {}) });
         return { acceptedResult, review, digest: exact.digest };
       }, { expectedRootIdentity });
       result = accepted.acceptedResult;
