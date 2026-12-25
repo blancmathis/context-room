@@ -236,3 +236,32 @@ test("the text on screen does not jump when a part of its branch goes on main fr
   expect(Math.abs((await mark.boundingBox()).y - before)).toBeLessThanOrEqual(1);
   void context;
 });
+
+test("two branches leave one after the other; the first failure stops, and it is said what is on main; the same file is under each", async ({ page }, info) => {
+  allowed = [/status of 409/];
+  const entry = T.Dahlia, one = entry.propose(written("Ada", "Alpha", "Bravo"), { title: "Retry rules" }), two = entry.propose(written("Lin", "Bravo", "Charlie"), { title: "Release notes" }), all = sent(page), answer = { [two.branch]: "refused" };
+  await known(page, one, two); await teamServer(page, entry, [one, two], { answer });
+  await page.goto(on(entry, one, "Bravo"));
+  await expect(page.locator('[data-part="checks"]')).toContainText("Also in “Release notes”");
+  await page.goto(on(entry, one, "Alpha")); await decide(page, info, "accept");
+  await page.goto(on(entry, two, "Charlie")); await decide(page, info, "accept");
+  await page.goto(whole(entry, "&review=end"));
+  await expect(line(page, "Bravo")).toHaveCount(2);
+  await expect(line(page, "Bravo").filter({ hasText: "Also in “Release notes”" })).toHaveCount(1); await expect(line(page, "Bravo").filter({ hasText: "Also in “Retry rules”" })).toHaveCount(1);
+  await expect(act(page, "acceptproposal")).toHaveText("Put 2 files on main");
+  await press(info, act(page, "acceptproposal"));
+  await expect(dialog(page)).toContainText(/Your team gets 1 file of “(Retry rules|Release notes)”, then 1 file of “(Retry rules|Release notes)”\./);
+  await confirm(page, info);
+  await expect(dialog(page)).toContainText("“Release notes” is not: ");
+  const first = /“Retry rules” is on main\./.test(await dialog(page).textContent());
+  expect(entry.main(at("Charlie"))).toBe(short("Charlie"));
+  expect(entry.main(at("Alpha"))).toBe(first ? short("Alpha", by("Ada")) : short("Alpha"));
+  expect(ends(all)).toEqual(first ? ["accept-challenge", "accept", "accept-challenge", "accept"] : ["accept-challenge", "accept"]);
+  await press(info, dialog(page).getByRole("button", { name: /Close|Cancel/ }).first());
+  await expect(line(page, "Charlie")).toContainText("Accepted");
+  // Only a new gesture sends the other one.
+  answer[two.branch] = "";
+  await press(info, act(page, "acceptproposal")); await confirm(page, info);
+  await expect.poll(() => entry.main(at("Charlie"))).toBe(short("Charlie", by("Lin")));
+  await expect.poll(() => entry.main(at("Alpha"))).toBe(short("Alpha", by("Ada")));
+});
