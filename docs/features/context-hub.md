@@ -100,7 +100,9 @@ The local Hub home gives you three ways to start.
 - **To review** jumps to the changes below. A count beside a project opens
   that project's reviews directly. **Enter review** on a group starts with
   the first visible file and keeps the review in that project. Proposals
-  still open separately.
+  still open separately. The count beside a project adds its waiting files,
+  its new images and one for its proposal, local and Shared together. The
+  hosted Hub keeps its own count.
 
 A project page puts document titles first and keeps filenames searchable.
 Use **Add document** on a local project to name a Markdown file, check its

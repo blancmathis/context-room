@@ -54,6 +54,28 @@ A proposal is an isolated Git worktree and live branch based on accepted main. I
 
 Several proposals may exist simultaneously, including for the same project. They remain independent until a human accepts or rejects each exact head.
 
+When an agent opens or publishes a proposal, the answer can hold `alsoPending`: `path`, `proposal`, `title`, `author` and `updatedAt` of files that wait in the other active proposals of the same project. At opening it names all of them; at publication, only the files that both proposals change. It is a notice and never a refusal: the other branch can belong to a person who is away. An absent field means that the list could not be read. The hosted agent routes do not return it.
+
+### Decisions when main moves
+
+A review room keeps its decisions for the same proposal head when accepted main touched none of its files and the repository configuration is unchanged. Otherwise the room is made again. Hosted mode always makes it again.
+
+### Send a part
+
+The human can send the decided files while others still wait. `accept-challenge` and `accept` take `paths`, which must name exactly the decided files, accepted and refused. The accepted files go on main. The refused files leave the proposal. The files that wait stay on the same branch, at a new head, with the same author, title, description and session; they need a fresh review room. Without `paths`, or when no file waits, the whole proposal is sent as before.
+
+`GET /api/shared-context/review-files` returns `partialSend: { available, reason }`. After a part is sent, the result carries `partial: { sent, rejected, remaining, head }`, where `head` is the new head; `proposalHead` stays the reviewed one. The old room returns the same facts in `accepted`, so a lost answer is found without sending again. The journal records `proposal.partially_sent`; `proposal.completed` is for a whole proposal only.
+
+| Refusal | Cause |
+| --- | --- |
+| 400 `shared_context_partial_paths_invalid` | `paths` is not a valid list |
+| 409 `shared_context_partial_unsupported` | Skills, instructions, a new project or hosted mode: they are sent whole |
+| 409 `shared_context_partial_unsaved` | A file that waits was edited in the room, or has comments or drawings there. They would be lost with the room |
+| 409 `shared_context_partial_selection_changed` | `paths` is not the exact list; `decided` gives it |
+| 409 `shared_context_partial_nothing_to_send` | No decided file is accepted |
+
+An agent whose copy is still on the reviewed head joins the new head when it opens or publishes the proposal. Only its work done since then comes along: a sent or refused file does not come back. A conflict returns to the agent, and nothing is published before it is solved.
+
 A proposal can cover one Shared project, global Shared content, or skills. Legacy instruction proposals remain recoverable through compatibility commands. Scope checks reject unrelated paths.
 
 ## Resources

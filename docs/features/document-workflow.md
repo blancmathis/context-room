@@ -61,6 +61,8 @@ The human can accept another version of a file while the agent still works from 
 
 A file that left the proposal is **set aside**. Its bytes stay in its change, with who set it aside, why, and the change that holds the file now. A change with no waiting file and no decision gets the status `set-aside`. A set-aside version cannot be decided or compared (409 `local_proposal_newer_version`). Only the human can put it back, and only while no other change holds the file.
 
+This assembly is for local changes. Shared proposals are Git branches: an agent hears in `alsoPending` what waits in the others, and the human can send the decided files and keep the rest. See [Shared Context](shared-context.md#proposals).
+
 Changes submitted before this behavior can still hold the same file twice. The newest one counts; deciding it sets the older ones aside.
 
 The Hub also lists saved **Working drafts** separately from submitted reviews.

@@ -152,7 +152,8 @@ export const library = {
     el('reviewQueueHeading').textContent = groups?.length ? 'Awaiting review' : 'To review';
     const item = summary.querySelector('.review-summary-item');
     if (!fresh || !groups?.length || !item || state.contextHubSource !== 'all') return;
-    const total = groups.reduce((n, group) => n + group.items.length, 0);
+    // One project, one proposal: its subjects and branches count once, as in the total.
+    const total = groups.reduce((n, group) => n + group.items.length - Math.max(0, group.proposals - 1), 0);
     if (total !== Number(item.querySelector('strong')?.textContent)) return;
     item.querySelector('span').textContent = (total === 1 ? 'change' : 'changes')
       + ' across ' + groups.length + (groups.length === 1 ? ' project' : ' projects');

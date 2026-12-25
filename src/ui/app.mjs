@@ -5968,11 +5968,13 @@ function contextHubProjectUnreadable(project, worktree = project ? globalProject
   return Boolean(project) && project.mode !== "shared" && Boolean(worktree?.root) && worktree.available === false;
 }
 
-// T-c1 F12, P1-8: one number and one word for a project, everywhere: its files and its proposals together.
+// T-c1 F12, P1-8: one number and one word for a project, everywhere: its files, its new images, and its proposal.
+// Local subjects and Shared branches are one proposal together: the same sum as toReviewCount on the server.
 function projectToReviewCount(project) {
   const key = project?.projectKey;
-  return Number(project?.localReviewCount || 0) + Number(project?.sharedProposalCount || 0)
-    + (state.contextHub?.items || []).filter((item) => (item.type === "local-proposal" || item.type === "local-asset") && contextHubProjectForItem(item)?.projectKey === key).length;
+  const mine = (state.contextHub?.items || []).filter((item) => (item.type === "local-proposal" || item.type === "local-asset") && contextHubProjectForItem(item)?.projectKey === key);
+  const proposed = Number(project?.sharedProposalCount || 0) > 0 || mine.some((item) => item.type === "local-proposal");
+  return Number(project?.localReviewCount || 0) + mine.filter((item) => item.type === "local-asset").length + (proposed ? 1 : 0);
 }
 
 // T-c1 L10: the home total and the « To review » back link are one sum: the projects the home shows, by the number above.
@@ -5989,7 +5991,7 @@ function contextHubProjectAttentionLabel(project) {
   const all = known ? projectToReviewCount(project) : 0;
   const work = known ? (all ? [all + " to review"] : []) : [
     reviewCount ? reviewCount + " to review" : "",
-    proposalCount ? proposalCount + " proposal" + (proposalCount === 1 ? "" : "s") : "",
+    proposalCount ? "1 proposal" : "",
   ].filter(Boolean);
   if (project?.mode === "shared") {
     // A Shared-only project is an expected state, not a failure.
@@ -9454,7 +9456,9 @@ function renderContextRoomGlobalReviewQueue() {
   // Keep the known total when a project cannot be checked.
   const localCoverage = contextHubLocalCoverage();
   const unchecked = state.sharedProposalProject ? 1 : Math.max(1, localCoverage.total - localCoverage.inspected);
-  const sharedReviewCount = reviews.filter(isReviewProposal).length;
+  // The same rule as the total before it: one project, one proposal. A hosted Hub counts its branches.
+  const proposalReviews = reviews.filter(isReviewProposal);
+  const sharedReviewCount = IS_HOSTED_HUB ? proposalReviews.length : new Set(proposalReviews.map((item) => contextHubProjectForItem(item)?.projectKey || item.projectKey)).size;
   const hiddenReviewCount = groups ? 0 : Math.max(0, total - visibleReviews.length);
   sourceFilter.value = state.contextHubSource;
   sourceFilter.disabled = Boolean(state.sharedContextBusy);

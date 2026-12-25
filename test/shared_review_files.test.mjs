@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { acceptSharedReview, connectSharedContext, createSharedProposal, initializeSharedRepository, listSharedRepositoryProposals, materializeSharedRepositoryReview, materializeSharedReview, proposeSharedProject, publishSharedProposal } from "../src/shared_context.mjs";
+import { SHARED_REPOSITORY_CONFIG, acceptSharedReview, connectSharedContext, createSharedProposal, initializeSharedRepository, listSharedRepositoryProposals, materializeSharedRepositoryReview, materializeSharedReview, proposeSharedProject, publishSharedProposal } from "../src/shared_context.mjs";
 import { createMemoryServer, initializeContextRoomProject, readSharedReviewFile, readSharedReviewFiles, readSharedReviewResource, writeSharedProposalFileBatchDecision, writeDocReviewDecision, writeSharedProposalFileUnreview } from "../src/context_room.mjs";
 
 const git = (cwd, ...args) => String(execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] })).trim();
@@ -49,10 +49,10 @@ function fixture(t, more = () => {}, before = () => {}) {
 /** Somebody else puts a file on main. */
 const teammate = (room, rel, content) => { put(room.seed, rel, content); git(room.seed, "add", "."); git(room.seed, "commit", "-m", "Teammate"); git(room.seed, "push", "origin", "main"); };
 /** The proposal is opened again. */
-function reopen(room) {
-  const opened = materializeSharedRepositoryReview(room.remote, { proposal: room.branch, expectedHead: room.head });
+function reopen(room, options = {}) {
+  const opened = materializeSharedRepositoryReview(room.remote, { proposal: room.branch, expectedHead: room.head, ...options });
   if (opened.reviewRoot !== room.root) initializeContextRoomProject(opened.reviewRoot, { allowedPaths: ["projects/demo/"], watchAllow: ["projects/demo/"] });
-  return { ...room, root: opened.reviewRoot };
+  return { ...room, root: opened.reviewRoot, mainRevision: opened.mainRevision, baseRevision: opened.metadata.baseRevision };
 }
 /** A text of 60 lines where some lines say more. */
 const lines = (more = {}) => Array.from({ length: 60 }, (_, index) => "Line " + index + (more[index] || "")).join("\n\n") + "\n";
@@ -183,6 +183,36 @@ test("a file that main changed too is proposed with both changes, and no gesture
   assert.equal(acceptSharedReview(room.root, { message: "Accept" }).accepted, true);
   assert.equal(git(room.remote, "show", "main:" + file) + "\n", both);
   assert.equal(listSharedRepositoryProposals(room.remote).proposals.some((item) => item.branch === room.branch), false, "it is not in the queue any more");
+});
+
+test("main moves on another file: the open review keeps its decisions, and goes on the new main", (t) => {
+  const start = fixture(t), file = DOCS + "pricing.md", mine = "# Pricing\n\nA seat costs 12.\n\nBilled each month.\n";
+  decide(start, "accept", [file], { correction: Buffer.from(mine).toString("base64") });
+  teammate(start, DOCS + "dot.svg", "<svg xmlns='http://www.w3.org/2000/svg'><g/></svg>");
+  const room = reopen(start, { keepDecisions: true });
+  assert.equal(room.root, start.root); assert.equal(room.mainRevision, git(start.remote, "rev-parse", "main")); assert.notEqual(room.baseRevision, room.mainRevision);
+  assert.equal(said(room)["pricing.md"], "accepted"); assert.equal(text(readSharedReviewFile(room.root, file).acceptedBase64), mine);
+  assert.notEqual(reopen(start).root, start.root, "nobody asked to keep it");
+  decide(room, "accept", readSharedReviewFiles(room.root).files.filter((item) => !item.decision).map((item) => item.path));
+  assert.equal(acceptSharedReview(room.root, { message: "Accept" }).accepted, true);
+  assert.equal(git(room.remote, "show", "main:" + file) + "\n", mine); assert.match(git(room.remote, "show", "main:" + DOCS + "dot.svg"), /<g\/>/);
+});
+
+test("main moves on a file of the proposal: nothing decided before stands for it", (t) => {
+  const file = DOCS + "long.md", start = fixture(t, (root) => put(root, file, lines({ 1: " proposed" })), (root) => put(root, file, lines()));
+  decide(start, "accept", [file, DOCS + "pricing.md"]);
+  teammate(start, file, lines({ 50: " from a teammate" }));
+  const room = reopen(start, { keepDecisions: true });
+  assert.notEqual(room.root, start.root); assert.deepEqual([said(room)["long.md"], said(room)["pricing.md"]], ["", ""]);
+  assert.throws(() => acceptSharedReview(start.root, { message: "Accept" }), "the old room does not go on main");
+});
+
+test("another configuration of the team repository: the review is made again", (t) => {
+  const start = fixture(t), config = JSON.parse(fs.readFileSync(path.join(start.seed, SHARED_REPOSITORY_CONFIG), "utf8"));
+  decide(start, "accept", [DOCS + "pricing.md"]);
+  teammate(start, SHARED_REPOSITORY_CONFIG, JSON.stringify({ ...config, name: "Renamed" }, null, 2) + "\n");
+  const room = reopen(start, { keepDecisions: true });
+  assert.notEqual(room.root, start.root); assert.equal(said(room)["pricing.md"], "");
 });
 
 test("the change of a proposal goes where Git merges it, not where the lines around it look the same", (t) => {

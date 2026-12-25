@@ -7340,6 +7340,40 @@ function discardUnpublishedSharedProposalLocked(synced, proposal) {
   }
 }
 
+// A rename touches both names; a copy leaves its source as it was.
+const changedPathNames = (changes) => changes.flatMap((change) => (change.status === "R" ? [change.fromPath, change.path] : [change.path]));
+
+/**
+ * The files that already wait in the other open proposals of the same project.
+ * A notice, never a refusal: the other branch may belong to someone who is away.
+ * null when it could not be read: "unknown" must not look like "nothing waits".
+ */
+function sharedAlsoPending(synced, branch, listed = null) {
+  try {
+    const checkout = repositoryCheckout(synced.connection.repository);
+    const { projectId } = proposalIdentity(synced.repositoryConfig, branch, { checkout, revision: synced.revision, catalog: synced.catalog });
+    return (listed || listRemoteSharedProposals(synced))
+      .filter((item) => item.branch !== branch && item.projectId === projectId && sharedProposalReviewStateIsActive(item))
+      .flatMap((item) => [...new Set(changedPathNames(gitNameStatusChanges(checkout, synced.revision, item.head)))].map((filePath) => ({
+        path: filePath, proposal: item.branch, title: item.title, author: item.author?.name || "", updatedAt: item.updatedAt,
+      })));
+  } catch {
+    return null;
+  }
+}
+
+const withAlsoPending = (proposal, alsoPending) => (alsoPending ? { ...proposal, alsoPending } : proposal);
+
+/** Read before the push, from the state this publication starts on. Only the files that this proposal changes too. */
+function publishSharedProposalWithNotice(synced, options) {
+  const others = sharedAlsoPending(synced, options.proposal);
+  const published = publishSharedProposalFromStateLocked(synced, options);
+  if (!others?.length) return withAlsoPending(published, others);
+  let own = published.files;
+  try { own = changedPathNames(gitNameStatusChanges(published.root, published.baseRevision, published.head)); } catch {}
+  return withAlsoPending(published, others.filter((item) => own.includes(item.path)));
+}
+
 export function createSharedProposal(root, options = {}) {
   assertProjectWriter(root);
   const synced = syncSharedContext(root, {
@@ -7347,9 +7381,10 @@ export function createSharedProposal(root, options = {}) {
     timeoutMs: options.timeoutMs,
     push: options.push || null,
   });
-  return withProposalRegistryLock(synced.connection.repository, () => (
-    createSharedProposalFromStateLocked(synced, { ...options, sourceRoot: root })
-  ));
+  return withProposalRegistryLock(synced.connection.repository, () => {
+    const created = createSharedProposalFromStateLocked(synced, { ...options, sourceRoot: root });
+    return withAlsoPending(created, sharedAlsoPending(synced, created.branch));
+  });
 }
 
 function proposalScopeId(connection, scope) {
@@ -7386,6 +7421,7 @@ function proposalTerminalMarkerCommit(checkout, {
   decision,
   acceptedCommit = "",
   archiveRef = "",
+  extraTrailers = [],
 } = {}) {
   const branch = safeBranchName(proposal, "proposal branch");
   const head = safeRevision(proposalHead, "proposal head");
@@ -7400,6 +7436,7 @@ function proposalTerminalMarkerCommit(checkout, {
     `Context-Room-Proposal-Head: ${head}`,
     accepted ? `Context-Room-Accepted-Commit: ${accepted}` : "",
     archive ? `Context-Room-Rejection-Archive: ${archive}` : "",
+    ...extraTrailers,
   ].filter(Boolean).join("\n");
   const message = `Context Room terminal proposal decision: ${outcome}\n\n${trailers}`;
   return safeRevision(runGit(checkout, ["commit-tree", tree, "-p", head, "-m", message], {
@@ -7540,7 +7577,8 @@ function ensureProposalWorktree(checkout, repository, proposal) {
   }
   fs.mkdirSync(path.dirname(proposalRoot), { recursive: true });
   const localHead = tryGit(checkout, ["rev-parse", `refs/heads/${proposal.branch}^{commit}`]);
-  if (localHead && safeRevision(localHead, "local proposal head") !== proposal.head) {
+  if (localHead && safeRevision(localHead, "local proposal head") !== proposal.head
+    && !sharedRemainderPath(checkout, proposal.branch, namedEarlierHeads(checkout, "", proposal.head), localHead, proposal.head)) {
     throw new Error(`Local proposal branch diverges from origin/${proposal.branch}; resolve it before resuming this session`);
   }
   if (localHead) {
@@ -7626,8 +7664,9 @@ export function ensureSharedProposal(root, {
       throw new Error(`Several open proposals match session ${normalizedSession} and scope ${proposalScopeId(connection, scope)}: ${[...matches.keys()].join(", ")}`);
     }
     const match = [...matches.values()][0];
+    const noticed = (proposal) => withAlsoPending(proposal, sharedAlsoPending(synced, proposal.branch, remoteProposals));
     if (!match) {
-      return {
+      return noticed({
         ...createSharedProposalFromStateLocked(synced, {
           sourceRoot: root,
           title: normalizedTitle,
@@ -7636,14 +7675,18 @@ export function ensureSharedProposal(root, {
           sessionId: normalizedSession,
         }),
         reused: false,
-      };
+      });
     }
-    if (match.kind === "local") return { ...match.entry, reused: true };
+    if (match.kind === "local") {
+      const localHead = tryGit(match.entry.root, ["rev-parse", "HEAD"]);
+      if (localHead) joinSharedRemainder(synced, checkout, match.entry, registry, remoteProposalByBranch.get(match.entry.branch)?.head, localHead);
+      return noticed({ ...match.entry, reused: true });
+    }
     const proposalRoot = ensureProposalWorktree(checkout, connection.repository, match.proposal);
     const entry = proposalRegistryEntryFromRemote(match.proposal, proposalRoot);
     registry.proposals[entry.branch] = entry;
     writeProposalRegistry(connection.repository, registry);
-    return { ...entry, reused: true };
+    return noticed({ ...entry, reused: true });
   });
 }
 
@@ -7708,6 +7751,100 @@ function staleSharedProposalError(branch, expectedHead, actualHead) {
   return error;
 }
 
+/** What became of this head after partial sends, each step proven by the protected refs: the head itself, then the remainders with their base. Empty when no part of it was sent. */
+function sharedRemainderChain(checkout, branch, start) {
+  const chain = [{ head: start, baseRevision: "" }];
+  for (;;) {
+    const sent = sharedPartialDelivery(checkout, branch, chain.at(-1).head);
+    if (!sent || chain.some((link) => link.head === sent.head) || !gitObjectExists(checkout, sent.head + "^{commit}")) break;
+    chain.push({ head: sent.head, baseRevision: sent.commit });
+  }
+  return chain.length > 1 ? chain : [];
+}
+
+/** The earlier heads a remainder names. They are only candidates: the refs decide. */
+function namedEarlierHeads(checkout, main, currentHead) {
+  const values = tryGit(checkout, ["log", "--format=%(trailers:key=Context-Room-Remainder-Of,valueonly)", ...(main ? ["^" + main] : []), currentHead]);
+  return [...new Set(values.split("\n").map((value) => value.trim()).filter((value) => /^[0-9a-f]{40,64}$/i.test(value)))].reverse();
+}
+
+/** How a copy at `head` joins the remainder that is now in the proposal; null when partial sends do not explain the difference. */
+function sharedRemainderPath(checkout, branch, starts, head, currentHead) {
+  for (const start of new Set(starts.filter(Boolean))) {
+    const chain = sharedRemainderChain(checkout, branch, start), to = chain.at(-1);
+    if (!to || !gitIsAncestor(checkout, to.head, currentHead)) continue;
+    const from = chain.findLast((link) => gitIsAncestor(checkout, link.head, head));
+    if (from) return { from: from.head, to, behind: false };
+    if (gitIsAncestor(checkout, head, start)) return { from: head, to, behind: true };
+  }
+  return null;
+}
+
+function assertNoOpenRebase(entry) {
+  const files = tryGit(entry.root, ["diff", "--name-only", "--diff-filter=U"]).split("\n").filter(Boolean);
+  const open = ["rebase-merge", "rebase-apply"].some((name) => fs.existsSync(path.resolve(entry.root, tryGit(entry.root, ["rev-parse", "--git-path", name]))));
+  if (!files.length && !open) return;
+  throw sharedContextError("shared-proposal-rebase-conflict", `Proposal rebase conflict remains unresolved: ${files.join(", ") || "the rebase is not finished"}. Resolve it in ${entry.root}, then run git rebase --continue there.`, { proposal: entry.branch, files, root: entry.root });
+}
+
+/** Follows every partial send between this copy and the proposal; the head does not move when there was none. */
+function joinSharedRemainder(synced, checkout, entry, registry, currentHead, head) {
+  if (!currentHead) return head;
+  for (;;) {
+    if (entry.lastPublishedHead === currentHead && gitIsAncestor(checkout, currentHead, head)) return head;
+    const step = sharedRemainderPath(checkout, entry.branch, [entry.lastPublishedHead, ...namedEarlierHeads(checkout, synced.revision, currentHead)], head, currentHead);
+    if (!step || (step.from === step.to.head && entry.lastPublishedHead === step.to.head)) return head;
+    head = resumeSharedProposalCopy(synced, entry, registry, step);
+  }
+}
+
+/** After a partial send, brings the copy of the agent from the reviewed head to the remainder: only the work done since comes along. */
+function resumeSharedProposalCopy(synced, entry, registry, { from, to, behind }, commitEnv = {}) {
+  const { connection } = synced, carriedKey = "Context-Room-Carried-Work", next = { ...entry, baseRevision: to.baseRevision };
+  assertSharedProposalWorkspaceRootNoFollow(synced, entry);
+  assertNoOpenRebase(entry);
+  const env = Object.keys(commitEnv).length || tryGit(entry.root, ["var", "GIT_COMMITTER_IDENT"]) ? commitEnv : { GIT_AUTHOR_NAME: "Context Room", GIT_AUTHOR_EMAIL: ["context-room", "localhost"].join("@"), GIT_COMMITTER_NAME: "Context Room", GIT_COMMITTER_EMAIL: ["context-room", "localhost"].join("@") };
+  const run = (args) => runGit(entry.root, args, { stdio: ["ignore", "ignore", "pipe"], env });
+  registry.proposals ||= {};
+  registry.proposals[entry.branch] = entry;
+  if (from !== to.head) {
+    if (tryGit(entry.root, ["status", "--porcelain=v1"])) {
+      if (behind) throw new Error(`Proposal advanced remotely while its local worktree has unpublished changes: ${entry.branch}`);
+      const identity = proposalIdentity(readSharedRepositoryConfig(entry.root), entry.branch, { root: entry.root, catalog: synced.catalog });
+      const files = changedFiles(entry.root, from);
+      assertPathsInProposalScope(files, identity);
+      assertSharedProposalPolicyNoFollow(synced, entry, identity, files);
+      run(["add", "-A"]);
+      run(["commit", "-m", proposalCommitMessage(next, "Work in progress") + "\n" + carriedKey + ": " + from]);
+    }
+    try {
+      run(["rebase", "--onto", to.head, from, entry.branch]);
+    } catch (error) {
+      const files = tryGit(entry.root, ["diff", "--name-only", "--diff-filter=U"]).split("\n").filter(Boolean);
+      if (!files.length) throw error;
+      entry.conflict = { status: "conflict", mainRevision: to.baseRevision, files, updatedAt: new Date().toISOString() };
+      writeProposalRegistry(connection.repository, registry);
+      appendContextRoomEvent("proposal.conflict", {
+        projectId: connection.projectId,
+        sharedRepository: connection.repository,
+        resource: { proposal: entry.branch, files },
+        data: { mainRevision: to.baseRevision },
+      });
+      throw sharedContextError("shared-proposal-rebase-conflict", `Proposal rebase conflict: ${files.join(", ")}. A part of the proposal was sent and the same passage changed. Resolve it in ${entry.root}, then run git rebase --continue there.`, { proposal: entry.branch, files, root: entry.root });
+    }
+  }
+  // Work that was not committed is given back not committed.
+  const tip = safeRevision(tryGit(entry.root, ["rev-parse", "HEAD"]), "proposal head");
+  if (tip !== to.head && commitTrailerMap(entry.root, tip)[carriedKey]) run(["reset", "--mixed", "--quiet", "HEAD^"]);
+  Object.assign(entry, { baseRevision: to.baseRevision, lastPublishedHead: to.head, updatedAt: new Date().toISOString() });
+  delete entry.conflict;
+  // Commits made before the send still name the old base: the last word on it must be the new one.
+  const named = tryGit(entry.root, ["log", "--format=%(trailers:key=Context-Room-Base,valueonly)", to.head + "..HEAD"]).split("\n").find(Boolean);
+  if (named && named.trim() !== to.baseRevision) run(["commit", "--allow-empty", "-m", proposalCommitMessage(entry, "Carry the work over a partial send")]);
+  writeProposalRegistry(connection.repository, registry);
+  return safeRevision(tryGit(entry.root, ["rev-parse", "HEAD"]), "proposal head");
+}
+
 function openSharedProposalWorkspaceFromStateLocked(synced, options = {}) {
   const { proposal, expectedHead } = options;
   const expectedHeadProvided = Object.prototype.hasOwnProperty.call(options, "expectedHead");
@@ -7752,7 +7889,8 @@ function openSharedProposalWorkspaceFromStateLocked(synced, options = {}) {
     throw staleSharedProposalError(branch, observedRemoteHead, currentRemoteHead);
   }
   const registry = readProposalRegistry(connection.repository);
-  const remote = listRemoteSharedProposals(synced, { requiredProposal: branch }).find((entry) => entry.branch === branch) || null;
+  const listed = listRemoteSharedProposals(synced, { requiredProposal: branch });
+  const remote = listed.find((entry) => entry.branch === branch) || null;
   if (remote) assertActiveSharedProposalReviewState(remote, "reopened");
   const remoteHead = remote?.head || remoteBranchRevision(checkout, branch);
   if (!remote && remoteHead) {
@@ -7793,6 +7931,7 @@ function openSharedProposalWorkspaceFromStateLocked(synced, options = {}) {
   }
   let head = tryGit(entry.root, ["rev-parse", "HEAD"]);
   if (!head) throw new Error(`Proposal workspace is not a Git worktree: ${entry.root}`);
+  head = joinSharedRemainder(synced, checkout, entry, registry, remote?.head, head);
   if (remote?.head && remote.head !== head) {
     const remoteIsAhead = gitIsAncestor(entry.root, head, remote.head);
     const localIsAhead = gitIsAncestor(entry.root, remote.head, head);
@@ -7816,7 +7955,7 @@ function openSharedProposalWorkspaceFromStateLocked(synced, options = {}) {
     updatedAt: new Date().toISOString(),
   };
   writeProposalRegistry(connection.repository, registry);
-  return {
+  return withAlsoPending({
     ...registry.proposals[branch],
     head,
     remoteHead: remote?.head || "",
@@ -7824,7 +7963,7 @@ function openSharedProposalWorkspaceFromStateLocked(synced, options = {}) {
     conflict: Boolean(tryGit(entry.root, ["diff", "--name-only", "--diff-filter=U"])),
     reviewStatus: remote?.reviewStatus || "editing",
     reused: true,
-  };
+  }, sharedAlsoPending(synced, branch, listed));
 }
 
 export function openSharedProposalWorkspace(root, options = {}) {
@@ -7982,7 +8121,11 @@ function publishSharedProposalFromStateLocked(synced, options = {}) {
     : entry.lastPublishedHead
       ? safeRevision(entry.lastPublishedHead, "last published proposal head")
       : "";
-  if (observedRemoteHead !== previousRemoteHead && (observedRemoteHead || previousRemoteHead)) {
+  // A head that partial sends alone turned into the current one is not stale: its author misses nothing but what the human decided.
+  const resume = observedRemoteHead && previousRemoteHead && observedRemoteHead !== previousRemoteHead
+    ? sharedRemainderPath(entry.root, entry.branch, [observedRemoteHead], tryGit(entry.root, ["rev-parse", "HEAD"]), previousRemoteHead)
+    : null;
+  if (observedRemoteHead !== previousRemoteHead && (observedRemoteHead || previousRemoteHead) && (resume?.to.head !== previousRemoteHead || resume.behind)) {
     throw staleSharedProposalError(entry.branch, observedRemoteHead, previousRemoteHead);
   }
   const initialProposalState = remoteProposalState(entry.root, entry.branch, previousRemoteHead);
@@ -8071,6 +8214,7 @@ function publishSharedProposalFromStateLocked(synced, options = {}) {
   }
   const nextTitle = proposalTitle(title === undefined ? entry.title : title);
   const nextDescription = proposalDescription(description === undefined ? entry.description : description, { optional: !previousRemoteHead });
+  if (resume) resumeSharedProposalCopy(synced, entry, registry, resume, commitEnv);
   const pendingFiles = changedFiles(entry.root, entry.baseRevision);
   assertPathsInProposalScope(pendingFiles, identity);
   assertProjectCreationProposalBundle(pendingFiles, identity);
@@ -8246,7 +8390,7 @@ export function publishSharedProposal(root, options = {}) {
     push: options.push || null,
   });
   return withProposalRegistryLock(synced.connection.repository, () => (
-    publishSharedProposalFromStateLocked(synced, options)
+    publishSharedProposalWithNotice(synced, options)
   ));
 }
 
@@ -8258,7 +8402,7 @@ export function publishSharedRepositoryProposal(repository, options = {}) {
       timeoutMs: options.timeoutMs,
       push: options.push || null,
     });
-    return publishSharedProposalFromStateLocked(synced, options);
+    return publishSharedProposalWithNotice(synced, options);
   });
 }
 
@@ -9229,7 +9373,9 @@ function sharedReviewActivityIndex(repository, checkout, mainRevision, decisionI
       const acceptedCommit = receipt
         ? safeRevision(receipt.commit, "accepted commit")
         : "";
-      const signedDecision = decisionIndex.decisions.get(`${proposal}\0${proposalHead}`) || null;
+      const signedDecision = decisionIndex.decisions.get(receipt?.partial
+        ? `${receipt.slice?.proposal}\0${receipt.slice?.proposalHead}`
+        : `${proposal}\0${proposalHead}`) || null;
       const receiptMatches = Boolean(
         receipt
         && receipt.proposal === proposal
@@ -9237,8 +9383,10 @@ function sharedReviewActivityIndex(repository, checkout, mainRevision, decisionI
         && receipt.defaultBranch === review.defaultBranch
         && ["main", "pull-request"].includes(receipt.delivery),
       );
+      // A partial send is recorded under the name of its slice.
+      const slice = receipt?.partial ? receipt.slice : null;
       let exactTreeVerified = false;
-      if (acceptedCommit && receiptMatches && fs.existsSync(review.reviewRoot || "")) {
+      if (acceptedCommit && receiptMatches && !slice && fs.existsSync(review.reviewRoot || "")) {
         try {
           const reviewed = reviewedAcceptanceState(review.reviewRoot, review, review, review.proposalFiles || []);
           exactTreeVerified = Boolean(
@@ -9263,8 +9411,9 @@ function sharedReviewActivityIndex(repository, checkout, mainRevision, decisionI
         pullRequestUrl: String(receipt.pullRequestUrl || ""),
         merged: receiptMatches
           && gitIsAncestor(checkout, acceptedCommit, mainRevision)
-          && commitHasExactProposalAcceptance(checkout, acceptedCommit, proposal, proposalHead)
+          && commitHasExactProposalAcceptance(checkout, acceptedCommit, slice?.proposal || proposal, slice?.proposalHead || proposalHead)
           && (signedDecisionMatches || exactTreeVerified),
+        ...(receipt.partial ? { partial: receipt.partial } : {}),
       } : null;
       const activity = {
         proposalHead,
@@ -9980,7 +10129,7 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
             ? "accepted"
             : currentActivity
               ? "in_review"
-              : latestActivity
+              : latestActivity && latestActivity.accepted?.partial?.head !== proposalHead
                 ? "updated"
                 : "ready";
       let mainAdvancedBy = 0;
@@ -10073,7 +10222,7 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
 }
 
 export function materializeSharedReview(root, options = {}) {
-  const { proposal, expectedHead = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS } = options;
+  const { proposal, expectedHead = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS, keepDecisions = false } = options;
   const initialConnection = readSharedProjectConnection(root);
   if (initialConnection) authenticatedSharedGit(initialConnection.repository, push, timeoutMs);
   return withSharedRegistryLock(() => {
@@ -10085,24 +10234,31 @@ export function materializeSharedReview(root, options = {}) {
         { allowOffline: false, push, timeoutMs },
         { registryLockHeld: true, repositoryLockHeld: true },
       );
-      return materializeSharedReviewFromState(synced, { proposal, expectedHead });
+      return materializeSharedReviewFromState(synced, { proposal, expectedHead, keepDecisions });
     });
   });
 }
 
 export function materializeSharedRepositoryReview(repository, options = {}) {
-  const { proposal, expectedHead = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS } = options;
+  const { proposal, expectedHead = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS, keepDecisions = false } = options;
   const safeRemote = registeredRepositoryTransport(repository);
   authenticatedSharedGit(safeRemote, push, timeoutMs);
   return withSharedRepositoryCloneLock(safeRemote, () => {
     const synced = syncSharedRepositoryStateUnderLock(safeRemote, { allowOffline: false, push, timeoutMs });
-    return materializeSharedReviewFromState(synced, { proposal, expectedHead });
+    return materializeSharedReviewFromState(synced, { proposal, expectedHead, keepDecisions });
   });
 }
 
-function reusableSharedReview(synced, match) {
+/** The whole configuration, not only the fields that end a proposal: a room is kept only under the rules it was made with. */
+function sharedRepositoryConfigIsUnchanged(checkout, review, currentConfig) {
+  return JSON.stringify(reviewedSharedRepositoryConfig(checkout, review)) === JSON.stringify(normalizedRepositoryConfig(currentConfig));
+}
+
+/** `keepDecisions`: a room made on an older main stands while main touched none of its files. What the human decided in it stays. */
+function reusableSharedReview(synced, match, { keepDecisions = false } = {}) {
   const authorityRoot = path.join(sharedHome(), "review-authority");
   if (!fs.existsSync(authorityRoot)) return null;
+  const checkout = keepDecisions ? repositoryCheckout(synced.connection.repository) : "";
   const candidates = fs.readdirSync(authorityRoot)
     .filter((name) => /^[a-f0-9-]{36}\.json$/i.test(name))
     .map((name) => {
@@ -10115,7 +10271,7 @@ function reusableSharedReview(synced, match) {
       && review.repository === synced.connection.repository
       && review.proposal === match.branch
       && review.proposalHead === match.head
-      && review.baseRevision === synced.revision
+      && (keepDecisions || review.baseRevision === synced.revision)
     ))
     .sort((left, right) => String(right.createdAt || "").localeCompare(String(left.createdAt || "")));
   for (const candidate of candidates) {
@@ -10124,10 +10280,15 @@ function reusableSharedReview(synced, match) {
       if (!fs.existsSync(reviewRoot)) continue;
       const review = readSharedReview(reviewRoot, { repositoryLockHeld: true });
       if (tryGit(reviewRoot, ["rev-parse", "HEAD"]) !== review.baseRevision) continue;
+      if (review.baseRevision !== synced.revision) {
+        assertSharedReviewBaseCurrent(checkout, review, synced.revision, review.proposalChanges);
+        if (!sharedRepositoryConfigIsUnchanged(checkout, review, synced.repositoryConfig)) continue;
+        sharedReviewProposedRevision(reviewRoot, review);
+      }
       const workspace = reviewWorkspaceChanges(reviewRoot, review.baseRevision);
       assertPathsInProposalScope(workspace.files, match);
       assertReviewWorkspaceFiles(reviewRoot, workspace.files);
-      return { reviewRoot, metadata: review, repositoryConfig: synced.repositoryConfig, reused: true };
+      return { reviewRoot, metadata: review, mainRevision: synced.revision, repositoryConfig: synced.repositoryConfig, reused: true };
     } catch {}
   }
   return null;
@@ -10157,7 +10318,7 @@ export function sharedReviewProposedRevision(reviewRoot, { baseRevision, proposa
   return revision;
 }
 
-function materializeSharedReviewFromState(synced, { proposal, expectedHead = "" } = {}) {
+function materializeSharedReviewFromState(synced, { proposal, expectedHead = "", keepDecisions = false } = {}) {
   const match = listRemoteSharedProposals(synced, { requiredProposal: proposal }).find((item) => item.branch === proposal);
   if (!match) {
     const error = sharedContextError(
@@ -10181,7 +10342,7 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "" 
     const observedHead = safeRevision(expectedHead, "expected proposal head");
     if (match.head !== observedHead) throw staleSharedProposalError(match.branch, observedHead, match.head);
   }
-  const reusable = reusableSharedReview(synced, match);
+  const reusable = reusableSharedReview(synced, match, { keepDecisions });
   if (reusable) return reusable;
   const checkout = repositoryCheckout(synced.connection.repository);
   const proposalChanges = gitNameStatusChanges(checkout, synced.revision, match.head).map((change) => ({
@@ -10246,7 +10407,7 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "" 
       proposal: match.branch,
       proposalHead: match.head,
     });
-    return { reviewRoot, metadata, repositoryConfig: synced.repositoryConfig };
+    return { reviewRoot, metadata, mainRevision: synced.revision, repositoryConfig: synced.repositoryConfig };
   } catch (error) {
     if (worktreeCreated) {
       try { runGit(checkout, ["worktree", "remove", "--force", reviewRoot], { stdio: ["ignore", "ignore", "ignore"] }); } catch {}
@@ -10369,9 +10530,12 @@ function assertSharedAcceptedRevisionValid(checkout, revision) {
   }
 }
 
+/** Git reads "*", "?" and "[" in a path as a pattern: a file name is only itself. */
+const LITERAL_PATHS = { GIT_LITERAL_PATHSPECS: "1" };
+
 function addIntentToAdd(root, files) {
   for (let index = 0; index < files.length; index += 200) {
-    runGit(root, ["add", "-N", "--", ...files.slice(index, index + 200)]);
+    runGit(root, ["add", "-N", "--", ...files.slice(index, index + 200)], { env: LITERAL_PATHS });
   }
 }
 
@@ -10379,9 +10543,9 @@ function stageExistingPolicyPaths(root, policyPaths) {
   const stageable = policyPaths.filter((filePath) => {
     const absolute = path.join(root, ...String(filePath).split("/"));
     if (fs.existsSync(absolute)) return true;
-    return splitNull(runGit(root, ["ls-files", "-z", "--", filePath], { encoding: null })).length > 0;
+    return splitNull(runGit(root, ["ls-files", "-z", "--", filePath], { encoding: null, env: LITERAL_PATHS })).length > 0;
   });
-  if (stageable.length) runGit(root, ["add", "-A", "--", ...stageable]);
+  if (stageable.length) runGit(root, ["add", "-A", "--", ...stageable], { env: LITERAL_PATHS });
   return stageable;
 }
 
@@ -10582,7 +10746,8 @@ function workspaceEntryExists(root, filePath) {
   return Boolean(fs.lstatSync(path.join(root, ...filePath.split("/")), { throwIfNoEntry: false }));
 }
 
-function reviewedAcceptanceState(reviewRoot, review, policy, requiredReviewFiles = review.proposalFiles || []) {
+/** `patchPaths`: the patch holds these files only (a partial send). Absent: everything the scope allows. */
+function reviewedAcceptanceState(reviewRoot, review, policy, requiredReviewFiles = review.proposalFiles || [], patchPaths = null) {
   const workspace = reviewWorkspaceChanges(reviewRoot, review.baseRevision);
   assertPathsInProposalScope(workspace.files, policy);
   const authorityFiles = new Set(review.proposalFiles || []);
@@ -10597,10 +10762,10 @@ function reviewedAcceptanceState(reviewRoot, review, policy, requiredReviewFiles
   assertReviewWorkspaceFiles(reviewRoot, workspace.files);
   const reviewState = trustedSharedReviewState(reviewRoot);
   assertExactSharedFileReviews(reviewRoot, requiredReviewFiles, reviewState, review);
-  addIntentToAdd(reviewRoot, workspace.untracked);
-  const policyPaths = [...new Set([...(policy.allowedExact || []), ...(policy.allowedPrefixes || [])])];
+  addIntentToAdd(reviewRoot, patchPaths ? workspace.untracked.filter((filePath) => patchPaths.includes(filePath)) : workspace.untracked);
+  const policyPaths = patchPaths || [...new Set([...(policy.allowedExact || []), ...(policy.allowedPrefixes || [])])];
   if (!policyPaths.length) throw new Error("Shared review scope has no allowed paths");
-  const acceptedPatch = runGit(reviewRoot, ["diff", "--binary", "--full-index", review.baseRevision, "--", ...policyPaths], { encoding: null });
+  const acceptedPatch = runGit(reviewRoot, ["diff", "--binary", "--full-index", review.baseRevision, "--", ...policyPaths], { encoding: null, env: LITERAL_PATHS });
   return { workspace, reviewState, policyPaths, acceptedPatch };
 }
 
@@ -11167,11 +11332,304 @@ function revalidateAcceptedSharedReview(
   };
 }
 
+/** A send of some files of a proposal: what is decided goes on main, what is not stays in the proposal.
+ *
+ *   P (reviewed head) ── S (the slice: accepted main with the accepted files only) ── marker of the slice
+ *   main ── A (the accepted result) ── Q (what is left: the new head of the proposal branch)
+ *
+ * Main, the state of the slice, the branch and its state move in one atomic push. The slice has a name of its own and never a branch:
+ * it is what the receipts and the trailers of A speak of, so the proposal itself is never recorded as finished. */
+export function sharedPartialSliceName(proposal, proposalHead) {
+  const branch = safeBranchName(proposal, "proposal branch");
+  const head = safeRevision(proposalHead, "proposal head");
+  return safeBranchName(branch.slice(0, branch.lastIndexOf("/") + 1) + "partial-" + hashKey(branch + "\0" + head, 20), "partial send slice");
+}
+
+const partialSelectionOfReceipt = (partial) => ({ accepted: partial.sent || [], rejected: partial.rejected || [], pending: partial.remaining || [] });
+const partialSelectionKey = ({ accepted, pending }) => hashKey(JSON.stringify([[...accepted].sort(), [...pending].sort()]), 64);
+
+function partialSendError(code, message, details = {}) {
+  const error = sharedContextError(code, message, details);
+  error.statusCode = 409;
+  return error;
+}
+
+/** Why a proposal can only be sent whole. Empty when a part of it can go. */
+export function sharedPartialSendRefusal(review) {
+  if (review.createsProject) return "A new project is sent whole.";
+  if (["skills", "instructions"].includes(review.scope)) return "Shared skills and instructions are sent whole.";
+  return "";
+}
+
+const commitParents = (checkout, revision) => tryGit(checkout, ["rev-list", "--parents", "-n", "1", revision]).split(/\s+/).filter(Boolean).slice(1);
+
+/** The partial send of one exact head, read in the protected state ref of its slice. Null when there is none, or when one link does not hold. */
+function sharedPartialDelivery(checkout, proposal, proposalHead) {
+  const slice = sharedPartialSliceName(proposal, proposalHead);
+  const state = remoteProposalState(checkout, slice);
+  if (state.status !== "accepted") return null;
+  try {
+    const trailers = commitTrailerMap(checkout, state.head);
+    const head = safeRevision(trailers["Context-Room-Remainder-Head"], "remainder head");
+    if (trailers["Context-Room-Partial-Proposal"] !== proposal || trailers["Context-Room-Partial-Of"] !== proposalHead) return null;
+    if (commitParents(checkout, state.proposalHead).join() !== proposalHead) return null;
+    if (!commitHasExactProposalAcceptance(checkout, state.acceptedCommit, slice, state.proposalHead)) return null;
+    // Later work can leave the first remainder out of every branch: its commit is read only while it is here.
+    if (gitObjectExists(checkout, head + "^{commit}") && commitParents(checkout, head).join() !== state.acceptedCommit) return null;
+    return { slice, sliceHead: state.proposalHead, commit: state.acceptedCommit, head, selection: String(trailers["Context-Room-Partial-Selection"] || "") };
+  } catch {
+    return null;
+  }
+}
+
+/** A partial send of this exact room that is on main already, without its receipt: the answer was lost. Reads the local clone only, writes nothing. */
+export function recoveredSharedPartialSend(reviewRoot, review, partial) {
+  if (review.accepted || review.rejected || !partial.accepted.length || !partial.pending.length) return null;
+  const delivery = sharedPartialDelivery(reviewRoot, review.proposal, review.proposalHead);
+  if (!delivery || delivery.selection !== partialSelectionKey(partial)) return null;
+  const main = remoteRevision(reviewRoot, review.defaultBranch);
+  if (!gitIsAncestor(reviewRoot, delivery.commit, main)) return null;
+  const entries = new Map(gitTreeEntries(reviewRoot, delivery.commit).map((entry) => [entry.path, entry]));
+  if (!partial.accepted.every((filePath) => workspaceMatchesTreeEntry(reviewRoot, filePath, entries.get(filePath)))) return null;
+  return { accepted: true, delivery: "main", proposal: review.proposal, proposalHead: review.proposalHead, commit: delivery.commit, partial: { sent: partial.accepted, rejected: partial.rejected, remaining: partial.pending, head: delivery.head } };
+}
+
+function workspaceMatchesTreeEntry(root, filePath, entry) {
+  const mode = reviewWorkspaceResourceMode(root, filePath);
+  if (!entry || mode === "absent") return !entry && mode === "absent";
+  return entry.mode === mode && entry.object === tryGit(root, ["hash-object", "--no-filters", "--", filePath]);
+}
+
+/** A tree made of another one: these paths removed, then these entries put in it. No working folder is touched. */
+function treeWithEntries(checkout, revision, { removed = [], entries = [] }) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "context-room-tree-"));
+  const env = { ...process.env, GIT_INDEX_FILE: path.join(folder, "index") };
+  const run = (args, input = "") => {
+    const done = spawnSync("git", args, { cwd: checkout, env, input, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    if (done.status !== 0) throw new Error(String(done.stderr || "Unable to build a shared tree").trim());
+    return String(done.stdout || "").trim();
+  };
+  try {
+    const nothing = "0".repeat(safeRevision(tryGit(checkout, ["rev-parse", revision + "^{tree}"]), "source tree").length);
+    run(["read-tree", revision]);
+    const lines = [...removed.map((filePath) => "0 " + nothing + "\t" + filePath), ...entries.map((entry) => entry.mode + " " + entry.object + "\t" + entry.path)];
+    if (lines.length) run(["update-index", "-z", "--index-info"], lines.map((line) => line + "\0").join(""));
+    return safeRevision(run(["write-tree"]), "shared tree");
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/** The change of these files, from the proposed version of the room: a rename goes in one block. */
+function proposedTreeChange(changes, proposed) {
+  const removed = [], entries = [];
+  for (const change of changes) {
+    if (change.status === "R") removed.push(change.fromPath);
+    const entry = proposed.get(change.path);
+    if (entry) entries.push(entry);
+    else removed.push(change.path);
+  }
+  return { removed, entries };
+}
+
+/** The files the human decided and those that wait, checked again against the exact proposal. */
+function assertPartialSelection(reviewRoot, review, proposalState, partial, proposed) {
+  const refusal = sharedPartialSendRefusal(review);
+  if (refusal) throw partialSendError("shared_context_partial_unsupported", refusal);
+  const all = proposalState.requiredReviewFiles, changes = new Map(proposalState.proposalChanges.map((change) => [change.path, change]));
+  const decided = [...partial.accepted, ...partial.rejected], named = [...decided, ...partial.pending];
+  if (named.length !== all.length || new Set(named).size !== all.length || !named.every((filePath) => all.includes(filePath)) || !partial.pending.length) {
+    throw partialSendError("shared_context_partial_selection_changed", "The decided files changed; read the proposal again", { decided });
+  }
+  if (partial.pending.some((filePath) => !changes.has(filePath))) {
+    throw partialSendError("shared_context_partial_unsupported", "A file to check against the changed ones must be decided before a part is sent.");
+  }
+  if (!partial.accepted.some((filePath) => changes.has(filePath))) throw partialSendError("shared_context_partial_nothing_to_send", "No accepted file to send");
+  const touched = partial.pending.filter((filePath) => {
+    const change = changes.get(filePath);
+    return !workspaceMatchesTreeEntry(reviewRoot, filePath, proposed.get(filePath))
+      || (change.status === "R" && workspaceEntryExists(reviewRoot, change.fromPath));
+  });
+  if (touched.length) throw partialSendError("shared_context_partial_unsaved", "Files that wait were changed in the review; put the proposed version back or decide them first", { files: touched });
+  // "a" and "a/b" cannot live together: one of them cannot go before the other.
+  const waiting = new Set(partial.pending.flatMap((filePath) => proposalChangePaths([changes.get(filePath)])));
+  const going = new Set(partial.accepted.flatMap((filePath) => proposalChangePaths([changes.get(filePath) || { path: filePath }])));
+  const inside = (one, other) => [...one].some((filePath) => filePath.split("/").some((_, index, parts) => index > 0 && other.has(parts.slice(0, index).join("/"))));
+  if (inside(waiting, going) || inside(going, waiting)) throw partialSendError("shared_context_partial_unsupported", "A file takes the place of a folder in this proposal: it is sent whole.");
+  return { decided, changes };
+}
+
+/** The message of the reviewed head stays: title, description and session are read there. Only its base changes. */
+function remainderCommitMessage(checkout, main, proposalHead, base) {
+  const body = String(runGit(checkout, ["show", "-s", "--format=%B", proposalHead])).trimEnd();
+  const earlier = String(runGit(checkout, ["log", "--reverse", "--format=%(trailers:key=Context-Room-Remainder-Of,valueonly)", main + ".." + proposalHead]))
+    .split("\n").map((line) => line.trim()).filter((line) => /^[a-f0-9]{40,64}$/.test(line));
+  const kept = body.split("\n").filter((line) => !/^Context-Room-(?:Base|Remainder-Of):/.test(line)).join("\n").trimEnd();
+  const inTrailers = Boolean(tryGit(checkout, ["show", "-s", "--format=%(trailers)", proposalHead])) && /^[A-Za-z0-9-]+: /.test(kept.split("\n").at(-1) || "");
+  return kept + (inTrailers ? "\n" : "\n\n") + [
+    "Context-Room-Base: " + base,
+    ...[...new Set([...earlier, proposalHead])].map((head) => "Context-Room-Remainder-Of: " + head),
+  ].join("\n");
+}
+
+const changedPathsBetween = (checkout, from, to) => splitNull(runGit(checkout, ["diff", "--name-only", "--no-renames", "-z", from, to, "--"], { encoding: null }));
+
+/** The new head of the proposal: accepted main with the files that wait, in their proposed version. */
+function remainderCommit(checkout, review, { main, base, policy, repositoryConfig, changes, proposed }) {
+  const tree = treeWithEntries(checkout, base, proposedTreeChange(changes, proposed));
+  const [name, email, date] = String(runGit(checkout, ["show", "-s", "--format=%an%x00%ae%x00%aI", review.proposalHead])).trim().split("\0");
+  const head = safeRevision(runGit(checkout, ["commit-tree", tree, "-p", base, "-m", remainderCommitMessage(checkout, main, review.proposalHead, base)], {
+    env: { GIT_AUTHOR_NAME: name || "Context Room", GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: date, GIT_COMMITTER_NAME: "Context Room", GIT_COMMITTER_EMAIL: ["context-room", "localhost"].join("@") },
+  }), "remainder head");
+  const expected = new Set(proposalChangePaths(changes)), found = changedPathsBetween(checkout, base, head);
+  if (!found.length) throw partialSendError("shared_context_partial_unsupported", "The files that wait are on main already; decide them to finish this proposal.");
+  if (found.some((filePath) => !expected.has(filePath))) throw sharedContextError("shared-acceptance-tree-mismatch", "The remainder of the proposal holds another file", { proposal: review.proposal, proposalHead: review.proposalHead });
+  assertPathsInProposalScope(found, policy);
+  assertSafeTreeEntries(checkout, head, [...(policy.allowedExact || []), ...(policy.allowedPrefixes || [])]);
+  assertReviewableChangedPaths(checkout, base, head, found);
+  assertSharedAcceptedRevisionValid(checkout, head);
+  const catalog = normalizedProjectsCatalog(JSON.parse(String(runGit(checkout, ["show", base + ":" + repositoryConfig.projectsFile]))));
+  const identity = proposalIdentity(repositoryConfig, review.proposal, { checkout, revision: head, catalog });
+  if (identity.scope !== review.scope || identity.projectId !== review.projectId || identity.createsProject) throw new Error("The remainder of the proposal leaves its scope");
+  return head;
+}
+
+function acceptPartialSharedReviewUnderLock({ review, checkout, reviewRoot, partial, message, actor, push, timeoutMs, currentMain, repositoryConfig, reviewedRepositoryConfig }) {
+  const changedAfterReview = () => new Error("Proposal changed after review; materialize and review the new exact commit");
+  const reviewHead = safeRevision(tryGit(reviewRoot, ["rev-parse", "HEAD"]), "review worktree head");
+  if (reviewHead !== review.baseRevision) throw new Error("Review worktree history changed; materialize the proposal again");
+  const proposalState = validatedSharedReviewProposalState(checkout, review, reviewedRepositoryConfig);
+  const { policy, proposalChanges } = proposalState;
+  const proposed = new Map(gitTreeEntries(checkout, sharedReviewProposedRevision(checkout, review)).map((entry) => [entry.path, entry]));
+  const { decided, changes } = assertPartialSelection(reviewRoot, review, proposalState, partial, proposed);
+  const accepted = partial.accepted.map((filePath) => changes.get(filePath)).filter(Boolean);
+  const waiting = partial.pending.map((filePath) => changes.get(filePath));
+  const patchPaths = [...new Set([...partial.accepted, ...accepted.filter((change) => change.status === "R").map((change) => change.fromPath)])];
+  const { reviewState, acceptedPatch } = reviewedAcceptanceState(reviewRoot, review, policy, decided, patchPaths);
+  if (!acceptedPatch.length) throw partialSendError("shared_context_partial_nothing_to_send", "No accepted change to send");
+  const selection = partialSelectionKey(partial);
+  const slice = sharedPartialSliceName(review.proposal, review.proposalHead);
+  // Another send of this exact head: the same files with the same text is this one, whose answer was lost. Anything else came first.
+  const delivered = (main) => {
+    const found = sharedPartialDelivery(checkout, review.proposal, review.proposalHead);
+    if (!found) return null;
+    if (found.selection !== selection
+      || !gitIsAncestor(checkout, found.commit, main)
+      || !commitMatchesExactReviewedResult(checkout, found.commit, acceptedPatch, patchPaths)) throw changedAfterReview();
+    assertSharedReviewBaseCurrent(checkout, review, commitParents(checkout, found.commit)[0], proposalChanges);
+    return found;
+  };
+  const record = (delivery, verifiedRemoteHead) => recordPartialSharedReview(review, { delivery, partial, verifiedRemoteHead, actor, previousMain: commitParents(checkout, delivery.commit)[0] });
+  const earlier = delivered(currentMain);
+  if (earlier) return record(earlier, currentMain);
+  if (review.accepted) throw sharedContextError("shared-acceptance-receipt-invalid", "The stored partial send has no matching proof in the shared repository", { proposal: review.proposal, proposalHead: review.proposalHead });
+
+  const currentProposalHead = remoteBranchRevision(checkout, review.proposal);
+  const remoteState = checkedRemoteProposalState(checkout, review.proposal, currentProposalHead);
+  if (currentProposalHead !== review.proposalHead
+    || (remoteState.status === "active" && remoteState.head !== review.proposalHead)) throw changedAfterReview();
+  assertTerminalAcceptanceAllowed(proposalTerminalEvidence({ connection: { repository: review.repository }, repositoryConfig, revision: currentMain }, checkout, review.proposal, review.proposalHead), review.proposal, review.proposalHead);
+  if (remoteProposalStateIsTerminal(remoteState)) throw changedAfterReview();
+  const sliceState = remoteProposalState(checkout, slice);
+  if (sliceState.status !== "missing") {
+    throw terminalProposalError("shared-proposal-terminal-conflict", "The remote state of this partial send is invalid; no mutation is allowed", review.proposal, review.proposalHead, { stateRef: sliceState.ref, stateHead: sliceState.head });
+  }
+  assertSharedReviewBaseCurrent(checkout, review, currentMain, proposalChanges);
+
+  const systemIdentity = { GIT_AUTHOR_NAME: "Context Room", GIT_AUTHOR_EMAIL: ["context-room", "localhost"].join("@"), GIT_COMMITTER_NAME: "Context Room", GIT_COMMITTER_EMAIL: ["context-room", "localhost"].join("@") };
+  const sliceTree = treeWithEntries(checkout, review.baseRevision, proposedTreeChange(accepted, proposed));
+  const sliceHead = safeRevision(runGit(checkout, ["commit-tree", sliceTree, "-p", review.proposalHead, "-m", "Context Room partial send\n\nContext-Room-Partial-Proposal: " + review.proposal + "\nContext-Room-Partial-Of: " + review.proposalHead], { env: systemIdentity }), "partial send slice head");
+  const acceptanceRoot = path.join(repositoryCacheRoot(review.repository), "accept", hashKey(slice) + "-" + Date.now());
+  runGit(checkout, ["worktree", "add", "--detach", acceptanceRoot, currentMain], { stdio: ["ignore", "ignore", "pipe"] });
+  try {
+    const applied = spawnSync("git", ["apply", "--3way", "--whitespace=nowarn", "-"], { cwd: acceptanceRoot, input: acceptedPatch, encoding: "utf8" });
+    if (applied.status !== 0 || tryGit(acceptanceRoot, ["diff", "--name-only", "--diff-filter=U"])) {
+      throw new Error("Accepted result conflicts with the current main branch; review the resolved result again");
+    }
+    assertSharedAcceptedTreeValid(acceptanceRoot);
+    stageExistingPolicyPaths(acceptanceRoot, patchPaths);
+    if (!splitNull(runGit(acceptanceRoot, ["diff", "--cached", "--name-only", "-z"], { encoding: null })).length) {
+      throw partialSendError("shared_context_partial_nothing_to_send", "The accepted result is on main already");
+    }
+    const sliceReview = { ...review, proposal: slice, proposalHead: sliceHead, proposalFiles: partial.accepted };
+    runGit(acceptanceRoot, ["commit", "-m", acceptedProposalCommitMessage(sliceReview, message, actor, reviewState)], { stdio: ["ignore", "ignore", "pipe"], env: systemIdentity });
+    const commit = safeRevision(tryGit(acceptanceRoot, ["rev-parse", "HEAD"]), "accepted commit");
+    const sent = changedPathsBetween(checkout, currentMain, commit);
+    assertSafeTreeEntries(acceptanceRoot, commit, [...(policy.allowedExact || []), ...(policy.allowedPrefixes || [])]);
+    assertReviewableChangedPaths(acceptanceRoot, currentMain, commit, sent);
+    if (sent.some((filePath) => !patchPaths.includes(filePath))
+      || commitParents(checkout, commit).join() !== currentMain
+      || !commitHasExactProposalAcceptance(checkout, commit, slice, sliceHead)
+      || !commitMatchesExactReviewedResult(checkout, commit, acceptedPatch, patchPaths)) {
+      throw sharedContextError("shared-acceptance-tree-mismatch", "The generated acceptance commit does not match the exact reviewed result", { proposal: review.proposal, proposalHead: review.proposalHead, acceptedCommit: commit });
+    }
+    const head = remainderCommit(checkout, review, { main: currentMain, base: commit, policy, repositoryConfig, changes: waiting, proposed });
+    const marker = proposalTerminalMarkerCommit(checkout, {
+      proposal: slice, proposalHead: sliceHead, decision: "accepted", acceptedCommit: commit,
+      extraTrailers: ["Context-Room-Partial-Proposal: " + review.proposal, "Context-Room-Partial-Of: " + review.proposalHead, "Context-Room-Remainder-Head: " + head, "Context-Room-Partial-Selection: " + selection],
+    });
+    const pushAuth = authenticatedSharedGit(review.repository, push, timeoutMs);
+    let pushError = null;
+    try {
+      runSharedDeliveryGit(acceptanceRoot, atomicPushArguments(pushAuth?.remote || "origin", [
+        { source: commit, ref: "refs/heads/" + review.defaultBranch, expected: currentMain, force: false },
+        { source: marker, ref: proposalStateRef(slice), expected: "", force: true },
+        { source: head, ref: "refs/heads/" + review.proposal, expected: review.proposalHead, force: true },
+        { source: head, ref: proposalStateRef(review.proposal), expected: remoteState.status === "active" ? remoteState.head : "", force: true },
+      ]), { stdio: ["ignore", "ignore", "pipe"], ...(pushAuth ? { credential: pushAuth.credential } : {}), operation: "Git push", timeoutMs });
+    } catch (error) {
+      pushError = error;
+    }
+    // The push can fail here and be done there: what the shared repository holds says it.
+    let found = null, recoveryError = null;
+    try {
+      refreshSharedDeliveryRefs(checkout, review.repository, push, timeoutMs);
+      found = delivered(remoteRevision(checkout, review.defaultBranch));
+      if (!found && pushError && remoteBranchRevision(checkout, review.proposal) !== review.proposalHead) throw changedAfterReview();
+    } catch (error) {
+      recoveryError = error;
+    }
+    if (found) return record(found, remoteRevision(checkout, review.defaultBranch));
+    if (pushError) {
+      if (/Proposal changed after review/.test(String(recoveryError?.message || "")) || recoveryError?.code?.startsWith?.("shared-proposal-")) throw recoveryError;
+      throwAtomicPushError(pushError, "Shared partial send");
+    }
+    throw recoveryError || sharedContextError("shared-delivery-unverified", "The shared repository does not show the partial send", { proposal: review.proposal, proposalHead: review.proposalHead, acceptedCommit: commit });
+  } finally {
+    try { runGit(checkout, ["worktree", "remove", "--force", acceptanceRoot], { stdio: ["ignore", "ignore", "ignore"] }); } catch {}
+  }
+}
+
+function recordPartialSharedReview(review, { delivery, partial, verifiedRemoteHead, actor, previousMain }) {
+  const normalizedActor = actor ? { sub: auditTrailerValue(actor.sub, "reviewer identity"), email: auditTrailerValue(actor.email, "reviewer email") } : review.accepted?.actor || null;
+  const result = {
+    accepted: true, delivery: "main", deliveryVerified: true, proposal: review.proposal, proposalHead: review.proposalHead,
+    previousMain, commit: delivery.commit, verifiedRemoteHead, defaultBranch: review.defaultBranch, actor: normalizedActor,
+    partial: { sent: partial.accepted, rejected: partial.rejected, remaining: partial.pending, head: delivery.head },
+    slice: { proposal: delivery.slice, proposalHead: delivery.sliceHead },
+  };
+  recordOwnerProposalDecision(review.repository, { proposal: delivery.slice, proposalHead: delivery.sliceHead, decision: "accepted", acceptedCommit: delivery.commit }, {
+    ...proposalDecisionAuthorityOptions(review.repository),
+    actor: normalizedActor?.sub || normalizedActor?.email || "human-ui",
+  });
+  if (review.accepted) return result;
+  writePrivateJson(path.join(sharedHome(), "review-authority", review.authorityId + ".json"), { ...review, accepted: result, acceptedAt: new Date().toISOString() });
+  appendContextRoomEvent("proposal.partially_sent", {
+    projectId: review.projectId,
+    sharedRepository: review.repository,
+    resource: { proposal: review.proposal, proposalHead: review.proposalHead },
+    actor: normalizedActor,
+    data: { commit: delivery.commit, previousMain, verifiedRemoteHead, defaultBranch: review.defaultBranch, deliveryVerified: true, ...result.partial },
+  });
+  return result;
+}
+
 function acceptSharedReviewUnderLock(resolvedReviewRoot, {
   message = "Accept shared context proposal",
   actor = null,
   push = null,
   deliveryTimeoutMs = DEFAULT_SHARED_DELIVERY_TIMEOUT_MS,
+  partial = null,
 } = {}, lockedBinding = null) {
   const review = readSharedReview(resolvedReviewRoot, { repositoryLockHeld: true });
   if (
@@ -11212,6 +11670,13 @@ function acceptSharedReviewUnderLock(resolvedReviewRoot, {
   ))));
   const reviewedRepositoryConfig = reviewedSharedRepositoryConfig(checkout, review);
   assertSharedReviewTerminalConfigCurrent(review, reviewedRepositoryConfig, terminalRepositoryConfig);
+  if (partial || review.accepted?.partial) {
+    return acceptPartialSharedReviewUnderLock({
+      review, checkout, reviewRoot: resolvedReviewRoot, message, actor, push, currentMain,
+      partial: partial || partialSelectionOfReceipt(review.accepted.partial),
+      repositoryConfig: terminalRepositoryConfig, reviewedRepositoryConfig, timeoutMs: boundedDeliveryTimeoutMs,
+    });
+  }
   const currentProposalHead = remoteBranchRevision(checkout, review.proposal);
   const initialRemoteState = remoteProposalState(checkout, review.proposal, currentProposalHead);
   if (initialRemoteState.status === "invalid") {

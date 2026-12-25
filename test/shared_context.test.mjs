@@ -7193,7 +7193,7 @@ test("terminal acceptance returns a verified result with Hub refresh pending whe
   );
 });
 
-test("reopening the same proposal head after shared main advances creates a fresh pending review", async (t) => {
+test("reopening the same proposal head keeps its review while shared main moves elsewhere, and makes a fresh one when main changes its file", async (t) => {
   const fixture = makeFixture();
   withSharedHome(t, fixture);
   connectSharedContext(fixture.project, { repository: fixture.remote, projectId: "demo" });
@@ -7251,10 +7251,21 @@ test("reopening the same proposal head after shared main advances creates a fres
   const reopenedResponse = await openReview();
   assert.equal(reopenedResponse.status, 201);
   const reopened = await reopenedResponse.json();
-  assert.notEqual(reopened.reviewRoot, opened.reviewRoot);
-  assert.notEqual(reopened.review.baseRevision, opened.review.baseRevision);
-  assert.deepEqual(reopened.docqa.pendingPaths, ["projects/demo/docs/README.md"]);
-  assert.deepEqual(reopened.docqa.reviewedPaths, []);
+  assert.equal(reopened.reviewRoot, opened.reviewRoot, "main touched none of its files: the decisions stand");
+  assert.equal(reopened.review.baseRevision, opened.review.baseRevision);
+  assert.deepEqual(reopened.docqa.reviewedPaths, ["projects/demo/docs/README.md"]);
+
+  writeFile(fixture.seed, "projects/demo/docs/README.md", "# Demo project\n\nInitial.\n");
+  git(fixture.seed, ["add", "-A"]);
+  git(fixture.seed, ["commit", "-m", "Change the reviewed file on main"]);
+  git(fixture.seed, ["push", "origin", "main"]);
+  const remadeResponse = await openReview();
+  assert.equal(remadeResponse.status, 201);
+  const remade = await remadeResponse.json();
+  assert.notEqual(remade.reviewRoot, opened.reviewRoot);
+  assert.notEqual(remade.review.baseRevision, opened.review.baseRevision);
+  assert.deepEqual(remade.docqa.pendingPaths, ["projects/demo/docs/README.md"]);
+  assert.deepEqual(remade.docqa.reviewedPaths, []);
 });
 
 test("shared proposal file batches preflight every file before accepting or rejecting changes", async (t) => {
