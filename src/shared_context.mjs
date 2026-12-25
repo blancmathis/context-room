@@ -7340,6 +7340,40 @@ function discardUnpublishedSharedProposalLocked(synced, proposal) {
   }
 }
 
+// A rename touches both names; a copy leaves its source as it was.
+const changedPathNames = (changes) => changes.flatMap((change) => (change.status === "R" ? [change.fromPath, change.path] : [change.path]));
+
+/**
+ * The files that already wait in the other open proposals of the same project.
+ * A notice, never a refusal: the other branch may belong to someone who is away.
+ * null when it could not be read: "unknown" must not look like "nothing waits".
+ */
+function sharedAlsoPending(synced, branch, listed = null) {
+  try {
+    const checkout = repositoryCheckout(synced.connection.repository);
+    const { projectId } = proposalIdentity(synced.repositoryConfig, branch, { checkout, revision: synced.revision, catalog: synced.catalog });
+    return (listed || listRemoteSharedProposals(synced))
+      .filter((item) => item.branch !== branch && item.projectId === projectId && sharedProposalReviewStateIsActive(item))
+      .flatMap((item) => [...new Set(changedPathNames(gitNameStatusChanges(checkout, synced.revision, item.head)))].map((filePath) => ({
+        path: filePath, proposal: item.branch, title: item.title, author: item.author?.name || "", updatedAt: item.updatedAt,
+      })));
+  } catch {
+    return null;
+  }
+}
+
+const withAlsoPending = (proposal, alsoPending) => (alsoPending ? { ...proposal, alsoPending } : proposal);
+
+/** Read before the push, from the state this publication starts on. Only the files that this proposal changes too. */
+function publishSharedProposalWithNotice(synced, options) {
+  const others = sharedAlsoPending(synced, options.proposal);
+  const published = publishSharedProposalFromStateLocked(synced, options);
+  if (!others?.length) return withAlsoPending(published, others);
+  let own = published.files;
+  try { own = changedPathNames(gitNameStatusChanges(published.root, published.baseRevision, published.head)); } catch {}
+  return withAlsoPending(published, others.filter((item) => own.includes(item.path)));
+}
+
 export function createSharedProposal(root, options = {}) {
   assertProjectWriter(root);
   const synced = syncSharedContext(root, {
@@ -7347,9 +7381,10 @@ export function createSharedProposal(root, options = {}) {
     timeoutMs: options.timeoutMs,
     push: options.push || null,
   });
-  return withProposalRegistryLock(synced.connection.repository, () => (
-    createSharedProposalFromStateLocked(synced, { ...options, sourceRoot: root })
-  ));
+  return withProposalRegistryLock(synced.connection.repository, () => {
+    const created = createSharedProposalFromStateLocked(synced, { ...options, sourceRoot: root });
+    return withAlsoPending(created, sharedAlsoPending(synced, created.branch));
+  });
 }
 
 function proposalScopeId(connection, scope) {
@@ -7629,8 +7664,9 @@ export function ensureSharedProposal(root, {
       throw new Error(`Several open proposals match session ${normalizedSession} and scope ${proposalScopeId(connection, scope)}: ${[...matches.keys()].join(", ")}`);
     }
     const match = [...matches.values()][0];
+    const noticed = (proposal) => withAlsoPending(proposal, sharedAlsoPending(synced, proposal.branch, remoteProposals));
     if (!match) {
-      return {
+      return noticed({
         ...createSharedProposalFromStateLocked(synced, {
           sourceRoot: root,
           title: normalizedTitle,
@@ -7639,18 +7675,18 @@ export function ensureSharedProposal(root, {
           sessionId: normalizedSession,
         }),
         reused: false,
-      };
+      });
     }
     if (match.kind === "local") {
       const localHead = tryGit(match.entry.root, ["rev-parse", "HEAD"]);
       if (localHead) joinSharedRemainder(synced, checkout, match.entry, registry, remoteProposalByBranch.get(match.entry.branch)?.head, localHead);
-      return { ...match.entry, reused: true };
+      return noticed({ ...match.entry, reused: true });
     }
     const proposalRoot = ensureProposalWorktree(checkout, connection.repository, match.proposal);
     const entry = proposalRegistryEntryFromRemote(match.proposal, proposalRoot);
     registry.proposals[entry.branch] = entry;
     writeProposalRegistry(connection.repository, registry);
-    return { ...entry, reused: true };
+    return noticed({ ...entry, reused: true });
   });
 }
 
@@ -7853,7 +7889,8 @@ function openSharedProposalWorkspaceFromStateLocked(synced, options = {}) {
     throw staleSharedProposalError(branch, observedRemoteHead, currentRemoteHead);
   }
   const registry = readProposalRegistry(connection.repository);
-  const remote = listRemoteSharedProposals(synced, { requiredProposal: branch }).find((entry) => entry.branch === branch) || null;
+  const listed = listRemoteSharedProposals(synced, { requiredProposal: branch });
+  const remote = listed.find((entry) => entry.branch === branch) || null;
   if (remote) assertActiveSharedProposalReviewState(remote, "reopened");
   const remoteHead = remote?.head || remoteBranchRevision(checkout, branch);
   if (!remote && remoteHead) {
@@ -7918,7 +7955,7 @@ function openSharedProposalWorkspaceFromStateLocked(synced, options = {}) {
     updatedAt: new Date().toISOString(),
   };
   writeProposalRegistry(connection.repository, registry);
-  return {
+  return withAlsoPending({
     ...registry.proposals[branch],
     head,
     remoteHead: remote?.head || "",
@@ -7926,7 +7963,7 @@ function openSharedProposalWorkspaceFromStateLocked(synced, options = {}) {
     conflict: Boolean(tryGit(entry.root, ["diff", "--name-only", "--diff-filter=U"])),
     reviewStatus: remote?.reviewStatus || "editing",
     reused: true,
-  };
+  }, sharedAlsoPending(synced, branch, listed));
 }
 
 export function openSharedProposalWorkspace(root, options = {}) {
@@ -8353,7 +8390,7 @@ export function publishSharedProposal(root, options = {}) {
     push: options.push || null,
   });
   return withProposalRegistryLock(synced.connection.repository, () => (
-    publishSharedProposalFromStateLocked(synced, options)
+    publishSharedProposalWithNotice(synced, options)
   ));
 }
 
@@ -8365,7 +8402,7 @@ export function publishSharedRepositoryProposal(repository, options = {}) {
       timeoutMs: options.timeoutMs,
       push: options.push || null,
     });
-    return publishSharedProposalFromStateLocked(synced, options);
+    return publishSharedProposalWithNotice(synced, options);
   });
 }
 

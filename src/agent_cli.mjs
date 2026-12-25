@@ -1926,7 +1926,13 @@ export function createDocumentationChange(target, { task = "", document = "", sc
     humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY,
   };
   writePrivateState(privateStatePath("documentation-changes", changeId), handle);
-  return localProposal ? { ...handle, ...pendingLocalFiles(target.root) } : handle;
+  return localProposal ? { ...handle, ...pendingLocalFiles(target.root) } : { ...handle, ...alsoPendingFiles(proposal) };
+}
+
+// Shared: a notice at the moment it is read, never kept in the handle. No field means that it could not be read.
+function alsoPendingFiles({ alsoPending } = {}) {
+  if (!Array.isArray(alsoPending)) return {};
+  return { alsoPending, ...(alsoPending.length ? { alsoPendingInstruction: "These files also wait for a human decision in another proposal of this project. Nothing is refused. To continue that change, open it with edit open <proposal> instead of writing the file again. Otherwise go on: when one proposal is accepted, the other is rebuilt on the new main, and a conflict comes back to its agent." } : {}) };
 }
 
 // One project has one proposal: say what already waits in it before an agent writes the same files again.
@@ -2064,7 +2070,7 @@ function sharedDocumentationProposalHandle(target, workspace) {
     humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY,
   };
   writePrivateState(privateStatePath("documentation-changes", changeId), handle);
-  return handle;
+  return { ...handle, ...alsoPendingFiles(workspace) };
 }
 
 export function openSharedDocumentationProposalByBranch({
@@ -2440,6 +2446,8 @@ export function publishDocumentationChange(changeId, { summary = "", description
       humanDecisionPolicy: HUMAN_REVIEW_DECISION_POLICY,
     };
   }
+  const notice = alsoPendingFiles(result);
+  if (notice.alsoPending) { result = { ...result }; delete result.alsoPending; }
   const published = {
     ...handle,
     ...(handle.scope === "shared" && result?.baseRevision ? {
@@ -2455,7 +2463,7 @@ export function publishDocumentationChange(changeId, { summary = "", description
     result,
   };
   writePrivateState(statePath, published);
-  return published;
+  return { ...published, ...notice };
 }
 
 export function inspectDocumentationChange(changeId, { target = null } = {}) {

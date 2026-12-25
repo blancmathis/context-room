@@ -456,3 +456,51 @@ test("a message that only claims to be a remainder moves no copy", (t) => {
   assert.throws(() => agentPublishes(fx, fx.head), code("shared-proposal-stale")); assert.throws(() => agentOpens(fx), /diverges/);
   assert.equal(head(fx.agent), fx.head);
 });
+
+/** A second proposal of the same project, by someone else. */
+function another(fx, change, { branch = "proposal/demo/another", title = "Another subject", home = "z" } = {}) {
+  useHome(fx.base, home); const project = path.join(fx.base, "project-" + home);
+  if (!fs.existsSync(project)) { fs.mkdirSync(project); initializeContextRoomProject(project, { title: "Demo", allowedPaths: ["README.md"], watchAllow: [] }); connectSharedContext(project, { repository: fx.remote, projectId: "demo" }); }
+  const made = createSharedProposal(project, { title, description: "Why.", branch }); known(made.root); change(made.root);
+  return { project, made, branch, publish: () => { useHome(fx.base, home); return publishSharedProposal(project, { proposal: branch, title, description: "Why." }); } };
+}
+const named = (notice) => notice.map((item) => item.path);
+
+test("an agent that opens a proposal hears what already waits in the others", (t) => {
+  const fx = fixture(t), other = another(fx, (root) => { put(root, DOCS + "two.md", "# Two\n\nSaid otherwise.\n"); fs.rmSync(path.join(root, DOCS + "old.md")); });
+  const [first] = other.made.alsoPending;
+  assert.deepEqual(named(other.made.alsoPending).sort(), files(["one.md", "three.md", "two.md"]));
+  assert.deepEqual({ ...first, path: "" }, { path: "", proposal: fx.branch, title: "Clarify the pricing", author: "Review Test", updatedAt: first.updatedAt }); assert.ok(Date.parse(first.updatedAt));
+  assert.deepEqual(agentOpens(fx).alsoPending, []); // The other one is not published: nothing waits there.
+  other.publish(); teammate(fx, DOCS + "other.md", "# Other\n\nMain moved.\n");
+  assert.deepEqual(named(agentOpens(fx).alsoPending), files(["old.md", "two.md"]));
+  // The notice is read each time: the registry keeps no copy of it.
+  const kept = ["a", "z"].flatMap((home) => fs.readdirSync(path.join(fx.base, home), { recursive: true }).map((name) => path.join(fx.base, home, name))).filter((name) => /registry|proposals\.json$/.test(path.basename(name)) && fs.statSync(name).isFile());
+  assert.ok(kept.length); for (const name of kept) assert.equal(fs.readFileSync(name, "utf8").includes("alsoPending"), false, name);
+});
+
+test("a publication names only the files that both proposals change, and is never refused for it", (t) => {
+  const fx = fixture(t), other = another(fx, (root) => { put(root, DOCS + "two.md", "# Two\n\nSaid otherwise.\n"); put(root, DOCS + "guide.md", "# Guide\n\nShort.\n"); });
+  const published = other.publish();
+  assert.deepEqual(published.files, files(["guide.md", "two.md"])); assert.deepEqual(named(published.alsoPending), files(["two.md"])); assert.equal(published.alsoPending[0].proposal, fx.branch);
+  assert.equal(ref(fx, other.branch), published.head);
+  // What was sent or refused does not wait any more: only the rest is named.
+  const sent = send(usual(fx)); assert.equal(sent.partial.head, ref(fx, fx.branch));
+  put(other.made.root, DOCS + "three.md", "# Three\n\nSaid otherwise too.\n");
+  assert.deepEqual(named(other.publish().alsoPending), files(["three.md"]));
+});
+
+test("a file renamed elsewhere is named to the agent that edits it", (t) => {
+  const fx = fixture(t, { change: (root) => fs.renameSync(path.join(root, DOCS + "guide.md"), path.join(root, DOCS + "manual.md")) });
+  const other = another(fx, (root) => put(root, DOCS + "guide.md", "# Guide\n\nOne.\n\nTwo.\n\nThree.\n\nFive.\n"));
+  assert.deepEqual(named(other.publish().alsoPending), files(["guide.md"]));
+});
+
+test("another project, or a proposal that is finished, is not named", (t) => {
+  const fx = fixture(t, { before: (seed) => put(seed, "projects.json", JSON.stringify({ version: 1, projects: [{ id: "demo", title: "Demo" }, { id: "side", title: "Side" }] }, null, 2) + "\n") || put(seed, "projects/side/docs/one.md", "# One\n") });
+  useHome(fx.base, "s"); const project = path.join(fx.base, "side"); fs.mkdirSync(project);
+  initializeContextRoomProject(project, { title: "Side", allowedPaths: ["README.md"], watchAllow: [] }); connectSharedContext(project, { repository: fx.remote, projectId: "side" });
+  assert.deepEqual(createSharedProposal(project, { title: "Side subject", description: "Why.", branch: "proposal/side/subject" }).alsoPending, []);
+  const room = open(fx); decide(room, "accept", ["one.md", "two.md", "three.md"]); useHome(fx.base, "a"); acceptSharedReview(room.root, { message: "Send" });
+  assert.deepEqual(another(fx, () => {}).made.alsoPending, []);
+});

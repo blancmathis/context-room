@@ -624,6 +624,34 @@ test("Hub-only publish requires the reopened proposal head to equal its exact pu
   }
 });
 
+test("opening and publishing a Shared proposal name what also waits in another one, and keep no copy of it", (t) => {
+  const { env, first, base, hubHome } = fixture(t);
+  const mine = publishFixtureProposal(first, { branch: "proposal/demo/mine", content: "Mine.\n" });
+  const theirs = publishFixtureProposal(first, { branch: "proposal/demo/theirs", content: "Theirs.\n" });
+  registerContextHubSharedRepository(first.remote);
+  const unrelated = path.join(base, "unrelated-also-pending");
+  fs.mkdirSync(unrelated);
+  let result = runCli(["edit", "open", mine.branch, "--format=json"], env, unrelated);
+  assert.equal(result.status, 0, result.stderr);
+  const opened = JSON.parse(result.stdout).data;
+  const [waiting] = opened.alsoPending;
+  assert.equal(opened.alsoPending.length, 1);
+  assert.deepEqual(waiting, { path: "projects/demo/docs/README.md", proposal: theirs.branch, title: "Canonical selector fixture", author: "Shared fixture", updatedAt: waiting.updatedAt });
+  assert.match(opened.alsoPendingInstruction, /Nothing is refused/);
+  const handlePath = path.join(hubHome, "operations", "documentation-changes", `${opened.changeId}.json`);
+  assert.equal(fs.readFileSync(handlePath, "utf8").includes("alsoPending"), false);
+  git(opened.editRoot, ["config", "user.name", "Agent"]);
+  git(opened.editRoot, ["config", "user.email", "agent@example.test"]);
+  fs.writeFileSync(path.join(opened.editRoot, "projects", "demo", "docs", "README.md"), "# demo\n\nMine, said better.\n", "utf8");
+  result = runCli(["docs", "publish", `--change=${opened.changeId}`, "--summary=Mine", "--description=Said better.", "--format=json"], env, unrelated);
+  assert.equal(result.status, 0, result.stderr);
+  const published = JSON.parse(result.stdout).data;
+  assert.equal(published.status, "published");
+  assert.deepEqual(published.alsoPending, opened.alsoPending);
+  assert.equal(Object.hasOwn(published.result, "alsoPending"), false);
+  assert.equal(fs.readFileSync(handlePath, "utf8").includes("alsoPending"), false);
+});
+
 test("Hub-only publish never reuses the reopened proposal description", (t) => {
   const { env, first, base } = fixture(t);
   const remoteProposal = publishFixtureProposal(first, { branch: "proposal/demo/fresh-hub-description" });

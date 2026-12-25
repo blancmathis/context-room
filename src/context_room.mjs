@@ -16020,6 +16020,8 @@ Use \`context-room changes begin --scope local|shared\` to prepare an isolated p
 
 One project has one proposal: every submitted change that waits for a decision is part of it. \`changes begin\` and \`changes list\` return \`pending\`, the files that already wait. To add to a pending change, edit its copy and submit it again (\`changes submit <id>\`); otherwise open another change. \`changes submit\` assembles your text with the pending versions of the same files. It does the same with a version the human accepted while you worked. When both changed the same passage, nothing is submitted: read the other version it names, bring what must stay into your copy, then submit again. Use \`--replaces <path>\` only when your version is meant to take the place of the pending one. Withdraw what is no longer useful with \`changes withdraw <id> --path <path> --reason "<why>"\`; only the human can put it back.
 
+A Shared proposal says in \`alsoPending\` which files already wait in another proposal of the project. It is a notice, not a refusal: continue that proposal when it is the same subject.
+
 Consult the relevant \`capabilities\` section for exact options.
 
 Context Room never scans the computer for worktrees. Register a location explicitly with \`context-room project register\` when requested. Agents never accept, reject, or verify file reviews, and they never write directly to shared \`main\`. ${HUMAN_REVIEW_DECISION_POLICY.instruction}
