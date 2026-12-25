@@ -503,6 +503,17 @@ test.describe(() => {
     await expect(results(page)).toHaveText(["Not decided", "Accepted", "Closed"]);
     await page.getByRole("link", { name: "Continue", exact: true }).click();
     await expect(page.locator(".dep-notice").filter({ hasText: "since your decision" })).toHaveText("Main changed this file since your decision.", { timeout: 60_000 });
+    // The same file, when neither main nor the agent is the reason. Its list arrives after its text: the line is drawn all the same.
+    await page.route(/shared-context\/review-files(\?|$)/, async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const answer = await route.fetch(), value = await answer.json();
+      for (const one of value.files || []) if (one.again) one.again = "other";
+      await new Promise((done) => setTimeout(done, 2_000));
+      await route.fulfill({ response: answer, json: value });
+    });
+    await page.reload();
+    await expect(page.locator(".dep-notice").filter({ hasText: "Look at this file again" })).toHaveText("Your decision could not be kept. Look at this file again.", { timeout: 60_000 });
+    await page.unroute(/shared-context\/review-files(\?|$)/);
     // Before is main as it is now.
     await expect(page.locator("#screen")).toContainText("Alpha guide");
     await expect(page.locator(".diff-passage")).toHaveCount(1);

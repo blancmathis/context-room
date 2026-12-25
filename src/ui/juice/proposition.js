@@ -957,7 +957,7 @@ export function update() {
   if (to.review === 'end') { drawEnd(); return; }
   picked = null;
   if (!list.some(f => f.path === to.file)) { const id = ofTeam(to.file) && to.file.split(':/')[0], its = list.filter(f => f.change === id), next = waiting().find(f => f.path === failure?.path) || its.find(f => !f.decision) || its[0] || waiting()[0]; go(next ? url(next.path) : url('', true), { replace: true }); return; }
-  if (to.file === file) { named(); if (!busy && !field && Boolean(haltOf(entry(file)?.change)) !== barred) { draw(); void load(); } else drawBar(); return; }
+  if (to.file === file) { named(); if (!busy && !field && Boolean(haltOf(entry(file)?.change)) !== barred) { draw(); void load(); } else { drawChecks(); drawBar(); } return; }
   const first = !file;
   file = to.file; data = files.get(file) || null; step = -1; field = null; drawn = ''; clash = ''; renewed = ''; newer = null; astray = ''; folded = isPage(file) ? { unseen: 1, risk: 1, docs: 1 } : {};
   if (failure && failure.path !== file && !first) failure = null;

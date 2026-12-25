@@ -149,7 +149,7 @@ export function open(project, proposal, { repositoryId = '', head = '', room = n
       return [
         status && status.online === false ? status.revision ? 'Shared is offline. Review and navigation use cached accepted main @' + String(status.revision).slice(0, 7) + '.' : 'Shared is offline and no accepted main snapshot is cached on this device.' : '',
         n ? 'Main advanced by ' + plural(n, 'commit') + '.' : '',
-        file?.again && !file.decision ? (file.again === 'main' ? 'Main' : 'The agent') + ' changed this file since your decision.' : '',
+        file?.again && !file.decision ? file.again === 'other' ? 'Your decision could not be kept. Look at this file again.' : (file.again === 'main' ? 'Main' : 'The agent') + ' changed this file since your decision.' : '',
       ].filter(Boolean);
     },
     /** A proposal that creates a project is decided as a whole. */
