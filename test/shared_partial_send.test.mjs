@@ -346,3 +346,97 @@ test("the page confirms and sends one exact choice", { timeout: 120_000 }, async
   assert.equal(sent.status, 200, JSON.stringify(sent.body)); assert.equal(sent.body.proposalHead, fx.head);
   assertSent(fx, sent.body, ["one.md"], ["three.md"]); assert.deepEqual(sent.body.partial.sent, files(["one.md"]));
 });
+
+const agentOpens = (fx, options = {}, home = "a") => { useHome(fx.base, home); return openSharedRepositoryProposalWorkspace(fx.remote, { proposal: fx.branch, ...options }); };
+const agentPublishes = (fx, expectedHead, home = "a") => { useHome(fx.base, home); return publishSharedRepositoryProposal(fx.remote, { proposal: fx.branch, ...(expectedHead ? { expectedHead } : {}), title: "Clarify the pricing", description: "Said again." }); };
+const listed = (fx) => { const found = listSharedRepositoryProposals(fx.remote, { allowOffline: false }).proposals; assert.equal(found.length, 1); assert.equal(Boolean(found[0].authorityViolation), false); return found[0]; };
+const local = (root, name) => fs.readFileSync(path.join(root, DOCS + name), "utf8");
+const head = (root) => git(root, "rev-parse", "HEAD");
+const status = (root) => git(root, "status", "--porcelain=v1").split("\n").filter(Boolean).map((line) => line.trim().replace(DOCS, "")).sort();
+
+test("an agent without new work opens the remainder: what was sent or refused is not in its proposal any more", (t) => {
+  const fx = fixture(t), sent = send(usual(fx)), opened = agentOpens(fx);
+  assert.equal(opened.root, fx.agent); assert.deepEqual([opened.head, opened.remoteHead, opened.lastPublishedHead, opened.baseRevision, opened.dirty], [sent.partial.head, sent.partial.head, sent.partial.head, sent.commit, false]);
+  assert.match(local(fx.agent, "one.md"), /Proposed/); assert.match(local(fx.agent, "two.md"), /Accepted/); assert.match(local(fx.agent, "three.md"), /Proposed/);
+  put(fx.agent, DOCS + "three.md", "# Three\n\nProposed again.\n");
+  const next = agentPublishes(fx, opened.lastPublishedHead);
+  assert.equal(git(fx.remote, "merge-base", sent.partial.head, next.head), sent.partial.head); assert.deepEqual(names(fx, "main", next.head), ["three.md"]);
+  assert.equal(listed(fx).baseRevision, sent.commit);
+});
+
+test("work in progress comes along: not committed stays not committed, a commit stays a commit", (t) => {
+  const fx = fixture(t);
+  put(fx.agent, DOCS + "guide.md", "# Guide\n\nOne.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.\n"); git(fx.agent, "commit", "-aqm", "Agent step");
+  put(fx.agent, DOCS + "four.md", "# Four\n"); fs.rmSync(path.join(fx.agent, DOCS + "old.md"));
+  const sent = send(usual(fx)), opened = agentOpens(fx);
+  assert.equal(opened.dirty, true); assert.deepEqual(status(fx.agent), ["?? four.md", "D old.md"].sort());
+  assert.deepEqual(names({ remote: fx.agent }, sent.partial.head, "HEAD"), ["guide.md"]); assert.match(local(fx.agent, "two.md"), /Accepted/);
+  assert.equal(agentOpens(fx).head, opened.head, "opened again, nothing more moves");
+  const next = agentPublishes(fx);
+  assert.equal(next.rebased, false); assert.deepEqual(names(fx, "main", next.head).sort(), ["four.md", "guide.md", "old.md", "three.md"]);
+  assert.equal(listed(fx).baseRevision, sent.commit); assert.equal(Boolean(listed(fx).conflict), false);
+});
+
+test("an agent that publishes from the reviewed head is carried over the send, with its handle as it was", (t) => {
+  const fx = fixture(t), sent = send(usual(fx));
+  put(fx.agent, DOCS + "three.md", "# Three\n\nProposed.\n\nOne more.\n");
+  const next = agentPublishes(fx, fx.head);
+  assert.equal(git(fx.remote, "merge-base", sent.partial.head, next.head), sent.partial.head); assert.deepEqual(names(fx, "main", next.head), ["three.md"]);
+  assert.match(show(fx, next.head, "three.md"), /One more/); assert.match(show(fx, next.head, "two.md"), /Accepted/); assert.equal(listed(fx).baseRevision, sent.commit);
+});
+
+test("a publication that lost against a send starts again and names the new base", { timeout: 120_000 }, async (t) => {
+  const fx = fixture(t), room = usual(fx, "b"), partial = choice(room), gate = hold(t, fx, "publication");
+  const spec = { remote: fx.remote, branch: fx.branch, head: fx.head, file: "three.md", content: "# Three\n\nAgain.\n" }, publishing = child(fx, "a", "publish", spec);
+  await gate.started();
+  const sent = await child(fx, "b", "accept", { root: room.root, partial }); assert.equal(sent.ok, true, JSON.stringify(sent));
+  gate.release(); assert.equal((await publishing).ok, false); assert.equal(ref(fx, fx.branch), sent.result.partial.head);
+  const next = agentPublishes(fx, fx.head);
+  assert.deepEqual(names(fx, "main", next.head), ["three.md"]); assert.match(show(fx, next.head, "three.md"), /Again/); assert.equal(listed(fx).baseRevision, sent.result.commit);
+});
+
+test("new work on a passage that was refused goes back to the agent, and nothing is published before it is solved", (t) => {
+  const fx = fixture(t), sent = send(usual(fx)), before = refs(fx);
+  put(fx.agent, DOCS + "two.md", "# Two\n\nProposed otherwise.\n");
+  const inConflict = (error) => { assert.match(error.message, /Proposal rebase conflict/); assert.deepEqual([error.details.files, error.details.root], [[DOCS + "two.md"], fx.agent]); return true; };
+  assert.throws(() => agentPublishes(fx, fx.head), inConflict);
+  assert.throws(() => agentPublishes(fx, fx.head), inConflict); assert.throws(() => agentOpens(fx), inConflict);
+  assert.equal(refs(fx), before); assert.ok(readContextRoomEvents().events.some((event) => event.type === "proposal.conflict"));
+  put(fx.agent, DOCS + "two.md", "# Two\n\nAccepted, and more.\n"); git(fx.agent, "add", "."); git(fx.agent, "-c", "core.editor=true", "rebase", "--continue");
+  const next = agentPublishes(fx, fx.head);
+  assert.equal(next.conflict, undefined); assert.equal(git(fx.remote, "merge-base", sent.partial.head, next.head), sent.partial.head);
+  assert.deepEqual(names(fx, "main", next.head).sort(), ["three.md", "two.md"]); assert.match(show(fx, next.head, "two.md"), /Accepted, and more/);
+});
+
+test("two sends in a row, then an agent still on the first head", (t) => {
+  const four = (root) => { three(root); put(root, DOCS + "four.md", "# Four\n\nProposed.\n"); }, fx = fixture(t, { change: four }), first = usual(fx), one = send(first);
+  const next = open({ ...fx, head: one.partial.head, root: first.root }); decide(next, "accept", ["four.md"]);
+  const two = send(next); assertSent(fx, two, ["four.md"], ["three.md"]);
+  put(fx.agent, DOCS + "other.md", "# Other\n\nNew.\n");
+  const published = agentPublishes(fx, fx.head);
+  assert.deepEqual(names(fx, "main", published.head).sort(), ["other.md", "three.md"]); assert.equal(listed(fx).baseRevision, two.commit);
+});
+
+test("work of another agent on the remainder is not hidden: publishing from the old head is stale, opening shows it", (t) => {
+  const fx = fixture(t), sent = send(usual(fx)), other = agentOpens(fx, {}, "b");
+  put(other.root, DOCS + "three.md", "# Three\n\nBy another one.\n"); const theirs = agentPublishes(fx, sent.partial.head, "b"), before = refs(fx);
+  put(fx.agent, DOCS + "other.md", "# Other\n\nNew.\n"); assert.throws(() => agentPublishes(fx, fx.head), code("shared-proposal-stale"));
+  assert.throws(() => agentOpens(fx), /Proposal advanced remotely while its local worktree has unpublished changes/); assert.match(local(fx.agent, "other.md"), /New/); assert.equal(refs(fx), before);
+  git(fx.agent, "checkout", "-q", "--", ".");
+  assert.equal(agentOpens(fx).head, theirs.head); assert.match(local(fx.agent, "three.md"), /another one/);
+});
+
+test("a folder that is gone comes back on the remainder", (t) => {
+  const fx = fixture(t), sent = send(usual(fx)), shared = path.resolve(fx.agent, git(fx.agent, "rev-parse", "--git-common-dir"));
+  git(shared, "worktree", "remove", "--force", fx.agent);
+  const opened = agentOpens(fx);
+  assert.equal(opened.head, sent.partial.head); assert.deepEqual([opened.baseRevision, opened.dirty], [sent.commit, false]);
+});
+
+test("a message that only claims to be a remainder moves no copy", (t) => {
+  const fx = fixture(t); git(fx.seed, "fetch", "-q", "origin");
+  const claimed = git(fx.seed, "commit-tree", fx.head + "^{tree}", "-p", fx.main, "-m", "Remainder\n\nContext-Room-Base: " + fx.main + "\nContext-Room-Remainder-Of: " + fx.head);
+  git(fx.seed, "push", "-q", "--force", "origin", claimed + ":refs/heads/" + fx.branch, claimed + ":" + stateRef(fx.branch));
+  assert.throws(() => agentPublishes(fx, fx.head), code("shared-proposal-stale")); assert.throws(() => agentOpens(fx), /diverges/);
+  assert.equal(head(fx.agent), fx.head);
+});

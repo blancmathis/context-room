@@ -7542,7 +7542,8 @@ function ensureProposalWorktree(checkout, repository, proposal) {
   }
   fs.mkdirSync(path.dirname(proposalRoot), { recursive: true });
   const localHead = tryGit(checkout, ["rev-parse", `refs/heads/${proposal.branch}^{commit}`]);
-  if (localHead && safeRevision(localHead, "local proposal head") !== proposal.head) {
+  if (localHead && safeRevision(localHead, "local proposal head") !== proposal.head
+    && !sharedRemainderPath(checkout, proposal.branch, namedEarlierHeads(checkout, "", proposal.head), localHead, proposal.head)) {
     throw new Error(`Local proposal branch diverges from origin/${proposal.branch}; resolve it before resuming this session`);
   }
   if (localHead) {
@@ -7640,7 +7641,11 @@ export function ensureSharedProposal(root, {
         reused: false,
       };
     }
-    if (match.kind === "local") return { ...match.entry, reused: true };
+    if (match.kind === "local") {
+      const localHead = tryGit(match.entry.root, ["rev-parse", "HEAD"]);
+      if (localHead) joinSharedRemainder(synced, checkout, match.entry, registry, remoteProposalByBranch.get(match.entry.branch)?.head, localHead);
+      return { ...match.entry, reused: true };
+    }
     const proposalRoot = ensureProposalWorktree(checkout, connection.repository, match.proposal);
     const entry = proposalRegistryEntryFromRemote(match.proposal, proposalRoot);
     registry.proposals[entry.branch] = entry;
@@ -7708,6 +7713,100 @@ function staleSharedProposalError(branch, expectedHead, actualHead) {
   error.statusCode = 409;
   error.retryable = true;
   return error;
+}
+
+/** What became of this head after partial sends, each step proven by the protected refs: the head itself, then the remainders with their base. Empty when no part of it was sent. */
+function sharedRemainderChain(checkout, branch, start) {
+  const chain = [{ head: start, baseRevision: "" }];
+  for (;;) {
+    const sent = sharedPartialDelivery(checkout, branch, chain.at(-1).head);
+    if (!sent || chain.some((link) => link.head === sent.head) || !gitObjectExists(checkout, sent.head + "^{commit}")) break;
+    chain.push({ head: sent.head, baseRevision: sent.commit });
+  }
+  return chain.length > 1 ? chain : [];
+}
+
+/** The earlier heads a remainder names. They are only candidates: the refs decide. */
+function namedEarlierHeads(checkout, main, currentHead) {
+  const values = tryGit(checkout, ["log", "--format=%(trailers:key=Context-Room-Remainder-Of,valueonly)", ...(main ? ["^" + main] : []), currentHead]);
+  return [...new Set(values.split("\n").map((value) => value.trim()).filter((value) => /^[0-9a-f]{40,64}$/i.test(value)))].reverse();
+}
+
+/** How a copy at `head` joins the remainder that is now in the proposal; null when partial sends do not explain the difference. */
+function sharedRemainderPath(checkout, branch, starts, head, currentHead) {
+  for (const start of new Set(starts.filter(Boolean))) {
+    const chain = sharedRemainderChain(checkout, branch, start), to = chain.at(-1);
+    if (!to || !gitIsAncestor(checkout, to.head, currentHead)) continue;
+    const from = chain.findLast((link) => gitIsAncestor(checkout, link.head, head));
+    if (from) return { from: from.head, to, behind: false };
+    if (gitIsAncestor(checkout, head, start)) return { from: head, to, behind: true };
+  }
+  return null;
+}
+
+function assertNoOpenRebase(entry) {
+  const files = tryGit(entry.root, ["diff", "--name-only", "--diff-filter=U"]).split("\n").filter(Boolean);
+  const open = ["rebase-merge", "rebase-apply"].some((name) => fs.existsSync(path.resolve(entry.root, tryGit(entry.root, ["rev-parse", "--git-path", name]))));
+  if (!files.length && !open) return;
+  throw sharedContextError("shared-proposal-rebase-conflict", `Proposal rebase conflict remains unresolved: ${files.join(", ") || "the rebase is not finished"}. Resolve it in ${entry.root}, then run git rebase --continue there.`, { proposal: entry.branch, files, root: entry.root });
+}
+
+/** Follows every partial send between this copy and the proposal; the head does not move when there was none. */
+function joinSharedRemainder(synced, checkout, entry, registry, currentHead, head) {
+  if (!currentHead) return head;
+  for (;;) {
+    if (entry.lastPublishedHead === currentHead && gitIsAncestor(checkout, currentHead, head)) return head;
+    const step = sharedRemainderPath(checkout, entry.branch, [entry.lastPublishedHead, ...namedEarlierHeads(checkout, synced.revision, currentHead)], head, currentHead);
+    if (!step || (step.from === step.to.head && entry.lastPublishedHead === step.to.head)) return head;
+    head = resumeSharedProposalCopy(synced, entry, registry, step);
+  }
+}
+
+/** After a partial send, brings the copy of the agent from the reviewed head to the remainder: only the work done since comes along. */
+function resumeSharedProposalCopy(synced, entry, registry, { from, to, behind }, commitEnv = {}) {
+  const { connection } = synced, carriedKey = "Context-Room-Carried-Work", next = { ...entry, baseRevision: to.baseRevision };
+  assertSharedProposalWorkspaceRootNoFollow(synced, entry);
+  assertNoOpenRebase(entry);
+  const env = Object.keys(commitEnv).length || tryGit(entry.root, ["var", "GIT_COMMITTER_IDENT"]) ? commitEnv : { GIT_AUTHOR_NAME: "Context Room", GIT_AUTHOR_EMAIL: ["context-room", "localhost"].join("@"), GIT_COMMITTER_NAME: "Context Room", GIT_COMMITTER_EMAIL: ["context-room", "localhost"].join("@") };
+  const run = (args) => runGit(entry.root, args, { stdio: ["ignore", "ignore", "pipe"], env });
+  registry.proposals ||= {};
+  registry.proposals[entry.branch] = entry;
+  if (from !== to.head) {
+    if (tryGit(entry.root, ["status", "--porcelain=v1"])) {
+      if (behind) throw new Error(`Proposal advanced remotely while its local worktree has unpublished changes: ${entry.branch}`);
+      const identity = proposalIdentity(readSharedRepositoryConfig(entry.root), entry.branch, { root: entry.root, catalog: synced.catalog });
+      const files = changedFiles(entry.root, from);
+      assertPathsInProposalScope(files, identity);
+      assertSharedProposalPolicyNoFollow(synced, entry, identity, files);
+      run(["add", "-A"]);
+      run(["commit", "-m", proposalCommitMessage(next, "Work in progress") + "\n" + carriedKey + ": " + from]);
+    }
+    try {
+      run(["rebase", "--onto", to.head, from, entry.branch]);
+    } catch (error) {
+      const files = tryGit(entry.root, ["diff", "--name-only", "--diff-filter=U"]).split("\n").filter(Boolean);
+      if (!files.length) throw error;
+      entry.conflict = { status: "conflict", mainRevision: to.baseRevision, files, updatedAt: new Date().toISOString() };
+      writeProposalRegistry(connection.repository, registry);
+      appendContextRoomEvent("proposal.conflict", {
+        projectId: connection.projectId,
+        sharedRepository: connection.repository,
+        resource: { proposal: entry.branch, files },
+        data: { mainRevision: to.baseRevision },
+      });
+      throw sharedContextError("shared-proposal-rebase-conflict", `Proposal rebase conflict: ${files.join(", ")}. A part of the proposal was sent and the same passage changed. Resolve it in ${entry.root}, then run git rebase --continue there.`, { proposal: entry.branch, files, root: entry.root });
+    }
+  }
+  // Work that was not committed is given back not committed.
+  const tip = safeRevision(tryGit(entry.root, ["rev-parse", "HEAD"]), "proposal head");
+  if (tip !== to.head && commitTrailerMap(entry.root, tip)[carriedKey]) run(["reset", "--mixed", "--quiet", "HEAD^"]);
+  Object.assign(entry, { baseRevision: to.baseRevision, lastPublishedHead: to.head, updatedAt: new Date().toISOString() });
+  delete entry.conflict;
+  // Commits made before the send still name the old base: the last word on it must be the new one.
+  const named = tryGit(entry.root, ["log", "--format=%(trailers:key=Context-Room-Base,valueonly)", to.head + "..HEAD"]).split("\n").find(Boolean);
+  if (named && named.trim() !== to.baseRevision) run(["commit", "--allow-empty", "-m", proposalCommitMessage(entry, "Carry the work over a partial send")]);
+  writeProposalRegistry(connection.repository, registry);
+  return safeRevision(tryGit(entry.root, ["rev-parse", "HEAD"]), "proposal head");
 }
 
 function openSharedProposalWorkspaceFromStateLocked(synced, options = {}) {
@@ -7795,6 +7894,7 @@ function openSharedProposalWorkspaceFromStateLocked(synced, options = {}) {
   }
   let head = tryGit(entry.root, ["rev-parse", "HEAD"]);
   if (!head) throw new Error(`Proposal workspace is not a Git worktree: ${entry.root}`);
+  head = joinSharedRemainder(synced, checkout, entry, registry, remote?.head, head);
   if (remote?.head && remote.head !== head) {
     const remoteIsAhead = gitIsAncestor(entry.root, head, remote.head);
     const localIsAhead = gitIsAncestor(entry.root, remote.head, head);
@@ -7984,7 +8084,11 @@ function publishSharedProposalFromStateLocked(synced, options = {}) {
     : entry.lastPublishedHead
       ? safeRevision(entry.lastPublishedHead, "last published proposal head")
       : "";
-  if (observedRemoteHead !== previousRemoteHead && (observedRemoteHead || previousRemoteHead)) {
+  // A head that partial sends alone turned into the current one is not stale: its author misses nothing but what the human decided.
+  const resume = observedRemoteHead && previousRemoteHead && observedRemoteHead !== previousRemoteHead
+    ? sharedRemainderPath(entry.root, entry.branch, [observedRemoteHead], tryGit(entry.root, ["rev-parse", "HEAD"]), previousRemoteHead)
+    : null;
+  if (observedRemoteHead !== previousRemoteHead && (observedRemoteHead || previousRemoteHead) && (resume?.to.head !== previousRemoteHead || resume.behind)) {
     throw staleSharedProposalError(entry.branch, observedRemoteHead, previousRemoteHead);
   }
   const initialProposalState = remoteProposalState(entry.root, entry.branch, previousRemoteHead);
@@ -8073,6 +8177,7 @@ function publishSharedProposalFromStateLocked(synced, options = {}) {
   }
   const nextTitle = proposalTitle(title === undefined ? entry.title : title);
   const nextDescription = proposalDescription(description === undefined ? entry.description : description, { optional: !previousRemoteHead });
+  if (resume) resumeSharedProposalCopy(synced, entry, registry, resume, commitEnv);
   const pendingFiles = changedFiles(entry.root, entry.baseRevision);
   assertPathsInProposalScope(pendingFiles, identity);
   assertProjectCreationProposalBundle(pendingFiles, identity);
