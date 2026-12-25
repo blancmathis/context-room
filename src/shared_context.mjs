@@ -10248,12 +10248,12 @@ function reconcileProposalObservations(
   });
 }
 
-const settledCounts = new Map();
+const settledFiles = new Map();
 
-/** A file that main holds already waits for nothing: it leaves the count of its proposal. The list only says how many; the room says which ones.
+/** A file that main holds already waits for nothing: it leaves the count of its proposal, and `alreadyOnMain` names it, as the review does.
  * Git compares every merged tree with main in one run: a run for each proposal costs a second on twenty of them. */
 function countWaitingFiles(checkout, mainRevision, merged) {
-  const keyOf = ({ item }) => `${mainRevision} ${item.head}`, unknown = merged.filter((one) => !settledCounts.has(keyOf(one)));
+  const keyOf = ({ item }) => `${mainRevision} ${item.head}`, unknown = merged.filter((one) => !settledFiles.has(keyOf(one)));
   if (unknown.length) {
     try {
       const mainTree = runGit(checkout, ["rev-parse", `${mainRevision}^{tree}`]).trim(), trees = [...new Set(unknown.map((one) => one.tree))].filter((tree) => tree !== mainTree);
@@ -10266,14 +10266,17 @@ function countWaitingFiles(checkout, mainRevision, merged) {
         for (let pair; (pair = /^[a-f0-9]{40,64} ([a-f0-9]{40,64})\n/.exec(piece)); piece = piece.slice(pair[0].length)) differ.set(pair[1], paths = new Set());
         if (piece) paths?.add(piece);
       }
-      if (settledCounts.size > 1_000) settledCounts.clear();
+      if (settledFiles.size > 1_000) settledFiles.clear();
       for (const one of unknown) {
         const left = differ.get(one.tree);
-        if (left) settledCounts.set(keyOf(one), new Set(one.changes.filter((change) => !left.has(change.path) && !(change.status === "R" && left.has(change.fromPath))).map((change) => change.path)).size);
+        if (left) settledFiles.set(keyOf(one), [...new Set(one.changes.filter((change) => !left.has(change.path) && !(change.status === "R" && left.has(change.fromPath))).map((change) => change.path))]);
       }
     } catch { return; }
   }
-  for (const one of merged) one.item.fileCount -= settledCounts.get(keyOf(one)) || 0;
+  for (const one of merged) {
+    const settled = settledFiles.get(keyOf(one));
+    if (settled?.length) { one.item.fileCount -= settled.length; one.item.alreadyOnMain = settled; }
+  }
 }
 
 function listRemoteSharedProposals(synced, { allProjects = true, requiredProposal = "", includeTerminal = false } = {}) {
@@ -10717,10 +10720,11 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "",
     });
     if (keepDecisions) {
       let started = false;
-      const publish = (again = {}) => {
+      const publish = (again = {}, corrected = {}) => {
         started = true;
         older.run();
         if (Object.keys(again).length) metadata.again = again;
+        if (Object.keys(corrected).length) metadata.corrected = corrected;
         writeProjectConfigJson(authorityPath, metadata);
       };
       if (source) {

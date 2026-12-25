@@ -293,6 +293,58 @@ test("M3: when main moves again on a file that it held already, the file comes b
   assert.notEqual(room.root, next.root); assert.deepEqual(closed(room), []); assert.equal(one(room, "new.md").decision, "");
 });
 
+test("M3: a decided file that was closed says why it comes back, when main changes it again", (t) => {
+  const start = decided(t);
+  teammate(start, long, lines({ 1: " proposed" })); teammate(start, DOCS + "new.md", "# New\n\nJust written.\n");
+  const first = reopen(start, KEEP); assert.deepEqual(closed(first), ["long.md", "new.md"]); assert.deepEqual(again(first), {});
+  // Another room between the two: the reason goes through it.
+  teammate(start, long, lines({ 1: " proposed", 50: " from a teammate" }));
+  const second = reopen(first, KEEP); assert.notEqual(second.root, first.root); assert.deepEqual(closed(second), ["long.md", "new.md"]);
+  teammate(start, long, lines({ 50: " from a teammate" })); git(start.seed, "rm", "-q", DOCS + "new.md"); git(start.seed, "commit", "-m", "Out"); git(start.seed, "push", "origin", "main");
+  const room = reopen(second, KEEP);
+  assert.deepEqual(closed(room), []); assert.deepEqual([one(room, "long.md").decision, one(room, "new.md").decision], ["", ""]);
+  assert.deepEqual(again(room), { "long.md": "main" }, "the file that nobody had decided says nothing");
+});
+
+test("M3: main took the text of the agent where the human had corrected it: the correction is given back, never used alone", (t) => {
+  const start = decided(t), file = DOCS + "pricing.md", agents = "# Pricing\n\nA seat costs 12.\n\nBilled each year.\n", list = (room) => readSharedReviewFiles(room.root), given = (value) => value.corrected && text(value.corrected.base64);
+  assert.equal(given(one(start, "pricing.md")), undefined);
+  teammate(start, file, agents);
+  const first = reopen(start, KEEP), shut = list(first).closed;
+  assert.deepEqual(shut.map((item) => [item.path, item.reason, given(item)]), [[file, "already-in-project", mine]]);
+  assert.equal(fs.readFileSync(path.join(first.root, file), "utf8"), agents, "the room holds main");
+  assert.ok(list(first).files.every((item) => !item.corrected), "no other file says it");
+  // Another move of main: it is still there.
+  teammate(start, long, lines({ 50: " from a teammate" }));
+  const second = reopen(first, KEEP); assert.equal(given(list(second).closed[0]), mine);
+  // The file waits again: its correction is found, and nothing is decided.
+  teammate(start, file, "# Pricing\n\nA seat costs 10.\n\nBilled each month.\n");
+  const room = reopen(second, KEEP); assert.deepEqual([one(room, "pricing.md").decision, one(room, "pricing.md").again, given(one(room, "pricing.md"))], ["", "main", mine]);
+  assert.equal(readSharedReviewFile(room.root, file).acceptedBase64, undefined);
+  decide(room, "accept", [file]); assert.equal(one(room, "pricing.md").corrected, undefined, "a new decision takes its place");
+  decide(room, "accept", [long, DOCS + "new.md", DOCS + "page.html"]); assert.equal(acceptSharedReview(room.root, { message: "Accept" }).accepted, true);
+  assert.equal(git(room.remote, "show", "main:" + file) + "\n", agents);
+});
+
+test("M3: a correction that main has too, or that nothing proves, is not given back; a corrected drawing says where it is", (t) => {
+  const file = DOCS + "pricing.md", agents = "# Pricing\n\nA seat costs 12.\n\nBilled each year.\n", given = (room) => readSharedReviewFiles(room.root).closed.map((item) => [item.path.slice(DOCS.length), item.corrected]);
+  const plain = withLong(t); decide(plain, "accept", [file]); teammate(plain, file, agents); assert.deepEqual(given(reopen(plain, KEEP)), [["pricing.md", undefined]], "accepted as proposed");
+  const altered = decided(t); rewrite(path.join(altered.root, ".context-room", "review-state.json"), (value) => { value.reviews[DOCS + "new.md"] = { ...value.reviews[file] }; return value; });
+  teammate(altered, file, agents); assert.deepEqual(given(reopen(altered, KEEP)), [["pricing.md", undefined]], "the state is not signed");
+  const PNG = (n) => Buffer.from("89504e470d0a1a0a0000000d494844520000000100000001080600000" + "01f15c4890000000d49444154789c6360000002000" + n + "0000ffff03000006000557bfabd40000000049454e44ae426082", "hex");
+  const drawn = fixture(t, (root) => put(root, DOCS + "plan.png", PNG(0))), own = PNG(1);
+  decide(drawn, "accept", [DOCS + "plan.png"], { correction: own.toString("base64") }); teammate(drawn, DOCS + "plan.png", PNG(0));
+  const [[name, corrected]] = given(reopen(drawn, KEEP));
+  assert.equal(name, "plan.png"); assert.equal(corrected.base64, undefined); assert.deepEqual(fs.readFileSync(corrected.at), own);
+});
+
+test("the list of the team names the files that main holds already, as the review does", (t) => {
+  const start = withLong(t), item = () => listSharedRepositoryProposals(start.remote).proposals.find((entry) => entry.branch === start.branch);
+  assert.deepEqual([item().fileCount, item().alreadyOnMain], [6, undefined]);
+  teammate(start, DOCS + "new.md", "# New\n\nJust written.\n");
+  assert.deepEqual([item().fileCount, item().alreadyOnMain], [5, [DOCS + "new.md"]]); assert.deepEqual(item().alreadyOnMain.map((file) => file.slice(DOCS.length)), closed(reopen(start, KEEP)));
+});
+
 test("M3: every file is on main already: nothing to decide, and only a human closes it", (t) => {
   const start = decided(t), seed = start.seed;
   put(seed, long, lines({ 1: " proposed", 50: " from a teammate" })); put(seed, DOCS + "pricing.md", "# Pricing\n\nA seat costs 12.\n\nBilled each year.\n"); put(seed, DOCS + "new.md", "# New\n\nJust written.\n"); put(seed, DOCS + "page.html", "<!doctype html><title>Page</title><p>Hello</p>\n");
