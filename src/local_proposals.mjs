@@ -248,7 +248,8 @@ function changesFor(proposal) {
       return { path: rel, kind: !before ? "added" : !proposal.submitted[rel] ? "deleted" : "modified",
         before, after: afterVersion(proposal, rel), decision: proposal.decisions[rel] || null,
         // unseen: the agent never received this file. rebased: compared with the project file the human changed since.
-        ...(current ? proposal.base[rel] ? { rebased: true } : { unseen: true } : {}) };
+        // Neither when that file is an accepted version the agent's text already contains.
+        ...(current && !(proposal.basedOn && Object.hasOwn(proposal.basedOn, rel) && hashOf(proposal.basedOn[rel]) === hashOf(before)) ? proposal.base[rel] ? { rebased: true } : { unseen: true } : {}) };
     });
 }
 
@@ -409,25 +410,55 @@ function mergeText(ancestor, mine, theirs) {
 
 const hashOf = (version) => version?.hash || null;
 
+// The agent received `version` with a refusal: it worked on its own file since, or says that its file is meant as it is.
+function answered(previous, rel, own, version, replaces) {
+  return Boolean(previous.received && Object.hasOwn(previous.received, rel) && previous.received[rel] === hashOf(version))
+    && (hashOf(own) !== previous.refused?.[rel] || replaces.has(rel));
+}
+
+// The version an agent received and has worked on since. Its text continues from it.
+const receivedStart = (previous, rel, own) => previous.received && Object.hasOwn(previous.received, rel) && hashOf(own) !== previous.refused?.[rel] ? previous.received[rel] : null;
+
+// The human accepted another version of the file after this agent started. The agent's text goes onto that version here,
+// or comes back to the agent: the human never has to put the two together. Null when the project did not move, or when
+// its file is an edit nobody accepted: the human compares with that one.
+function ontoAccepted(ctx, previous, mine, own, accepted, replaces) {
+  const rel = mine.path, known = Boolean(previous.basedOn && Object.hasOwn(previous.basedOn, rel));
+  const start = known ? previous.basedOn[rel] : previous.base[rel] || null, current = readProjectFile(ctx, rel);
+  const stay = known ? { version: start, after: mine.after } : null;
+  if (hashOf(current) === hashOf(start)) return known ? { version: current && { hash: current.hash, mode: current.mode }, after: mine.after } : null;
+  if (hashOf(current) !== (accepted().get(rel) || null)) return stay;
+  const version = current && { hash: storeBlob(ctx, current.bytes), mode: current.mode };
+  if (hashOf(mine.after) === hashOf(version) || answered(previous, rel, own, version, replaces)) return { version, after: mine.after };
+  if (!mine.after || !version) return { version, kind: "deleted" };
+  // Its earlier text can already be inside the accepted one, through the change that held both.
+  const holder = currentHolder(ctx, previous, rel, new Set(["assembled", "same-version"]));
+  const inside = holder && tryProposal(ctx, holder)?.decisions[rel]?.status === "accepted" ? hashOf(previous.submitted?.[rel]) : null;
+  const ancestor = inside || receivedStart(previous, rel, own) || hashOf(start);
+  if (!ancestor) return { version, kind: "created" };
+  const text = readBlob(ctx, mine.after.hash), from = readBlob(ctx, ancestor);
+  if (!plainText(rel, text) || !plainText(rel, current.bytes)) return { version, kind: "binary" };
+  const merged = plainText(rel, from) ? mergeText(from, text, current.bytes) : null;
+  return merged ? { version, after: { ...mine.after, hash: storeBlob(ctx, merged) } } : { version, kind: "passage" };
+}
+
 // What becomes of one file this change and another change both hold. `kind` is set when nothing can be done alone.
-function assembleFile(ctx, previous, mine, other, replaces) {
+function assembleFile(ctx, previous, mine, own, other, replaces) {
   const rel = mine.path, theirs = other.change;
   const mode = mine.after && (!mine.before || mine.after.mode !== mine.before.mode || !theirs.after ? mine.after.mode : theirs.after.mode);
   if (hashOf(mine.after) === hashOf(theirs.after)) return { reason: "same-version", after: mine.after && { ...mine.after, mode } };
-  const received = previous.received && Object.hasOwn(previous.received, rel);
-  const edited = received && hashOf(mine.after) !== previous.refused?.[rel];
-  if (received && previous.received[rel] === hashOf(theirs.after) && (edited || replaces.has(rel))) return { reason: "replaced", after: mine.after };
+  if (answered(previous, rel, own, theirs.after, replaces)) return { reason: "replaced", after: mine.after };
   if (!mine.after || !theirs.after) return { kind: "deleted" };
   // The version both texts started from. An agent whose earlier version is already inside the other one
   // continues from it; an agent that received a version and worked on it continues from that version.
   const inside = currentHolder(ctx, previous, rel, new Set(["assembled", "same-version"])) === other.proposal.id ? hashOf(previous.submitted?.[rel]) : null;
-  const ancestor = inside || (edited && previous.received[rel]) || (hashOf(mine.before) === hashOf(theirs.before) ? hashOf(mine.before) : null);
+  const ancestor = inside || receivedStart(previous, rel, own) || (hashOf(mine.before) === hashOf(theirs.before) ? hashOf(mine.before) : null);
   if (!ancestor && !mine.before && !theirs.before) return { kind: "created" };
-  const own = readBlob(ctx, mine.after.hash), their = readBlob(ctx, theirs.after.hash);
-  if (!plainText(rel, own) || !plainText(rel, their)) return { kind: "binary" };
+  const text = readBlob(ctx, mine.after.hash), their = readBlob(ctx, theirs.after.hash);
+  if (!plainText(rel, text) || !plainText(rel, their)) return { kind: "binary" };
   if (!ancestor) return { kind: "base" };
   const start = readBlob(ctx, ancestor);
-  const merged = plainText(rel, start) ? mergeText(start, own, their) : null;
+  const merged = plainText(rel, start) ? mergeText(start, text, their) : null;
   return merged ? { reason: "assembled", after: { hash: storeBlob(ctx, merged), mode } } : { kind: "passage" };
 }
 
@@ -437,21 +468,21 @@ const CONFLICT_TEXT = {
   base: "changed it from another starting version",
 };
 
-function refuseSamePassage(ctx, proposal, conflicts) {
+function refuseSamePassage(ctx, proposal, conflicts, basedOn) {
   const editRoot = path.join(ctx.root, proposal.workspace);
-  const listed = conflicts.map(({ path: rel, kind, other, own }) => {
-    const version = other.change.after;
+  if (Object.keys(basedOn).length) proposal.basedOn = { ...(proposal.basedOn || {}), ...basedOn };
+  const listed = conflicts.map(({ path: rel, kind, version, from, own }) => {
     const copy = version ? `${STORE}/incoming/${proposal.id}/${version.hash.slice(0, 12)}/${rel}` : null;
     // A copy to read, outside the agent's folder: its own file stays as it wrote it.
     if (copy) atomicWrite(ctx.root, copy, readBlob(ctx, version.hash));
     proposal.received = { ...(proposal.received || {}), [rel]: hashOf(version) };
     proposal.refused = { ...(proposal.refused || {}), [rel]: hashOf(own) };
-    return { path: rel, kind, other: { change: other.proposal.id, title: other.proposal.title, submittedAt: other.proposal.submittedAt },
+    return { path: rel, kind, other: from ? { change: from.id, title: from.title, submittedAt: from.submittedAt } : { change: null, title: "Accepted version", submittedAt: null },
       otherFile: copy ? path.join(ctx.root, copy) : null };
   });
   saveProposal(ctx, proposal);
-  fail("local_proposal_same_passage", ["Nothing was submitted. Another change of this project waits for review on the same files.",
-    ...listed.map((entry) => `${entry.path}: "${entry.other.title}" (${entry.other.change}) ${CONFLICT_TEXT[entry.kind]}. ${entry.otherFile ? `Read its version: ${entry.otherFile}` : "Its version deletes the file."}`),
+  fail("local_proposal_same_passage", ["Nothing was submitted. Another version of the same files waits for review, or was accepted since you started.",
+    ...listed.map((entry) => `${entry.path}: ${entry.other.change ? `"${entry.other.title}" (${entry.other.change})` : "the version the human accepted since"} ${CONFLICT_TEXT[entry.kind]}. ${entry.otherFile ? `Read its version: ${entry.otherFile}` : "Its version deletes the file."}`),
     `Bring what must stay into your own copy in ${editRoot}, then submit ${proposal.id} again: your version takes the place of the other one. If your file already says all of it, submit again with --replaces <path>.`].join("\n"),
   { change: proposal.id, editRoot, conflicts: listed });
 }
@@ -579,7 +610,7 @@ export function writeLocalProposalDraft(projectRoot, id, { path: rel, content, e
 
 /** Freeze a change and add it to the project's proposal. Its text is assembled with the versions that already wait;
  * when that is impossible nothing is submitted, and the agent receives the other version. */
-export function submitLocalProposal(projectRoot, id, { canWrite = () => true, expectedDraftRevision, replaces = [] } = {}) {
+export function submitLocalProposal(projectRoot, id, { canWrite = () => true, expectedDraftRevision, replaces = [], acceptedFiles = () => [] } = {}) {
   return locked(projectRoot, (ctx) => {
     const previous = readProposal(ctx, id), proposal = { ...previous };
     const intended = new Set(replaces.map(relative));
@@ -617,28 +648,43 @@ export function submitLocalProposal(projectRoot, id, { canWrite = () => true, ex
     const changes = changesFor(proposal).filter((entry) => !setAside[entry.path]);
     for (const rel of intended) if (!changes.some((entry) => entry.path === rel)) fail("local_proposal_change", `--replaces names a file this change does not modify: ${rel}`);
     const others = submittedProposals(ctx, { except: id }), at = new Date().toISOString();
-    const conflicts = [], written = [], setAsideElsewhere = [], assembly = { assembled: [], replaced: [], sameVersion: [] };
+    const conflicts = [], written = [], setAsideElsewhere = [], assembly = { assembled: [], replaced: [], sameVersion: [] }, basedOn = {}, contained = {};
+    let known = null;
+    const accepted = () => known ||= new Map(acceptedFiles().map((entry) => [entry.path, hash(Buffer.from(entry.content))]));
     const assembled = Object.fromEntries(Object.entries(proposal.assembled || {}).filter(([rel]) => changes.some((entry) => entry.path === rel)));
-    for (const mine of changes) {
-      const rel = mine.path, other = pendingVersions(others, rel)[0];
-      if (!other) continue;
-      const result = assembleFile(ctx, previous, mine, other, intended);
-      if (result.kind) { conflicts.push({ path: rel, kind: result.kind, other, own: mine.after }); continue; }
-      const source = { change: other.proposal.id, title: other.proposal.title };
-      setAsideElsewhere.push({ change: source.change, path: rel, entry: { by: "agent", reason: result.reason, into: id, at, revision: other.proposal.submittedRevision } });
-      assembly[result.reason === "same-version" ? "sameVersion" : result.reason].push({ path: rel, ...source });
-      if (result.reason !== "replaced") {
-        const sources = [...(assembled[rel] || []), ...(other.proposal.assembled?.[rel] || []), ...(result.reason === "assembled" ? [source] : [])]
-          .filter((entry, index, all) => entry.change !== id && all.findIndex((candidate) => candidate.change === entry.change) === index);
-        if (sources.length) assembled[rel] = sources;
+    for (const original of changes) {
+      const rel = original.path, own = original.after, other = pendingVersions(others, rel)[0], onto = ontoAccepted(ctx, previous, original, own, accepted, intended);
+      if (onto?.kind) { conflicts.push({ path: rel, kind: onto.kind, version: onto.version, from: null, own }); continue; }
+      let mine = original;
+      if (onto) {
+        // From now on the file is compared with that accepted version.
+        proposal.observed = { ...(proposal.observed || {}), [rel]: onto.version };
+        basedOn[rel] = onto.version;
+        if (hashOf(onto.after) === hashOf(own)) contained[rel] = onto.version;
+        mine = { ...original, before: onto.version, after: onto.after };
+        (assembly.ontoAccepted ||= []).push({ path: rel });
       }
-      if (!sameVersion(result.after, mine.after)) {
-        written.push({ path: rel, own: submitted[rel], result: result.after });
-        submitted[rel] = result.after;
+      if (other && !(onto && hashOf(mine.after) === hashOf(mine.before))) {
+        const result = assembleFile(ctx, previous, mine, own, other, intended);
+        if (result.kind) { conflicts.push({ path: rel, kind: result.kind, version: other.change.after, from: other.proposal, own }); continue; }
+        const source = { change: other.proposal.id, title: other.proposal.title };
+        setAsideElsewhere.push({ change: source.change, path: rel, entry: { by: "agent", reason: result.reason, into: id, at, revision: other.proposal.submittedRevision } });
+        assembly[result.reason === "same-version" ? "sameVersion" : result.reason].push({ path: rel, ...source });
+        if (result.reason !== "replaced") {
+          const sources = [...(assembled[rel] || []), ...(other.proposal.assembled?.[rel] || []), ...(result.reason === "assembled" ? [source] : [])]
+            .filter((entry, index, all) => entry.change !== id && all.findIndex((candidate) => candidate.change === entry.change) === index);
+          if (sources.length) assembled[rel] = sources;
+        }
+        mine = { ...mine, after: result.after };
+      }
+      if (!sameVersion(mine.after, own)) {
+        written.push({ path: rel, own: submitted[rel], result: mine.after });
+        submitted[rel] = mine.after;
       }
     }
     // Refused: this record only keeps which version was received. Files, submission and other changes stay as they were.
-    if (conflicts.length) refuseSamePassage(ctx, previous, conflicts);
+    if (conflicts.length) refuseSamePassage(ctx, previous, conflicts, contained);
+    if (Object.keys(basedOn).length) proposal.basedOn = { ...(previous.basedOn || {}), ...basedOn };
     delete proposal.assembled;
     if (Object.keys(assembled).length) proposal.assembled = assembled;
     delete proposal.received;

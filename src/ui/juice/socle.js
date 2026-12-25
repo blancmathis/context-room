@@ -177,7 +177,8 @@ export const troubleOf = project => problemOf(project) || (contextHubProjectShar
 export const isLocal = (project, tree) => Boolean(tree.root) && project.mode !== 'shared';
 /** The agents of this device make one proposal for one folder. `proposalId`: one of its subjects, to open it there. The one of a team has its branch, its repository and its version in its address (proposalsOf). */
 export const proposalUrl = item => href({ view: 'proposal', project: item.projectId, proposal: item.proposalId || 'project' });
-export const waitingIn = project => project.toReviewCount ?? project.localReviewCount;
+/** The number beside a project. The server counts each subject; for a person they are one proposal. */
+export const waitingIn = project => { const n = project.toReviewCount ?? project.localReviewCount; return n && proposalsOf(project).reduce((left, { names }) => left - (names ? names.length - 1 : 0), n); };
 /** Pictures, PDFs, office files and notebooks that wait in one folder: files of the review, not proposals. */
 export const assetsOf = id => (hub.value?.items || []).filter(item => isAsset(item) && item.projectId === id);
 export const isAsset = item => item.type === 'local-asset';

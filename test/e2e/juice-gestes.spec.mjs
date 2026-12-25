@@ -370,11 +370,15 @@ test("notes of an agent: seen, Go, Resolve, and a note that stays when the Hub r
   // A real refusal of the Hub: the notes of the project cannot be read for a moment.
   const store = path.join(one.folder, ".context-room/agent-annotations.json"), kept = fs.readFileSync(store, "utf8");
   fs.writeFileSync(store, "{ not readable");
+  // What the page reads again in that moment fails too: the note stays.
+  const unread = (url) => url.pathname === "/api/agent/annotations", failed = (route) => route.fulfill({ status: 500, json: { error: "Not readable" } });
+  await page.route(unread, failed);
   allowed.push(/status of (400|409|500)/);
   await notes.getByRole("button", { name: /^Resolve/ }).click();
   await expect(toast(page)).toContainText("Not resolved");
   await expect(notes).toBeVisible();
   fs.writeFileSync(store, kept);
+  await page.unroute(unread, failed);
   await notes.getByRole("button", { name: /^Resolve/ }).click();
   await expect(toast(page)).toHaveText("Note resolved");
   await expect(notes).toHaveCount(0);

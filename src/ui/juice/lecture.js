@@ -163,7 +163,7 @@ async function load() {
   if (asset) facts = { error: true };
   if (isBare(text.error)) void later(ask('/api/context-hub/document-inspect?' + new URLSearchParams({ path: file, projectId: id, locationId: id })), value => { if (page.text === text) text.size = value.document?.size; });
   if (text.error || text.exists === false) return;
-  void later(ask('/api/agent/annotations' + q).then(async value => { const left = (value.annotations || []).filter(note => !note.resolved); if (left.length) await point(); return left; }).catch(() => notes), value => { notes = value; });
+  void later(ask('/api/agent/annotations' + q).then(async value => { if (value.error) return notes; const left = (value.annotations || []).filter(note => !note.resolved); if (left.length) await point(); return left; }).catch(() => notes), value => { notes = value; });
   if (asset) return;
   void later(ask('/api/file/diff' + q), value => { diff = value.error ? false : value; });
   void later(ask('/api/context-hub/document-inspect?' + new URLSearchParams({ path: file, projectId: id, locationId: id })), value => { facts = value; });

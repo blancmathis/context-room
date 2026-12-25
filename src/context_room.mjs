@@ -8956,6 +8956,8 @@ function acceptedLocalProposalFiles(root, settings) {
     if (!canEditLocalProposalPath(root, rel, settings)) continue;
     const entry = acceptedReviews[rel];
     if (entry?.status !== "verified" && entry?.acceptedVersion?.status !== "verified") continue;
+    // An accepted removal is not an empty file.
+    if ((entry.acceptedVersion || entry).resourceState === "absent") continue;
     const base = readReviewBaseFile(root, rel, { readOnly: true });
     if (!base.available || base.changeKind === "added") continue;
     files.push({ path: rel, content: base.baseContent, mode: proposalBaseMode(root, rel, base.baselineMode) });
@@ -9280,7 +9282,8 @@ export function localProposalFileDocumentChecks(root, id, file, { generation } =
 
 export function submitLocalDocumentationProposal(root, id, { expectedDraftRevision, replaces = [] } = {}) {
   const settings = readMemoryWebappSettings(root);
-  return submitLocalProposal(root, id, { expectedDraftRevision, replaces, canWrite: (rel) => canEditLocalProposalPath(root, rel, settings) });
+  return submitLocalProposal(root, id, { expectedDraftRevision, replaces, canWrite: (rel) => canEditLocalProposalPath(root, rel, settings),
+    acceptedFiles: () => acceptedLocalProposalFiles(root, settings) });
 }
 
 export function reviewLocalDocumentationProposal(root, id, options = {}) {
@@ -15957,7 +15960,7 @@ Use \`context-room docs search "<query>"\` and \`context-room docs read <path#se
 
 Use \`context-room changes begin --scope local|shared\` to prepare an isolated proposal. Edit only its returned editRoot, inspect it with \`changes status\`, then submit with \`changes submit\`. The accepted originals remain unchanged until the human accepts.
 
-One project has one proposal: every submitted change that waits for a decision is part of it. \`changes begin\` and \`changes list\` return \`pending\`, the files that already wait. To add to a pending change, edit its copy and submit it again (\`changes submit <id>\`); otherwise open another change. \`changes submit\` assembles your text with the pending versions of the same files. When two agents changed the same passage, nothing is submitted: read the other version it names, bring what must stay into your copy, then submit again. Use \`--replaces <path>\` only when your version is meant to take the place of the pending one. Withdraw what is no longer useful with \`changes withdraw <id> --path <path> --reason "<why>"\`; only the human can put it back.
+One project has one proposal: every submitted change that waits for a decision is part of it. \`changes begin\` and \`changes list\` return \`pending\`, the files that already wait. To add to a pending change, edit its copy and submit it again (\`changes submit <id>\`); otherwise open another change. \`changes submit\` assembles your text with the pending versions of the same files. It does the same with a version the human accepted while you worked. When both changed the same passage, nothing is submitted: read the other version it names, bring what must stay into your copy, then submit again. Use \`--replaces <path>\` only when your version is meant to take the place of the pending one. Withdraw what is no longer useful with \`changes withdraw <id> --path <path> --reason "<why>"\`; only the human can put it back.
 
 Consult the relevant \`capabilities\` section for exact options.
 

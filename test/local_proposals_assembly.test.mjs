@@ -11,7 +11,7 @@ import {
   submitLocalProposal, withdrawLocalProposalFiles,
 } from "../src/local_proposals.mjs";
 import { createLocalDocumentationProposal, createMemoryServer, initializeContextRoomProject, readDocReviewState, readLocalAttentionForRoots,
-  submitLocalDocumentationProposal, writeDocReviewDecision } from "../src/context_room.mjs";
+  reviewLocalDocumentationProposal, submitLocalDocumentationProposal, writeDocReviewDecision } from "../src/context_room.mjs";
 import { CLI_COMMAND_REGISTRY } from "../src/cli_registry.mjs";
 
 const TEXT = "# Guide\n\nFirst passage.\n\nMiddle, long enough\nto keep both\nends apart.\n\nLast passage.\n";
@@ -363,6 +363,106 @@ function project(t) {
   for (const rel of ["docs/a.md", "docs/b.md"]) writeDocReviewDecision(root, rel, { status: "verified" });
   return root;
 }
+
+// Agents that start, a human that accepts, in a project with its real review state.
+function team(t) {
+  const root = project(t);
+  const start = (title, files) => {
+    const draft = createLocalDocumentationProposal(root, { title });
+    for (const [rel, content] of Object.entries(files)) put(draft, rel, content);
+    return draft;
+  };
+  const put = (draft, rel, content) => { const target = path.join(draft.editRoot, rel); if (content === null) fs.unlinkSync(target); else { fs.writeFileSync(target, content); fs.chmodSync(target, 0o644); } };
+  const submit = (draft, options) => submitLocalDocumentationProposal(root, draft.id, options);
+  const accept = (proposal, rel, content) => reviewLocalDocumentationProposal(root, proposal.id, { path: rel, decision: "accepted", expectedRevision: proposal.submittedRevision, ...(content === undefined ? {} : { content }) });
+  return { root, start, put, submit, accept, read: (rel) => fs.readFileSync(path.join(root, rel), "utf8"), seen: (id, rel) => readLocalProposalFile(root, id, rel) };
+}
+
+test("a version accepted while the agent worked: its text goes onto it, and the human compares with the accepted one", (t) => {
+  const { start, submit, accept, read, seen } = team(t);
+  const one = start("One", { "docs/a.md": first("One.") }), two = start("Two", { "docs/a.md": last("Two."), "docs/b.md": "two\n" });
+  accept(submit(one), "docs/a.md");
+  const sent = submit(two), both = first("One.").replace("Last passage.", "Two."), file = seen(two.id, "docs/a.md");
+  assert.deepEqual(sent.assembly, { assembled: [], replaced: [], sameVersion: [], ontoAccepted: [{ path: "docs/a.md" }] });
+  assert.deepEqual([file.beforeBytes.toString(), file.afterBytes.toString(), file.rebased, file.unseen], [first("One."), both, undefined, undefined]);
+  assert.equal(fs.readFileSync(path.join(two.editRoot, "docs/a.md"), "utf8"), both);
+  // Sent again without another word, then with one: it stays on the accepted version.
+  assert.equal(submit(two).assembly.ontoAccepted.length, 1);
+  accept(submit(two), "docs/a.md");
+  assert.equal(read("docs/a.md"), both);
+});
+
+test("the passage the human just accepted, changed again by an agent that started before: back to the agent, not to the human", (t) => {
+  const { root, start, put, submit, accept, read, seen } = team(t);
+  const one = start("One", { "docs/a.md": first("One.") }), two = start("Two", { "docs/a.md": first("Two."), "docs/b.md": "two\n" });
+  // The human corrects while accepting: that text is the accepted one.
+  accept(submit(one), "docs/a.md", first("One, corrected."));
+  const error = caught(() => submit(two)), [conflict] = error.details.conflicts;
+  assert.deepEqual([error.code, error.statusCode, conflict.path, conflict.kind, conflict.other.change], ["local_proposal_same_passage", 409, "docs/a.md", "passage", null]);
+  assert.match(error.message, /the version the human accepted since/);
+  assert.equal(fs.readFileSync(conflict.otherFile, "utf8"), first("One, corrected."));
+  assert.deepEqual(pendingLocalProposalFiles(root), []);
+  assert.equal(caught(() => submit(two)).code, "local_proposal_same_passage", "the same file again says nothing new");
+  put(two, "docs/a.md", first("One, corrected. Two."));
+  const sent = submit(two), file = seen(two.id, "docs/a.md");
+  assert.deepEqual([file.beforeBytes.toString(), file.afterBytes.toString(), file.rebased], [first("One, corrected."), first("One, corrected. Two."), undefined]);
+  accept(sent, "docs/a.md");
+  assert.equal(read("docs/a.md"), first("One, corrected. Two."));
+});
+
+test("an accepted version: the same text, --replaces, a removal and a file created twice", (t) => {
+  const { root, start, put, submit, accept, read, seen } = team(t);
+  const one = start("One", { "docs/a.md": first("One."), "docs/b.md": null, "docs/new.md": "new, one\n" });
+  const same = start("Same", { "docs/a.md": first("One."), "docs/b.md": null }), other = start("Other", { "docs/a.md": first("Other."), "docs/b.md": "other\n", "docs/new.md": "new, other\n" });
+  const sent = submit(one);
+  for (const rel of ["docs/a.md", "docs/b.md", "docs/new.md"]) accept(sent, rel);
+  assert.deepEqual(submit(same).changes, [], "nothing is left to decide");
+  assert.equal(fs.existsSync(path.join(start("Later", {}).editRoot, "docs/b.md")), false, "a removed file is not an empty one");
+  assert.deepEqual(pendingLocalProposalFiles(root), []);
+  const error = caught(() => submit(other));
+  assert.deepEqual(error.details.conflicts.map((entry) => [entry.path, entry.kind, Boolean(entry.otherFile)]), [["docs/a.md", "passage", true], ["docs/b.md", "deleted", false], ["docs/new.md", "created", true]]);
+  put(other, "docs/new.md", "new, one and other\n");
+  assert.deepEqual(caught(() => submit(other, { replaces: ["docs/a.md"] })).details.conflicts.map((entry) => entry.path), ["docs/b.md"]);
+  // What was settled in a refused submission stays settled.
+  const done = submit(other, { replaces: ["docs/b.md"] });
+  assert.deepEqual(done.changes.map((change) => [change.path, change.kind]), [["docs/a.md", "modified"], ["docs/b.md", "added"], ["docs/new.md", "modified"]]);
+  assert.equal(seen(other.id, "docs/new.md").beforeBytes.toString(), "new, one\n");
+  for (const rel of ["docs/a.md", "docs/b.md", "docs/new.md"]) accept(done, rel);
+  assert.deepEqual([read("docs/a.md"), read("docs/b.md"), read("docs/new.md")], [first("Other."), "other\n", "new, one and other\n"]);
+});
+
+test("an accepted version and a waiting one: the last agent's text goes onto both", (t) => {
+  const { start, submit, accept, read } = team(t);
+  const middle = (text) => text.replace("to keep both", "to keep all three");
+  const one = start("One", { "docs/a.md": first("One.") }), three = start("Three", { "docs/a.md": middle(TEXT) });
+  accept(submit(one), "docs/a.md");
+  const two = start("Two", { "docs/a.md": first("One.").replace("Last passage.", "Two.") });
+  submit(two);
+  const sent = submit(three);
+  assert.deepEqual([sent.assembly.ontoAccepted.length, sent.assembly.assembled.map((entry) => entry.change)], [1, [two.id]]);
+  accept(sent, "docs/a.md");
+  assert.equal(read("docs/a.md"), middle(first("One.").replace("Last passage.", "Two.")));
+});
+
+test("an agent goes on after its text was accepted inside another change", (t) => {
+  const { start, put, submit, accept, read } = team(t);
+  const one = start("One", { "docs/a.md": first("One."), "docs/b.md": "one\n" }), two = start("Two", { "docs/a.md": last("Two.") });
+  submit(one);
+  accept(submit(two), "docs/a.md");
+  put(one, "docs/a.md", first("One, second version."));
+  accept(submit(one), "docs/a.md");
+  assert.equal(read("docs/a.md"), first("One, second version.").replace("Last passage.", "Two."));
+});
+
+test("an edit nobody accepted stays a question for the human", (t) => {
+  const { root, start, submit, accept, read } = team(t);
+  const two = start("Two", { "docs/a.md": last("Two.") });
+  fs.writeFileSync(path.join(root, "docs/a.md"), first("Not accepted."));
+  const sent = submit(two);
+  assert.equal(sent.assembly.ontoAccepted, undefined);
+  assert.equal(caught(() => accept(sent, "docs/a.md")).code, "local_proposal_conflict");
+  assert.equal(read("docs/a.md"), first("Not accepted."));
+});
 
 test("real server: the proposal of a project, set aside and restore stay human-owned", async (t) => {
   const root = project(t);

@@ -12,12 +12,12 @@ test.use({ serviceWorkers: "block" });
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {}));
 
 // One project, one proposal: the subjects that several agents sent are one line and one review. Each decision is read again on the disk of a temporary Hub.
-// « real server later »: the test plays the routes that set a file aside and put it back, because this Hub does not have them yet.
+// Most tests play the routes that set a file aside and put it back, to show each state; one test uses those of the real server.
 const expect = quick.configure({ timeout: 30_000 });
 const short = (title, more = "") => "# " + title + "\n\nThis page says how " + title.toLowerCase() + " works.\n" + more;
 const text = (name) => "\nWritten again by " + name + ".\n", at = (title) => "docs/" + slug(title) + ".md";
 const docs = (...titles) => ({ before: Object.fromEntries(titles.map((title) => [at(title), short(title)])) });
-const reviews = { Beech: docs("Alpha", "Bravo", "Charlie", "Delta"), Elm: docs("Alpha", "Bravo", "Charlie"), Ginkgo: docs("Alpha", "Bravo"), Hornbeam: docs("Alpha", "Bravo"), Ivy: docs("Alpha", "Bravo", "Charlie"), Jasmine: docs("Alpha", "Bravo"), Lotus: docs("Alpha", "Bravo", "Charlie"), Nettle: docs("Alpha", "Bravo") };
+const reviews = { Beech: docs("Alpha", "Bravo", "Charlie", "Delta"), Elm: docs("Alpha", "Bravo", "Charlie"), Ginkgo: docs("Alpha", "Bravo"), Hornbeam: docs("Alpha", "Bravo"), Ivy: docs("Alpha", "Bravo", "Charlie"), Jasmine: docs("Alpha", "Bravo"), Oak: docs("Alpha", "Bravo"), Lotus: docs("Alpha", "Bravo", "Charlie"), Nettle: docs("Alpha", "Bravo") };
 let hub, R;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub({ reviews }); R = hub.reviews; });
 test.afterAll(async () => { await hub?.close(); });
@@ -54,7 +54,7 @@ const attention = (page) => page.evaluate(async () => (await (await fetch("/api/
 const decisions = (page) => { const all = []; page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/local-proposal-decision")) all.push(request.postDataJSON()); }); return all; };
 const open = async (page, url, place) => { await page.goto(url); await expect(act(page, "accept")).toBeEnabled(); if (place) await expect(pos(page)).toContainText(place); };
 
-/** The routes of the server that is written at the same time: what it adds to its list, a file set aside, a file put back. « real server later » */
+/** Played routes: what the server adds to its list, a file set aside, a file put back. */
 async function later(page, { together = {}, aside = [], refuse = null } = {}) {
   const calls = [];
   await page.route((url) => url.pathname === "/api/docqa/local-proposals", async (route) => {
@@ -133,9 +133,12 @@ test("the old address of a subject opens the same review at its first file; each
 
 test("a file that two old subjects hold is shown once, in its newest version", async ({ page }, info) => {
   const entry = R.Ginkgo;
-  subject(entry, "First try", ["Alpha", "Bravo"]);
-  await page.waitForTimeout(20); // two subjects of the same millisecond have no order
+  const first = subject(entry, "First try", ["Alpha", "Bravo"]);
+  // Sent before the server put files together: both subjects still hold the same file.
+  const change = (values) => { const record = path.join(entry.folder, ".context-room/local-proposals/proposals", first.id + ".json"); fs.writeFileSync(record, JSON.stringify({ ...JSON.parse(fs.readFileSync(record, "utf8")), ...values }, null, 2)); };
+  change({ status: "editing" });
   const second = subject(entry, "Second try", ["Alpha"]), sent = decisions(page);
+  change({ status: "submitted", submittedAt: "2026-01-01T00:00:00.000Z" });
   await page.goto(hub.page(""));
   await expect(row(page, "Ginkgo").locator(".proposal-sub")).toContainText("2 files", { timeout: 60_000 });
   await open(page, whole(entry, at("Alpha")), "of 2");
@@ -196,7 +199,7 @@ test("a newer version arrives during the reading: the text stays, the old one ca
   expect(entry.disk(at("Alpha"))).toBe(short("Alpha", text("the second version")));
 });
 
-test("a file put together from two changes says so; a subject is set aside, and a file is put back (real server later)", async ({ page }, info) => {
+test("a file put together from two changes says so; a subject is set aside, and a file is put back", async ({ page }, info) => {
   const entry = R.Jasmine, one = subject(entry, "Retry rules", ["Alpha"]), two = subject(entry, "Release notes", ["Bravo"]), sent = decisions(page);
   const aside = [{ change: "local-11111111-1111-4111-8111-111111111111", title: "Retry limits", path: at("Alpha"), by: "agent", reason: "assembled", into: one.id, note: "", at: new Date(Date.now() - 60_000).toISOString() }];
   const calls = await later(page, { aside, together: { [one.id]: { [at("Alpha")]: [{ change: aside[0].change, title: "Retry limits" }] } } });
@@ -233,7 +236,40 @@ test("a file put together from two changes says so; a subject is set aside, and 
   expect(["Alpha", "Bravo"].map((name) => entry.disk(at(name)))).toEqual([short("Alpha"), short("Bravo")]);
 });
 
-test("a file that cannot come back stays set aside, with the reason; the last subject set aside leaves an empty review (real server later)", async ({ page }, info) => {
+test("the real server: two agents in one file, a subject set aside and put back, and the text of both is accepted", async ({ page }, info) => {
+  const entry = R.Oak, file = at("Alpha"), base = short("Alpha"), top = base.replace("# Alpha\n", "# Alpha\n\nIn short: three tries.\n"), both = top + text("Retry rules");
+  const send = (title, body) => { const made = createLocalDocumentationProposal(entry.folder, { title, description: "Why: " + title + "." }); put(made, body); return submitLocalDocumentationProposal(entry.folder, made.id); };
+  const one = send("Retry limits", { [file]: top }), two = send("Retry rules", { [file]: base + text("Retry rules") }), three = send("Release notes", { [at("Bravo")]: short("Bravo", text("Release notes")) });
+  await open(page, whole(entry), "File 1 of 2");
+  await expect(checks(page)).toContainText("2 changes together · Retry limits, Retry rules");
+  // Two subjects wait: for a person that is one proposal, beside the name of the project too.
+  await pos(page).click();
+  await press(info, menu(page).locator(".subject-label").filter({ hasText: "Release notes" }));
+  await press(info, menu(page).getByRole("menuitem", { name: "Set aside this subject…" }));
+  await press(info, dialog(page).getByRole("button", { name: "Set aside" }));
+  await expect(pos(page)).toContainText("File 1 of 1");
+  await pos(page).click();
+  await press(info, menu(page).locator(".aside-toggle"));
+  await expect(menu(page).locator(".aside-row")).toHaveCount(2);
+  allowed.push(/409/);
+  await press(info, menu(page).getByRole("menuitem", { name: "Put back Alpha" }));
+  await expect(page.locator("#toast")).toContainText("Not put back · Alpha.");
+  if (!await menu(page).isVisible()) await pos(page).click();
+  if (!await menu(page).locator(".aside-row").first().isVisible()) await press(info, menu(page).locator(".aside-toggle"));
+  await press(info, menu(page).getByRole("menuitem", { name: "Put back Bravo" }));
+  await expect(pos(page)).toContainText("of 2");
+  await page.keyboard.press("Escape");
+  await page.goto(whole(entry, file));
+  await press(info, act(page, "accept"));
+  await expect.poll(() => entry.disk(file)).toBe(both);
+  expect(entry.disk(at("Bravo"))).toBe(short("Bravo"));
+  expect(new Set([one.id, two.id, three.id]).size).toBe(3);
+  await page.goto(hub.page(""));
+  await expect(row(page, "Oak")).toHaveCount(1, { timeout: 60_000 });
+  await expect(row(page, "Oak")).toContainText("Release notes");
+});
+
+test("a file that cannot come back stays set aside, with the reason; the last subject set aside leaves an empty review", async ({ page }, info) => {
   const entry = R.Nettle, made = subject(entry, "Retry rules", ["Alpha"]);
   allowed.push(/409/);
   const refuse = { error: "Another change of this file waits already.", code: "local_proposal_pending_elsewhere", details: { path: at("Alpha") } };

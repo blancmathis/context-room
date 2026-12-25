@@ -1,6 +1,7 @@
 /** Juice — every change that waits, across projects: read one, or select several and decide them together. */
 import { $, act, api, closeMenu, esc, hub, href, openMenu, paint, plural, problemOf, projects, refreshHub, remember, settle, toast, when } from './socle.js';
-import { ALL_CLEAR, doubts, entry, incomplete, notice, optionsMenu, pill, proposalBlock, queue, tick, unreachable, waitingCard } from './revue.js';
+import { doubts, queue, tick } from './revue.js';
+import { ALL_CLEAR, entry, incomplete, notice, optionsMenu, pill, proposalBlock, unreachable, waitingCard } from './liste.js';
 
 const PAGE = 80;
 let box = null, page = null, bar = null, model = null, selecting = false, drafts = false, more = new Map(), folds = {}, allNotices = false;

@@ -79,7 +79,7 @@ test("four files: accept, reject, later, stop; Continue, reload and Back keep th
   await expect(menu.locator(".file-menu-title")).toHaveText("Rewrite the guide");
   await expect(menu.locator(".file-menu-sub")).toContainText("Maple · From an agent · ");
   await expect(menu.locator(".file-menu-why")).toHaveText("The pages were too long.");
-  await expect(menu.locator(".menu-item")).toHaveText(["Alpha", "Bravo", "Charlie", "Delta", "Reject the whole proposal…"]);
+  await expect(menu.locator(".menu-item")).toHaveText(["Alpha", "Bravo", "Charlie", "Delta", "Set aside this subject…", "Reject the whole proposal…"]);
   await page.keyboard.press("Escape");
   expect(entry.disk("docs/alpha.md")).toBe(short("Alpha"));
   await act(page, "accept").click();

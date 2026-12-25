@@ -55,6 +55,8 @@ The undecided files of all submitted changes of one location form the project's 
 
 The refusal lists `conflicts`: the path, the kind, the other change and a file holding its version. It changes no project file, no other change and no file in the agent's folder. The agent puts both versions together in its own file and submits again; its file then takes the place of the version it received. To replace the other version with a file it did not modify, it repeats `--replaces <path>` for each such file. A version that changed after the agent received it goes through the same table again.
 
+The human can accept another version of a file while the agent still works from the earlier one. `changes submit` then applies the same table to that accepted version first: different passages give one text (`ontoAccepted` lists the files), and the same passage goes back to the agent, with `other.change` set to `null` and `other.title` to "Accepted version". The human then compares the submitted text with the version they accepted. An edit of the project file that nobody accepted is not assembled: the human sees both texts and decides.
+
 `changes withdraw <id> [--path <file>]... --reason "..." [--into <id>]` takes undecided files out of the proposal, for example when newer work makes them useless.
 
 A file that left the proposal is **set aside**. Its bytes stay in its change, with who set it aside, why, and the change that holds the file now. A change with no waiting file and no decision gets the status `set-aside`. A set-aside version cannot be decided or compared (409 `local_proposal_newer_version`). Only the human can put it back, and only while no other change holds the file.

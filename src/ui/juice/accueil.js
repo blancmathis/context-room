@@ -1,7 +1,8 @@
 /** Juice — start page: where you were, what waits for you, and on a phone the agents and the projects. */
 import { $, act, closeMenu, docsOf, docUrl, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, spaceOf, troubleOf, waitingIn, when } from './socle.js';
 import { agentUrl, agentsOf } from './barre.js';
-import { ALL_CLEAR, LOUPE, doubts, entry, incomplete, notesIn, optionsMenu, pill, proposalBlock, queue, sinceVisit, unreachable, waitingCard } from './revue.js';
+import { doubts, notesIn, queue, sinceVisit } from './revue.js';
+import { ALL_CLEAR, LOUPE, entry, incomplete, optionsMenu, pill, proposalBlock, unreachable, waitingCard } from './liste.js';
 
 const phone = matchMedia('(max-width: 820px)'), FEW = 3;
 let box = null, every = new Set(), opened = new Set(), allProjects = false;
