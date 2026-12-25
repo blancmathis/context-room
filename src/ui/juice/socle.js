@@ -28,7 +28,9 @@ export const workspaceId = [new URLSearchParams(location.search).get('workspace'
 stored.set('context-room:workspace-id', workspaceId);
 export function place() {
   const q = new URLSearchParams(location.search);
-  return { project: q.get('project') || '', view: q.get('view') || (q.get('settings') ? 'settings' : 'hub'), file: q.get('file') || '', proposal: q.get('proposal') || '', settings: q.get('settings') || '', review: q.get('review') || '', agent: q.get('agent') || '', section: q.get('section') || '', skill: q.get('skill') || '', repositoryId: q.get('repositoryId') || '', proposalHead: q.get('proposalHead') || '' };
+  const at = { view: q.get('view') || (q.get('settings') ? 'settings' : 'hub') };
+  for (const name of ['project', 'file', 'proposal', 'settings', 'review', 'agent', 'section', 'skill', 'repositoryId', 'proposalHead']) at[name] = q.get(name) || '';
+  return at;
 }
 function address(base, next) {
   const q = new URLSearchParams({ ...base, hub: '1' });
@@ -51,19 +53,18 @@ export const TALKS = /\.(?:md|markdown|txt|html?)$/i;
 export const ASSET = /\.(?:png|jpe?g|gif|webp|avif|svg|pdf|docx|xlsx|pptx)$/i;
 export const docUrl = (project, file) => href({ project, view: 'file', file });
 export const reviewUrl = (project, file) => href({ project, view: 'file', file, review: 1 });
-const isJuice = ({ origin, pathname, searchParams: q }) => origin === location.origin && pathname === '/' && q.get('hub') === '1' && ['', 'juice'].includes(q.get('ui') || '') && !elsewhere(q)
+const isJuice = ({ origin, pathname, searchParams: q }) => origin === location.origin && pathname === '/' && q.get('hub') === '1' && (q.get('ui') || 'juice') === 'juice' && !elsewhere(q)
   && (['', 'hub', 'changes', 'settings', 'agents', 'file'].includes(q.get('view') || '') || q.get('view') === 'proposal' && Boolean(q.get('proposal')));
 /** The first address of a window, with the names this page uses. Links of the classic page, of the agents and old favourites stay good. */
 function arrival(url) {
-  const q = url.searchParams, view = q.get('view') || '', was = { search: q.get('search') || '', filters: [q.get('folder') || ''], create: view === 'new-doc' };
+  const q = url.searchParams, view = q.get('view') || '', was = { search: q.get('search'), filters: [q.get('folder')], create: view === 'new-doc' };
   q.delete('ui'); q.set('hub', '1');
   if (elsewhere(q)) return null;
   if (view === 'project-manager') { q.set('view', 'settings'); q.set('settings', 'projects'); }
-  else if (view === 'diff') q.set('view', 'file');
-  else if (view === 'explorer' && !q.get('project')) q.set('project', (q.get('explorerProject') || '').replace(/^local:/, ''));
-  if (!isJuice(url) || q.get('view') === 'file' && !q.get('file')) q.set('view', 'hub');
-  if (!q.get('project')) q.delete('project');
-  for (const name of ['search', 'folder', 'explorer', 'explorerProject', 'explorerDir', 'explorerView']) q.delete(name);
+  if (view === 'diff') q.set('view', 'file');
+  if (view === 'explorer' && !q.get('project')) q.set('project', (q.get('explorerProject') || '').replace('local:', ''));
+  if (!isJuice(url) || !q.get('file') && q.get('view') === 'file') q.set('view', 'hub');
+  for (const name of [...q.keys()]) if (/^(search|folder|explorer.*)$/.test(name)) q.delete(name);
   return was;
 }
 
@@ -541,21 +542,10 @@ async function register({ required = false } = {}) {
   await api('/api/workspaces/register', { method: 'POST', body });
 }
 function present() { clearTimeout(presenceTimer); presenceTimer = setTimeout(() => register().catch(() => {}), 300); }
-async function pair() {
-  const asked = new URLSearchParams(location.hash.slice(1)), token = asked.get('pair');
-  if (!token && !asked.get('session') && !asked.get('label')) return;
-  history.replaceState(history.state, '', location.pathname + location.search);
-  if (!token) { session = { sessionId: (asked.get('session') || '').slice(0, 200), label: (asked.get('label') || '').slice(0, 120) }; return register({ required: true }); }
-  try {
-    const answer = await api('/api/workspaces/pair', { method: 'POST', body: { workspaceId, token } });
-    session = { sessionId: answer.workspace?.sessionId || asked.get('session') || '', label: answer.workspace?.label || asked.get('label') || '' };
-    toast('This window is paired with ' + (session.label || 'the agent') + '.');
-  } catch (error) { toast('Pairing did not work: ' + error.message); }
-}
 /** Somebody writes, chooses or answers a question: the page does not leave. */
 const busy = () => Boolean(typing(document.activeElement) || gotoWindow?.isOpen() || $('dialog[open], .modal-backdrop.is-open, .is-selecting, .is-marking, .dictate-row, .markdown-editor-shell'));
-/** The agent gives this window a name, shown in its list. */
-export function nameWindow(label) { session.label = label; present(); }
+/** The agent gives this window a name, shown in its list, and the number of its own session. */
+export function nameWindow(label, sessionId = session.sessionId) { session = { label, sessionId }; return register({ required: true }); }
 /** An agent asks this window to open something: commande.js says when, and asks first if it would interrupt. */
 async function readCommand() {
   const project = lastPresence ? JSON.parse(lastPresence).projectId : place().project;
@@ -657,7 +647,7 @@ async function start() {
   setInterval(() => { if (!document.hidden && source?.readyState !== EventSource.OPEN) refresh(); }, 60_000);
   if (was.create && place().project) void known.then(() => act('create', 'document_', { id: place().project }));
   if (place().view === 'hub' && (was.search || was.filters[0])) void known.then(() => import('./commande.js')).then(module => module.arrive({ ...was, projectId: place().project })).catch(() => {});
-  await register({ required: true }).then(pair).then(readCommand).catch(() => {});
+  await register({ required: true }).then(async () => /[#&](pair|session|label)=/.test(location.hash) && (await import('./commande.js')).pair()).then(readCommand).catch(() => {});
   import('/assets/ui/perso-reload.mjs').catch(() => {});
 }
 void start();

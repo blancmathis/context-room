@@ -65,6 +65,21 @@ test("the addresses of the classic page and of the agents open the same place he
   }
 });
 
+test("a pairing link gives this window to an agent, and says when it does not work", async ({ page }) => {
+  let answer = { json: { workspace: { sessionId: "night-7", label: "Night agent" } } };
+  const tokens = [];
+  await page.route("**/api/workspaces/pair", (route) => { tokens.push(route.request().postDataJSON().token); return route.fulfill(answer); });
+  await page.goto(query({ hub: "1", workspace: "ws-paired-by-link" }) + "#pair=one-time");
+  await expect(page.locator(".toast, #toast").filter({ hasText: "This window is paired with Night agent." })).toBeVisible();
+  await expect.poll(async () => (await (await page.request.get(hub.origin + "/api/workspaces")).json()).workspaces?.find((one) => one.workspaceId === "ws-paired-by-link")).toMatchObject({ sessionId: "night-7", label: "Night agent" });
+  expect(new URL(page.url()).hash).toBe("");
+  expect(tokens).toEqual(["one-time"]);
+  answer = { status: 409, json: { error: "This link was used before." } };
+  await page.goto(query({ hub: "1", workspace: "ws-paired-by-link", view: "changes" }) + "#pair=used");
+  await expect(page.locator(".toast, #toast").filter({ hasText: "Pairing did not work: This link was used before." })).toBeVisible();
+  problems = problems.filter((text) => !/409/.test(text));
+});
+
 test("the graph is shown by the classic page, and a document opened from it comes here", async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto(hub.page(hub.atlas.id));

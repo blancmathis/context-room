@@ -1,7 +1,7 @@
 /** Juice — an agent asks this window to open something: a page, a file, a place in it. Loaded with the first request.
  * It never takes the page away from someone who writes, reviews or has a window open: then it asks first. A request is played once,
  * also when two tabs share the name of this window: the one that holds the lock plays it or asks, the others leave it. */
-import { $, activeAt, classic, docUrl, esc, go, href, hub, nameWindow, place, projectAt, refreshHub, screenArrive, sheet, toast, workspaceId } from './socle.js';
+import { $, activeAt, api, classic, docUrl, esc, go, href, hub, nameWindow, place, projectAt, refreshHub, screenArrive, sheet, toast, workspaceId } from './socle.js';
 
 const NAME = 'context-room:last-agent-command-id:' + workspaceId + ':', FRESH = 60_000;
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -33,6 +33,22 @@ function reason(command, waited) {
   if (at.review && at.review !== 'end' && !(here && command.view === 'diff')) return 'You are in a review. Leaving it decides nothing.';
   if (at.view === 'proposal' && at.proposal !== command.proposal) return 'You are in a proposal. Leaving it decides nothing.';
   return waited || Date.now() - activeAt < 1200 && !(here && !at.review) ? 'Back brings you here again.' : '';
+}
+
+// ---------- The agent and this window ----------
+/** The address carries the name and the session of the agent, or a token to exchange once for them. */
+export async function pair() {
+  const asked = new URLSearchParams(location.hash.slice(1)), token = asked.get('pair');
+  history.replaceState(history.state, '', location.pathname + location.search);
+  let label = asked.get('label'), sessionId = asked.get('session');
+  if (token) {
+    try {
+      const { workspace } = await api('/api/workspaces/pair', { method: 'POST', body: { workspaceId, token } });
+      label = workspace?.label || label; sessionId = workspace?.sessionId || sessionId;
+    } catch (error) { toast('Pairing did not work: ' + error.message); return; }
+    toast('This window is paired with ' + (label || 'the agent') + '.');
+  }
+  await nameWindow(label, sessionId);
 }
 
 // ---------- A request ----------
@@ -77,7 +93,7 @@ function play(command) {
   try {
     const url = addressOf(command);
     record(command);
-    if (command.label) nameWindow(command.label);
+    if (command.label) nameWindow(command.label).catch(() => {});
     // In the review of this very file, its changes are already on screen.
     if (command.view === 'diff' && at.review && isHere(command)) return;
     const moved = new URL(url, location.href).search !== location.search && !(isHere(command) && !at.review);
