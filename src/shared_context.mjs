@@ -9540,15 +9540,18 @@ function commitHasExactProposalAcceptance(checkout, revision, proposal, proposal
   }
 }
 
-function proposalHasConflict(cwd, mainRevision, proposalHead) {
+/** What Git makes of main and a proposal: `conflict` is null when Git could not tell, `tree` is the merged one. */
+function proposalMerge(cwd, mainRevision, proposalHead) {
   const args = ["merge-tree", "--write-tree", mainRevision, proposalHead];
-  const clean = stableGitAnswer(cwd, args, "status", () => gitVerdict(spawnSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-  })));
-  return clean === null ? null : clean === "no";
+  const answer = stableGitAnswer(cwd, args, "merge", () => {
+    const run = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }), clean = gitVerdict(run);
+    return clean && `${clean} ${String(run.stdout || "").split("\n", 1)[0]}`;
+  });
+  const [clean, tree = ""] = answer ? answer.split(" ") : [];
+  return { conflict: clean ? clean === "no" : null, tree };
 }
+
+const proposalHasConflict = (cwd, mainRevision, proposalHead) => proposalMerge(cwd, mainRevision, proposalHead).conflict;
 
 function sharedReviewActivityIndex(repository, checkout, mainRevision, decisionIndex = ownerProposalDecisionIndex(repository)) {
   const authorityRoot = path.join(sharedHome(), "review-authority");
@@ -10245,8 +10248,32 @@ function reconcileProposalObservations(
   });
 }
 
-function settledFileCount(checkout, baseRevision, proposalHead, { createsProject = false }, changes) {
-  try { return new Set(sharedChangesAlreadyOnMain(checkout, { baseRevision, proposalHead, createsProject }, changes).map((change) => change.path)).size; } catch { return 0; }
+const settledCounts = new Map();
+
+/** A file that main holds already waits for nothing: it leaves the count of its proposal. The list only says how many; the room says which ones.
+ * Git compares every merged tree with main in one run: a run for each proposal costs a second on twenty of them. */
+function countWaitingFiles(checkout, mainRevision, merged) {
+  const keyOf = ({ item }) => `${mainRevision} ${item.head}`, unknown = merged.filter((one) => !settledCounts.has(keyOf(one)));
+  if (unknown.length) {
+    try {
+      const mainTree = runGit(checkout, ["rev-parse", `${mainRevision}^{tree}`]).trim(), trees = [...new Set(unknown.map((one) => one.tree))].filter((tree) => tree !== mainTree);
+      const run = spawnSync("git", ["diff-tree", "--stdin", "-r", "-z", "--name-only", "--no-renames"], { cwd: checkout, input: trees.map((tree) => `${mainTree} ${tree}\n`).join(""), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+      if (run.status !== 0) return;
+      const differ = new Map([[mainTree, new Set()]]);
+      let paths = null;
+      // The two ids of a pair stand on their own line, before its first path.
+      for (let piece of run.stdout.split("\0")) {
+        for (let pair; (pair = /^[a-f0-9]{40,64} ([a-f0-9]{40,64})\n/.exec(piece)); piece = piece.slice(pair[0].length)) differ.set(pair[1], paths = new Set());
+        if (piece) paths?.add(piece);
+      }
+      if (settledCounts.size > 1_000) settledCounts.clear();
+      for (const one of unknown) {
+        const left = differ.get(one.tree);
+        if (left) settledCounts.set(keyOf(one), new Set(one.changes.filter((change) => !left.has(change.path) && !(change.status === "R" && left.has(change.fromPath))).map((change) => change.path)).size);
+      }
+    } catch { return; }
+  }
+  for (const one of merged) one.item.fileCount -= settledCounts.get(keyOf(one)) || 0;
 }
 
 function listRemoteSharedProposals(synced, { allProjects = true, requiredProposal = "", includeTerminal = false } = {}) {
@@ -10258,6 +10285,7 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
   const mainAcceptanceByHead = sharedMainAcceptanceExactIndex(mainAcceptanceCandidates, reviewActivity, decisionIndex);
   const prefix = `refs/remotes/origin/${synced.repositoryConfig.proposalPrefix}`;
   const output = tryGit(checkout, ["for-each-ref", "--format=%(refname:strip=3)%09%(objectname)%09%(committerdate:iso8601-strict)%09%(authorname)%09%(authoremail)%09%(subject)", prefix]);
+  const merged = [];
   const current = output.split("\n").filter(Boolean).flatMap((line) => {
     const [branch, head, updatedAt, authorName, authorEmail, subject] = line.split("\t");
     try {
@@ -10337,7 +10365,7 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
       // conflict detection off. When the declared ancestry cannot prove the
       // relation to both heads, merge-tree is the fail-closed source of truth.
       const conflictCheckRequired = !baseAnchorsMain || mainAdvancedBy > 0;
-      const conflict = conflictCheckRequired ? proposalHasConflict(checkout, synced.revision, proposalHead) : false;
+      const { conflict, tree } = conflictCheckRequired ? proposalMerge(checkout, synced.revision, proposalHead) : { conflict: false, tree: "" };
       const integratedOnMain = proposalChangesAreIntegrated(
         checkout,
         synced.revision,
@@ -10362,8 +10390,7 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
         semanticReviewRequired,
         integratedOnMain,
         files,
-        // A file that main holds already waits for nothing.
-        fileCount: files.length - (mainAdvancedBy > 0 && conflict === false && !accepted ? settledFileCount(checkout, synced.revision, proposalHead, identity, proposalChanges) : 0),
+        fileCount: files.length,
         reviewStatus,
         reviewActivity: currentActivity || latestActivity,
         updatedSinceReview: reviewStatus === "updated",
@@ -10397,12 +10424,14 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
         return [proposalExternalMergeRecovery(item, synced.revision, proposalChangePaths(originalProposalChanges))];
       }
       if (conflict === null) return [proposalConflictCheckRecovery(item)];
+      if (tree && !conflict && !accepted && identity.createsProject !== true) merged.push({ item, tree, changes: proposalChanges });
       return [item];
     } catch (error) {
       if (requiredProposal && branch === requiredProposal) throw error;
       return [];
     }
   });
+  countWaitingFiles(checkout, synced.revision, merged);
   const reconciled = reconcileProposalObservations(
     synced,
     checkout,
