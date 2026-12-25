@@ -123,8 +123,9 @@ test("a second proposal and an external edit cannot overwrite the changed origin
   edit(first, "docs/a.md", "first");
   edit(second, "docs/a.md", "second");
   first = submitLocalProposal(root, first.id);
-  second = submitLocalProposal(root, second.id);
+  // Submitted together, the second version would go back to its agent (local_proposals_assembly.test.mjs).
   decide(first, "docs/a.md");
+  second = submitLocalProposal(root, second.id);
   assert.throws(() => decide(second, "docs/a.md"), { code: "local_proposal_conflict" });
   assert.equal(read("docs/a.md"), "first");
   fs.writeFileSync(path.join(root, "docs/a.md"), "external");

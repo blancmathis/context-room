@@ -101,6 +101,8 @@ export function cliErrorEnvelopeV2(error, { detail = "compact" } = {}) {
       message: String(error?.message || error || "Context Room command failed"),
       retryable: known ? error.retryable : false,
       ...(Array.isArray(details.candidates) ? { candidates: details.candidates } : {}),
+      // A refused submission: which file, which other change, and where to read its version.
+      ...(Array.isArray(details.conflicts) ? { conflicts: details.conflicts } : {}),
       ...(recovery ? { recover: { command: recovery.command } } : {}),
       ...(String(detail || "compact") === "full" ? { details } : {}),
     },

@@ -147,20 +147,22 @@ test("Reject of a whole HTML page goes back to its accepted version, and any oth
 test("a cleanup whose selection changed answers 409 with a code and rejects nothing", async (t) => {
   const root = fixture(t);
   accept(root, "a.md"); registerContextHubProject(root, { title: "Cleanup fixture" });
-  const propose = (title, content) => {
+  const propose = (title, file, content) => {
     const draft = createLocalDocumentationProposal(root, { title });
-    fs.writeFileSync(path.join(draft.editRoot, "docs/a.md"), content);
+    fs.writeFileSync(path.join(draft.editRoot, file), content);
+    fs.chmodSync(path.join(draft.editRoot, file), 0o644);
     submitLocalDocumentationProposal(root, draft.id);
     return draft.id;
   };
   // The owner's rule saw each proposal three days ago, so both are old enough for the cleanup.
   const observe = () => runAuthorizedReviewCleanup(root, { now: Date.now() - 3 * 86400000 });
   writeReviewCleanupPolicy(root, { enabled: true, days: 1, projectIds: [] });
-  const first = propose("First", V2); observe();
+  const first = propose("First", "docs/a.md", V2); observe();
   const post = await startRoom(t, root), selection = { days: 1, projectIds: [] };
   const plan = (await post("/api/review-cleanup/preview", selection)).body;
   assert.equal(plan.items.length, 1);
-  const second = propose("Second", V3), before = bytes(root);
+  // Another file: two proposals on the same passage can no longer wait together.
+  const second = propose("Second", "docs/b.md", V3), before = bytes(root);
   observe();
   const answer = await post("/api/review-cleanup/apply", { ...selection, expectedRevision: plan.revision });
   assert.deepEqual([answer.status, answer.body.code], [409, "review_cleanup_selection_changed"], JSON.stringify(answer));

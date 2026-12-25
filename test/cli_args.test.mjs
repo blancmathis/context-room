@@ -169,7 +169,7 @@ test("agent-first CLI emits versioned envelopes, caches prepare, and previews mu
   assert.equal(result.status, 0, result.stderr);
   const editingCapabilities = JSON.parse(result.stdout);
   assert.equal(editingCapabilities.schema, "context-room.cli/2");
-  assert.deepEqual(editingCapabilities.data.commands.map((item) => item.path), ["changes begin", "changes status", "changes submit", "changes list"]);
+  assert.deepEqual(editingCapabilities.data.commands.map((item) => item.path), ["changes begin", "changes status", "changes submit", "changes withdraw", "changes list"]);
 
   result = spawnSync(process.execPath, [cli, "capabilities", "--expand", "--format=json"], { encoding: "utf8", env });
   assert.equal(result.status, 0, result.stderr);
