@@ -206,7 +206,7 @@ function previousSource(t, fx) {
 
 // "a" sent the part, with its receipt. "b" never saw the proposal. "c" had it open, on the code of before, with a decision on the first head.
 for (const [home, who] of [["a", "the Hub that sent it"], ["b", "a Hub that never saw it"], ["c", "a Hub that was reviewing the first head"]]) {
-  test("the code of before reads, opens and sends what a partial send left: " + who, { timeout: 240_000 }, async (t) => {
+  test(`the code of before reads, opens and sends what a partial send left: ${who}`, { timeout: 240_000 }, async (t) => {
     const fx = fixture(t), source = previousSource(t, fx); if (!source) return;
     if (home === "c") {
       const begun = await child(fx, home, "begin", { remote: fx.remote, branch: fx.branch, head: fx.head, file: DOCS + "one.md" }, source);
@@ -333,7 +333,8 @@ test("a new project is sent whole", (t) => {
   assert.throws(() => send(room), code("shared_context_partial_unsupported"));
 });
 
-for (const scope of ["skills", "instructions"]) test("Shared " + scope + " are sent whole", (t) => {
+for (const scope of ["skills", "instructions"])
+test(`Shared ${scope} are sent whole`, (t) => {
   const change = (root) => { for (const name of ["first", "second"]) scope === "skills" ? put(root, "skills/global/" + name + "/SKILL.md", "---\nname: " + name + "\ndescription: A skill for the test.\n---\n\n# " + name + "\n") : put(root, "instructions/team/" + name + ".md", "# " + name + "\n"); };
   const before = (seed) => { put(seed, "instructions/team/AGENTS.md", "# Team\n"); put(seed, "instruction-locations.json", JSON.stringify({ version: 1, collections: [{ id: "team", title: "Team", path: "instructions/team" }], assignments: [{ id: "team-project", collectionId: "team", scope: "project", projectIds: ["demo"], files: [{ source: "AGENTS.md", target: "AGENTS.md", providers: ["codex"] }] }] }, null, 2) + "\n"); };
   const fx = fixture(t, scope === "instructions" ? { before } : {}), branch = "proposal/" + scope + "/many", opened = createSharedProposal(fx.project, { title: "Many", branch, scope });
@@ -457,7 +458,7 @@ const WRITTEN = "# Three\n\nProposed.\n\nWritten in the merge.\n";
 const noMerge = (root, from) => assert.equal(git(root, "rev-list", "--merges", from + "..HEAD"), "");
 
 for (const [how, act] of [["opening", (fx) => agentOpens(fx)], ["publishing", (fx) => agentPublishes(fx, fx.head)]]) {
-  test(how + " after a send keeps the text that only a merge holds", (t) => {
+  test(`${how} after a send keeps the text that only a merge holds`, (t) => {
     const fx = fixture(t); mergeOpen(fx); put(fx.agent, DOCS + "three.md", WRITTEN); git(fx.agent, "add", "."); git(fx.agent, "commit", "-qm", "Merge main");
     put(fx.agent, DOCS + "four.md", "# Four\n");
     const sent = send(usual(fx)); act(fx);
@@ -467,7 +468,7 @@ for (const [how, act] of [["opening", (fx) => agentOpens(fx)], ["publishing", (f
     assert.equal(show(fx, next.head, "three.md"), WRITTEN.trim()); assert.deepEqual(names(fx, "main", next.head).sort(), ["four.md", "three.md"]); assert.equal(listed(fx).baseRevision, sent.commit);
   });
 
-  test(how + " after a send keeps the text of a merge that is still open", (t) => {
+  test(`${how} after a send keeps the text of a merge that is still open`, (t) => {
     const fx = fixture(t); mergeOpen(fx); put(fx.agent, DOCS + "three.md", WRITTEN); put(fx.agent, DOCS + "four.md", "# Four\n");
     const sent = send(usual(fx)); act(fx);
     assert.equal(local(fx.agent, "three.md"), WRITTEN); assert.equal(local(fx.agent, "four.md"), "# Four\n"); noMerge(fx.agent, sent.partial.head);
@@ -476,7 +477,7 @@ for (const [how, act] of [["opening", (fx) => agentOpens(fx)], ["publishing", (f
     assert.deepEqual(names(fx, "main", next.head).sort(), ["four.md", "three.md"]); assert.equal(show(fx, next.head, "three.md"), WRITTEN.trim());
   });
 
-  test(how + " after a send moves nothing while the copy is on no branch, or on another one", (t) => {
+  test(`${how} after a send moves nothing while the copy is on no branch, or on another one`, (t) => {
     const places = { detached: () => ["--detach"], other: () => ["-b", "my-work"] };
     for (const [place, words] of Object.entries(places)) {
       const fx = fixture(t); git(fx.agent, "checkout", "-q", ...words()); put(fx.agent, DOCS + "three.md", WRITTEN); if (place === "other") git(fx.agent, "commit", "-qam", "Mine");
@@ -526,7 +527,7 @@ test("a chain of refs that main does not confirm moves no copy", (t) => {
   const state = make(tree, S, ...proof, "Context-Room-Terminal-Decision: accepted", "Context-Room-Accepted-Commit: " + A, "Context-Room-Partial-Proposal: " + fx.branch, "Context-Room-Partial-Of: " + fx.head, "Context-Room-Remainder-Head: " + Q, "Context-Room-Partial-Selection: x");
   git(fx.seed, "push", "-q", "--force", "origin", state + ":" + stateRef(slice), Q + ":refs/heads/" + fx.branch, Q + ":" + stateRef(fx.branch));
   put(fx.agent, DOCS + "three.md", WRITTEN);
-  assert.throws(() => agentPublishes(fx, fx.head), code("shared-proposal-stale")); assert.throws(() => agentOpens(fx), /diverges/);
+  for (const act of [() => agentPublishes(fx, fx.head), () => agentOpens(fx)]) assert.throws(act, code("shared-proposal-sent-part-missing"));
   assert.equal(head(fx.agent), fx.head); assert.equal(local(fx.agent, "three.md"), WRITTEN); assert.match(local(fx.agent, "one.md"), /Proposed/);
 });
 
@@ -536,6 +537,103 @@ test("a message that only claims to be a remainder moves no copy", (t) => {
   git(fx.seed, "push", "-q", "--force", "origin", claimed + ":refs/heads/" + fx.branch, claimed + ":" + stateRef(fx.branch));
   assert.throws(() => agentPublishes(fx, fx.head), code("shared-proposal-stale")); assert.throws(() => agentOpens(fx), /diverges/);
   assert.equal(head(fx.agent), fx.head);
+});
+
+const commitAll = (root, message = "Mine") => { git(root, "add", "-A"); git(root, "commit", "-qm", message); };
+/** Main brings a text, a file and a file of another folder. The agent merges it, then main takes the first two away. */
+function mergedThenRemoved(fx, { open = false, dirty = false } = {}) {
+  put(fx.seed, DOCS + "team.md", "# Team\n"); put(fx.seed, "team/handbook.md", "# Handbook\n"); mergeOpen(fx, DOCS + "other.md", "# Other\n\nA text that main takes back.\n");
+  put(fx.agent, DOCS + "three.md", WRITTEN); if (!open) commitAll(fx.agent, "Merge main"); if (dirty) put(fx.agent, DOCS + "four.md", "# Four\n");
+  fs.rmSync(path.join(fx.seed, DOCS + "team.md")); return teammate(fx, DOCS + "other.md", "# Other\n");
+}
+
+for (const [how, act] of [["opening", (fx) => agentOpens(fx)], ["publishing", (fx) => agentPublishes(fx, fx.head)]]) {
+  test(`${how} after a send does not give the agent what a merge took from main`, (t) => {
+    for (const shape of [{}, { dirty: true }, { open: true, dirty: true }]) {
+      const fx = fixture(t); mergedThenRemoved(fx, shape); const sent = send(usual(fx)); act(fx);
+      const mine = [...(shape.dirty ? ["four.md"] : []), "three.md"];
+      if (how === "opening") {
+        assert.deepEqual(names({ remote: fx.agent }, sent.partial.head, "HEAD"), shape.open ? [] : ["three.md"]);
+        assert.deepEqual(status(fx.agent), [...(shape.dirty ? ["?? four.md"] : []), ...(shape.open ? ["M three.md"] : [])], "what was not committed stays so");
+      }
+      assert.equal(fs.existsSync(path.join(fx.agent, DOCS + "team.md")), false, "a file that main removed does not come back"); assert.equal(local(fx.agent, "other.md"), "# Other\n"); assert.equal(local(fx.agent, "three.md"), WRITTEN); noMerge(fx.agent, sent.partial.head);
+      const next = how === "opening" ? agentPublishes(fx) : { head: ref(fx, fx.branch) };
+      assert.deepEqual(names(fx, "main", next.head).sort(), mine); assert.equal(show(fx, next.head, "three.md"), WRITTEN.trim());
+    }
+  });
+
+  test(`${how} after a send that a crash stopped before the rebase ends the same way`, (t) => {
+    const real = String(execFileSync("which", ["git"])).trim();
+    for (const open of [false, true]) {
+      const fx = fixture(t); mergedThenRemoved(fx, { open, dirty: true }); const sent = send(usual(fx)), bin = path.join(fx.base, "bin"), before = refs(fx), keep = process.env.PATH;
+      fs.mkdirSync(bin); fs.writeFileSync(path.join(bin, "git"), "#!/bin/sh\n[ \"$1\" = rebase ] && exit 3\nexec '" + real + "' \"$@\"\n", { mode: 0o755 });
+      process.env.PATH = bin + path.delimiter + keep; try { assert.throws(() => act(fx)); } finally { process.env.PATH = keep; }
+      assert.equal(refs(fx), before); assert.equal(local(fx.agent, "four.md"), "# Four\n");
+      agentOpens(fx); noMerge(fx.agent, sent.partial.head); assert.deepEqual(status(fx.agent), ["?? four.md", ...(open ? ["M three.md"] : [])]);
+      assert.deepEqual(names(fx, "main", agentPublishes(fx).head).sort(), ["four.md", "three.md"]); assert.equal(local(fx.agent, "other.md"), "# Other\n");
+    }
+  });
+}
+
+test("a file that Git ignores is never replaced, and the answer names it", (t) => {
+  const ignores = (fx) => { const file = path.join(fx.base, "ignore"); fs.writeFileSync(file, "*.local.md\n.*\n"); git(fx.agent, "config", "core.excludesFile", file); put(fx.agent, DOCS + "Notes.local.md", "Mine only.\n"); put(fx.agent, DOCS + ".draft", "Hidden.\n"); put(fx.agent, DOCS + "three.md", WRITTEN); };
+  const cases = {
+    "a publication on a newer main": (fx) => { teammate(fx, DOCS + "notes.local.md", "Team.\n"); return [() => agentPublishes(fx, fx.head)]; },
+    "a send": (fx) => { teammate(fx, DOCS + "notes.local.md", "Team.\n"); send(usual(fx)); return [() => agentOpens(fx), () => agentPublishes(fx, fx.head)]; },
+    "a new head of the proposal": (fx) => { git(fx.agent, "checkout", "-q", "--", "."); const other = agentOpens(fx, {}, "b").root; known(other); put(other, DOCS + "notes.local.md", "Team.\n"); agentPublishes(fx, fx.head, "b"); return [() => agentOpens(fx)]; },
+  };
+  for (const [name, prepare] of Object.entries(cases)) {
+    const fx = fixture(t); ignores(fx); const acts = prepare(fx), before = [refs(fx), head(fx.agent), status(fx.agent).join()];
+    for (const act of acts) assert.throws(act, (error) => { code("shared-proposal-ignored-file")(error); assert.ok(error.message.includes(DOCS + "notes.local.md"), error.message); return true; }, name);
+    assert.deepEqual([refs(fx), head(fx.agent), status(fx.agent).join()], before, name); assert.equal(local(fx.agent, "Notes.local.md"), "Mine only.\n", name);
+    fs.renameSync(path.join(fx.agent, DOCS + "Notes.local.md"), path.join(fx.agent, DOCS + "mine.local.md")); acts[0]();
+    put(fx.agent, DOCS + "three.md", WRITTEN + "\nAgain.\n"); assert.deepEqual(agentPublishes(fx).ignoredFiles, files(["mine.local.md"]), "the agent hears that this file was not sent");
+  }
+  const fx = fixture(t); put(fx.agent, DOCS + "three.md", WRITTEN); assert.equal("ignoredFiles" in agentPublishes(fx, fx.head), false);
+});
+
+test("a publication never leaves commits of the agent behind", (t) => {
+  const fx = fixture(t); put(fx.agent, DOCS + "three.md", "# Three\n\nFirst.\n"); commitAll(fx.agent, "First"); put(fx.agent, DOCS + "five.md", "# Five\n"); commitAll(fx.agent, "Second");
+  const other = agentOpens(fx, {}, "b").root; known(other); put(other, DOCS + "three.md", "# Three\n\nSomeone else.\n"); agentPublishes(fx, fx.head, "b");
+  assert.throws(() => agentOpens(fx), (error) => { assert.match(error.message, /diverges/); assert.ok(error.message.includes("git rebase origin/" + fx.branch) && error.message.includes(fx.agent), error.message); return true; });
+  assert.throws(() => git(fx.agent, "rebase", "origin/" + fx.branch)); put(fx.agent, DOCS + "three.md", WRITTEN); git(fx.agent, "add", "-A"); agentOpens(fx);
+  const before = refs(fx); assert.throws(() => agentPublishes(fx), (error) => { assert.equal(error.code, "shared-proposal-rebase-conflict"); assert.match(error.message, /git rebase --continue/); return true; }); assert.equal(refs(fx), before);
+  git(fx.agent, "-c", "core.editor=true", "rebase", "--continue"); agentOpens(fx); const next = agentPublishes(fx);
+  assert.equal(show(fx, next.head, "three.md"), WRITTEN.trim()); assert.equal(show(fx, next.head, "five.md"), "# Five");
+
+  put(fx.agent, DOCS + "six.md", "# Six\n"); commitAll(fx.agent, "Third"); git(fx.agent, "checkout", "-q", "--detach", next.head); put(fx.agent, DOCS + "seven.md", "# Seven\n");
+  assert.throws(() => agentPublishes(fx), code("shared-proposal-copy-elsewhere")); assert.equal(ref(fx, fx.branch), next.head);
+  fs.rmSync(path.join(fx.agent, DOCS + "seven.md")); git(fx.agent, "checkout", "-q", fx.branch); git(fx.agent, "checkout", "-q", "--detach"); put(fx.agent, DOCS + "seven.md", "# Seven\n");
+  assert.deepEqual(names(fx, next.head, agentPublishes(fx).head).sort(), ["seven.md", "six.md"], "a copy on no branch that is ahead goes on as before");
+});
+
+test("the agent can bring main to its copy by itself, even when main changed another project", (t) => {
+  for (const way of [["merge", "-q", "--no-edit"], ["rebase", "-q"]]) {
+    const fx = fixture(t); put(fx.agent, DOCS + "three.md", WRITTEN); commitAll(fx.agent); const main = teammate(fx, "team/handbook.md", "# Handbook\n");
+    git(fx.agent, "fetch", "-q", "origin"); git(fx.agent, ...way, "origin/main"); const next = agentPublishes(fx, fx.head);
+    assert.deepEqual(names(fx, main, next.head).sort(), ["one.md", "three.md", "two.md"]); assert.equal(listed(fx).baseRevision, main); noMerge(fx.agent, main);
+    put(fx.agent, "team/handbook.md", "# Changed by the agent\n"); assert.throws(() => agentPublishes(fx), (error) => error.code === "shared-proposal-scope-violation"); assert.equal(ref(fx, fx.branch), next.head);
+  }
+});
+
+test("each refusal gives commands that keep the work", (t) => {
+  const fx = fixture(t), other = agentOpens(fx, {}, "b").root; known(other); put(other, DOCS + "five.md", "# Five\n"); const next = agentPublishes(fx, fx.head, "b");
+  put(fx.agent, DOCS + "three.md", WRITTEN); put(fx.agent, DOCS + "four.md", "# Four\n");
+  assert.throws(() => agentOpens(fx), (error) => { assert.match(error.message, /advanced remotely.*git stash -u.*git stash pop/); assert.ok(error.message.includes(fx.agent)); return true; });
+  git(fx.agent, "stash", "-u"); agentOpens(fx); git(fx.agent, "stash", "pop"); assert.equal(head(fx.agent), next.head); assert.deepEqual(status(fx.agent), ["?? four.md", "M three.md"]);
+
+  fs.rmSync(fx.agent, { recursive: true, force: true }); const again = agentOpens(fx); assert.equal(again.root, fx.agent, "a folder deleted by hand is made again"); assert.equal(head(fx.agent), next.head);
+
+  const sent = send(usual({ ...fx, head: next.head })); put(fx.agent, DOCS + "three.md", WRITTEN);
+  git(fx.seed, "pull", "-q", "origin", "main"); git(fx.seed, "commit", "-q", "--amend", "-m", git(fx.seed, "log", "-1", "--format=%B") + "\nReviewed-By: someone"); git(fx.seed, "push", "-q", "--force", "origin", "main");
+  for (const act of [() => agentOpens(fx), () => agentPublishes(fx, next.head)]) assert.throws(act, (error) => { code("shared-proposal-sent-part-missing")(error); assert.ok(error.message.includes(sent.commit.slice(0, 12))); return true; });
+  assert.equal(head(fx.agent), next.head); assert.equal(local(fx.agent, "three.md"), WRITTEN);
+});
+
+test("a name that changes only the case of its letters is refused where the disk cannot hold both", (t) => {
+  const fx = fixture(t, { change: (root) => git(root, "mv", DOCS + "guide.md", DOCS + "Guide.md") });
+  git(fx.agent, "config", "core.ignorecase", "true");
+  assert.throws(() => open(fx), (error) => { code("shared-proposal-case-only-rename")(error); assert.ok(error.message.includes("guide.md") && error.message.includes("Guide.md"), error.message); return true; });
 });
 
 /** A second proposal of the same project, by someone else. */

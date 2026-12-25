@@ -2448,6 +2448,7 @@ export function publishDocumentationChange(changeId, { summary = "", description
   }
   const notice = alsoPendingFiles(result);
   if (notice.alsoPending) { result = { ...result }; delete result.alsoPending; }
+  if (result?.ignoredFiles) notice.ignoredFilesInstruction = "Git ignores the files in result.ignoredFiles: they are in the proposal folder and they were not sent. If a human must read one of them, give it a name that Git does not ignore, then publish again.";
   const published = {
     ...handle,
     ...(handle.scope === "shared" && result?.baseRevision ? {

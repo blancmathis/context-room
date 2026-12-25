@@ -35,11 +35,12 @@ function escapePattern(value) {
 }
 
 // Large files run as several processes, each a fixed subset of their top-level test names.
-const SPLIT_FILES = { [SHARED_CONTEXT_TEST]: 4, "test/context_hub.test.mjs": 2, "test/context_room.test.mjs": 2 };
+const SPLIT_FILES = { [SHARED_CONTEXT_TEST]: 4, "test/context_hub.test.mjs": 2, "test/context_room.test.mjs": 2, "test/shared_partial_send.test.mjs": 4 };
 // Seconds per test process on a GitHub runner (Node 24, run 43255230396, 2026-11-12). Only used to balance
 // `--shard=i/n`; a missing or stale entry makes one shard slower, never skips a test. Default: 1 s.
 const JOB_SECONDS = {
   "test/context_hub.test.mjs": 110, "test/context_room.test.mjs": 95, [SHARED_CONTEXT_TEST]: 250,
+  "test/shared_partial_send.test.mjs": 240,
   "test/cli_contract_regressions.test.mjs": 52, "test/revision_integrity.test.mjs": 49, "test/cli_args.test.mjs": 28,
   "test/trust_current.test.mjs": 19, "test/context_hub_lock_wait.test.mjs": 15, "test/documentation_workflow.test.mjs": 14,
   "test/notebook_shared.test.mjs": 13, "test/bin_context_room_shared_cli.test.mjs": 13, "test/lisiere_migration.test.mjs": 10,

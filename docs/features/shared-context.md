@@ -74,7 +74,21 @@ The human can send the decided files while others still wait. `accept-challenge`
 | 409 `shared_context_partial_selection_changed` | `paths` is not the exact list; `decided` gives it |
 | 409 `shared_context_partial_nothing_to_send` | No decided file is accepted |
 
-An agent whose copy is still on the reviewed head joins the new head when it opens or publishes the proposal. Only its work done since then comes along: a sent or refused file does not come back. A conflict returns to the agent, and nothing is published before it is solved.
+An agent whose copy is still on the reviewed head joins the new head when it opens or publishes the proposal. Only its work done since then comes along: a sent or refused file does not come back. A conflict returns to the agent, and nothing is published before it is solved. The agent can also merge accepted main into its copy: what the merge took from main as it is does not count as its work.
+
+### Refusals that protect the work of an agent
+
+Opening and publishing refuse to go on when the next step would lose text, or publish something else than the copy of the agent. Nothing moves, and each message gives the commands that keep the work.
+
+| Refusal | Cause |
+| --- | --- |
+| 409 `shared-proposal-ignored-file` | Git ignores a local file, and the revision to bring in has a file at the same path. Git would replace the local one without a word |
+| 409 `shared-proposal-copy-elsewhere` | The copy is on no branch or on another branch, and the proposal must follow the shared one |
+| 409 `shared-proposal-rebase-conflict` | A rebase in the copy is not finished |
+| 409 `shared-proposal-sent-part-missing` | A part of this proposal was sent, and accepted main no longer holds it |
+| 409 `shared-proposal-case-only-rename` | Two paths differ only by case, and the file system of the review room cannot hold both |
+
+The answer of a publication can hold `ignoredFiles`: at most 20 files inside the scope of the proposal that Git ignores, and that are therefore not sent. It is a notice, never a refusal.
 
 A proposal can cover one Shared project, global Shared content, or skills. Legacy instruction proposals remain recoverable through compatibility commands. Scope checks reject unrelated paths.
 
