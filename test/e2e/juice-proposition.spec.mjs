@@ -574,6 +574,18 @@ test("an HTML page stays closed in its frame, and is accepted", async ({ page })
   expect(entry.disk(file)).toBe(PAGE("new"));
 });
 
+test("a new HTML page: only the page is on screen, and its source is in the menu", async ({ page }) => {
+  const entry = R.Holly, file = "docs/new.html";
+  allowed.push(/sandboxed|script/i);
+  await review(page, propose(entry, { [file]: "<!doctype html>\n<!--\ncontext_room:\n  id: guide.new\n-->\n<html><head><title>New</title></head><body>\n<!-- nav trail --><p>Home</p><!-- /nav -->\n<h1>New</h1>\n</body></html>\n" }), file);
+  await expect(page.frameLocator(".page-host iframe").first().locator("h1")).toHaveText("New");
+  await expect(act(page, "accept")).toBeEnabled();
+  await expect(page.locator('.page-review > [data-part="checks"]')).toHaveText("");
+  await act(page, "more").click();
+  await page.locator("#moreMenu").getByRole("menuitem", { name: "Page source" }).click();
+  await expect(page.getByRole("dialog").filter({ visible: true }).locator(".commit-line.is-add").filter({ hasText: "id: guide.new" })).toBeVisible();
+});
+
 test("a diagram, a picture and a format without a preview", async ({ page }) => {
   const entry = R.Osier, more = Buffer.concat([PNG, Buffer.from([0])]);
   // A picture of the project that the agent did not receive: the Hub compares the exact bytes of the two.

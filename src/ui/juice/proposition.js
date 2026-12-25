@@ -734,8 +734,7 @@ async function drawPage() {
   sides = made.openReview($('.page-host', box), { id: at.project, file: real(path), d: { before: d.before, after: mineText, kind: d.kind, changes, away: d.kind === 'deleted', compared: true, locked: false }, staged: false, key,
     async read(name, side) { const { mimeType, data } = await from.resource(name, side, d.got.revision, d.got.change); return mimeType === 'text/css' ? { content: textOf(bytesOf(data)) } : { dataUrl: 'data:' + mimeType + ';base64,' + data }; },
     shown() { if (mine !== views) return; shownNow(); drawChecks(); drawBar(); settle(true); }, changed() { if (mine === views) { drawChecks(); drawBar(); } } });
-  // Nothing to see on the page: what changed is open at once.
-  folded.unseen = sides.total > 0;
+  folded.unseen = sides.calm;
   drawChecks(); drawBar();
 }
 /** A picture, a PDF, a notebook: both versions, side by side. */
@@ -839,7 +838,7 @@ export function subject() {
 function menu(target) {
   const node = $('#moreMenu', box), there = inProject(), talk = Boolean(subject()), item = (name, text) => button('menu-item', name, '<span>' + text + '</span>', ' role="menuitem"'), rule = '<div class="menu-divider"></div>';
   node.innerHTML = (talk ? item('discuss', 'Discuss') : '') + (correctable() ? item('correct', 'Correct the proposed text') : '') + (open() && corrected() && matchMedia('(max-width: 820px)').matches ? item('undocorrection', 'Undo correction') : '') + (talk || correctable() ? rule : '') + item('why', 'Why review this file') + item('context', 'Context')
-    + (sides && data.kind === 'modified' ? item('source', 'Changed lines') : '') + (shared() ? item('revision', 'Git revision details') : '') + (there ? item('changes', 'Changes since last commit') + rule + item('delete', 'Delete…') : '');
+    + (sides && data.kind !== 'deleted' ? item('source', data.kind === 'added' ? 'Page source' : 'Changed lines') : '') + (shared() ? item('revision', 'Git revision details') : '') + (there ? item('changes', 'Changes since last commit') + rule + item('delete', 'Delete…') : '');
   openUnder(target, node);
 }
 /** The version of Git, closed unless it is asked for. */

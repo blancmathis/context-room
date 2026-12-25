@@ -512,8 +512,7 @@ async function drawPage() {
   if (!made) { frame(card('This page could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), i.path)); settle(true); return; }
   sides = made.openReview($('.page-host', page), { id: i.projectId, file: i.path, d, staged: d.changes && staged(), key,
     shown() { if (mine !== views) return; shownAt = performance.now(); drawn = item.id + '\n' + d.hash; drawChecks(); drawBar(); settle(true); }, changed() { if (mine === views) { drawChecks(); drawBar(); } } });
-  // Nothing to see on the page: what changed is open at once.
-  folded.unseen = sides.total > 0;
+  folded.unseen = sides.calm;
   drawChecks(); drawBar();
 }
 
@@ -563,7 +562,7 @@ function drawEnd() {
 // ---------- The ⋯ menu ----------
 function menu(target) {
   const node = $('#moreMenu', box), entry = (act, text) => button('menu-item', act, '<span>' + text + '</span>', ' role="menuitem"'), line = '<div class="menu-divider"></div>', known = data && !data.error && !data.other;
-  node.innerHTML = (subject() ? entry('discuss', 'Discuss') + line : '') + entry('why', 'Why review this file') + entry('context', 'Context') + (known && !data.away ? (sides && data.changes ? entry('source', 'Changed lines') : '') + (data.asset ? '' : entry('changes', 'Changes since last commit')) : '') + (known && !data.away && !data.locked ? line + entry('delete', 'Delete…') : '');
+  node.innerHTML = (subject() ? entry('discuss', 'Discuss') + line : '') + entry('why', 'Why review this file') + entry('context', 'Context') + (known && !data.away ? (sides && data.changes ? entry('source', data.kind === 'added' ? 'Page source' : 'Changed lines') : '') + (data.asset ? '' : entry('changes', 'Changes since last commit')) : '') + (known && !data.away && !data.locked ? line + entry('delete', 'Delete…') : '');
   openUnder(target, node);
 }
 /** What the menu opens is in its own file. */

@@ -10,6 +10,7 @@ import { buildExternalReviewBlocks } from '/assets/ui/review-core.mjs';
 import { act, api, closeMenu, docUrl, esc, go, keepClicks, plural, toast } from './socle.js';
 
 const fold = value => String(value ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const letters = value => fold(value).replace(/[^\p{L}\p{N}]+/gu, '');
 const root = document.documentElement, wide = matchMedia('(min-width: 1181px)');
 const parse = text => new DOMParser().parseFromString(text, 'text/html');
 
@@ -19,6 +20,8 @@ const NOUNS = { script: 'script', embed: 'embedded frame', hidden: 'hidden block
 const LOUD = new Set(['script', 'embed', 'hidden', 'comment']), CUT = 'script, iframe, frame, object, embed, base, meta[http-equiv=refresh i]';
 /** An address outside the project, where an attribute goes and in a style; and a sentence in an attribute. */
 const GOES = /^(?:(?:xlink:)?href|src|srcset|poster|action|formaction|data|ping|background|cite)$/i, CALLS = /["'(]\s*(?:(?:https?|wss?|ftp|file):|[\\/]{2})/i, TALK = /(?:\p{L}{2,}[^\p{L}]+){5}\p{L}{2}/u;
+/** The name of a heading made of its own words, and the hint of an empty field: they are read on the page. */
+const onPage = (el, name, value) => name === 'id' ? letters(el.textContent).startsWith(letters(value)) : name === 'placeholder' && el.localName === 'input' && el.type !== 'hidden' && !el.getAttribute('value');
 const bare = text => text.replace(/data:(?:image|font|audio|video)\/[^\s"'()<>]*|https?:\/\/www\.w3\.org\/[^\s"'()<>]*/gi, '');
 const far = value => bare(value).replace(/[\0-\x08\x0e-\x1f]/g, '').split(/[,\s]+/).some(part => /^(?!cr:)(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/i.test(part));
 /** Every piece of a page that is not a block: { kind, text, el, loud }. It is read before anything is taken out. `loud`: it is
@@ -38,7 +41,7 @@ function pieces(doc) {
       if (!page) add('tag', '<' + tag + '>', one);
       for (const { name, value } of one.attributes) {
         const kind = /^on/i.test(name) ? 'script' : page ? 'setting' : /^(?:style|class)$/.test(name) ? 'style' : /href$/.test(name) ? 'link' : /^(?:src|srcset|poster)$/.test(name) ? 'media' : 'attribute';
-        add(kind, '<' + tag + ' ' + name + '="' + value + '">', one, GOES.test(name) ? far(value) : /(?:url|image-set)\(/i.test(value) && CALLS.test(bare(value)) || kind === 'attribute' && TALK.test(value));
+        add(kind, '<' + tag + ' ' + name + '="' + value + '">', one, GOES.test(name) ? far(value) : /(?:url|image-set)\(/i.test(value) && CALLS.test(bare(value)) || kind === 'attribute' && TALK.test(value) && !onPage(one, name, value));
       }
       walk(one);
       if (!page) add('tag', '</' + tag + '>', one);
@@ -47,6 +50,10 @@ function pieces(doc) {
   walk(doc);
   return out;
 }
+/** What the app reads itself (the place of a menu, the card of the document) and a hidden sign without a word: nothing to tell a reader.
+ * Only a mark of one word and a card of single values: a sentence in one of them is told. */
+const MARK = /^<!--(?: \/?nav(?: [\w-]{1,24})? |\s*context_room:(?:\n[ \t]+(?:[\w-]+:|-)[ \t]*(?:\[\]|[\w./:-]*))*\s*)-->$/;
+const plain = ({ kind, old, now }) => [old, now].every(text => !text || (kind === 'comment' ? MARK.test(text) : kind === 'unseen' && !/\p{L}{2}/u.test(text)));
 const byKind = (x, y) => Object.keys(NOUNS).indexOf(x.kind) - Object.keys(NOUNS).indexOf(y.kind);
 /** Adds to `rows` what two lists of pieces have not in common: { kind, old, now }. True: something changed. */
 function differ(was, is, rows, order = true) {
@@ -56,7 +63,7 @@ function differ(was, is, rows, order = true) {
   const lost = was.toReversed().filter(p => { const n = counts.get(key(p)); if (n) counts.set(key(p), n - 1); return n; }).reverse();
   for (const kind of Object.keys(NOUNS)) {
     const one = lost.filter(p => p.kind === kind), two = extra.filter(p => p.kind === kind);
-    for (let i = 0; i < Math.max(one.length, two.length); i++) rows.push({ kind, old: one[i]?.text || '', now: two[i]?.text || '' });
+    for (let i = 0; i < Math.max(one.length, two.length); i++) rows.push({ kind, old: one[i]?.text || '', now: two[i]?.text || '', loud: one[i]?.loud || two[i]?.loud });
   }
   // The same pieces in another order.
   const at = order && rows.length === from ? was.findIndex((p, i) => key(p) !== key(is[i])) : -1;
@@ -181,6 +188,8 @@ function unseen(doc, rows, paper, skip) {
     if (!head || head.textContent.trim() && seen(head)) { el.open = true; undo.push(() => { el.open = false; }); }
   }
   for (const one of doc.getAnimations?.() || []) if (one.playState === 'running' && one.effect?.getComputedTiming().endTime < 10_000) { const at = one.currentTime; one.finish(); undo.push(() => { one.currentTime = at; one.play(); }); }
+  /** The title of a column and the same words in its cells, for the narrow screens: one of the two is read. */
+  const headed = (el, text) => { const name = letters(text); return name && [...el.closest('th, td')?.closest('table')?.querySelectorAll('th, td *') || []].some(one => letters(one.textContent) === name && seen(one)); };
   /** What an element gives to the texts inside it: how opaque they are, the colour behind them, the room where they can show. */
   const of = el => {
     if (!el) return { ink: 1, back: paper, room: [-scrollX, -scrollY, innerWidth - scrollX + 3000, 1e9] };
@@ -209,12 +218,14 @@ function unseen(doc, rows, paper, skip) {
     if (!field) range.selectNodeContents(node);
     const faint = force < 0.06 || !drawn && it.back && Math.max(...[0, 1, 2].map(i => Math.abs(tone[i] - it.back[i]))) * force < 20;
     if (it.ink >= 0.06 && seen(field || el) && !thin((field || range).getBoundingClientRect(), it.room, 0.5) && (!faint || it.painted || /^url/.test(ink))) continue;
+    if (headed(el, node.data)) continue;
     let block = el;
     while (block && !rows.has(block)) block = block.parentElement;
     const one = found.get(block || el) || { kind: 'unseen', text: '', r: rows.get(block) };
     one.text = (one.text + ' ' + node.data).replace(/\s+/g, ' ').trim();
     found.set(block || el, one);
   }
+  for (const el of all('input[placeholder]')) if (!seen(el)) found.set(el, { kind: 'unseen', text: el.placeholder });
   undo.reverse().forEach(back => back());
   return [...found.values()];
 }
@@ -410,17 +421,22 @@ export function openReview(host, { id, file, d, staged, key, read = null, shown,
   const count = list => Object.keys(NOUNS).map(kind => [kind, list.filter(r => r.kind === kind).length]).filter(([, n]) => n);
   const names = count(rows).map(([kind]) => kind === 'tag' ? 'structure' : kind === 'space' ? 'spaces' : NOUNS[kind]);
   const word = view.total ? plural(view.total, 'change') : single ? '' : !names.length ? 'Source changed' : names.join() === 'spaces' ? 'Only spaces changed' : capital(names.length > 2 ? names.slice(0, 2).join(', ') + ' and more changed' : names.join(' and ') + ' changed');
-  const notes = [away && 'This page is removed from the folder. This was its accepted version.', added && 'This page is new.', d.locked && 'Read only.', staged && 'Reject is not possible here: this change is staged in Git. Unstage it, then come back.', !d.compared && d.changes && 'The accepted version is not available: nothing can be compared.'].filter(Boolean).join(' ');
+  const notes = [away && 'This page is removed from the folder. This was its accepted version.', d.locked && 'Read only.', staged && 'Reject is not possible here: this change is staged in Git. Unstage it, then come back.', !d.compared && d.changes && 'The accepted version is not available: nothing can be compared.'].filter(Boolean).join(' ');
   return {
     key, total: view.total, words: word, said: notes && '<div class="page-note">' + notes + '</div>',
     /** The choice of the version, in the bar or (`low`) under it on a phone. */
     buttons: low => single ? '' : '<span class="segmented" role="group" aria-label="Version">' + [['before', 'Before'], ['after', 'After'], ['both', 'Side by side']].map(([one, name]) => '<button type="button" class="seg-btn' + (mode() === one ? ' is-active' : '') + '" data-act="side" data-side="' + one + '" data-key="side-' + one + low + '" aria-pressed="' + (mode() === one) + '"' + (one === 'both' ? '' : ' title="The other version (B)"') + '>' + name + '</button>').join('') + '</span>',
     get at() { return pref.cur; }, get side() { return mode(); }, step, show: side,
+    /** The page comes first: what it does not show is one closed line, except when nothing else changed. */
+    calm: view.total > 0 || single,
     /** What is not visible on the page: { title, summary, rows }, or nothing. */
     notice() {
-      const lost = hidden ? hidden.split(',').map(u => view.units[u]) : [], whole = new Set(lost.flatMap(unit => unit.ops)), all = [...rows];
+      const lost = hidden ? hidden.split(',').map(u => view.units[u]) : [], whole = new Set(lost.flatMap(unit => unit.ops));
+      let all = [...rows];
       // What one version hides and not the other. A change that is not visible is already there with its whole text.
       if (!single || fresh) differ(...[old, now].map(one => (one?.dark || []).filter(p => !whole.has(p.r))), all, false);
+      const told = all.filter(row => !plain(row) && (!view.total || row.loud || !/^(?:style|setting|attribute|tag|space)$/.test(row.kind)));
+      if (told.length || view.total || single) all = told;
       if (!all.length && !lost.length && (view.total || single)) return null;
       const blocks = lost.length ? [view.oldSrc, now.drawn].map(text => extractBlocks(parse(text))) : [];
       const line = (name, texts) => '<div class="check-item-row"><span>' + name + '</span>' + texts.filter(([, text]) => text).map(([sign, text]) => '<span class="check-code ' + (sign === '−' ? 'is-minus' : 'is-plus') + '">' + sign + ' ' + esc(text) + '</span>').join('') + '</div>';

@@ -67,6 +67,7 @@ function wireList(root, redraw, saved, fold) {
     update();
   }
   for (const { el } of items) revealers.set(el, clear);
+  if (empty) revealers.set(empty, clear);
   search?.addEventListener("input", update);
   for (const button of filters) button.addEventListener("click", (event) => {
     event.preventDefault();
