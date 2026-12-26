@@ -177,7 +177,7 @@ function thin(box, room, share = 0) {
  * Not displayed, transparent, of the colour of its background, cut, too small, out of the page. What is one click away (a closed
  * detail, another tab) or comes with an animation is read as it will be. A text over another box can be named too: better than not at all. */
 function unseen(doc, rows, paper, skip) {
-  const win = doc.defaultView, { scrollX, scrollY, innerWidth, innerHeight } = win, all = selector => [...doc.querySelectorAll(selector)], undo = [], known = new Map(), found = new Map(), range = doc.createRange();
+  const win = doc.defaultView, all = selector => [...doc.querySelectorAll(selector)], undo = [], known = new Map(), found = new Map(), range = doc.createRange();
   const seen = el => !el || el.checkVisibility?.({ visibilityProperty: true, checkVisibilityCSS: true }) !== false;
   for (const el of all('details[name]')) { const name = el.getAttribute('name'); el.removeAttribute('name'); undo.push(() => el.setAttribute('name', name)); }
   // The outer ones come first: a detail in a tab, a tab in a detail.
@@ -192,7 +192,7 @@ function unseen(doc, rows, paper, skip) {
   const headed = (el, text) => { const name = letters(text); return name && [...el.closest('th, td')?.closest('table')?.querySelectorAll('th, td *') || []].some(one => letters(one.textContent) === name && seen(one)); };
   /** What an element gives to the texts inside it: how opaque they are, the colour behind them, the room where they can show. */
   const of = el => {
-    if (!el) return { ink: 1, back: paper, room: [-scrollX, -scrollY, innerWidth - scrollX + 3000, 1e9] };
+    if (!el) return { ink: 1, back: paper, room: [-win.scrollX, -win.scrollY, win.innerWidth - win.scrollX + 3000, 1e9] };
     if (known.has(el)) return known.get(el);
     const up = of(el.parentElement), it = { ...up }, look = win.getComputedStyle(el), fill = rgba(look.backgroundColor), page = el === doc.body || el === doc.documentElement;
     known.set(el, it);
@@ -204,21 +204,36 @@ function unseen(doc, rows, paper, skip) {
     if (/text/.test(look.webkitBackgroundClip || look.backgroundClip)) it.painted = true;
     const ways = [look.overflowX, look.overflowY];
     if (ways.some(way => way !== 'visible')) {
-      const box = page ? { left: -scrollX, top: -scrollY, right: innerWidth - scrollX, bottom: innerHeight - scrollY } : el.getBoundingClientRect();
+      const box = page ? { left: -win.scrollX, top: -win.scrollY, right: win.innerWidth - win.scrollX, bottom: win.innerHeight - win.scrollY } : el.getBoundingClientRect();
       if (!page && thin(box, up.room)) it.ink = 0;
       const from = [box.left, box.top], to = [box.right, box.bottom], cut = (i, end) => /auto|scroll/.test(ways[i]) ? end * 1e9 : ways[i] === 'visible' ? up.room[end < 0 ? i : i + 2] : end < 0 ? Math.max(up.room[i], from[i]) : Math.min(up.room[i + 2], to[i]);
       it.room = [cut(0, -1), cut(1, -1), cut(0, 1), cut(1, 1)];
     }
     return it;
   };
-  for (const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT); walk.nextNode();) {
-    const node = walk.currentNode, el = node.parentElement;
-    if (!/[^\s\u00ad\u200b-\u200f\u2060\ufeff]/.test(node.data) || el.closest('style, script, noscript') || skip(el)) continue;
+  const texts = [];
+  for (const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT); walk.nextNode();) texts.push(walk.currentNode);
+  const unread = nodes => nodes.filter(node => {
+    const el = node.parentElement;
+    if (!/[^\s\u00ad\u200b-\u200f\u2060\ufeff]/.test(node.data) || el.closest('style, script, noscript') || skip(el)) return false;
     const it = of(el), look = win.getComputedStyle(el), field = el.closest('select, textarea, text'), drawn = el.closest('svg') && !el.closest('foreignObject'), ink = drawn ? look.fill : look.webkitTextFillColor || look.color, tone = rgba(ink), force = it.ink * tone[3] / 255;
     if (!field) range.selectNodeContents(node);
     const faint = force < 0.06 || !drawn && it.back && Math.max(...[0, 1, 2].map(i => Math.abs(tone[i] - it.back[i]))) * force < 20;
-    if (it.ink >= 0.06 && seen(field || el) && !thin((field || range).getBoundingClientRect(), it.room, 0.5) && (!faint || it.painted || /^url/.test(ink))) continue;
-    if (headed(el, node.data)) continue;
+    if (it.ink >= 0.06 && seen(field || el) && !thin((field || range).getBoundingClientRect(), it.room, 0.5) && (!faint || it.painted || /^url/.test(ink))) return false;
+    return !headed(el, node.data);
+  });
+  let lost = unread(texts);
+  // A page keeps a few labels for the wide screens: on a narrow one they are not a secret. A sentence is told.
+  const short = lost.filter(node => !TALK.test(node.data)), frame = win.frameElement;
+  if (short.length && win.innerWidth < 1200) {
+    const at = [win.scrollX, win.scrollY], again = () => { known.clear(); return frame.offsetWidth; };
+    frame.style.setProperty('min-width', '1280px', 'important'); again();
+    const still = new Set(unread(short));
+    frame.style.removeProperty('min-width'); again(); win.scrollTo(...at);
+    lost = lost.filter(node => still.has(node) || !short.includes(node));
+  }
+  for (const node of lost) {
+    const el = node.parentElement;
     let block = el;
     while (block && !rows.has(block)) block = block.parentElement;
     const one = found.get(block || el) || { kind: 'unseen', text: '', r: rows.get(block) };
