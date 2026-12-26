@@ -176,7 +176,7 @@ Labels (--write-nav writes them; the checker reads them; one language per set, i
   Page blocks    Not here · What is easy to get wrong · You may think · In fact · Go deeper | Pas ici · Ce qu'on comprend souvent mal · On pourrait croire · En fait · Pour aller plus loin
   Hub            What the area holds · Common changes · Borders · Recent changes · Check this area · After this area you can | Ce que contient la zone · Changements fréquents · Frontières · Changements récents · Testez cette zone · Après cette zone, vous saurez
   Change this    Lives in · Decision point · Also touches · Depends on · If you change it · Example change · Ask your agent · Used by | Se trouve dans · Point de décision · Touche aussi · Dépend de · Si vous le changez · Exemple de changement · Demandez à votre agent · Utilisé par
-  Other blocks   More in this area · Coverage · Answer first, then open · Not the same as · Explained in · Where the code is | Plus dans cette zone · Couverture · Répondez d'abord, puis ouvrez · Différent de · Expliqué dans · Où est le code
+  Other blocks   Exact cases · More in this area · Coverage · Answer first, then open · Not the same as · Explained in · Where the code is | Cas exacts · Plus dans cette zone · Couverture · Répondez d'abord, puis ouvrez · Différent de · Expliqué dans · Où est le code
   Find           Search a question, a section, an ID, a term · No results | Chercher une question, une section, un ID, un terme · Aucun résultat
   Rule card      If · Then · Otherwise · Why · Source · Also called | Si · Alors · Sinon · Pourquoi · Source · Aussi appelé
   Pager          Previous · Up · Next · Back to the hub | Précédent · Remonter · Suivant · Retour à la zone
@@ -219,7 +219,7 @@ const LABELS = {
   en: {
     home: "Home", inShort: "In short", check: "Check yourself", remember: "Remember", sources: "Sources of truth",
     find: "Find", glossary: "Glossary", changeThis: "Change this", livesIn: "Lives in", askAgent: "Ask your agent", usedBy: "Used by",
-    checkArea: "Check this area", areas: "Areas", startPath: "Start path", areaPath: (a) => a + " path",
+    checkArea: "Check this area", exactCases: "Exact cases", areas: "Areas", startPath: "Start path", areaPath: (a) => a + " path",
     prev: "Previous", up: "Up", next: "Next", backToHub: "Back to the hub", backHome: "Back to home", pager: "Page sequence", crumb: "Breadcrumb",
     written: "written", partly: "partly", notYet: "not yet", pagesOf: (k, n) => k + " of " + n + " pages", notCovered: "Not covered", wholeProject: "Whole project",
     search: "Search a question, a section, an ID, a term", kinds: { question: "Questions", section: "Sections", id: "IDs", term: "Terms", symptom: "Symptoms" },
@@ -234,7 +234,7 @@ const LABELS = {
   fr: {
     home: "Accueil", inShort: "En bref", check: "Testez-vous", remember: "À retenir", sources: "Sources de vérité",
     find: "Trouver", glossary: "Glossaire", changeThis: "Pour changer ceci", livesIn: "Se trouve dans", askAgent: "Demandez à votre agent", usedBy: "Utilisé par",
-    checkArea: "Testez cette zone", areas: "Zones", startPath: "Parcours de départ", areaPath: (a) => "Parcours " + a,
+    checkArea: "Testez cette zone", exactCases: "Cas exacts", areas: "Zones", startPath: "Parcours de départ", areaPath: (a) => "Parcours " + a,
     prev: "Précédent", up: "Remonter", next: "Suivant", backToHub: "Retour à la zone", backHome: "Retour à l'accueil", pager: "Suite des pages", crumb: "Fil d'Ariane",
     written: "écrit", partly: "en partie", notYet: "pas encore", pagesOf: (k, n) => k + " pages sur " + n, notCovered: "Non couvert", wholeProject: "Tout le projet",
     search: "Chercher une question, une section, un ID, un terme", kinds: { question: "Questions", section: "Sections", id: "ID", term: "Termes", symptom: "Symptômes" },
@@ -382,10 +382,11 @@ function flowText(n, skip) {
   const kids = n.tag === "details" && n.answer ? n.children.filter((c) => !(isEl(c) && c.tag !== "summary")) : n.children, s = INLINE.has(n.tag) ? "" : " ";
   return s + kids.map((c) => flowText(c, skip)).join("") + s;
 }
-// words a reader sees: no nav, no generated block, no hidden answer (reading time and the 900 / 1 200 limits)
-function visibleWords(n) { const t = norm(flowText(n, (x) => x.gen || x.tag === "nav")); return t ? t.split(" ").length : 0; }
+const cellKey = (x) => hasClass(x, "set-key") && !!x.parent && x.parent.tag === "td"; // hidden on wide screens
+// words a reader sees: no nav, no generated block, no hidden answer (the 900 / 1 200 limits); a lone ":" or "«" is no word
+function visibleWords(n) { return wordCount(flowText(n, (x) => x.gen || x.tag === "nav" || cellKey(x))); }
 // words open on the screen: the same count, with every closed block closed (reading time and the open-words aim)
-function openWords(n) { return wordCount(flowText(n, (x) => x.gen || x.tag === "nav" || (hasClass(x, "set-key") && !!x.parent && x.parent.tag === "td") || (x.tag !== "summary" && !!x.parent && x.parent.tag === "details"))); }
+function openWords(n) { return wordCount(flowText(n, (x) => x.gen || x.tag === "nav" || cellKey(x) || (x.tag !== "summary" && !!x.parent && x.parent.tag === "details"))); }
 const textNoLinks = (n) => n.text !== undefined ? n.text : n.tag === "a" ? "" : n.children.map(textNoLinks).join("");
 // words of the main content (the budget): all visible words, rule cards and link cards included, except generated
 // blocks, nav, every footer (Sources, Checked, pager), Change this (section.set-change), rule Source rows,
@@ -1938,7 +1939,7 @@ if (V3) {
   if (!O.rows.some((r) => r.type === "hub")) for (const r of O.rows) if (!r.path && O.W(r) && ["tour", "concept", "mechanism", "component", "decision"].includes(r.type)) setErrors.push("outline.md line " + r.line + ": off-path: " + r.file + " (" + r.type + ") is off the Start path of a small set: put it on the path, merge it, or reduce it to a link");
   // heading-repeat: two pages never share an h2 (fixed headings excepted)
   const heads = new Map();
-  for (const p of pages.values()) { const fx = new Set(fixedHeads(p.L).map((s) => norm(s).toLowerCase()));
+  for (const p of pages.values()) { const fx = new Set([...fixedHeads(p.L), p.L.checkArea, p.L.exactCases].map((s) => norm(s).toLowerCase()));
     for (const h of all(p.root, (n) => n.tag === "h2" && !n.gen)) { const t = norm(textOf(h)).toLowerCase(); if (t && !fx.has(t)) heads.set(t, [...new Set([...(heads.get(t) || []), p.f])]); } }
   for (const [t, fs] of heads) if (fs.length > 1) setErrors.push('heading-repeat: "' + t + '" heads ' + fs.join(", ") + ": each h2 says the fact of its page or asks the reader's question; remove a slot that repeats the steps");
   // edge-lost (## Edge cases): a case listed in the outline stays on its page; at the cap the page splits

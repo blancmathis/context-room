@@ -1920,6 +1920,10 @@ test("v3.13: touches-doc, nobr-name, cell-fragments, heading-repeat", () => {
   const both = run(mkV3({ change: (f, s) => [REF, INV].includes(f) ? s.replace("</main>", '<section><h2 id="who-pays">Who pays</h2><p>The family.</p></section></main>') : s })).stdout;
   assert.match(both, /ERROR   set: heading-repeat: "who pays" heads (bil-refunds|bil-invoices)\.view\.html, (bil-refunds|bil-invoices)\.view\.html/);
   assert.doesNotMatch(add('<section><h2 id="who-pays">Who pays</h2><p>The family.</p></section>'), /heading-repeat/);
+  // v3.17: "Exact cases" heads each mechanism, "Check this area" each hub
+  const fixed = (t) => run(mkV3({ change: (f, s) => [REF, INV].includes(f) ? s.replace("</main>", '<section><h2 id="' + t.toLowerCase().replace(/ /g, "-") + '">' + t + "</h2><p>One.</p></section></main>") : s })).stdout;
+  assert.doesNotMatch(fixed("Exact cases"), /heading-repeat/);
+  assert.doesNotMatch(fixed("Check this area"), /heading-repeat/);
 });
 
 test("v3.13: coverage-inventory, entry-run, off-path; the path bar for phones", () => {
