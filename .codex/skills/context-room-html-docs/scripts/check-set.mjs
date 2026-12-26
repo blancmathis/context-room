@@ -229,7 +229,7 @@ const LABELS = {
     grammar: 'In <owner>#<section> and <path>#<symbol>, change <ID> from <A> to <B> (or: change <what>). Then update <page>#<id>. Check: <test command>.',
     ruleKeys: { if: "If", then: "Then", otherwise: "Otherwise", why: "Why", source: "Source" },
     changeKeys: { "lives-in": "Lives in", decides: "Decision point", touches: "Also touches", "depends-on": "Depends on", "used-by": "Used by", "if-change": "If you change it", plain: "Example change", ask: "Ask your agent" }, whereCode: "Where the code is", changeIndex: "Change this, page by page",
-    notWritten: "Not written yet", offPath: "Off the path", uncovered: "Questions not covered", duration: (n, m) => n + (n === 1 ? " page" : " pages") + ", about " + m + " min", filterArea: "Area", filterKind: "Show",
+    colon: ": ", notWritten: "Not written yet", offPath: "Off the path", uncovered: "Questions not covered", duration: (n, m) => n + (n === 1 ? " page" : " pages") + ", about " + m + " min", filterArea: "Area", filterKind: "Show",
   },
   fr: {
     home: "Accueil", inShort: "En bref", check: "Testez-vous", remember: "À retenir", sources: "Sources de vérité",
@@ -244,7 +244,7 @@ const LABELS = {
     grammar: "Dans <owner>#<section> et <chemin>#<symbole>, change <ID> de <A> à <B> (ou : change <quoi>). Puis mets à jour <page>#<id>. Vérifie : <commande de test>.",
     ruleKeys: { if: "Si", then: "Alors", otherwise: "Sinon", why: "Pourquoi", source: "Source" },
     changeKeys: { "lives-in": "Se trouve dans", decides: "Point de décision", touches: "Touche aussi", "depends-on": "Dépend de", "used-by": "Utilisé par", "if-change": "Si vous le changez", plain: "Exemple de changement", ask: "Demandez à votre agent" }, whereCode: "Où est le code", changeIndex: "Pour changer ceci, page par page",
-    notWritten: "Pas encore écrit", offPath: "Hors parcours", uncovered: "Questions non couvertes", duration: (n, m) => n + (n === 1 ? " page" : " pages") + ", environ " + m + " min", filterArea: "Zone", filterKind: "Afficher",
+    colon: "&nbsp;: ", notWritten: "Pas encore écrit", offPath: "Hors parcours", uncovered: "Questions non couvertes", duration: (n, m) => n + (n === 1 ? " page" : " pages") + ", environ " + m + " min", filterArea: "Zone", filterKind: "Afficher",
   },
 };
 // block -> types where it is required
@@ -705,7 +705,7 @@ function genHub(p, r) {
 function genAreas(p) {
   const items = O.areas.filter((a) => O.W(a.hub)), todo = O.areas.filter((a) => !O.W(a.hub)), out = [];
   if (items.length) out.push('<div class="set-links">\n' + items.map((a) => card(a.hub, a.code + " " + a.area, ' data-area="' + a.code + '"')).join("\n") + "\n</div>");
-  if (todo.length) out.push('<p class="set-muted">' + esc(p.L.notWritten) + ": " + todo.map((a) => esc(a.code + " " + a.area)).join(", ") + "</p>");
+  if (todo.length) out.push('<p class="set-muted">' + esc(p.L.notWritten) + p.L.colon + todo.map((a) => esc(a.code + " " + a.area)).join(", ") + "</p>");
   return out.join("\n");
 }
 // home: "Where the code is", one line per written area from outline.md ## Code; unwritten areas in one line (unless the areas region has it)
@@ -714,7 +714,7 @@ function genCode(p) {
   let n = 0;
   for (const e of O.code) { const a = areaOf(e.key); if (a && !O.W(a.hub)) continue; n += e.addrs.length; out.push("<li><b>" + esc(a ? a.code : e.key) + "</b> " + (a ? esc(a.area) + " " : "") + e.addrs.map((x) => "<code>" + esc(x) + "</code>").join(", ") + "</li>"); }
   const todo = regionsOf(p.raw).some((r) => r.name === "areas") ? [] : O.areas.filter((a) => !O.W(a.hub));
-  if (todo.length) out.push('<li class="set-muted">' + esc(L.notWritten) + ": " + todo.map((a) => esc(a.code + " " + a.area)).join(", ") + "</li>");
+  if (todo.length) out.push('<li class="set-muted">' + esc(L.notWritten) + L.colon + todo.map((a) => esc(a.code + " " + a.area)).join(", ") + "</li>");
   return out.length ? '<details class="set-code"><summary>' + esc(L.whereCode) + ' (' + n + ')</summary>\n<ul class="set-areas">\n' + out.join("\n") + "\n</ul></details>" : "";
 }
 // Change this, page by page: each page with a Change this and its Decision point
@@ -1267,7 +1267,7 @@ function checkV3(p, row, type, h2) {
   // table-class: the narrow-screen rules (labels in each cell, header hidden) belong to class cr-table
   // label-value: the reader lays a cr-list item and a case line out as a grid: one label, one value, no loose text
   { const lv = (n) => { const k = n.children.filter((c) => isEl(c) || norm(c.text || "")); return k.length === 2 && k.every(isEl); };
-    const bad = all(p.main || root, (n) => !n.gen && (n.tag === "li" && hasClass(n.parent || {}, "cr-list") && !ancestor(n, (x) => hasClass(x, "set-change")) || n.tag === "p" && hasClass(n.parent || {}, "set-case")) && !lv(n));
+    const bad = all(p.main || root, (n) => !n.gen && (n.tag === "li" && hasClass(n.parent || {}, "cr-list") && !ancestor(n, (x) => hasClass(x, "set-change")) || n.tag === "p" && !!ancestor(n, (x) => hasClass(x, "set-case"))) && !lv(n));
     if (bad.length) err(p, "label-value: " + bad.length + " item(s) of a cr-list or a case (" + norm(textOf(bad[0])).slice(0, 40) + ") do not hold one label and one value: write <b>Label</b> <span>value</span>; a list of sentences is a bare <ul>"); }
   // slot-repeat: In short, Check yourself and Remember hold a fact the steps lack
   { const steps = all(p.main || root, (n) => hasClass(n, "set-steps") && !n.gen);
@@ -1657,7 +1657,7 @@ for (const p of pages.values()) {
   p.budget = budget;
   // v3.10 D8: one counter (visible words, below); p.content and p.budget stay in --json as a guide
   if (type && ENTRY_BUDGET[type]) for (const it of all(root, (n) => n.attrs["data-cr-item"] !== undefined && !n.gen)) {
-    const w = contentWords(it);
+    const w = Math.min(contentWords(it), openWords(it)); // a closed block in a case (where to change it, the fix, its tests) is not on the screen
     if (w > ENTRY_BUDGET[type]) warn(p, 'entry "' + norm(textOf(all(it, (n) => /^h[2-4]$/.test(n.tag))[0] || it)).slice(0, 40) + '" has ' + w + " words (budget per " + type + " entry: " + ENTRY_BUDGET[type] + ")");
   }
   // lookup pages are not read from top to bottom: entries are limited, not words

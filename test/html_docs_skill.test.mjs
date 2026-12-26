@@ -1882,6 +1882,10 @@ test("v3.12: code-wbr, exclusion-dest, case-rule; --write-nav leaves a short cod
   assert.match(add(card("The window is closed.")), /warning bil-refunds\.view\.html: case-rule: Cause "Cause The window is closed\." names no rule/);
   assert.doesNotMatch(add(card("The window is closed (BIL-R03).")), /case-rule/);
   assert.doesNotMatch(add(card("A browser cache. No rule.")), /case-rule/);
+  // a case may close its code lines: they keep the label and value shape, and leave the entry count
+  const closed = (line) => card("<span>No rule.</span></p><details><summary>How do I change this in the code?</summary>" + line + "</details><p><b>Do</b> <span>Wait.</span>");
+  assert.match(add(closed("<p>Fix: retry.</p>")), /label-value/);
+  assert.doesNotMatch(add(closed("<p><b>Fix</b> <span>Retry in the job.</span></p>")), /label-value/);
   const dir = mkV3({ change: onPage(REF, (s) => s.replace("</main>", "<p>Run <code>src/a/b.ts</code>.</p></main>")) });
   assert.match(read(dir, REF), /<code>src\/a\/b\.ts<\/code>/);
 });

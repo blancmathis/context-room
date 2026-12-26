@@ -16,7 +16,7 @@ Every cap of the set, in one place. French gets the second number, or × 1.2. Th
 | New terms per page | 4; a fifth needs a prerequisite page |
 | Labels | actor node 3 words, starts with a verb; arrow 1 to 3 words |
 | Open words (aim, warns) | home 170, hub 220, tour 240, concept 220, component 200, decision 220, mechanism 400 |
-| Entries | glossary 15–35, troubleshooting 30–55, review 10–30 per question |
+| Entries | glossary 15–35, troubleshooting 30–55 open on the screen, review 10–30 per question |
 
 Two counts, navigation and hidden answers left out of both. Open words: what the reader sees with every block closed; they give the minutes of the page and the open-words aim. All words, closed blocks included: above 900 a warning, above 1 200 an error: split the page in two, never cut a fact or an edge case.
 
@@ -39,6 +39,7 @@ A human reads the open part. An agent reads all of it. So the open part is short
 | The rule card, with its exception | Modes and branches outside the case |
 | The decision screen: what to read, each button | What a created object holds, what a gesture writes |
 | Each refusal of the gesture, what cannot be undone, a known defect | Change this, Sources of truth |
+| A troubleshooting case: Message, Cause, Do, what it blocks | In the same case, one block "How do I change this in the code?": where, the fix, what to keep, its tests, the internal order |
 
 - The `summary` is the question, as an `h2` or `h3` with its slug as `id`: "What if you press twice?". A link to the anchor opens the block. Never "Details", "More", "See the table".
 - Several closed questions sit under one `h2` ("Exact cases"), one line each. Never a closed block in a closed block.
