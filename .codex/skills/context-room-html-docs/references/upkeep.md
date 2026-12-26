@@ -15,20 +15,20 @@ Answer yes or no. Repair each no.
 1. **10 seconds.** Do the title, the question and In short alone give a true, useful model?
 2. **One question.** Does everything on the page serve the question?
 3. **Case first.** Does a real case with names and values come before the rule? Is it the project case or a zoom on one of its steps?
-4. **Visuals.** Does each visual have a question before and one Rule after? One zoom level? A verb on each arrow?
+4. **Visuals.** Does each visual have a question before it, and a Rule after it only when it adds a fact? One zoom level? A verb on each arrow?
 5. **Terms.** Is each new term defined at first use and linked? No synonym?
 6. **Wrong idea.** If the page has a myth block, is it an error seen or a pair named in the outline?
 7. **Prediction.** Do the checks ask to predict a new case? Does each answer link to its section?
-8. **Exact layer.** Are "Only when", "Not when" and thresholds visible with `<details>` closed?
+8. **Open and closed.** With every block closed, does the page still answer its question, with the exception, the refusals and what cannot be undone? Is each closed block named by the reader's question?
 9. **Headings.** Do the headings alone give the outline? Does no heading hold a value?
 10. **Change this.** Can the human name, from the page, the owner#section to change, and copy one request in the grammar?
-11. **Rules.** Is each rule a card with a Why and a Source? Is each line and each cell a full fact?
+11. **Rules.** Is each rule a card with a Why, and a Source here or in Lives in? Is each line and each cell a full fact?
 12. **Events.** For a concept, mechanism or component: what happens when the object is created, changed, deleted and left waiting?
 13. **Arrows.** Read each arrow aloud: "source, verb, target". Is each sentence true?
 14. **Channels.** Does each hue say a kind of actor, and nothing else? Is each mark on the fact that has the state, true at that point of the story? Are domain states neutral labels? Is red only "stopped"?
 15. **One value.** Does the page follow one quantity, shown only where it appears and changes?
 16. **Text only.** Remove the tags and read. Are actors, numbers, marks, values, table keys and "Rule" still there, in order?
-17. **No empty block.** Is each block there because it says something true?
+17. **No empty block, no echo.** Does each block say something true that no other block of the page says?
 18. **Visual to rule.** Does a fork branch or step that a rule details end with its ID? Are the end states of a process one fork? Outside its page, is a step cited by its name?
 
 ## Set tests
@@ -96,7 +96,7 @@ An LLM reader is a filter, never the proof. Never a clarity score: judge by answ
 | Map as menu | A map whose only job is links | Structure view with facts; cards for links |
 | Recap as review | A check that restates In short | Predictions on new cases |
 | Clarity vote | "Was it clear?" as the test | Delayed task answers |
-| Hand-written navigation | Breadcrumbs, pagers, legends or Used by typed by hand | `--write-nav` |
+| Hand-written navigation | Breadcrumbs, pagers or Used by typed by hand | `--write-nav` |
 | Synonyms | Two words for one notion | One word; aliases in the glossary |
 | Mixed times | What works and what is planned, together | Two blocks; "Planned" marked |
 | Colour as decoration | A hue on an area, a type or an emphasis | Hue only for the kind of actor |

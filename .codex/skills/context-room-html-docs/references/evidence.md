@@ -23,7 +23,7 @@ Grades: strong = meta-analysis or replicated; moderate = several experiments or 
 | 3 | Answer first: title, question, In short. | heuristic | A true coarse model in 10 seconds; an expert stops here. |
 | 4 | Whole first: name the parts before you show them move. | moderate | Nobody follows a flow of unknown names. |
 | 5 | Concrete before abstract: one named case, then the rule. | moderate | A beginner generalises from a case. |
-| 6 | Exact layer visible: In short is plain; conditions sit in rule cards. | moderate | Experts skip plain versions; limits are the most skipped part. |
+| 6 | Exact layer one press away: In short is plain, conditions and exceptions sit in open rule cards, tables behind their question. | moderate | Experts skip plain versions; limits are the most skipped part. |
 | 7 | Name a real wrong idea, then correct it with a reason. | moderate | A correct statement alone keeps the wrong belief. |
 | 8 | Contrast confusable pairs in a Compare section. | moderate, depends on material | A boundary is learned from both sides. |
 | 9 | Words next to the thing: labels inside, verbs on arrows. | moderate | The eye must not travel to a far legend. |

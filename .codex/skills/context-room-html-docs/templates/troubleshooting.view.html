@@ -15,21 +15,17 @@ context_room:
 <main class="cr-page" data-page-type="troubleshooting" data-area="REL">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a>&nbsp;› <a href="hub.view.html">REL Releases</a>&nbsp;› <span aria-current="page">Stuck change</span> <span class="set-tools"><a href="find.view.html">Find</a>&nbsp;· <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Troubleshooting"><p class="set-guide"><span class="set-type">Troubleshooting</span> · 2 min</p></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>When a change does not go live</h1>
     <p>A change is stuck. What do you check first?</p>
   </div></header>
-  <!-- nav legend -->
-<p class="set-legend"><span class="set-state" data-state="ok">✓ live</span> <span class="set-state" data-state="waiting">… waiting</span> <span class="set-state" data-state="stopped">✕ stopped</span></p>
-<!-- /nav -->
   <section class="set-answer">
     <h2 id="in-short">In short</h2>
-    <p>Read the mark on the change page. ✕ means stopped: read the report. … means it waits for you: open the <a href="glossary.view.html#preview">preview</a>.</p>
+    <p>Read the mark on the change page. ✕: read the report. …: it waits for you, open the <a href="glossary.view.html#preview">preview</a>.</p>
   </section>
 
-  <!-- One case: Message, Cause (it names the rule or decision ID behind it, or says "no rule"), Do, Owner (the place to change the behaviour). 55 words at most. A step of another page is cited by its name. -->
+  <!-- One case: Message, Cause (it names the rule or decision ID behind it, or says "no rule"), Do, Fix (the place to change the behaviour, then the change; "none" and why when the message is the rule itself). 55 words at most. A step of another page is cited by its name. -->
   <section data-cr-list>
     <h2 id="find-your-case">Find your case</h2>
     <input type="search" data-cr-search aria-label="Search" placeholder="Search a case">
@@ -39,34 +35,30 @@ context_room:
       <article class="set-case" data-cr-item="stopped">
         <h3 id="rel-f01">REL-F01 Change stopped by a check</h3>
         <p><b>Message</b> <span><span class="set-state" data-state="stopped">✕ stopped</span> <code>c-118 stopped: check 2 failed</code></span></p>
-        <p><b>Cause</b> <span>A check failed when Slipway ran the two checks. The change stops before your review (<span class="set-nobr">REL-R01</span>).</span></p>
-        <p><b>Do</b> <span>Open the report on the change page. Ask your agent to fix the cause and push again.</span></p>
-        <p><b>Owner</b> <span><code>docs/release-flow.md#checks</code></span></p>
-        <p><b>Fix</b> <span>None: the check is the guard; fix the cause.</span></p>
+        <p><b>Cause</b> <span>One of the two checks failed, before your review (<span class="set-nobr">REL-R01</span>).</span></p>
+        <p><b>Do</b> <span>Open the report. Ask your agent to fix the cause and push again.</span></p>
+        <p><b>Fix</b> <span>None: the check is the guard, <code>docs/release-flow.md#checks</code>.</span></p>
       </article>
       <article class="set-case" data-cr-item="waiting">
         <h3 id="rel-f02">REL-F02 Preview waits</h3>
         <p><b>Message</b> <span><span class="set-state" data-state="waiting">… waiting</span> <code>c-118 waiting for approval</code></span></p>
-        <p><b>Cause</b> <span>Slipway waits for your decision (<span class="set-nobr">REL-D01</span>). It does not release on a timer.</span></p>
+        <p><b>Cause</b> <span>Slipway waits for you (<span class="set-nobr">REL-D01</span>). No timer releases it.</span></p>
         <p><b>Do</b> <span>Open the preview. Press Approve or <a href="glossary.view.html#send-back">Send back</a>.</span></p>
-        <p><b>Owner</b> <span><code>docs/approval-rule.md#one-approval-one-build</code></span></p>
-        <p><b>Fix</b> <span>None: the wait is the rule (<span class="set-nobr">REL-D01</span>).</span></p>
+        <p><b>Fix</b> <span>None: the wait is the rule, <code>docs/approval-rule.md#one-approval-one-build</code>.</span></p>
       </article>
       <article class="set-case" data-cr-item="live">
         <h3 id="rel-f03">REL-F03 Old fee after approval</h3>
         <p><b>Message</b> <span><span class="set-state" data-state="ok">✓ live</span> <code>c-118 live</code>, and the page still says 4 EUR.</span></p>
         <p><b>Cause</b> <span>A browser keeps the old page for up to 5 minutes. No rule.</span></p>
-        <p><b>Do</b> <span>Reload the checkout page after 5 minutes. The change page must say "live".</span></p>
-        <p><b>Owner</b> <span><code>slipway:src/serve/cache.ts#MAX_AGE</code></span></p>
-        <p><b>Fix</b> <span>Lower <code>MAX_AGE</code>; test a reload at once.</span></p>
+        <p><b>Do</b> <span>Reload the page after 5 minutes.</span></p>
+        <p><b>Fix</b> <span>Lower it, then test a reload: <code>slipway:src/serve/cache.ts#MAX_AGE</code>.</span></p>
       </article>
       <article class="set-case" data-cr-item="live">
         <h3 id="rel-f04">REL-F04 Wrong live version</h3>
         <p><b>Message</b> <span><span class="set-state" data-state="ok">✓ live</span> None: the checks pass and the price is wrong.</span></p>
-        <p><b>Cause</b> <span>You approved a build with an error the checks miss, like a wrong price (<span class="set-nobr">REL-R01</span>).</span></p>
-        <p><b>Do</b> <span>Press <a href="glossary.view.html#roll-back">Roll back</a> on the change page. Visitors get the previous <a href="glossary.view.html#live-version">live version</a> at once.</span></p>
-        <p><b>Owner</b> <span><code>slipway:src/gate/release.ts#rollBack</code></span></p>
-        <p><b>Fix</b> <span>Add the case to the checks.</span></p>
+        <p><b>Cause</b> <span>You approved an error the checks miss (<span class="set-nobr">REL-R01</span>).</span></p>
+        <p><b>Do</b> <span>Press <a href="glossary.view.html#roll-back">Roll back</a>: visitors get the previous <a href="glossary.view.html#live-version">live version</a> at once.</span></p>
+        <p><b>Fix</b> <span>Add the case to the checks; Roll back is <code>slipway:src/gate/release.ts#rollBack</code>.</span></p>
       </article>
     <p data-cr-empty hidden>No results</p>
   </section>
@@ -76,12 +68,13 @@ context_room:
     <p class="set-ask"><code>Change c-118 is stopped. Run "slipway report c-118" and tell me which check failed and why. Fix the cause and push again. Do not change the checks.</code></p>
   </section>
   <footer class="set-foot">
-    <h2 id="sources-of-truth">Sources of truth</h2>
+    <details><summary><h2 id="sources-of-truth">Sources of truth</h2></summary>
     <ul>
       <li>Release flow (<code>docs/release-flow.md</code>) owns the checks and their reports.</li>
       <li>Approval rule (<code>docs/approval-rule.md</code>) owns Roll back.</li>
     </ul>
     <p>Checked 2026-12-16 at 74f21e4.</p>
+    </details>
     <!-- nav pager -->
 <nav class="set-pager" aria-label="Page sequence">
 <a rel="next" href="hub.view.html"><small>Next</small> Back to the hub</a>

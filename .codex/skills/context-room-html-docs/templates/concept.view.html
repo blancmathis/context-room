@@ -23,69 +23,64 @@ context_room:
 <main class="cr-page" data-page-type="concept" data-area="REL">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a>&nbsp;› <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a>&nbsp;· <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Start path"><p class="set-guide"><span class="set-type">Concept</span> · 3 min · Start path page 3 of 4</p><ol><li><a href="index.view.html" title="Home"><b>1</b><span>Home</span></a></li><li><a href="tour.view.html" title="Tour"><b>2</b><span>Tour</span></a></li><li class="set-now"><span aria-current="page"><b>3</b><small class="set-of">/ 4 ·</small><span>Two versions</span></span></li><li><a href="review.view.html" title="Project review"><b>4</b><span>Project review</span></a></li></ol></nav>
+<nav class="set-path" aria-label="Start path"><ol><li><a href="index.view.html" title="Home"><b>1</b><span>Home</span></a></li><li><a href="tour.view.html" title="Tour"><b>2</b><span>Tour</span></a></li><li class="set-now"><span aria-current="page"><b>3</b><small class="set-of">/ 4 ·</small><span>Two versions</span></span></li><li><a href="review.view.html" title="Project review"><b>4</b><span>Project review</span></a></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>Live version and preview</h1>
     <p>Why do visitors not see a change that is already built?</p>
   </div></header>
-  <!-- nav legend -->
-<p class="set-legend"><span class="set-state" data-state="ok">✓ live</span> <span class="set-state" data-state="waiting">… waiting</span> <span class="set-state" data-state="stopped">✕ stopped</span></p>
-<!-- /nav -->
   <section class="set-answer">
     <h2 id="in-short">In short</h2>
-    <p>A built change is not a public change. The <a href="glossary.view.html#preview">preview</a> holds the new page and waits. The <a href="glossary.view.html#live-version">live version</a> is what visitors get, and your approval replaces it.</p>
+    <p>A built change is not a public change. It waits in a <a href="glossary.view.html#preview">preview</a>. Visitors keep the <a href="glossary.view.html#live-version">live version</a> until you approve.</p>
   </section>
 
   <section>
     <h2 id="two-versions-at-the-same-moment">Two versions at the same moment</h2>
-    <p class="set-note" data-kind="example"><b>Example</b> At 09:20, after the agent pushed the 5 EUR delivery fee.</p>
+    <p class="set-note" data-kind="example"><b>Example</b> 09:20. The agent pushed a 5 EUR delivery fee.</p>
     <!-- A card that a rule card details ends with the rule ID as a link. -->
     <div class="set-flow" id="example">
-      <article class="set-node" data-state="waiting"><span class="set-state" data-state="waiting">… waiting</span><span class="set-label">Preview c-118</span><strong>Delivery: 5 EUR</strong><p>Built at 09:12. You alone can open it: <a class="set-nobr" href="#rel-r02">REL-R02</a>.</p></article>
+      <article class="set-node" data-state="waiting"><span class="set-state" data-state="waiting">… waiting</span><span class="set-label">Preview c-118</span><strong>Delivery: 5 EUR</strong><p>You alone can open it: <a class="set-nobr" href="#rel-r02">REL-R02</a>.</p></article>
       <span class="set-verb">your approval swaps</span>
-      <article class="set-node" data-state="ok"><span class="set-state" data-state="ok">✓ live</span><span class="set-label">Live version</span><strong>Delivery: 4 EUR</strong><p>Approved last Friday. Every visitor gets it.</p></article>
+      <article class="set-node" data-state="ok"><span class="set-state" data-state="ok">✓ live</span><span class="set-label">Live version</span><strong>Delivery: 4 EUR</strong><p>Every visitor gets it.</p></article>
     </div>
-    <p class="set-note" data-kind="rule"><b>Rule</b> A preview reaches visitors after your approval, not before.</p>
+    <!-- No Rule note here: In short already says it. A Rule note gives a fact that In short lacks, or it goes. -->
   </section>
 
   <section>
     <h2 id="who-can-open-a-preview">Who can open a preview</h2>
-    <!-- One rule = one card, at every width. Cells: If, Then, Otherwise 15 words; Why 12. A concept page owns 2 rule IDs at most. -->
+    <!-- One rule = one card, at every width. Cells: If, Then, Otherwise 15 words; Why 12. A concept page owns 2 rule IDs at most. No Source row: Lives in (Change this) gives the address. -->
     <article class="set-rule">
       <h3 id="rel-r02">REL-R02 Preview stays private</h3>
       <p data-key="if"><span class="set-key">If:</span> You open the preview address while signed in.</p>
-      <p data-key="then"><span class="set-key">Then:</span> <span class="set-state" data-state="ok">✓</span> Slipway shows the preview under a grey banner, "Preview c-118, not public".</p>
+      <p data-key="then"><span class="set-key">Then:</span> <span class="set-state" data-state="ok">✓</span> You see it, under a banner: "Preview c-118, not public".</p>
       <p data-key="otherwise"><span class="set-key">Otherwise:</span> <span class="set-state" data-state="stopped">✕</span> Slipway answers "Not found".</p>
-      <p data-key="why"><span class="set-key">Why:</span> A preview can hold a wrong price. You judge it first: <a class="set-nobr" href="decision.view.html#rel-d01">REL-D01</a>.</p>
-      <p data-key="source"><span class="set-key">Source:</span> <code>slipway:src/preview/access.ts</code> <code>#canOpen</code></p>
+      <p data-key="why"><span class="set-key">Why:</span> A preview can hold a wrong price: <a class="set-nobr" href="decision.view.html#rel-d01">REL-D01</a>.</p>
     </article>
   </section>
 
   <section>
     <h2 id="what-is-easy-to-get-wrong">What is easy to get wrong</h2>
     <div class="set-myth">
-      <p><b>You may think</b> The checks passed, so visitors pay the new fee.</p>
-      <p><b>In fact</b> Passed checks make the preview ready for you. Visitors pay the new fee after you approve.</p>
+      <p><b>You may think</b> The checks passed, so the fee is live.</p>
+      <p><b>In fact</b> Passed checks only make the preview ready for you.</p>
     </div>
   </section>
 
   <section>
     <h2 id="go-deeper">Go deeper</h2>
     <div class="set-links">
-      <a class="set-link" href="mechanism.view.html"><strong>How does a preview become the live version?</strong><span><span class="set-type">Mechanism</span> 6 min · How a change goes live</span></a>
+      <a class="set-link" href="mechanism.view.html"><strong>How does a preview become the live version?</strong><span>3 min</span></a>
     </div>
   </section>
 
   <section>
     <h2 id="check-yourself">Check yourself</h2>
-    <details data-check="prediction"><summary>A friend opens shop.example at 09:20. Which delivery fee do they see?</summary><p>4 EUR. They get the live version. The 5 EUR page exists only in preview c-118.</p></details>
-    <details data-check="limit"><summary>You see a grey banner at the top of the checkout page. Is this page public?</summary><p>No. The banner marks a preview. Only you can open that address.</p></details>
+    <details data-check="limit"><summary>The checkout page has a "not public" banner. Who sees it?</summary><p>You, signed in. The banner marks a preview: <a href="#who-can-open-a-preview">Who can open a preview</a>.</p></details>
   </section>
 
   <!-- Change this: a keyed card. Lives in: 2 addresses, then "+N". If you change it: 20 words. Example change: one sentence. Ask your agent: one request, 35 words. -->
   <section class="set-change">
-    <details><summary><h2 id="change-this">Change this</h2><span>6 items: where the rule lives and what else moves</span></summary>
+    <details><summary><h2 id="change-this">Change this</h2></summary>
     <ul class="cr-list">
       <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>concept.view.html#rel-r02</code>, <code>slipway:src/preview/access.ts</code> <code>#canOpen</code></li>
       <li data-key="depends-on"><span class="set-key">Depends on:</span> <a class="set-nobr" href="decision.view.html#rel-d01">REL-D01</a></li>
@@ -93,23 +88,24 @@ context_room:
       <li data-key="plain"><span class="set-key">Example change:</span> one teammate can open a preview too.</li>
       <li data-key="ask"><span class="set-key">Ask your agent:</span> <code>In concept.view.html#rel-r02 and slipway:src/preview/access.ts#canOpen, change REL-R02 from you to you and one teammate. Then update tour.view.html#3-slipway-builds-a-preview. Check: slipway test preview.</code></li>
       <!-- nav used-by -->
-<li data-key="used-by"><span class="set-key">Used by:</span> <a href="index.view.html">Home</a>, <a href="tour.view.html">Tour</a>, <a href="review.view.html">Project review</a>, <a href="glossary.view.html">Glossary</a>, <a href="hub.view.html">REL Releases</a>, <a href="decision.view.html">Approval</a></li>
+<li data-key="used-by"><span class="set-key">Used by:</span> <a href="index.view.html">Home</a>, <a href="review.view.html">Project review</a>, <a href="glossary.view.html">Glossary</a>, <a href="hub.view.html">REL Releases</a>, <a href="decision.view.html">Approval</a></li>
 <!-- /nav -->
     </ul>
     </details>
   </section>
   <footer class="set-foot">
-    <h2 id="sources-of-truth">Sources of truth</h2>
+    <details><summary><h2 id="sources-of-truth">Sources of truth</h2></summary>
     <ul>
       <li>Release flow (<code>docs/release-flow.md</code>) owns what a preview is and when Slipway builds one.</li>
       <li>Approval rule (<code>docs/approval-rule.md</code>) owns what replaces the live version.</li>
     </ul>
     <p>Checked 2026-12-16 at 74f21e4.</p>
+    </details>
     <!-- nav pager -->
 <nav class="set-pager" aria-label="Page sequence">
-<a rel="prev" href="tour.view.html"><small>Previous</small> From an edit of the delivery fee to what visitors see</a>
-<a rel="up" href="hub.view.html"><small>Up</small> REL Releases</a>
-<a rel="next" href="review.view.html"><small>Next · Review · 1 min</small> Project review</a>
+<a rel="prev" href="tour.view.html" aria-label="Previous: From an edit of the delivery fee to what visitors see" title="Previous: From an edit of the delivery fee to what visitors see">Previous</a>
+<a rel="up" href="hub.view.html" aria-label="Up: REL Releases" title="Up: REL Releases">Releases</a>
+<a rel="next" href="review.view.html"><small>Next · 1 min</small> Project review</a>
 </nav>
 <!-- /nav -->
   </footer>

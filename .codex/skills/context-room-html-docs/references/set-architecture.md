@@ -27,7 +27,7 @@ A diagram never mixes levels. A node that has its own page carries the exact tit
 ## Paths
 
 - A page sits on 0 or 1 path.
-- **Start path**: Home, Tour, 3 to 5 threshold pages, Project review. One page per tour step that creates an object or passes a gate. Its last Next goes to `index.view.html#areas`.
+- **Start path**: Home, Tour, 3 to 5 threshold pages, Project review. One page per tour step that creates an object or passes a gate. Its last Next goes back to the home.
 - **Area path**: the hub is page 1, then 6 pages at most. Its last Next goes to the hub's `#check-this-area`.
 - **Off-path page**: Up is the hub. Next is the next off-path page of the area, then "Back to the hub". When Up and Next reach the same page, the pager shows one link.
 - **Threshold notions**: the 3 to 5 ideas without which nothing else makes sense. Readers stall on them. Each gets its own page on the Start path.
@@ -42,15 +42,15 @@ A diagram never mixes levels. A node that has its own page carries the exact tit
 
 **Home** (`index.view.html`)
 - In short: what the project is, for whom, what it refuses to do.
-- Optional: one line "Runs on: … Data: …" under In short, when the reader needs it. Project map first: areas in 2 to 4 groups, one verb between groups (HTML blocks, `set-flow`), no code path in a node or anywhere in the home text, parts not covered muted. Under the map, the generated "Where the code is" stays closed and discreet (`<!-- nav code -->`, from `outline.md ## Code`). Then the two doors: "Learn the project" (the Start path, with its duration) and "Find and change" (8 to 12 question cards and Find). Then the area cards, in map order (`areas`, generated). No coverage table.
+- Optional: one line "Runs on: … Data: …" under In short, when the reader needs it. Project map first: areas in 2 to 4 groups, one verb between groups (HTML blocks, `set-flow`), no code path in a node or anywhere in the home text, parts not covered muted. Under the map, the generated "Where the code is" stays closed and discreet (`<!-- nav code -->`, from `outline.md ## Code`). Then two doors: "Learn the project" (the first page of the Start path) and "Find and change" (4 to 8 question cards; Find is in the top line). A set with 2 areas or more: the area cards, in map order (`areas`, generated); with one area the map leads to its hub, its `li` carries `data-area`. No coverage table.
 - Follow a case: 0 to 3 scenario tours. `details#how-these-pages-work`: colour says who acts, a mark says a state, an address goes to an agent as it is.
 
 **Hub** (one per area)
 - In short: the job of the area, what it owns the truth for, what it does not do.
-- Area map: a structure view (`set-facts`), never a flow or steps. Borders (relation strip).
+- Area map: a structure view (`set-facts`), never a flow or steps. Borders: a relation strip only for a relation the map lacks.
 - Common changes: 3 to 6 requests, each → page#section. More in this area (generated cards).
 - Recent changes: 5 lines at most, `date · ID · old → new · page#section`; older lines go to the project's Markdown journal.
-- Check this area (`#check-this-area`): "After this area you can" (3 tasks; skip the area if you can answer), then 8 to 12 questions, answers in `<details>` with page#section. Link each item ID once on the hub.
+- Check this area (`#check-this-area`): 3 to 6 questions, answers in `<details>` with page#section. Link each item ID once on the hub.
 
 **Find**: a skeleton page. `--write-nav` fills its `find` region from the page words: one `h2` per area; in it each page's question, then its sections (not the home's, nor a heading several pages share), IDs, terms and symptoms, indented. Filters of the written areas on one line, kind filters on the next, each row with its label.
 

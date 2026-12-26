@@ -13,7 +13,6 @@ context_room:
 <main class="cr-page" data-page-type="find">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a>&nbsp;› <span aria-current="page">Find</span> <span class="set-tools"><a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Find"><p class="set-guide"><span class="set-type">Find</span> · 1 min</p></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>Find</h1>
@@ -29,7 +28,6 @@ context_room:
 <ul>
 <li data-cr-item="project question"><a href="index.view.html">Who decides what your visitors see?</a> <span class="set-muted">· Home</span></li>
 <li data-cr-item="project question"><a href="tour.view.html">What happens, step by step, when an agent changes a price?</a> <span class="set-muted">· Tour</span></li>
-<li data-cr-item="project section"><a href="tour.view.html#the-scenario">The scenario</a></li>
 <li data-cr-item="project section"><a href="tour.view.html#the-steps">The steps</a></li>
 <li data-cr-item="project section"><a href="tour.view.html#what-the-tour-left-out">What the tour left out</a></li>
 <li data-cr-item="project question"><a href="review.view.html">Can you answer without the pages?</a> <span class="set-muted">· Project review</span></li>
@@ -63,10 +61,11 @@ context_room:
 <li data-cr-item="rel section"><a href="mechanism.view.html#how-a-change-ends">How a change ends</a></li>
 <li data-cr-item="rel id"><a href="mechanism.view.html#rel-r01">REL-R01 One approval, one build</a></li>
 <li data-cr-item="rel section"><a href="mechanism.view.html#what-do-you-check-before-you-approve">What do you check before you approve?</a></li>
-<li data-cr-item="rel section"><a href="mechanism.view.html#approve-writes-the-approval-then-swaps">Approve writes the approval, then swaps</a></li>
+<li data-cr-item="rel section"><a href="mechanism.view.html#when-the-change-stops">When the change stops</a></li>
 <li data-cr-item="rel section"><a href="mechanism.view.html#approve-can-release-a-build-you-did-not-see">Approve can release a build you did not see</a></li>
+<li data-cr-item="rel section"><a href="mechanism.view.html#exact-cases">Exact cases</a></li>
 <li data-cr-item="rel question"><a href="component.view.html">What does the release gate hold, and what touches it?</a> <span class="set-muted">· Release gate</span></li>
-<li data-cr-item="rel section"><a href="component.view.html#what-it-holds">What it holds</a></li>
+<li data-cr-item="rel section"><a href="component.view.html#what-touches-it">What touches it</a></li>
 <li data-cr-item="rel section"><a href="component.view.html#one-release-record">One release record</a></li>
 <li data-cr-item="rel question"><a href="decision.view.html">Why can an agent not release its own change?</a> <span class="set-muted">· Approval</span></li>
 <li data-cr-item="rel id"><a href="decision.view.html#rel-d01">REL-D01 Why only you approve a release</a></li>
@@ -86,14 +85,14 @@ context_room:
 <h2 id="not-covered">Not covered</h2>
 <ul>
 <li data-cr-item="project question">Pay for Slipway <span class="set-muted">· billing is in the Slipway account settings, outside this project</span></li>
-<li data-cr-item="project question">`ReleaseRecord` <span class="set-muted">· a record type, it has no branch</span></li>
+<li data-cr-item="project question">ReleaseRecord <span class="set-muted">· a record type, it has no branch</span></li>
 </ul>
 </section>
 <!-- /nav -->
   <footer class="set-foot">
     <!-- nav pager -->
 <nav class="set-pager" aria-label="Page sequence">
-<a rel="prev" href="glossary.view.html"><small>Previous</small> Glossary</a>
+<a rel="prev" href="glossary.view.html" aria-label="Previous: Glossary" title="Previous: Glossary">Previous</a>
 <a rel="next" href="index.view.html"><small>Next</small> Back to home</a>
 </nav>
 <!-- /nav -->

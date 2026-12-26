@@ -13,7 +13,7 @@ The question author lists the gestures, branches and saved states from the code,
 | 5 | You press Send back on c-118. What happens to the branch and to the live version? | 2/3 | mechanism.view.html#how-a-change-ends | partial | mechanism.view.html#how-a-change-ends | demand | C3 |
 | 6 | Check 2 fails on c-118. Who gets the report, what never happens, and what is the next step? | 3/3 | troubleshooting.view.html#rel-f01 | right | — | branch | C5 |
 | 7 | The release of c-118 fails halfway. Which version do visitors get? | 3/3 | mechanism.view.html#on-failure | right | — | resume | C7 |
-| 8 | You press Approve on c-118. What does Slipway write, in how many operations, and what stops the swap? | 3/3 | mechanism.view.html#approve-writes-the-approval-then-swaps | right | — | branch | C10 |
+| 8 | You press Approve on c-118. What does Slipway write, in how many operations, and what stops the swap? | 3/3 | mechanism.view.html#what-does-approve-write | right | — | branch | C10 |
 | 9 | Approve in an old preview tab released a build nobody saw. Why, and what fixes it? | 2/3 | mechanism.view.html#approve-can-release-a-build-you-did-not-see | partial | mechanism.view.html#change-this | defect | C3 |
 | 10 | I want a second approver. Where, and which guards stay? | 3/3 | decision.view.html#change-this | right | — | change | C3 |
 

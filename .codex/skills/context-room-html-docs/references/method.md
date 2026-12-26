@@ -14,20 +14,20 @@ Climb it for each concept or mechanism page. Each step makes one part of the pag
 | 4. Case | One real case with names, IDs, values, in 4 to 6 beats. | Steps or a trace |
 | 5. Picture | The one visual that answers the question, if 3 relations or more. | One block between two sentences |
 | 6. Rule | The rule in words, with its exact conditions, ID, Why and Source. | Rule card ([visuals.md](visuals.md)) |
-| 7. Limits | What the notion is not; a real wrong idea; rare cases in `<details>`. | "What is easy to get wrong" |
+| 7. Limits | What the notion is not; a real wrong idea that no rule card says; rare cases closed. | "What is easy to get wrong" |
 | 8. Contrast | The nearest notion, in 2 or 3 lines or a Compare section. | Step 7, or its own section |
-| 9. Check | 2 or 3 predictions about new cases. | Check yourself |
+| 9. Check | 1 or 2 predictions about new cases. | Check yourself |
 | 10. Remember | Optional: a fact the steps lack, 3 lines at most. | Remember, then Change this |
 
 If you cannot write step 2, you do not understand the notion yet. Read more code, tests or owners first.
 
 ## Pattern per kind of notion
 
-| Kind | Page | Opens with | Exact layer, visible | Check that fits |
+| Kind | Page | Opens with | Exact layer | Check that fits |
 |---|---|---|---|---|
 | Concept | concept | X and what readers confuse it with, side by side, each with its state; then the case | Definition in 1 sentence; Not the same as; invariant ≤ 25 words | Is this new case an X? |
 | Rule set | concept | An Allowed and a Rejected case with real values and the exact outcome (fork ✓ / ✕) | One rule card per rule (`BIL-R03 Refund window`): If · Then · Otherwise · Why · Source | Predict the result of a case at the threshold |
-| Process, flow | mechanism | Parts named; track and steps with one followed value; one failure fork | Step numbers shared by track and steps; a step that a rule details links its ID; rare branches in `<details>` | One step hidden: what happens? |
+| Process, flow | mechanism | Parts named; steps with one followed value; one failure fork | A step that a rule details links its ID; rare branches in `<details>` | One step hidden: what happens? |
 | State machine | mechanism | Track of the normal life; 7 named states at most, as neutral labels | States as `h4` `BIL-S02 Paid` with a one-line meaning; transition table From · Event (who) · Only if · To, with a Source line; terminal and "left waiting" states | State S, event E: next state, and who acts? |
 | Component | component, hub | Structure view: boxes, containment, owns the truth for; no arrows | Starts when · Calls · Called by (verbs and links); invariants as Rule notes | What else changes if X changes? |
 | Data, entity | component | Relations as sentences ("An order has 1 or more lines"); lifecycle: created, changed, deleted, left waiting, and by whom | Field table, 5 rows at most: Field · Means · Written by · Read by, with a Source line | Who may change field F? |
@@ -72,8 +72,8 @@ Follow one thing across the system: a request, a file, a euro. Write its trace b
 | Layer | Content | Time |
 |---|---|---|
 | Glance | Title, question, In short | 10 seconds |
-| Model | Case, picture, rule with its exact conditions | 3 minutes |
-| Depth | Rare cases and proofs in `<details>` | On demand |
+| Model | Case, picture, rule with its exception, refusals | 3 minutes |
+| Depth | Exact tables, rare cases and proofs in `<details>` | On demand |
 | Owner | The owner: Markdown, schema or code | A link |
 
 A deeper layer refines the one above; it never contradicts it. When the Model layer leaves something out on purpose, say so: "Simplified: this ignores retries. Full rule: (link)".

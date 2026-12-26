@@ -15,19 +15,35 @@ Every cap of the set, in one place. French gets the second number, or × 1.2. Th
 | Links | 3 per paragraph |
 | New terms per page | 4; a fifth needs a prerequisite page |
 | Labels | actor node 3 words, starts with a verb; arrow 1 to 3 words |
-| Page size (aim, not checked) | home 100–180, hub 120–220 (+30 per check question), tour 180–320, concept and component 140–260, mechanism 200–380, decision 150–290 |
+| Open words (aim, warns) | home 170, hub 220, tour 240, concept 220, component 200, decision 220, mechanism 400 |
 | Entries | glossary 15–35, troubleshooting 30–55, review 10–30 per question |
 
-One word counter: the visible words of a page, lists, tables, closed blocks and rule cards included, navigation and hidden answers left out. Above 900 a warning, above 1 200 an error: split the page in two, never cut a fact or an edge case.
+Two counts, navigation and hidden answers left out of both. Open words: what the reader sees with every block closed; they give the minutes of the page and the open-words aim. All words, closed blocks included: above 900 a warning, above 1 200 an error: split the page in two, never cut a fact or an edge case.
 
-At the cap: split the page in two by meaning (a mechanism by sub-question), a new row in outline.md, linked from this page; or move a fact to the page that owns it. `## Edge cases` in outline.md lists each case per page; the checker finds each one on its page. More than 4 on a page: the others move to a When it stops page (troubleshooting template) on the path. Why and If you change it over their cap only warn: split the rule, never drop a fact. More than 3 end states: a state table, one row per state. Under a floor: check that the case and the Rule are there; never pad. A page under about 150 words with no visual merges into its parent or the glossary.
+At the cap: split the page in two by meaning (a mechanism by sub-question), a new row in outline.md, linked from this page; or move a fact to the page that owns it. `## Edge cases` in outline.md lists each case per page; the checker finds each one on its page. More than 4 on a page: the others move to a When it stops page (troubleshooting template) on the path. Why and If you change it over their cap only warn: split the rule, never drop a fact. More than 3 end states: a state table, one row per state. A page is never too short when its question has its answer; never pad. A page under about 150 words with no visual merges into its parent or the glossary.
 
 ## Two layers per notion
 
 - **Plain layer**: the question, In short, the case. "You".
-- **Exact layer**: conditions, thresholds, the owner. Visible, never only in `<details>`.
+- **Exact layer**: conditions, thresholds, tables, the owner. The part the reader decides on is open; the rest is one press away.
 
 Shorten sentences, not reasoning. Keep the connectives: because, so, only if, unless, before, after. Fragments only in labels and cells.
+
+## Open and closed
+
+A human reads the open part. An agent reads all of it. So the open part is short, and nothing is lost.
+
+| Open on the screen | Closed, behind the reader's question |
+|---|---|
+| The answer, the case, the steps, the possible ends | Tables of exact inputs, fields, states and resumes |
+| The rule card, with its exception | Modes and branches outside the case |
+| The decision screen: what to read, each button | What a created object holds, what a gesture writes |
+| Each refusal of the gesture, what cannot be undone, a known defect | Change this, Sources of truth |
+
+- The `summary` is the question, as an `h2` or `h3` with its slug as `id`: "What if you press twice?". A link to the anchor opens the block. Never "Details", "More", "See the table".
+- Several closed questions sit under one `h2` ("Exact cases"), one line each. Never a closed block in a closed block.
+- An open sentence never depends on a closed one. When the closed table changes what the reader does, its one-line consequence is open.
+- Over the aim: first cut what is said twice, then close exact tables, then split the page. Never cut a fact.
 
 ## Sentences
 
@@ -56,7 +72,7 @@ Shorten sentences, not reasoning. Keep the connectives: because, so, only if, un
 ## Rule cards in words
 
 - Each line of a rule card and each table cell is a full fact: "Order total is above 100 EUR". Never "yes", "same", "see above". Keys read "Key: value"; French "Clé : valeur".
-- Why names the reason (law, client, decision ID). Source is `owner#section` or a code address.
+- Why names the reason (law, client, decision ID). Source is `owner#section` or a code address; the line goes when Lives in of Change this gives the same address.
 - Under a fork that already says If / Then / Otherwise, the card keeps Why and Source; the branch carries the ID.
 
 ## Addresses and links
@@ -64,11 +80,11 @@ Shorten sentences, not reasoning. Keep the connectives: because, so, only if, un
 Where a human must tell an agent where to act, write the address as text in `<code>`:
 - page and section `bil-refunds.view.html#bil-r03`; owner and section `docs/billing.md#refunds`; code `hicharlie:src/billing/refund.ts` `#canRefund` (path and symbol in two neighbouring `<code>`).
 - Between pages: a relative `href`, with `#anchor` for a section. To an owner outside the set: its name in plain text with its path in `<code>` (`docs/x.md`); never a `cr://` link (checked). To code or the web: no link; name the source in text.
-- A link says its type and time: "How a change goes live (mechanism, 3 min)". Never "here", "read more". One link per item ID on a page, outside Change this.
+- A link says where it goes: the reader's question, and the minutes in a card. Never "here", "read more". One link per item ID on a page, outside Change this.
 
 ## Change this
 
-The keyed card that ends a concept, mechanism, component or decision page. Copy it from the template: a `<details>` with the `h2` in its `summary`, closed on every page type. Keys in the table below, in this order: first what is true today (Lives in, Decision point, Also touches), then the example (Example change, Ask your agent). Each once, except Lives in.
+The keyed card that ends a concept, mechanism, component or decision page. Copy it from the template: a `<details>` with the `h2` alone in its `summary`, closed on every page type; Sources of truth is the same kind of line under it. Keys in the table below, in this order: first what is true today (Lives in, Decision point, Also touches), then the example (Example change, Ask your agent). Each once, except Lives in.
 
 | Key (`data-key`) | Holds |
 |---|---|
@@ -105,24 +121,27 @@ Write what the code does now, in a visible block: `<ul class="set-status"><li><b
 - Two operations follow or compete: say which comes first. A failure halfway: say what is shown, kept and cleaned. Put these in the steps or the rule card, not in a long list.
 - Real names and values of the running case. One Allowed and one Rejected case, with the exact result. A wrong way starts with "Wrong:".
 - Never mix what works today and what is planned in one paragraph or one visual.
-- Refusals of a gesture: one table Message · Cause · Action, from the code, one row per guard; each guard cited in Change this has a row. Each refusal code of the main path (`Refusal:` in fact-audit.md, Coverage Kind refusal) shows on its gesture page, and its Cause quotes its message word for word (checked). What is kept, excluded or makes a gesture fail is visible text; a closed block holds repetitions only. Beyond 5 codes, group them by kind of cause. A notice that does not block says "does not block", names the function that computes it in `<code>`, and says whether it runs before or after the write.
+- Refusals of a gesture: one table Message · Cause · Action, from the code, one row per guard; each guard cited in Change this has a row. Each refusal code of the main path (`Refusal:` in fact-audit.md, Coverage Kind refusal) shows on its gesture page, and its Cause quotes its message word for word (checked). What makes a gesture fail is open text; what is kept or excluded may be closed, under its question. Beyond 5 codes, group them by kind of cause. A notice that does not block says "does not block", names the function that computes it in `<code>`, and says whether it runs before or after the write.
 - After an internal value, say "so …" in visible terms. A mode or filter says what it writes and what it does not write. An exclusion says where the item goes. A size limit says, for each part, what is kept, cut (to how much) or removed. A guard lists every entry that closes it. Never "when present", "if any", "may be": name the entry that creates the item, or say each case. A created object gives its real place, its content, what it does not hold, and what happens to the original. Each If / Then / Otherwise branch gives its result.
 - Latent defects: for each side effect (send, launch, state write), name the flag that stops a resume from redoing it; a block that redoes it without testing that flag is a candidate. For each event, list its identity sources and their place against the gate; a fallback after the gate that needs it is dead code. Check each candidate in a copy, for each entry (hooks and non-human events too). Prove each defect by a run; when the subject cannot run, by a file:line chain marked "Traced". Each proved defect gets a section "X can fail when Y" on the page of its object, with its consequence. It ends with a Fix line: the function to change, the change in one sentence, the guard modes kept, 2 or 3 test cases; it replaces any "Why no …" paragraph. An external service is missing: replace it by a fake in the copy and run the path; "Traced" without a Fix is not enough. Each troubleshooting case ends with a Fix line too.
 - A cell or a bullet with two outcomes or more says each as a sentence: "If X, Y." (the checker warns at 3 colons). List each branch (if, return, catch) of the functions the tour gesture calls: each becomes "If X, Y." with its exact name and a Coverage row of Kind branch, or a Not covered line with its reason (a function named in a step or Change this with no branch row is a warning).
 - Multi-step work: one resume table, real saved states only, 4 rows at most, waits included: stopped right after · what comes back (what reruns, the object the next step waits for) · the ID each retry reuses. Each row checked in the code, else "Not verified". Coverage: one row of Kind state each; none saved: `States: none — why`.
 - A decision function (code that sorts inputs): one Input → result table on the mechanism page, 4 rows at most, from the hard forms: double, split, empty right after a transition, concurrent during a wait, invalid, exact threshold. A function that reads a stream or a queue has a double or split row and an empty row. No row that only moves a threshold. Coverage: Kind input.
-- A created object (copy, summary, export, preview): what it holds and what it excludes in one sentence, under an h2 that ends with "?" (checked); where the excluded items go, and what happens to the original. Coverage: Kind object. Each "excluded", "dropped" or "skipped" says where the item goes.
-- A code name (function, field, flag): define it by its effect at its first use. Several modes: one contrast table, one row per decision, from the entry to a last row "Final gesture"; an absent step says none. The final gesture of each mode has its own section: one operation or several, what it writes, what it checks after, what invalidates the review.
+- A created object (copy, summary, export, preview): what it holds and what it excludes in one sentence, under an `h2` or `h3` that ends with "?" (checked); where the excluded items go, and what happens to the original. Coverage: Kind object. Each "excluded", "dropped" or "skipped" says where the item goes.
+- A code name (function, field, flag): define it by its effect at its first use. Several modes: one contrast table, one row per decision, from the entry to a last row "Final gesture"; an absent step says none. The final gesture of each mode has its own question ("What does Approve write?"), closed: one operation or several, what it writes, what it checks after, what invalidates the review.
 - Code in text: set.css keeps a short code whole and breaks one wider than the column; `--write-nav` writes only between its markers. Outside `<code>`, an item ID or a hyphenated term of `## Terms` sits in `<span class="set-nobr">` (an ID link takes the class), unless it opens its block. A troubleshooting Cause names its rule or decision ID, or says "no rule".
 - All modes of the requested flow. A branch you did not run: describe it from the code and mark it "Not verified".
 
 ## Do not say it twice
 
 - Do not write in a paragraph what a visual shows. The actor tag replaces the subject: `<span class="set-who">Agent</span> pushes`.
-- One Rule note after a visual replaces a paragraph of conclusion.
+- A Rule note after a visual only gives a fact that the visual and In short lack (`said-twice`). Else no note: the visual is the conclusion.
+- A wrong idea, a rule card and a check question that carry one fact: keep the rule card. One check question on a new case is enough.
+- Do not write the empty case: no "none" row, no "nothing else" line. The outline holds it.
+- One subject, one link per page. Next, a card and a sentence to the same page: keep one.
 - A subtitle, a caption or a card line that says its title again goes. So does a line about the page itself ("this section explains…", "updated recently").
 - A percentage gets its people or its things: "63 people out of 100", "3 files out of 40".
-- In short, Check yourself and Remember hold a fact the steps lack; else remove them.
+- In short, Check yourself and Remember hold a fact the steps lack; else remove them. A Remember line often says In short again.
 - Tags, numbers and chips count as words. A fork branch is "If …", one chip, one sentence; a step heading is number, actor tag, verb of the track node; a table header is one or two words, with the unit; a link card title is the reader's question.
 
 ## What the checker does not see

@@ -1,6 +1,6 @@
 # Outline: Slipway
 
-The one source of structure for this set. `check-set.mjs --write-nav` reads it and writes the frame, the pager, the legend, the hub lists, the areas of the home page, Coverage (Project review), Find and Used by. Keep one row per page, in map order. Empty cell: `—`.
+The one source of structure for this set. `check-set.mjs --write-nav` reads it and writes the frame, the pager, the hub lists, the areas of the home page, Coverage (Project review), Find and Used by. Keep one row per page, in map order. Empty cell: `—`.
 
 This template is a whole-project set with one area (REL). A real project has 5 to 9 areas, each with its hub. A row whose file does not exist is "not written yet": the home page names its area in one muted line, and the checker warns. A small set on one topic starts from `small/`.
 
@@ -32,11 +32,11 @@ One row per entry the actors use (command, route, button, what they read first),
 | decision | You press `Approve` or `Send back` | `mechanism.view.html#how-a-change-ends` |
 | entry | You press `Roll back` | `troubleshooting.view.html#rel-f04` |
 | problem | A check fails, so the change never reaches you | `troubleshooting.view.html#rel-f01` |
-| input | Approve pressed twice | `mechanism.view.html#inputs` |
-| state | Stop right after your approval → the release runs again, same build | `mechanism.view.html#resume` |
+| input | Approve pressed twice | `mechanism.view.html#what-if-you-press-twice-or-a-push-lands-meanwhile` |
+| state | Stop right after your approval → the release runs again, same build | `mechanism.view.html#it-stops-halfway-what-comes-back` |
 | object | The preview: the built site files go in, server settings stay on the server | `mechanism.view.html#excludes` |
 | problem | Pay for Slipway | Not covered: billing is in the Slipway account settings, outside this project |
-| branch | `swapLive`: If the build has no approval record, the swap stops | `mechanism.view.html#approve-writes-the-approval-then-swaps` |
+| branch | `swapLive`: If the build has no approval record, the swap stops | `mechanism.view.html#what-does-approve-write` |
 | branch | `ReleaseRecord` | Not covered: a record type, it has no branch |
 
 Modes: none — `slipway push` takes no option, and the release path reads no setting.
@@ -59,7 +59,7 @@ One line per page with edge cases, named as on the page: `- page.view.html: case
 | — | — | — | `find.view.html` Find | find | Which page answers my question? | — | — | — |
 | Releases | REL | REL 1 | `hub.view.html` Releases | hub | What does the release area do, and where do I start? | — | {{owner.id}} | — |
 | Releases | REL | REL 2 | `mechanism.view.html` Going live | mechanism | What happens between an agent's push and a new live version? | REL-R01 | {{owner.id}} | trigger #1-agent-pushes; steps #one-change-from-push-to-live; screen #screen; returns #returns; edge-cases #edge-cases; excludes #excludes; mid-change #mid-change; on-failure #on-failure; limits #limits; who n/a: the steps name each actor |
-| Releases | REL | REL 3 | `component.view.html` Release gate | component | What does the release gate hold, and what touches it? | — | {{owner.id}} | where #what-it-holds; in-out #in-out; depends #depends; change-safely #change-this |
+| Releases | REL | REL 3 | `component.view.html` Release gate | component | What does the release gate hold, and what touches it? | — | {{owner.id}} | where #what-touches-it; in-out #in-out; depends #depends; change-safely #change-this |
 | Releases | REL | REL 4 | `decision.view.html` Approval | decision | Why can an agent not release its own change? | REL-D01 | {{owner.id}} | — |
 | Releases | REL | — | `troubleshooting.view.html` Stuck change | troubleshooting | A change is stuck. What do you check first? | REL-F01, REL-F02, REL-F03, REL-F04 | {{owner.id}} | — |
 

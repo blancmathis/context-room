@@ -15,29 +15,20 @@ context_room:
 <main class="cr-page" data-page-type="component" data-area="REL">
   <!-- nav frame -->
 <nav class="set-crumb" aria-label="Breadcrumb"><a href="index.view.html">Home</a>&nbsp;› <a href="hub.view.html">REL Releases</a> <span class="set-tools"><a href="find.view.html">Find</a>&nbsp;· <a href="glossary.view.html">Glossary</a></span></nav>
-<nav class="set-path" aria-label="Releases path"><p class="set-guide"><span class="set-type">Component</span> · 3 min · Releases path page 3 of 4</p><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b><span>REL Releases</span></a></li><li><a href="mechanism.view.html" title="Going live"><b>2</b><span>Going live</span></a></li><li class="set-now"><span aria-current="page"><b>3</b><small class="set-of">/ 4 ·</small><span>Release gate</span></span></li><li><a href="decision.view.html" title="Approval"><b>4</b><span>Approval</span></a></li></ol></nav>
+<nav class="set-path" aria-label="Releases path"><ol><li><a href="hub.view.html" title="REL Releases"><b>1</b><span>REL Releases</span></a></li><li><a href="mechanism.view.html" title="Going live"><b>2</b><span>Going live</span></a></li><li class="set-now"><span aria-current="page"><b>3</b><small class="set-of">/ 4 ·</small><span>Release gate</span></span></li><li><a href="decision.view.html" title="Approval"><b>4</b><span>Approval</span></a></li></ol></nav>
 <!-- /nav -->
   <header class="cr-header"><div>
     <h1>The release gate</h1>
     <p>What does the release gate hold, and what touches it?</p>
   </div></header>
-  <!-- nav legend -->
-<p class="set-legend"><span class="set-chip" data-role="you">You</span> <span class="set-chip" data-role="system">Slipway</span></p>
-<!-- /nav -->
   <section class="set-answer">
     <h2 id="in-short">In short</h2>
-    <p>The release gate is the part of Slipway that holds the <a href="glossary.view.html#live-version">live version</a>. It swaps it for a build you approved, and it keeps the version before for <a href="glossary.view.html#roll-back">Roll back</a>.</p>
+    <p>The release gate holds the <a href="glossary.view.html#live-version">live version</a>. It swaps it for a build you approved, and keeps the one before for <a href="glossary.view.html#roll-back">Roll back</a>.</p>
   </section>
 
   <section>
-    <h2 id="what-it-holds">What it holds</h2>
-    <div class="set-facts">
-      <article><span class="set-label">Does</span><strong>Swaps the live version</strong><p>For the approved build, in one step.</p></article>
-      <article><span class="set-label">Owns the truth for</span><strong>Which build is live</strong><p>And which one was live before.</p></article>
-      <article data-not><span class="set-label">Does not do</span><strong>Build or check</strong><p>Slipway does both before the gate.</p></article>
-    </div>
-    <p class="set-note" data-kind="rule"><b>Rule</b> The gate releases a build that carries your approval: <a class="set-nobr" href="mechanism.view.html#rel-r01">REL-R01</a>.</p>
-    <!-- What touches it, in order. Outside its own page, a step is cited by its name, not by its number. -->
+    <h2 id="what-touches-it">What touches it</h2>
+    <!-- What touches it, in order. Outside its own page, a step is cited by its name, not by its number. In short says what it holds: no second list. -->
     <div class="set-flow" id="in-out">
       <div class="set-node" data-role="you"><span class="set-who">You</span><strong>Approve on the <a href="glossary.view.html#preview">preview</a> page</strong></div>
       <span class="set-verb">swaps through</span>
@@ -47,14 +38,16 @@ context_room:
     </div>
     <ul class="set-rel" id="depends">
       <li><b>called by</b> <a href="mechanism.view.html#5-slipway-releases">Slipway releases (Going live)</a></li>
-      <li><b>decided in</b> <a class="set-nobr" href="decision.view.html#rel-d01">REL-D01 Only you approve a release</a></li>
+      <li><b>needs</b> <a class="set-nobr" href="mechanism.view.html#rel-r01">REL-R01 One approval, one build</a></li>
+      <li><b>does not</b> build or check: Slipway does both before</li>
     </ul>
   </section>
 
   <section>
     <h2 id="one-release-record">One release record</h2>
-    <p>Each release writes one record. Nothing changes it later.</p>
-    <!-- A table compares 3 items or more on 2 to 4 columns. Each cell starts with its key: narrow screens and agents read it. One Source line under the table when every row has the same source. -->
+    <p>Each release writes one record: the build, who approved it, the build before. Nothing changes it later.</p>
+    <!-- The open sentence gives the model; the exact table is closed behind the reader's question. A table compares 3 items or more on 2 to 4 columns. Each cell starts with its key: narrow screens and agents read it. One Source line under the table when every row has the same source. -->
+    <details><summary>Which fields, written and read by whom?</summary>
     <div class="cr-table-wrap"><table class="cr-table">
       <thead><tr><th>Field</th><th>Means</th><th>Written by</th><th>Read by</th></tr></thead>
       <tbody>
@@ -64,16 +57,17 @@ context_room:
       </tbody>
     </table></div>
     <p class="set-muted" data-key="source"><span class="set-key">Source:</span> <code>slipway:src/gate/record.ts</code> <code>#ReleaseRecord</code></p>
+    </details>
   </section>
 
   <section>
     <h2 id="check-yourself">Check yourself</h2>
-    <details data-check="limit"><summary>You press Roll back twice in a row. Which build is live?</summary><p>The one before the last release. The gate keeps one previous build. <a href="#one-release-record">One release record</a>.</p></details>
+    <details data-check="limit"><summary>You press Roll back twice. Which build is live?</summary><p>The one before the last release. The gate keeps one previous build. <a href="#one-release-record">One release record</a>.</p></details>
     <details data-check="impact"><summary>A teammate may approve now. Which field shows who did?</summary><p><code>approved_by</code>. <a href="#one-release-record">One release record</a>.</p></details>
   </section>
 
   <section class="set-change">
-    <details><summary><h2 id="change-this">Change this</h2><span>8 items: where the gate lives and what depends on it</span></summary>
+    <details><summary><h2 id="change-this">Change this</h2></summary>
     <ul class="cr-list">
       <li data-key="lives-in"><span class="set-key">Lives in:</span> <code>slipway:src/gate/release.ts</code> <code>#swapLive</code>, <code>slipway:src/gate/record.ts</code> <code>#ReleaseRecord</code></li>
       <li data-key="decides"><span class="set-key">Decision point:</span> <code>slipway:src/gate/record.ts#ReleaseRecord</code>, today one previous build per record</li>
@@ -89,16 +83,17 @@ context_room:
     </details>
   </section>
   <footer class="set-foot">
-    <h2 id="sources-of-truth">Sources of truth</h2>
+    <details><summary><h2 id="sources-of-truth">Sources of truth</h2></summary>
     <ul>
       <li>Release flow (<code>docs/release-flow.md</code>) owns the swap and the release record.</li>
     </ul>
     <p>Checked 2026-12-16 at 74f21e4.</p>
+    </details>
     <!-- nav pager -->
 <nav class="set-pager" aria-label="Page sequence">
-<a rel="prev" href="mechanism.view.html"><small>Previous</small> How a change goes live</a>
-<a rel="up" href="hub.view.html"><small>Up</small> REL Releases</a>
-<a rel="next" href="decision.view.html"><small>Next · Decision · 3 min</small> REL-D01 Why only you approve a release</a>
+<a rel="prev" href="mechanism.view.html" aria-label="Previous: How a change goes live" title="Previous: How a change goes live">Previous</a>
+<a rel="up" href="hub.view.html" aria-label="Up: REL Releases" title="Up: REL Releases">Releases</a>
+<a rel="next" href="decision.view.html"><small>Next · 2 min</small> REL-D01 Why only you approve a release</a>
 </nav>
 <!-- /nav -->
   </footer>

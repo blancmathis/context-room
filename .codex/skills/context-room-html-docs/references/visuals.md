@@ -2,7 +2,7 @@
 
 ## First decide if a picture helps
 
-A picture helps when 3 relations or more must be seen together: who acts on what, what comes after what, which branch applies. Under 3, write a sentence, 3 bullets or a small table. Each visual answers one question, asked by the heading or the sentence before it. One Rule note after it says what to conclude. If you cannot write the Rule, remove the visual.
+A picture helps when 3 relations or more must be seen together: who acts on what, what comes after what, which branch applies. Under 3, write a sentence, 3 bullets or a small table. Each visual answers one question, asked by the heading or the sentence before it. If you cannot say in one sentence what to conclude, remove the visual. Write that sentence as a Rule note only when In short does not say it already.
 
 - **Set blocks** (`set-*` classes of `set.css`): actors, order in time, options, states, rules. The default. Copy the block from the template that has it.
 - **Guide patterns** (`cr-diagram`, `data-*` charts): relations in two dimensions, quantities, comparisons. Read [diagram.md](diagram.md) first. No `data-role` or `data-state` on them.
@@ -13,7 +13,7 @@ A picture helps when 3 relations or more must be seen together: who acts on what
 - **Hue** = the kind of actor: `data-role` `you` (a human; `person` is an alias), `agent` (an AI agent), `system` (software, a service, a provider). Never a page type, an area, an emphasis or a decoration; no fourth hue.
 - **Mark and fill** = the state of a thing or a result: `data-state` `ok` ✓ (in effect now), `waiting` … (not decided), `stopped` ✕ (the system refused or blocked).
 - **Form** = the kind of block (table "Blocks"). Colours, tags and edges: `check-set.mjs --rules`. Each colour has a second sign: the page stays clear in grey.
-- The legend is generated: `<!-- nav legend -->` `<!-- /nav -->` right after `</header>`. It uses your chip word only when it is a state word (live, sent back, failed…).
+- No legend: the tag names the actor, the mark names the state, where they stand.
 - The tag names the actor: `<span class="set-who">Parent</span>`, "Coding agent", "Stripe". Business actors get a name, not a hue. Two humans in one flow: separate steps, one hue. One actor per block. A thing (a file, an order, a version) is not an actor: give it a state or a label. If the product has its own AI, the glossary separates it from the coding agent.
 - Type the mark in the text: `<span class="set-state" data-state="ok">✓ live</span>`. A refusal the human chose (Send back) gets a neutral `set-label`, no fourth mark.
 - Put the state on the fact that has it, true at that point of the story: "✕ Change sent back", then "Visitors see 4 EUR" with no mark. A finished act never shows "waiting". Domain states (paid, refunded) are neutral `span.set-label` or table cells. An area is a text code (`BIL`) and a name, never a hue.
@@ -23,15 +23,15 @@ A picture helps when 3 relations or more must be seen together: who acts on what
 | The reader asks | Block | Limit | Copy from |
 |---|---|---|---|
 | What is the answer? | `section.set-answer` + `h2#in-short` | first screen | every template |
-| Who does what? What exists at once? | `.set-facts` > `article[data-role]` or `[data-state]`; `[data-not]`: what it does not do, solid ink, label "not", no ✕ | a verb + 8 words each | `concept`, `decision` |
+| Who does what? What exists at once? | `.set-facts` > `article[data-role]` or `[data-state]`; `[data-not]`: what it does not do, solid ink, label "not", no ✕ | a verb + 8 words each | `hub`, `decision` |
 | How do the parts connect? | `.set-flow`: a `span.set-verb` between each pair of nodes | 5 nodes, 3 words a label | `index` |
-| What happens in time? | `.set-track` (under 760 px only its bands stay), then `ol.set-steps` with the same numbers and `set-val` values | 6 steps, 2 sentences each | `tour`, `mechanism` |
+| What happens in time? | `ol.set-steps` with `set-val` values. A `.set-track` above it (same numbers; under 760 px only its bands stay) only when two things run at once or a fact holds across steps (a band, below) | 6 steps, 2 sentences each | `tour`, `mechanism` |
 | What are my options? How does it end? | `.set-fork`: one start, branches "If …" with one chip | 3 branches | `mechanism`, `decision` |
 | Which rule applies? | `article.set-rule` (below) | one per rule ID | `concept`, `mechanism` |
 | How do 3 items or more compare? | `table.cr-table` with keyed cells (below) | 2 to 4 columns | `component` |
-| What touches this? | `ul.set-rel`: `<li><b>verb</b> link</li>` | 5 links | `hub`, `component` |
+| What touches this? | `ul.set-rel`: `<li><b>verb</b> link</li>` | 5 links | `component` |
 | What do I get wrong? | `.set-myth` (You may think / In fact) | 1 pair | `concept` |
-| What works today? Doc or code? | `ul.set-status` | 1 line each | `index` |
+| What works today? Doc or code? | `ul.set-status` | 1 line each | [writing.md](writing.md), owner and code |
 | How do I change it? | `section.set-change` ([writing.md](writing.md)) | one row per key | `concept` |
 | What does the screen look like? | `div.set-wire` (`role="group"`, `aria-label`), the exact interface labels | 8 elements | — |
 | The rare cases? | `details` | closed | `mechanism` |
@@ -48,7 +48,17 @@ A picture helps when 3 relations or more must be seen together: who acts on what
 | "Simplified:" (first word) | A layer that leaves something out: say what, link the full rule |
 | ✓ Works · ○ Planned · ? Not verified (`ul.set-status`; a planned row or note takes `data-kind="planned"`: label "○", muted) | What the product does today, apart from what is planned |
 
-**Track.** A band (`set-band`) shows a fact that holds across steps: `--col` is the first step, `--span` the count, `data-new` marks the change. Its text makes sense alone.
+**Track.** A band (`set-band`) shows a fact that holds across steps: `--col` is the first step, `--span` the count, `data-new` marks the change. Its text makes sense alone. No template holds a track; copy this one:
+
+```html
+<div class="set-track" style="--n:3">
+  <div class="set-node" data-role="agent"><span class="set-who">Agent</span><b class="set-n">1</b><strong>Pushes</strong></div>
+  <div class="set-node" data-role="you"><span class="set-who">You</span><b class="set-n">2</b><strong>Approve</strong></div>
+  <div class="set-node" data-role="system"><span class="set-who">Slipway</span><b class="set-n">3</b><strong>Releases</strong></div>
+  <div class="set-band" data-state="ok" style="--col:1;--span:2">Visitors see <b>✓ 4 EUR</b> until the release</div>
+  <div class="set-band" data-state="ok" data-new style="--col:3">then <b>✓ 5 EUR</b></div>
+</div>
+```
 
 **One followed value per page.** Choose one quantity ("what visitors see"). Show it only where it first appears and where it changes (not on every step).
 

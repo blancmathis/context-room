@@ -5,25 +5,25 @@ A reader can land on any page: from Find, a link, or an agent's answer. So every
 | Axis | The reader asks | Device |
 |---|---|---|
 | Structure | Where am I? What is next to this? | Top line (breadcrumb), home map, hub |
-| Path | What do I read next? | Guide line, compact stepper, pager |
+| Path | What do I read next? | Path bar, pager |
 | Association | What is this word? What is related? | Glossary links, Find, related links with verbs |
 
 ## The frame
 
 ```text
 Home › BIL Billing › Refund rule                  Find · Glossary   ← top line (generated)
-Concept · 4 min · Billing path page 3 of 6   1 [2 Invoices] [3 Refund rule] [4 Disputes] 5 6   ← guide line + compact stepper (generated)
+1 [2 Invoices] [3 Refund rule] [4 Disputes] 5 6                     ← path bar (generated, on a path of 2 pages or more)
 Refund rule                                                         ← h1
 When does a family get money back?                                  ← page question = Find key
-You · Agent · Slipway · ✓ live · … waiting · ✕ stopped              ← legend (generated, in the page's words)
-In short · 2-3 content sections · Check yourself · Remember (optional) · Change this · Sources of truth · pager
+In short · 2-3 content sections · Check yourself · Remember (optional) · Change this (closed) · Sources of truth (closed) · pager
 ```
 
 - You write content only. You place empty marker pairs, `<!-- nav NAME -->` then `<!-- /nav -->`; `--write-nav` fills them from `outline.md`. The templates carry them in place.
-- Regions: `frame` (every page, top of `main`), `legend` (right after `</header>`), `pager` (in `footer.set-foot`), `hub` (hub pages: cards of every page of the area), `areas` (home: cards of the written areas, then one pale "Not written yet: …" line), `code` (home, under the map: "Where the code is" from `## Code`), `duration` (optional, inline: "3 pages, about 7 min" for the Start path), `coverage` (Project review only; error elsewhere), `find` (the Find page), `used-by` (inside Change this).
-- `--write-nav` also writes the minutes of links: in `a.set-link` after `.set-type`, in `<small>… · N min` and in "(type, N min)".
-- Top line: Home › area code and name › current page when it is off the path; then Find · Glossary. Guide line: type · minutes · "<path> page k of N". The stepper: one number and one short name per page; under 760 px, the numbers and the name of the current page only; nothing depends on hover. Off a path: type and minutes only.
+- Regions: `frame` (every page, top of `main`), `pager` (in `footer.set-foot`), `hub` (hub pages: cards of every page of the area), `areas` (home: cards of the written areas, then one pale "Not written yet: …" line), `code` (home, under the map: "Where the code is" from `## Code`), `duration` (optional, inline: "3 pages, about 7 min" for the Start path), `coverage` (Project review only; error elsewhere), `find` (the Find page), `used-by` (inside Change this).
+- `--write-nav` also writes the minutes of links: in the `<span>` of an `a.set-link`, in `<small>… · N min` and in "(type, N min)". They count the open words.
+- Top line: Home › area code and name › current page when it is off the path; then Find · Glossary. Path bar: one number and one short name per page; under 760 px, the numbers and the name of the current page only; nothing depends on hover. Off a path: the top line alone. No line says the type of the page, its length or its rank: the title, the cards and the bar already do.
 - The Start path ends at `index.view.html#areas` when the home has an "Areas" heading, else at home. An area path ends at the hub's `#check-this-area` when it exists, else at the hub.
+- No legend: each tag and each mark carries its word where it stands. An old `<!-- nav legend -->` region is emptied; delete it.
 - First screen: frame, title, question, In short, top of the first visual.
 
 ## Which block on which page
@@ -32,9 +32,9 @@ Each template carries the blocks of its type: In short (not on glossary, Find, r
 
 ## The blocks you write
 
-**Link cards.** `div.set-links` with `a.set-link`: the title in `<strong>` is the reader's question; then the type badge, minutes and page title, plus the area code when the target is in another area. One `data-primary` card at most per page. Under "Go deeper": 3 cards at most.
+**Link cards.** `div.set-links` with `a.set-link`: the reader's question in `<strong>`, then its minutes, `<span>4 min</span>`. The area code only when the target is in another area. Neither type nor page title. One `data-primary` card at most per page. Under "Go deeper": 3 cards at most.
 
-**Related links with verbs.** 5 at most, inside Go deeper: guarded by, owned by, used by, decided in, fails as, compare with. A relation strip (`set-rel`) holds the same on the home and hubs.
+**Related links with verbs.** 5 at most, inside Go deeper: guarded by, owned by, used by, decided in, fails as, compare with. A relation strip (`set-rel`) only when the map does not show the relation.
 
 **A request on other pages.** The same quiet box as "Ask your agent": `<p class="set-ask"><code>…</code></p>`. One click selects it; no Copy button.
 
@@ -47,7 +47,7 @@ Each template carries the blocks of its type: In short (not on glossary, Find, r
 
 ## Tabs, details and controls
 
-- `<details>` holds depth: rare cases, proofs, answers to checks. Never a fixed block (the checker warns), never an exact condition of the main case.
+- `<details>` holds the exact layer and the answers to checks ([writing.md](writing.md), Open and closed). Never In short or Check yourself (the checker warns), never the exception of a rule, never a refusal of the gesture.
 - Tabs show alternatives of one thing (per provider, per role), never a sequence; the first tab is enough for the main path: `<div data-cr-tabs aria-label="…">` with one `<button aria-controls="id">` per panel, then the `<section id="id">` panels. The choice lasts for the browser tab.
 - Filtered list: `<section data-cr-list>` with `<input type="search" data-cr-search>`, `<button data-cr-filter="tag">`, `<article data-cr-item="tag tag">`, an optional `<p data-cr-empty hidden>`.
 - Copy: `<button data-cr-copy="id">` next to a visible `<code id="id">` or `<pre id="id">`.
