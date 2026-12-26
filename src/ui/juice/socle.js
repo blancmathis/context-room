@@ -184,46 +184,60 @@ export const assetsOf = id => (hub.value?.items || []).filter(item => isAsset(it
 export const isAsset = item => item.type === 'local-asset';
 /** Decided a moment ago (id → version): hidden until the Hub says the same. */
 export const gone = new Map();
-const isGone = item => gone.has(item.id) && gone.get(item.id) === (item.revisionToken || item.head);
 export const isTeam = item => item.type === 'shared';
+const local = item => item.type === 'local-proposal', isProposal = item => local(item) || isTeam(item);
+/** The version of a proposal, as the server writes it down. */
+export const tokenOf = item => item.revisionToken || (item.head ? 'shared:' + item.head : '');
+const isGone = item => gone.get(item.id) === tokenOf(item);
+/** When this version of a review comes back, '' when it is not snoozed. */
+export function awayUntil(item) {
+  const one = hub.value?.attention?.snoozes?.[item.id];
+  return one?.revisionToken === tokenOf(item) && Date.parse(one.until) > Date.now() && one.until || '';
+}
 /** Nothing is left to decide in these. */
 export const CLOSED = new Set(['clean', 'merged', 'unavailable']);
 /** What a team shares outside its projects: each has its own line, and no folder. */
 const SCOPES = /^(?:global|skills|instructions)$/;
+const keysOf = item => item.projectKeys?.length ? item.projectKeys : [item.projectKey];
 /** The project where the proposal of a team is read. Only the Hub says which folder is linked to it: never its name. */
-export const homeOf = item => !SCOPES.test(item.projectId) && (item.projectKeys?.length ? item.projectKeys : [item.projectKey]).map(key => hub.value?.projects?.find(p => keyOf(p) === key)).find(Boolean) || null;
-/** The subjects of one project, as one item: `parts` are these subjects, `names` their titles when there are several. Those of a team go with the folder of `home`.
- * A file that two agents of this device hold counts once; each branch of a team counts its own. */
+export const homeOf = item => !SCOPES.test(item.projectId) && keysOf(item).map(key => hub.value?.projects?.find(p => keyOf(p) === key)).find(Boolean) || null;
+/** The subjects of one project, as one item: `parts` are these subjects, `names` their titles when there are several. Those of a team go with the folder of `home`. */
+// A file that two agents of this device hold counts once; each branch of a team counts its own.
+// A snoozed branch of a team stands alone while something else waits in its proposal: its place (`at`) ends with its id.
 export function joined(items, home) {
-  const groups = new Map(), local = item => item.type === 'local-proposal', live = items.filter(item => !isGone(item) && !(isTeam(item) && CLOSED.has(item.reviewStatus))), folders = new Set(live.filter(local).map(item => item.projectId));
+  const groups = new Map(), live = items.filter(item => !isGone(item) && !(isTeam(item) && CLOSED.has(item.reviewStatus))), folders = new Set(live.filter(local).map(item => item.projectId));
   const placeOf = item => {
-    if (local(item)) return { project: item.projectId };
+    if (local(item)) return item.projectId + '\n';
     const at = home && !SCOPES.test(item.projectId) ? home : homeOf(item);
-    return at ? { project: [at.id, ...(at.worktrees || []).map(w => w.id)].find(id => folders.has(id)) || at.id } : { project: item.projectId, repository: item.repositoryId };
+    return at ? ([at.id, ...(at.worktrees || []).map(w => w.id)].find(id => folders.has(id)) || at.id) + '\n' : item.projectId + '\n' + (item.repositoryId || '');
   };
+  const awake = new Set(live.filter(item => isProposal(item) && !awayUntil(item)).map(placeOf));
   return live.flatMap(item => {
-    if (!local(item) && !isTeam(item)) return [item];
-    const { project, repository = '' } = placeOf(item), key = project + '\n' + repository, group = groups.get(key);
-    if (group) { group.parts.push(item); return []; }
-    const made = { item, parts: [item], at: key, url: proposalUrl({ projectId: project, repositoryId: repository }) };
-    groups.set(key, made);
-    return [made];
-  }).map(made => {
-    if (!made.parts) return made;
-    const parts = made.parts.sort((a, b) => isTeam(a) - isTeam(b)), [item] = parts, team = parts.filter(isTeam), mine = parts.filter(local), url = !mine.length && parts.length === 1 ? proposalUrl({ ...item, projectId: made.at.split('\n')[0] }) : made.url, one = { ...item, parts, at: made.at, url, team: team.length > 0, from: [mine.length ? mine.length > 1 ? 'From agents' : 'From an agent' : '', team.length ? 'Shared' : ''].filter(Boolean).join(' · ') };
-    if (parts.length === 1) return one;
-    const count = new Set(mine.flatMap(p => p.files || [])).size + team.reduce((n, p) => n + (p.fileCount ?? p.files?.length ?? 0), 0), keys = [...new Set(parts.flatMap(p => p.projectKeys?.length ? p.projectKeys : [p.projectKey]))];
-    return { ...one, projectKeys: keys, id: 'proposals:' + url, title: item.projectTitle, names: parts.map(p => p.title || 'Proposal'), fileCount: count, revisionToken: parts.map(p => p.id + (p.revisionToken || p.head)).join(), reviewStatus: parts.every(p => p.reviewStatus === 'needs_changes') ? 'needs_changes' : parts.find(p => p.reviewStatus !== 'needs_changes').reviewStatus };
+    if (!isProposal(item)) return item;
+    let at = placeOf(item);
+    if (isTeam(item) && awayUntil(item) && awake.has(at)) at += '\n' + item.id;
+    const parts = groups.get(at);
+    if (parts) { parts.push(item); return []; }
+    groups.set(at, [item]);
+    return at;
+  }).map(at => {
+    const parts = groups.get(at);
+    if (!parts) return at;
+    parts.sort((a, b) => isTeam(a) - isTeam(b));
+    const [projectId, repositoryId, apart] = at.split('\n'), [item] = parts, team = parts.filter(isTeam), mine = parts.filter(local), url = proposalUrl(mine[0] || parts[1] ? { projectId, repositoryId } : { ...item, projectId }), one = { ...item, parts, at, apart, url, team: team.length > 0, from: [mine.length ? mine.length > 1 ? 'From agents' : 'From an agent' : '', team.length ? 'Shared' : ''].filter(Boolean).join(' · ') };
+    if (!parts[1]) return one;
+    return { ...one, projectKeys: [...new Set(parts.flatMap(keysOf))], id: 'proposals:' + url, title: item.projectTitle, names: parts.map(p => p.title || 'Proposal'), fileCount: new Set(mine.flatMap(p => p.files || [])).size + team.reduce((n, p) => n + (p.fileCount ?? p.files?.length ?? 0), 0), revisionToken: parts.map(p => p.id + tokenOf(p)).join(), reviewStatus: (parts.find(p => p.reviewStatus !== 'needs_changes') || item).reviewStatus };
   });
 }
+const waits = test => joined((hub.value?.items || []).filter(isProposal)).find(test) || null;
 /** What waits in the proposal of one place: a folder, or what a team shares outside its projects. */
-export const waitsAt = (project, repositoryId = '') => joined((hub.value?.items || []).filter(item => item.type === 'local-proposal' || isTeam(item))).find(one => one.at === project + '\n' + repositoryId) || null;
+export const waitsAt = (project, repositoryId = '') => waits(one => one.at === project + '\n' + repositoryId);
 /** The same, found by one branch of a team. */
-export const waitsWith = (branch, repositoryId) => joined((hub.value?.items || []).filter(item => item.type === 'local-proposal' || isTeam(item))).find(one => one.parts.some(p => p.branch === branch && (!repositoryId || p.repositoryId === repositoryId))) || null;
+export const waitsWith = (branch, repositoryId) => waits(one => one.parts.some(p => p.branch === branch && (!repositoryId || p.repositoryId === repositoryId)));
 /** « Retry rules, Release notes + 2 ». */
 export const namesOf = names => names.slice(0, 2).join(', ') + (names.length > 2 ? ' + ' + (names.length - 2) : '');
 export function proposalsOf(project) {
-  return joined((hub.value?.items || []).filter(item => item.type !== 'local' && !isAsset(item) && (item.projectKeys?.length ? item.projectKeys.includes(keyOf(project)) : item.projectKey ? item.projectKey === keyOf(project) : item.projectId === project.id)), project)
+  return joined((hub.value?.items || []).filter(item => isProposal(item) && (keysOf(item)[0] ? keysOf(item).includes(keyOf(project)) : item.projectId === project.id)), project).filter(one => !one.apart)
     .map(({ id, title, names, files, fileCount, from, url }) => ({ id, title: (names ? project.title : title) || 'Proposal', names, files: fileCount ?? files?.length ?? 0, from, url }));
 }
 const INSTRUCTIONS = /^(?:AGENTS|CLAUDE|SKILL)(?:\.[\w-]+)*\.md$/i;

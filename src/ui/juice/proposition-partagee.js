@@ -4,7 +4,7 @@
  * `open`: one branch. `openAll`: the proposal of a project, where each branch is a subject beside those of this device. Then the gestures of proposition.js that only a team has. */
 import { contextHubStatusLabel, contextRoomProposalBlockedState, contextRoomProposalOpenFailure, terminalAcceptanceResponseIsVerified, terminalRejectionResponseIsVerified } from '/assets/ui/shared-proposal.mjs';
 import { bytesOf, extensionOf, isOpaque, pictureType, textOf } from '/assets/ui/proposal-media.mjs';
-import { $, act, api, closeMenu, emit, esc, go, href, hub, isLocal, isTeam, nameOf, plural, projectAt, refreshHub, toast, waitsAt } from './socle.js';
+import { $, act, api, awayUntil, closeMenu, emit, esc, go, href, hub, isLocal, isTeam, nameOf, plural, projectAt, refreshHub, toast, tokenOf, waitsAt } from './socle.js';
 import { hide } from './revue.js';
 import { button, card } from './passages.js';
 import { ofTeam, open as localSource } from './proposition-locale.js';
@@ -126,7 +126,7 @@ export function open(project, proposal, { repositoryId = '', head = '', room = n
     decide: async (path, decision, _revision, { content, contentBase64 } = {}, _change, token) => await stillThere(path, token) || batch(decision, [path], content !== undefined ? { correction: base64(content) } : contentBase64 ? { correction: contentBase64 } : {}),
     /** `restore`: something else changed the file in the review room. The proposed version is put back in its place. */
     unreview: async (path, restore = false) => after([path], '', await call('unreview-file', { path, ...(restore ? { restore } : {}) })),
-    row() { const one = item(); return one && { id: one.id, token: one.revisionToken || one.head }; },
+    row() { const one = item(); return one && { id: one.id, token: tokenOf(one) }; },
     head: () => head,
     title,
     /** The version to open now. */
@@ -216,8 +216,8 @@ export function openAll(project, { repositoryId = '', first = false } = {}) {
       if (!held || !held.opened() && !trouble.has(id) && held.head() !== one.head && !held.knew(one.head)) { forget(id); teams.set(id, open(project, one.branch, { repositoryId: one.repositoryId, head: one.head })); }
       if (one.reviewStatus === 'in_review' && !trouble.has(id)) wanted.add(id);
     });
-    // One that was read stays, and says what became of it.
-    for (const id of [...teams.keys()]) if (!ids.includes(id) && !lists.has(id)) forget(id);
+    // One that was read stays, and says what became of it; one that is snoozed leaves.
+    for (const [id, team] of [...teams]) if (!ids.includes(id) && (!lists.has(id) || team.item() && awayUntil(team.item()))) forget(id);
   }
   // One that did not answer is asked again with the next list of the Hub, not before.
   const quiet = id => trouble.has(id) || lapsed.get(id) === hub.value;

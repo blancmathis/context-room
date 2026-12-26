@@ -18,7 +18,7 @@ const short = (title, more = "") => "# " + title + "\n\nThis page says how " + t
 const at = (title) => "docs/" + slug(title) + ".md", by = (name) => "\nWritten again by " + name + ".\n";
 const docs = (...titles) => Object.fromEntries(titles.map((title) => [at(title), short(title)]));
 const written = (name, ...titles) => Object.fromEntries(titles.map((title) => [at(title), short(title, by(name))]));
-const teams = { Aspen: docs("Alpha", "Bravo", "Charlie", "Delta"), Briar: docs("Alpha", "Bravo", "Charlie"), Clover: docs("Alpha", "Bravo", "Charlie"), Dahlia: docs("Alpha", "Bravo", "Charlie"), Elder: docs("Alpha", "Bravo"), Fern: docs("Alpha", "Bravo", "Charlie"), Heath: docs("Alpha", "Bravo", "Charlie") };
+const teams = { Aspen: docs("Alpha", "Bravo", "Charlie", "Delta"), Briar: docs("Alpha", "Bravo", "Charlie"), Clover: docs("Alpha", "Bravo", "Charlie"), Dahlia: docs("Alpha", "Bravo", "Charlie"), Elder: docs("Alpha", "Bravo"), Fern: docs("Alpha", "Bravo", "Charlie"), Heath: docs("Alpha", "Bravo", "Charlie"), Juniper: docs("Alpha"), Larch: docs("Alpha", "Bravo", "Charlie"), Maple: docs("Alpha", "Bravo", "Charlie") };
 let hub, T;
 test.beforeAll(async () => { test.setTimeout(300_000); hub = await juiceHub({ teams }); T = hub.teams; });
 test.afterAll(async () => { await hub?.close(); });
@@ -279,6 +279,126 @@ test("the repository of the team does not answer: the page of two branches says 
     await page.goto(on(entry, one, "Alpha"));
     await expect(page.locator(".dep-notice").filter({ hasText: "Shared is offline. Review and navigation use cached accepted main @" })).toBeVisible({ timeout: 60_000 });
   } finally { fs.renameSync(entry.remote + ".away", entry.remote); }
+});
+
+// ---------- Snooze, one branch at a time ----------
+const attention = async (page) => (await (await page.request.get(hub.origin + "/api/context-hub")).json()).attention;
+const snoozed = (page) => page.locator("#snoozedLink");
+const reads = (page, title) => expect(page.locator("#reviewProse")).toContainText(title, { timeout: 90_000 });
+/** The menu of the line of a project in the full list, then its window. */
+async function openSnooze(page, name) {
+  await page.goto(hub.list);
+  await expect(row(page, name)).toHaveCount(1, { timeout: 60_000 });
+  await page.locator("[data-item]").filter({ hasText: name }).click({ button: "right" });
+  await page.locator("#changeMenu").getByRole("menuitem", { name: "Snooze…" }).click();
+  await expect(dialog(page)).toContainText("Snooze “");
+}
+/** What the server writes down when this version of a branch is snoozed. */
+async function putAway(page, made, until = new Date(Date.now() + 3_600_000).toISOString()) {
+  const { id } = (await items(page)).find((one) => one.branch === made.branch);
+  await page.goto(hub.origin + "/?hub=1"); await page.waitForFunction(() => window.state?.ownerMutationNonce);
+  expect(await page.evaluate(async ({ id, revisionToken, until }) => {
+    const answer = await fetch("/api/context-hub"), { attention } = await answer.json();
+    return (await fetch("/api/context-hub/reviews/snooze", { method: "POST", headers: { "content-type": "application/json", "x-context-room-project": answer.headers.get("x-context-room-project"), "x-context-room-owner-nonce": window.state.ownerMutationNonce }, body: JSON.stringify({ until, items: [{ id, revisionToken }], expectedRevision: attention.revision }) })).status;
+  }, { id, revisionToken: "shared:" + made.head, until })).toBe(200);
+  return id;
+}
+
+test("the only branch of a project is snoozed from the list, and return now brings it back", async ({ page }, info) => {
+  const entry = T.Juniper, made = entry.propose(written("Ada", "Alpha"), { title: "Lonely words" });
+  await known(page, made);
+  await openSnooze(page, "Lonely words");
+  await expect(dialog(page).locator(".is-list")).toHaveCount(0);
+  await press(info, page.locator(".modal-backdrop [data-ok]"));
+  await expect(page.locator("#toast")).toHaveText("1 change comes back tomorrow");
+  await expect(row(page, "Lonely words")).toHaveCount(0);
+  expect(Object.values((await attention(page)).snoozes).map((one) => one.revisionToken)).toEqual(["shared:" + made.head]);
+  await page.reload();
+  await press(info, snoozed(page));
+  await press(info, dialog(page).getByRole("button", { name: "Return now: Lonely words" }));
+  await expect(dialog(page)).toContainText("Nothing is snoozed.");
+  await page.keyboard.press("Escape");
+  await expect(row(page, "Lonely words")).toHaveCount(1);
+});
+
+test("a snoozed branch leaves the proposal of its project while the others wait; its address opens it; it comes back by hand, or with a new version", async ({ page }, info) => {
+  const entry = T.Larch, one = entry.propose(written("Ada", "Alpha"), { title: "Retry rules" }), two = entry.propose(written("Lin", "Bravo"), { title: "Release notes" }), away = entry.propose(written("Kim", "Charlie"), { title: "Winter plan" });
+  await known(page, one, two, away);
+  const { repositoryId } = (await items(page)).find((each) => each.branch === away.branch);
+  // The page is open on the project when the branch is snoozed elsewhere.
+  await page.goto(on(entry, away, "Charlie")); await reads(page, "Written again by Kim.");
+  await expect(pos(page)).toContainText("of 3");
+  const other = await page.context().newPage(), id = await putAway(other, away);
+  await other.close();
+  // The server does not announce a snooze: the page learns it when it reads the Hub again.
+  await page.evaluate(async () => (await import(performance.getEntriesByType("resource").find((one) => /\/juice\/socle\.js/.test(one.name)).name)).refreshHub());
+  await expect(pos(page)).toContainText("of 2", { timeout: 90_000 });
+  await expect(h1(page)).not.toHaveText("Charlie");
+  // The lists and their numbers.
+  for (const url of [hub.page(""), hub.list]) {
+    await page.goto(url);
+    await expect(row(page, "Larch").locator(".proposal-sub")).toHaveText(/^(Retry rules, Release notes|Release notes, Retry rules) · 2 files · Shared$/, { timeout: 60_000 });
+    await expect(page.getByText("Winter plan")).toHaveCount(0);
+  }
+  await page.goto(hub.page(entry.id));
+  await expect(page.locator(".review-strip").filter({ hasText: "Shared" }).locator(".strip-sub")).toHaveText(/^(Retry rules, Release notes|Release notes, Retry rules) · Shared$/, { timeout: 60_000 });
+  await page.goto(whole(entry));
+  await expect(pos(page)).toContainText("File 1 of 2", { timeout: 60_000 });
+  // Its own address opens it, alone.
+  await page.goto(old(entry, away, repositoryId));
+  await reads(page, "Written again by Kim.");
+  await expect(pos(page)).toContainText("File 1 of 1");
+  // The window names it, alone; Return now joins it again.
+  await page.goto(hub.list);
+  await expect(snoozed(page)).toHaveText("1 snoozed", { timeout: 60_000 });
+  await press(info, snoozed(page));
+  await expect(dialog(page).locator(".decision-row")).toHaveCount(1);
+  await expect(dialog(page).locator(".decision-row")).toContainText("Winter plan · Larch · comes back");
+  await press(info, dialog(page).getByRole("button", { name: "Return now: Winter plan" }));
+  await expect(dialog(page)).toContainText("Nothing is snoozed.");
+  await page.keyboard.press("Escape");
+  await expect(row(page, "Larch").locator(".proposal-sub")).toContainText("+ 1 · 3 files · Shared");
+  // Its head moves: it waits again.
+  await putAway(page, away);
+  await page.goto(hub.list);
+  await expect(row(page, "Larch").locator(".proposal-sub")).toContainText("2 files", { timeout: 60_000 });
+  away.again(written("Kim, twice", "Charlie"));
+  await known(page, away);
+  await page.goto(hub.list);
+  await expect(row(page, "Larch").locator(".proposal-sub")).toContainText("3 files", { timeout: 60_000 });
+  await expect(snoozed(page)).toHaveCount(0);
+  // Everything is snoozed: the proposal stays whole, in the window and at its address.
+  for (const made of [one, two, away]) await putAway(page, made);
+  await page.goto(hub.list);
+  await expect(snoozed(page)).toHaveText("1 snoozed", { timeout: 60_000 });
+  await expect(row(page, "Larch")).toHaveCount(0);
+  await page.goto(whole(entry));
+  await expect(pos(page)).toContainText("of 3", { timeout: 60_000 });
+  expect(Object.keys((await attention(page)).snoozes)).toContain(id);
+  await page.goto(hub.list); await press(info, snoozed(page));
+  await press(info, dialog(page).getByRole("button", { name: "Return now: Larch" }));
+  await expect(dialog(page)).toContainText("Nothing is snoozed.");
+});
+
+test("one branch among several is snoozed from the page: the window asks which one", async ({ page }, info) => {
+  const entry = T.Maple, one = entry.propose(written("Ada", "Alpha"), { title: "Autumn words" }), two = entry.propose(written("Lin", "Bravo"), { title: "Spring words" });
+  subject(entry, "Glossary", { "docs/glossary.md": short("Glossary") });
+  await known(page, one, two);
+  await openSnooze(page, "Maple");
+  const which = dialog(page).getByRole("radiogroup", { name: "What to snooze" });
+  await expect(which.getByRole("radio")).toHaveCount(3);
+  await expect(which.getByRole("radio", { name: "The whole proposal" })).toBeChecked();
+  await press(info, which.getByRole("radio", { name: "Spring words" }));
+  await expect(which.getByRole("radio", { name: "Spring words" })).toBeChecked();
+  await press(info, page.locator(".modal-backdrop [data-ok]"));
+  await expect(page.locator("#toast")).toHaveText("“Spring words” comes back tomorrow");
+  await expect(row(page, "Maple").locator(".proposal-sub")).toHaveText("Glossary, Autumn words · 2 files · From an agent · Shared");
+  expect(Object.values((await attention(page)).snoozes).map((each) => each.revisionToken)).toEqual(["shared:" + two.head]);
+  await press(info, snoozed(page));
+  await press(info, dialog(page).getByRole("button", { name: "Return now: Spring words" }));
+  await expect(dialog(page)).toContainText("Nothing is snoozed.");
+  await page.keyboard.press("Escape");
+  await expect(row(page, "Maple").locator(".proposal-sub")).toContainText("3 files");
 });
 
 for (const theme of ["light", "dark"]) test("drawing, targets and contrast, " + theme, async ({ page }, info) => {

@@ -215,17 +215,25 @@ const snoozeCall = async (path, body) => {
     throw stop(staleText(null, 'Nothing was snoozed.'), error);
   }
 };
+const nameIn = part => part.title || 'Proposal';
 export function snooze(rows, done) {
-  const batch = first(rows);
-  let choice = 2, exact = '';
+  const batch = first(rows), parts = batch.length === 1 ? partsOf(batch[0]) : [], teams = parts.length > 1 ? parts.filter(p => p.token.startsWith('shared:')) : [];
+  let choice = 2, exact = '', only = null;
   const deadline = () => exact ? new Date(exact) : new Date(Date.now() + CHOICES[choice][1]);
   if (!batch.length) return;
   ask({
     title: 'Snooze ' + (batch.length === 1 ? '“' + batch[0].title + '”' : plural(batch.length, 'change')), text: ['Hidden until then, or until a new version arrives. Nothing is accepted.', overflow(rows.length - batch.length)],
-    html: '<div class="choice-row" role="radiogroup" aria-label="For how long"></div><label class="field-label" for="snoozeAt">Or an exact time</label><input class="field" id="snoozeAt" type="datetime-local">',
+    html: (teams.length ? '<div class="choice-row is-list" role="radiogroup" aria-label="What to snooze">' + ['The whole proposal', ...teams.map(nameIn)].map((name, i) => '<button type="button" class="choice' + (i ? '' : ' is-on') + '" role="radio" aria-checked="' + !i + '" tabindex="' + (i ? -1 : 0) + '">' + esc(name) + '</button>').join('') + '</div>' : '')
+      + '<div class="choice-row" role="radiogroup" aria-label="For how long"></div><label class="field-label" for="snoozeAt">Or an exact time</label><input class="field" id="snoozeAt" type="datetime-local">',
     ok: 'Snooze', busy: 'Snoozing…', yellow: true, ready: () => !exact || new Date(exact) > new Date(),
     look(mine) {
-      const group = $('.choice-row', mine.box), field = $('#snoozeAt', mine.box);
+      const group = $('.choice-row:not(.is-list)', mine.box), field = $('#snoozeAt', mine.box);
+      $('.is-list', mine.box)?.addEventListener('click', event => {
+        const all = [...event.currentTarget.children], at = all.indexOf(event.target.closest('.choice'));
+        if (at < 0) return;
+        only = teams[at - 1] || null;
+        all.forEach((b, i) => { b.classList.toggle('is-on', i === at); b.setAttribute('aria-checked', String(i === at)); b.tabIndex = i === at ? 0 : -1; });
+      });
       group.innerHTML = CHOICES.map(([name]) => '<button type="button" class="choice" role="radio">' + name + '</button>').join('');
       const draw = () => { [...group.children].forEach((b, i) => { const on = !exact && i === choice; b.classList.toggle('is-on', on); b.setAttribute('aria-checked', String(on)); b.tabIndex = i === choice ? 0 : -1; }); mine.refresh(); };
       group.addEventListener('click', event => { const at = [...group.children].indexOf(event.target.closest('.choice')); if (at >= 0) { choice = at; exact = field.value = ''; draw(); } });
@@ -234,10 +242,10 @@ export function snooze(rows, done) {
       group.children[choice].focus();
     },
     async run() {
-      const until = deadline().toISOString(), answer = await snoozeCall('snooze', { until, items: items(batch) });
+      const until = deadline().toISOString(), answer = await snoozeCall('snooze', { until, items: items(only ? [only] : batch) });
       attention(answer.attention);
       done?.(batch);
-      return plural(batch.length, 'change') + ' come' + (batch.length === 1 ? 's' : '') + ' back ' + (exact ? back(until) : CHOICES[choice][2]);
+      return (only ? '“' + nameIn(only) + '”' : plural(batch.length, 'change')) + ' come' + (batch.length === 1 ? 's' : '') + ' back ' + (exact ? back(until) : CHOICES[choice][2]);
     },
   });
 }

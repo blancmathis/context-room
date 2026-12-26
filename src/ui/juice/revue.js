@@ -1,5 +1,5 @@
 /** Juice — what waits for review: one model, drawn by the start page and by the full list. */
-import { CLOSED, NOTEBOOK, api, emit, esc, folderOf, gone, hub, isAsset, joined, keyOf, nameOf, namesOf, plural, projects, remember, reviewUrl, spaceOf } from './socle.js';
+import { CLOSED, NOTEBOOK, api, awayUntil, emit, esc, folderOf, gone, hub, isAsset, joined, keyOf, nameOf, namesOf, plural, projects, remember, reviewUrl, spaceOf, tokenOf } from './socle.js';
 
 /** The notebooks of a folder, once they are read. */
 let notes;
@@ -46,13 +46,13 @@ export function queue() {
   const value = hub.value;
   if (!value) return { rows: [], proposals: [], groups: [], snoozed: [] };
   const space = spaceOf(), known = new Map([...projects({ hidden: true }), space].filter(Boolean).map(p => [keyOf(p), p])), all = new Map(value.projects.map(p => [keyOf(p), p]));
-  const away = new Set(value.attention?.hiddenProjects || []), snoozes = value.attention?.snoozes || {}, now = Date.now();
+  const away = new Set(value.attention?.hiddenProjects || []);
   const rows = [], snoozed = [], groups = new Map(), here = new Set();
   const add = (row, project, at) => {
     here.add(row.id);
     if (gone.get(row.id) === row.token) return;
-    // A proposal comes back whole: with its first subject that is due, or with a new one.
-    const until = partsOf(row).map(({ id, token }) => snoozes[id]?.revisionToken === token && Date.parse(snoozes[id].until) > now ? snoozes[id].until : '').sort()[0];
+    // What agents of this device ask for comes back whole: with its first subject that is due, or with a new one.
+    const until = partsOf(row).map(({ id, token }) => awayUntil({ id, revisionToken: token })).sort()[0];
     if (until) { snoozed.push({ ...row, until }); return; }
     rows.push(row);
     if (row.kind !== 'file') return;
@@ -91,7 +91,7 @@ export function queue() {
     // The list of a team keeps its decided files; the one of an agent has only what waits.
     const settledIn = list => list.reduce((n, p) => n + (Array.isArray(p.settledFiles) ? p.settledFiles.length : 0), 0), files = item.fileCount ?? item.files?.length ?? 0, settled = settledIn(item.parts);
     add({
-      id: item.id, token: item.revisionToken || item.head || '', kind: 'proposal', shared: item.team, project: key, projectName, tree: project?.id || item.projectId || '', title: (item.names ? projectName : item.title) || 'Proposal', under: item.names ? namesOf(item.names) : '', parts: item.parts.map(p => ({ id: p.id, token: p.revisionToken || p.head || '' })), files, from: item.from,
+      id: item.id, token: tokenOf(item), kind: 'proposal', shared: item.team, project: key, projectName, tree: project?.id || item.projectId || '', title: (item.names ? projectName : item.title) || 'Proposal', under: item.names ? namesOf(item.names) : '', parts: item.parts.map(p => ({ id: p.id, token: tokenOf(p), title: p.title })), files, from: item.from,
       stuck: item.reviewStatus === 'needs_changes', flag: item.reviewStatus === 'needs_changes' ? 'Changes requested' : '', left: settled ? Math.max(0, files - settledIn(item.parts.filter(p => p.type === 'shared'))) : 0, begun: settled > 0 || item.reviewStatus === 'in_review',
       url: item.url,
     }, project, item.updatedAt);
@@ -127,6 +127,8 @@ export function doubts() {
 // ---------- Since your last visit: same memory and same rules as the classic page ----------
 const VISIT = 'context-room:last-visit:v2';
 const isVisit = v => v && Number.isFinite(Date.parse(v.at)) && Array.isArray(v.covered) && Array.isArray(v.reviews);
+/** Before 2026-12-25 this page kept the version of a branch without its first word. */
+const bare = token => String(token).replace('shared:', '');
 let visit = null;
 function lastVisit() {
   if (visit) return visit.value;
@@ -154,11 +156,11 @@ export function sinceVisit() {
   if (!before) return '';
   const now = covered(), both = new Set(before.covered.filter(key => now.has(key)));
   if (!both.size) return '';
-  const then = new Map(before.reviews.filter(([, , key]) => both.has(key)).map(([id, token]) => [id, token])), current = pendingIn(both), where = new Map();
+  const then = new Map(before.reviews.filter(([, , key]) => both.has(key)).map(([id, token]) => [id, bare(token)])), current = pendingIn(both), where = new Map();
   const names = new Map(hub.value.projects.map(p => [keyOf(p), p.title || p.id]));
   let added = 0, updated = 0;
   for (const [id, token, key] of current) {
-    if (!then.has(id)) added++; else if (then.get(id) !== token) updated++; else continue;
+    if (!then.has(id)) added++; else if (then.get(id) !== bare(token)) updated++; else continue;
     where.set(names.get(key), (where.get(names.get(key)) || 0) + 1);
   }
   const ids = new Set(current.map(([id]) => id)), settled = [...then.keys()].filter(id => !ids.has(id)).length;
