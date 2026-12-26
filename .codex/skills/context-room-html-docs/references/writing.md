@@ -120,6 +120,8 @@ Write what the code does now, in a visible block: `<ul class="set-status"><li><b
 
 - Do not write in a paragraph what a visual shows. The actor tag replaces the subject: `<span class="set-who">Agent</span> pushes`.
 - One Rule note after a visual replaces a paragraph of conclusion.
+- A subtitle, a caption or a card line that says its title again goes. So does a line about the page itself ("this section explains…", "updated recently").
+- A percentage gets its people or its things: "63 people out of 100", "3 files out of 40".
 - In short, Check yourself and Remember hold a fact the steps lack; else remove them.
 - Tags, numbers and chips count as words. A fork branch is "If …", one chip, one sentence; a step heading is number, actor tag, verb of the track node; a table header is one or two words, with the unit; a link card title is the reader's question.
 

@@ -28,6 +28,7 @@ Write Markdown by default. Choose HTML only when several relationships, branches
 - Semantic HTML with `cr-*` classes only. No script, no external resource, no copied theme CSS.
 - The meaning stays in text: headings, short labels, a sentence before and after each visual. `docs search` and `docs read` serve the extracted text, so an HTML document costs an agent about as many tokens as its text.
 - Secondary detail goes in `<details>`. Nothing depends on hover or animation, which also keeps the page readable on an e-ink tablet.
+- The screen stays calm: no coloured bar on the left edge of a block, no text that repeats its title, one closed block at a time, a mark only for the exception, a whole row as the link, a size on each image.
 - Diagrams sit in `<div class="cr-diagram-scroll" tabindex="0">` and use the grid primitives: nodes, edges, groups, boundaries, lanes, notes and legends.
 
 ## For agents

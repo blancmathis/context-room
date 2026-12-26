@@ -43,10 +43,10 @@ A picture helps when 3 relations or more must be seen together: who acts on what
 |---|---|
 | Rule (`data-kind=rule`) | The one thing a visual proves, after it |
 | Example (`data-kind=example`) | A value or case that illustrates |
-| Watch (`data-kind=watch`) | A trap to know before acting. Neutral ink, double left bar and "!", no hue |
+| Watch (`data-kind=watch`) | A trap to know before acting. Neutral ink, full frame and "!", no hue |
 | Not verified (`data-kind=unverified`) | A fact with no checked source |
 | "Simplified:" (first word) | A layer that leaves something out: say what, link the full rule |
-| ✓ Works · ○ Planned · ? Not verified (`ul.set-status`; a planned row or note takes `data-kind="planned"`: label "○", muted dashed edge) | What the product does today, apart from what is planned |
+| ✓ Works · ○ Planned · ? Not verified (`ul.set-status`; a planned row or note takes `data-kind="planned"`: label "○", muted) | What the product does today, apart from what is planned |
 
 **Track.** A band (`set-band`) shows a fact that holds across steps: `--col` is the first step, `--span` the count, `data-new` marks the change. Its text makes sense alone.
 
@@ -74,8 +74,16 @@ A real table only compares 3 items or more on 2 to 4 columns: transitions (From 
 - Change over time is static frames (track, before / after): no scripts, and the e-ink reader cannot animate.
 - All meaning is real text: actors, step numbers, marks, values, "Rule", keys. CSS `content:` is decoration only; source order is reading order. Test: remove the tags and read.
 
+## Calm blocks
+
+The 10 calm rules are in SKILL.md. For a visual they mean:
+- **Edges.** The role or the state shows by the tag, the tint and the kind of frame (solid, dashed), never by a thick bar on one edge. Thin lines stay where they carry a relation: the rail of the steps, the lines of a fork, the arrow of a flow.
+- **Marks.** `set-state` answers "which one is different?". 3 rows with the same mark: say it once above the list (warning `mark-repeat`). Then and Otherwise of a rule card keep their two marks: they differ.
+- **Type of a page.** Plain words in a link card ("Mechanism · 6 min"), no box around it. The page name follows only when it says more than the question.
+- **Links.** `a.set-link`, a row of `set-rel` and a row of Find are one link each: one address per row, the text first.
+
 ## The reader and the render
 
 The reader keeps your `<style>`, classes and inline SVG; use the theme variables, never fixed colours. `<img>` shows `data:` images only: draw a screen as a `set-wire`. Scripts are off ([diagram.md](diagram.md), "Run JavaScript"); details: `check-set.mjs --rules`.
 
-Look at the 4 images of each page (1280, 480, grey, dark). Look for: a tag on a label; a first screen that does not answer; roles or states that do not differ in grey; text unreadable in dark; fork lines that miss a branch; track numbers out of line. The script itself flags sideways scroll at every width (closed `<details>` opened for the measure), text cut inside a block, code cut mid-word (`cut`: split path and `#symbol` into two `<code>`) and a path bar of more than 2 rows at 480.
+Look at the 4 images of each page (1280, 480, grey, dark). Look for: an element nobody would miss; a line that repeats another; a tag on a label; a first screen that does not answer; roles or states that do not differ in grey; text unreadable in dark; fork lines that miss a branch; track numbers out of line. The script itself flags sideways scroll at every width (closed `<details>` opened for the measure), text cut inside a block, code cut mid-word (`cut`: split path and `#symbol` into two `<code>`) and a path bar of more than 2 rows at 480.

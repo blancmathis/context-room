@@ -6,7 +6,7 @@ Read on demand: G6 in detail, page and set tests, a deeper agent reader test, an
 
 The gate table is in SKILL.md. Details:
 
-**G6 Render.** Look at each image of a set of 15 pages or less; above, `--sample`. A `cut` line in the output is a code cut mid-word: shorten the address or split path and `#symbol` into two `<code>`. Exit 2 means "not rendered": say so, never "passed".
+**G6 Render.** Look at each image of a set of 15 pages or less; above, `--sample`. Then the second look: for each block, "if it goes, who misses it?"; delete or merge, render again, stop after one round. List in the report what left, and where its fact now is. A `cut` line in the output is a code cut mid-word: shorten the address or split path and `#symbol` into two `<code>`. Exit 2 means "not rendered": say so, never "passed".
 
 ## Page tests
 

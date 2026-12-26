@@ -94,6 +94,10 @@ const RULES = [
   ["tour-missing", "error", "a set with a mechanism page has a tour page: one real case, step by step"],
   ["home-code", "warning", "the home page holds no code path in its own text (the generated Where the code is excepted): name the part, and let its page give the address"],
   ["details-open", "error", "every <details> is closed by default (G2), Change this included: the page answers without opening it"],
+  ["side-bar", "warning", "no block has a coloured bar on its left edge (border-left or border-inline-start of 3 px or more, an inset shadow; in set.css, a <style> or a style attribute): a tint, a dot, a full frame or nothing. An arrow drawn by ::before or ::after is fine. An old set.css: copy the one of the skill"],
+  ["details-nested", "warning", "one closed block at a time: no <details> inside a <details>, no <dialog>. A second level is a page of its own"],
+  ["mark-repeat", "warning", "a list or a table of 3 rows or more does not give the same state mark to every row: the normal state is silent, the mark is for the exception"],
+  ["img-size", "warning", "an <img> has its width and height, or an aspect-ratio: nothing moves while the page opens"],
   ["render-path", "error", "(--render) the path bar takes 2 rows at most at 480 (pathRows of the 480 image in render.json) and shows the name of the current step: shorten the short names in outline.md, or use the set.css of the skill"],
   ["render-word", "error", "(--render) no word is cut inside (cuts in render.json): a <code> on 2 lines whose text fits on one line of the column is a cut, whatever the character; a short code word (24 characters at most, with - . _ /) cut anywhere, in a link or a node, is a cut: put it in <code>; set.css keeps a code whole and a node as wide as its longest code; a number splits between its digit groups (a plain space); an item ID (CHG-R05) and an option (--thread) never break"],
   ["code-wbr", "warning", "a <code> under 30 characters holds no <wbr>: a short name stays on one line (set.css keeps a code that fits whole)"],
@@ -344,7 +348,7 @@ function parse(html) {
     let a; while ((a = ar.exec(m[3]))) attrs[a[1].toLowerCase()] = a[2] ?? a[3] ?? a[4] ?? "";
     const node = { tag, attrs, children: [], parent: cur, gen: gen > 0 };
     cur.children.push(node);
-    if (RAW.has(tag)) { const end = html.toLowerCase().indexOf("</" + tag, re.lastIndex); if (end < 0) break; re.lastIndex = html.indexOf(">", end) + 1 || html.length; continue; }
+    if (RAW.has(tag)) { const end = html.toLowerCase().indexOf("</" + tag, re.lastIndex); if (end < 0) break; node.raw = html.slice(re.lastIndex, end); re.lastIndex = html.indexOf(">", end) + 1 || html.length; continue; }
     if (!VOID.has(tag) && !m[3].trimEnd().endsWith("/")) cur = node;
   }
   return root;
@@ -1355,6 +1359,10 @@ function styled(p) {
   }
   return from.length ? { roles, states, from: from.join(", ") } : { roles: new Set(ROLES), states: new Set(STATES), from: "the default list" };
 }
+// a bar of 3 px or more on the left edge of a block (calm rule 1); an arrow drawn by ::before or ::after is not one
+const isBar = (body) => { const m = /border-(?:left|inline-start)(?:-width)?\s*:[^;}]*?([\d.]+)px/i.exec(body), s = /box-shadow\s*:[^;}]*inset\s+([\d.]+)px\s+0(?:px)?\s/i.exec(body); return (m && m[1] >= 3 && !/transparent/.test(m[0])) || (s && s[1] >= 3); };
+const barsOf = (css) => [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => !/::?(before|after)\b/.test(m[1]) && isBar(m[2])).map((m) => m[1].trim().split("\n").pop());
+const barsSaid = new Set();
 const err = (p, m) => p.errors.push(m);
 const warn = (p, m) => p.warnings.push(m);
 const hasPh = (s) => s.includes("{{");
@@ -1549,6 +1557,16 @@ for (const p of pages.values()) {
   for (const v of badRole) err(p, 'unstyled-role: data-role "' + v + '" has no [data-role=' + v + "] rule in " + sty.from + " (use you, agent, system)");
   for (const v of badState) err(p, 'unstyled-state: data-state "' + v + '" has no [data-state=' + v + "] rule in " + sty.from + " (use ok, waiting, stopped)");
   if (all(root, (n) => n.tag === "details" && !n.gen && "open" in n.attrs).length) err(p, "details-open: a <details> is open by default: remove open, the page answers without opening it (G2)");
+  // the calm screen (SKILL.md): bars, nested closed blocks, a mark on every row, pictures without a size
+  for (const [f, css] of cssCache) { const b = css && !barsSaid.has(f) ? barsOf(css) : []; if (b.length) { barsSaid.add(f); warn(p, "side-bar: " + relative(dir, f) + " draws a bar on the left edge of " + b.slice(0, 3).join(", ") + (b.length > 3 ? " +" + (b.length - 3) : "") + ": use a tint, a dot or nothing (copy the set.css of the skill)"); } }
+  const own = [...all(root, (n) => n.tag === "style").flatMap((n) => barsOf(n.raw || "")), ...all(root, (n) => isBar(n.attrs.style || "")).map((n) => "<" + n.tag + ">")];
+  if (own.length) warn(p, "side-bar: a bar on the left edge of " + own.slice(0, 3).join(", ") + ": use a tint, a dot or nothing");
+  if (all(root, (n) => n.tag === "dialog" || (n.tag === "details" && ancestor(n, (d) => d.tag === "details"))).length) warn(p, "details-nested: a closed block or a dialog opens over another one: one level only, the rest is a page");
+  for (const list of all(root, (n) => /^(ul|ol|tbody)$/.test(n.tag) && !n.gen)) {
+    const rows = list.children.filter((n) => n.tag === "li" || n.tag === "tr").map((r) => all(r, (n) => hasClass(n, "set-state")).map((n) => n.attrs["data-state"]));
+    if (rows.length > 2 && rows[0].length === 1 && rows.every((r) => r.length === 1 && r[0] === rows[0][0])) warn(p, 'mark-repeat: ' + rows.length + ' rows all carry the mark "' + rows[0][0] + '": say it once above, and mark only the exception');
+  }
+  for (const im of all(root, (n) => n.tag === "img")) if (!(im.attrs.width && im.attrs.height) && !/aspect-ratio|height/.test(im.attrs.style || "")) warn(p, "img-size: an <img> has no width and height: the page moves while it opens");
   if (all(root, (n) => hasClass(n, "set-legend") && !n.gen).length) warn(p, "legend-authored: a legend written by hand: remove it, --write-nav writes it in <!-- nav legend -->");
   // In short: 35 words at most (42 in French)
   for (const a of all(root, (n) => hasClass(n, "set-answer") && !n.gen)) {

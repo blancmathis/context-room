@@ -23,6 +23,7 @@ export const VISUAL_GUIDE_RULES = Object.freeze([
   'Use <div data-cr-tabs aria-label="Views"><button aria-controls="plan">Plan</button><button aria-controls="log">Log</button></div> followed by <section id="plan">…</section> and <section id="log">…</section>. Arrow keys, Home and End switch panels. The choice lasts for this browser tab.',
   "Keep the meaning in text: headings, short labels, one sentence before and after each visual. Agents read the extracted text, not the markup.",
   "Use <details> for secondary detail. Never require hover or animation.",
+  "Keep the screen calm. No coloured bar on the left edge of a block: a tint, a dot or nothing. Delete the line that repeats its title or its picture. Plain words. No <details> inside a <details>. In a list the normal state is silent: mark only the exception. A row that leads somewhere is one link. Give each image its width and height. Then look at the page once more and delete again, never a fact.",
   "Wrap a diagram in <div class=\"cr-diagram-scroll\" tabindex=\"0\">. Place nodes with --col, --row, --span and --rows; link them with .cr-diagram-edge[data-dir=\"h\"|\"v\"] and name each relationship that is not obvious.",
   "Node kinds: data-kind=\"external|state|decision|event|store\". Tones: data-tone=\"accent|positive|warning|negative\".",
 ]);

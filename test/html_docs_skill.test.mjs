@@ -1700,15 +1700,15 @@ test("v3.9 C6: In short uses no undefined term: a code name or a ## Terms form l
   assert.doesNotMatch(term, /bil-invoices\.view\.html: term-link/);
 });
 
-test("v3.9/v3.10: set.css v3.10 in both copies, path names wrap above 760 px, Planned has its own style; the references carry C1, C4 and C6", () => {
+test("v3.9/v3.10: the same set.css in both copies, path names wrap above 760 px, Planned has its own style; the references carry C1, C4 and C6", () => {
   const css = readFileSync(join(templates, "set.css"), "utf8");
   assert.equal(css, readFileSync(join(templates, "small", "set.css"), "utf8"));
-  assert.match(css, /^\/\* set\.css v3\.10 /);
+  assert.match(css, /^\/\* set\.css v3\.16 /);
   assert.match(css, /\.set-nobr\{white-space:nowrap\}/, "v3.10 D9: an option never breaks");
   assert.match(css, /\.cr-page summary>span\{margin-left:\.5em/, "v3.10 D9: the phrase after a summary title keeps its space");
   assert.match(css, /\.set-path-short>ol\{flex-wrap:wrap\}/);
   assert.doesNotMatch(css, /\.set-path-short li>a>span\{display:none\}/);
-  assert.match(css, /\.set-note\[data-kind=planned\]\{[^}]*dashed/);
+  assert.match(css, /\.set-note:is\([^)]*\[data-kind=planned\]\)\{[^}]*dashed/);
   assert.match(css, /\.set-status>li\[data-kind=planned\]/);
   const ref = (f) => readFileSync(join(skill, "references", f), "utf8");
   assert.match(ref("question-test.md"), /demand \(4\)[\s\S]*branch \(3\)[\s\S]*resume \(1\)[\s\S]*change \(2\)[\s\S]*a key: 3 points/, "v3.15 (was v3.10 D1)");
@@ -1716,7 +1716,7 @@ test("v3.9/v3.10: set.css v3.10 in both copies, path names wrap above 760 px, Pl
   assert.match(ref("writing.md"), /each doc of the project that describes the behaviour today, as path#anchor[\s\S]*the state that survives a run/);
   assert.match(ref("writing.md"), /Code names stay verbatim in `<code>`/);
   const sk = readFileSync(join(skill, "SKILL.md"), "utf8");
-  assert.match(sk, /\(v3\.1[2345]\)/);
+  assert.match(sk, /\(v3\.1[23456]\)/);
   assert.match(ref("question-test.md"), /it never says a set is ready\. The indicative score is round 1[\s\S]*Kind recheck[\s\S]*never a new section/, "v3.15");
   assert.match(ref("writing.md"), /It ends with a Fix line: the function to change/, "v3.14");
   assert.match(ref("small-set.md"), /One Start path: one page per tour step that creates an object or passes a gate/, "v3.15");
@@ -1898,10 +1898,10 @@ test("v3.12: render-set counts a code that breaks although it fits on one line",
   assert.equal(cutsOf({ text: "see CHG-R05 now", breaks: [8], whole: false }).length, 1);
 });
 
-test("v3.12 to v3.15: --rules lists every new code; SKILL.md says v3.15", () => {
+test("v3.12 to v3.16: --rules lists every new code; SKILL.md says v3.16", () => {
   const r = run("--rules").stdout;
-  for (const c of ["selftest-profile", "coverage-branch", "coverage-object", "refusal-cited", "tour-steps", "heading-id", "cr-link", "selftest-keys", "selftest-roles", "coverage-state", "code-wbr", "exclusion-dest", "case-rule", "selftest-topic", "selftest-family", "nobr-name", "heading-repeat", "touches-doc", "edge-many", "coverage-inventory", "entry-run", "off-path", "cell-fragments", "selftest-coverage", "slot-repeat", "defect-fix", "coverage-start", "mode-final", "label-value"]) assert.match(r, new RegExp("\\b" + c + "\\b"), c);
-  assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /\(v3\.15\)/);
+  for (const c of ["selftest-profile", "coverage-branch", "coverage-object", "refusal-cited", "tour-steps", "heading-id", "cr-link", "selftest-keys", "selftest-roles", "coverage-state", "code-wbr", "exclusion-dest", "case-rule", "selftest-topic", "selftest-family", "nobr-name", "heading-repeat", "touches-doc", "edge-many", "coverage-inventory", "entry-run", "off-path", "cell-fragments", "selftest-coverage", "slot-repeat", "defect-fix", "coverage-start", "mode-final", "label-value", "side-bar", "details-nested", "mark-repeat", "img-size"]) assert.match(r, new RegExp("\\b" + c + "\\b"), c);
+  assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /\(v3\.16\)/);
   assert.doesNotMatch(run("--rules").stdout, /selftest-kinds|selftest-growth|cr-link-path/, "v3.15 removes them");
 });
 
@@ -2032,4 +2032,30 @@ test("v3.15: --write-nav counts the pages off the path once", () => {
   const r = run(join(templates, "small"), "--allow-placeholders");
   assert.match(r.stdout, /0 errors, 0 warnings/);
   assert.match(readFileSync(join(templates, "small", "index.view.html"), "utf8"), /<p class="set-muted">Off the path \(1\): <a href="glossary\.view\.html">Glossary<\/a><\/p>/);
+});
+
+// v3.16: the calm screen, the 10 rules of the skill unslop-ui said for pages
+test("v3.16: SKILL.md holds the 10 calm rules; no block of set.css or of the reader has a bar on its left edge", () => {
+  const sk = readFileSync(join(skill, "SKILL.md"), "utf8"), part = sk.slice(sk.indexOf("## The calm screen: 10 rules"), sk.indexOf("## Page types"));
+  assert.deepEqual([...part.matchAll(/^\| (\d+) \| /gm)].map((m) => Number(m[1])), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.match(part, /\*\*Never "extra":\*\* a fact, an edge case, a refusal/);
+  const bar = (css) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => !/::?(before|after)/.test(m[1]) && /border-left(-width)?:[^;]*?([3-9]|\d\d)px/.test(m[2])).map((m) => m[1].trim());
+  assert.deepEqual(bar(readFileSync(join(templates, "set.css"), "utf8")), []);
+  const reader = readFileSync(new URL("../src/ui/visual-document-styles.mjs", import.meta.url), "utf8");
+  assert.deepEqual(bar(reader).filter((s) => !/balance-center/.test(s)), [], "a triangle is not a bar");
+});
+
+test("v3.16: side-bar, details-nested, mark-repeat, img-size: one failing and one passing case each", () => {
+  const add = (html) => tpl15((s) => s("concept.view.html", '<h2 id="go-deeper">Go deeper</h2>', '<h2 id="go-deeper">Go deeper</h2>' + html));
+  const mark = (state) => '<li><span class="set-state" data-state="' + state + '">x</span> A row.</li>';
+  assert.match(tpl15((s) => s("set.css", ".set-node>strong{", ".set-node{border-left:5px solid red}\n.set-node>strong{")), /warning \S+: side-bar: set\.css draws a bar on the left edge of \.set-node: [\s\S]*Warnings by code: side-bar 1/, "said once for the set");
+  assert.match(add('<p style="border-left: 4px solid red">A row.</p>'), /concept\.view\.html: side-bar: a bar on the left edge of <p>/);
+  assert.match(add("<style>.mine{border-inline-start:3px solid red}</style>"), /concept\.view\.html: side-bar: a bar on the left edge of \.mine/);
+  assert.doesNotMatch(add('<style>.mine{border-left:1px solid red}.mine::after{border-left:7px solid red}</style>'), /side-bar/, "a thin line and an arrow are fine");
+  assert.match(add("<details><summary>A</summary><details><summary>B</summary><p>C.</p></details></details>"), /concept\.view\.html: details-nested/);
+  assert.doesNotMatch(add("<details><summary>A</summary><p>B.</p></details><details><summary>C</summary><p>D.</p></details>"), /details-nested/);
+  assert.match(add("<ul>" + mark("ok").repeat(3) + "</ul>"), /concept\.view\.html: mark-repeat: 3 rows all carry the mark "ok"/);
+  assert.doesNotMatch(add("<ul>" + mark("ok").repeat(2) + mark("stopped") + "</ul>"), /mark-repeat/, "the exception shows");
+  assert.match(add('<img alt="A" src="data:image/png;base64,AA==">'), /concept\.view\.html: img-size/);
+  assert.doesNotMatch(add('<img alt="A" width="4" height="4" src="data:image/png;base64,AA==">'), /img-size/);
 });

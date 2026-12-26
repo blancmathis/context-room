@@ -1,4 +1,4 @@
-/* set.css v3.10 (references/visuals.md). Hue = who acts (data-role: you, agent, system); mark and fill = state (data-state: ok, waiting, stopped; red = stopped), each with a shape for grey screens.
+/* set.css v3.16 (references/visuals.md). Hue = who acts (data-role: you, agent, system); mark and fill = state (data-state: ok, waiting, stopped; red = stopped), each with a shape for grey screens.
    Tints mix inside @supports, plain values first. No "has" selector. Widths: text (--tw), visuals full. */
 .cr-page{--set-you:#0072b2;--set-agent:#e69f00;--set-system:#64748b;--set-ok:#0a7d5a;--set-stop:#c62828;
   --set-soft:var(--cr-muted);--set-rule:var(--cr-line);--set-fill:var(--cr-surface);--set-okbg:var(--cr-bg);--set-stopink:var(--set-stop);
@@ -35,14 +35,14 @@
 .cr-page input[type=search]{display:block;width:min(100%,24em);margin-bottom:.6em}
 .cr-page :target{outline:2px solid var(--cr-text);outline-offset:4px}
 
-/* role tag (set-who; set-chip in the legend), number marker, state mark, page type badge */
+/* role tag (set-who; set-chip in the legend), number marker, state mark, page type (plain words) */
 .set-who,.set-chip{display:inline-block;padding:.1em .6em;border:1.5px var(--who-line,solid) var(--who-edge,var(--set-soft));border-radius:var(--who-r,99px);background:var(--who-bg,transparent);color:var(--who-fg,inherit);font-size:.7rem;font-weight:750;line-height:1.45;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;vertical-align:.12em}
 .set-n{display:inline-grid;place-items:center;flex:none;width:1.9em;height:1.9em;border:2px var(--who-line,solid) var(--who-edge,var(--set-soft));border-radius:var(--who-r,99px);background:var(--who-bg,var(--cr-bg));color:var(--who-fg,inherit);font-size:.85em;font-weight:750;font-variant-numeric:tabular-nums}
 .set-state{display:inline-block;padding:.08em .5em;border:1.5px solid var(--set-soft);border-radius:4px;background:var(--cr-bg);color:var(--cr-text);font-size:.78rem;font-weight:700;line-height:1.45;white-space:nowrap}
 .set-state[data-state=ok]{border-color:var(--set-ok);background:var(--set-ok);color:#fff}
 .set-state[data-state=waiting]{border:1.5px dashed var(--cr-text)}
 .set-state[data-state=stopped]{border-color:var(--set-stop);color:var(--set-stopink)}
-.set-type{display:inline-block;padding:0 .45em;border:1px solid var(--set-soft);border-radius:3px;color:var(--set-soft);font-size:.68rem;font-weight:700;line-height:1.5;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.set-type{color:var(--set-soft);font-weight:700;white-space:nowrap}
 .set-val{font:600 .8em/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--set-soft);white-space:nowrap}
 .set-label,.set-rule .set-key,.set-change .set-key{display:block;color:var(--set-soft);font-size:.7rem;font-weight:750;letter-spacing:.07em;text-transform:uppercase}
 .set-key{margin-right:.35em;font-weight:700}
@@ -52,14 +52,13 @@
 .set-legend{margin:0 0 1.2em;color:var(--set-soft);font-size:.8em;line-height:2}
 
 /* answer ("In short"): the largest text of the page */
-.cr-page .set-answer{margin-top:0;padding:.2em 0 .2em 1em;border-left:5px solid var(--cr-text)}
+.cr-page .set-answer{margin-top:0}
 .cr-page .set-answer>h2{margin-bottom:.5em;color:var(--set-soft);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase}
 .cr-page .set-answer>p{font-size:clamp(1.1em,2.3vw,1.32em);line-height:1.38;font-weight:500}
 
 /* block with a role or a state: nodes, branches, bands, fact cards */
 .set-node,.set-facts>*,.set-branches>*{min-width:0;padding:.6em .75em .65em;border:1.5px var(--who-line,solid) var(--edge,var(--set-rule));border-radius:8px;background:var(--tint,var(--cr-surface))}
-.set-node[data-role]{border-left-width:5px}
-.set-node:is([data-role=you],[data-role=person]){border-width:2px 2px 2px 5px;border-color:var(--cr-text) var(--cr-text) var(--cr-text) var(--edge)}
+.set-node:is([data-role=you],[data-role=person]){border-width:2px}
 .cr-page :is(.set-node,.set-branches>*,.set-band,.set-facts>*)[data-state=ok]{border:2px solid var(--set-ok);background:var(--set-okbg)}
 .cr-page :is(.set-node,.set-branches>*,.set-band,.set-facts>*)[data-state=waiting]{border:2px dashed var(--cr-text);background:none}
 .cr-page :is(.set-node,.set-branches>*,.set-band,.set-facts>*)[data-state=stopped]{border:2px solid var(--set-stop);background:var(--cr-bg)}
@@ -72,7 +71,6 @@
 
 /* fact cards: 2 to 4 equal cards, one actor or one fact each */
 .set-facts{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:12px}
-.set-facts>*{border-top:5px var(--who-line,solid) var(--edge,var(--cr-text))}
 .set-facts strong{display:block;margin:.3em 0 .1em;font-size:1.25em;line-height:1.2}
 .set-facts p{font-size:.9em;line-height:1.35}
 .set-facts>*>.set-state{display:table}
@@ -140,18 +138,17 @@
 .set-rule>[data-key=source]{color:var(--set-soft);font-size:.82em}
 .set-node code{font-size:.74em}
 
-/* notes by kind: the first word says the kind. Watch: double bar and "!", no hue */
-.set-note{padding:.5em .8em;border:1.5px solid var(--set-rule);border-left:5px solid var(--cr-text);border-radius:0 8px 8px 0;background:var(--set-fill);font-size:.96em}
+/* notes by kind: the first word says the kind, no side bar. Watch: full ink frame and "!", no hue */
+.set-note{padding:.5em .8em;border:1.5px solid var(--set-rule);border-radius:8px;background:var(--set-fill);font-size:.96em}
 .set-note>b:first-child{margin-right:.5em;font-size:.7rem;letter-spacing:.07em;text-transform:uppercase}
 .set-note[data-kind=rule]{font-weight:600}
-.set-note[data-kind=watch]{border-left:9px double var(--cr-text);background:none}
+.set-note[data-kind=watch]{border:2px solid var(--cr-text);background:none}
 .set-note[data-kind=watch]>b::before{content:"! "}
-.set-note[data-kind=example]{border:1.5px dotted var(--set-soft);border-radius:8px;background:none}
-.set-note[data-kind=unverified]{border:1.5px dashed var(--set-soft);border-radius:8px;background:none;color:var(--set-soft)}
-/* planned: not in the code today. Label "○", muted dashed edge */
-.set-note[data-kind=planned]{border-left:5px dashed var(--set-soft);color:var(--set-soft)}
+.set-note[data-kind=example]{border:1.5px dotted var(--set-soft);background:none}
+.set-note:is([data-kind=unverified],[data-kind=planned]){border:1.5px dashed var(--set-soft);background:none;color:var(--set-soft)}
+/* planned: not in the code today. Label "○", muted */
 .set-note[data-kind=planned]>b::before{content:"○ "}
-.set-status>li[data-kind=planned]{padding-left:.6em;border-left:4px dashed var(--set-soft);color:var(--set-soft)}
+.set-status>li[data-kind=planned]{color:var(--set-soft)}
 
 .set-myth{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:26px}
 .set-myth>*{position:relative;margin:0;padding:.6em .8em;border-radius:8px;font-size:.94em}
@@ -198,8 +195,8 @@
 .set-path li>*>span{min-width:0;overflow-wrap:normal}
 /* set-path-short: names do not fit on one row: two rows (numbers only under 760 px) */
 .set-path-short>ol{flex-wrap:wrap}
-.set-path li>*{display:flex;align-items:center;gap:.5em;height:100%;min-height:44px;padding:.3em .5em;border-top:5px solid var(--set-rule);color:var(--set-soft);font-weight:500;line-height:1.2;text-decoration:none}
-.set-path li>[aria-current]{border-top-color:var(--cr-text);background:var(--set-fill);color:var(--cr-text);font-weight:750}
+.set-path li>*{display:flex;align-items:center;gap:.5em;height:100%;min-height:44px;padding:.3em .5em;border-radius:8px;color:var(--set-soft);font-weight:500;line-height:1.2;text-decoration:none}
+.set-path li>[aria-current]{background:var(--set-fill);color:var(--cr-text);font-weight:750}
 .set-path li b{flex:none;width:1.6em;height:1.6em;display:grid;place-items:center;border:1.5px solid currentColor;border-radius:99px;font-size:.9em}
 .set-path li>[aria-current] b{background:var(--cr-text);border-color:var(--cr-text);color:var(--cr-bg)}
 
@@ -208,6 +205,7 @@
 .set-link{display:grid;align-content:start;gap:.25em;min-height:44px;padding:.7em 2.2em .75em .9em;border:1.5px solid var(--set-rule);border-radius:8px;background:var(--cr-surface);text-decoration:none!important;position:relative}
 .set-link::after{content:"→";position:absolute;right:.8em;top:.6em;color:var(--set-soft);font-weight:700}
 .set-link>strong{font-size:1.02em;line-height:1.3}
+.set-link .set-type::after{content:" ·"}
 .set-link>span{color:var(--set-soft);font-size:.84em;line-height:1.4}
 .set-link[data-primary]{border:2px solid var(--cr-text)}
 .set-link[data-primary],.set-link:last-child:nth-child(odd){grid-column:1/-1}
@@ -218,6 +216,10 @@
 .cr-page td>.set-key{display:none}
 
 .set-rel{display:flex;flex-wrap:wrap;gap:6px 8px;margin:0;padding:0;list-style:none;max-width:none!important}
+/* the whole row is the link */
+.set-rel>li,.cr-page li[data-cr-item]{position:relative}
+.set-rel a::after,.cr-page li[data-cr-item]>a:first-child::after{content:"";position:absolute;inset:0}
+.set-rel>li:hover,.cr-page li[data-cr-item]:hover{background:var(--set-fill)}
 .set-rel>li{padding:.2em .7em;border:1.5px solid var(--set-rule);border-radius:99px;font-size:.88em}
 .set-rel b{margin-right:.35em;color:var(--set-soft);font-size:.78em;letter-spacing:.05em;text-transform:uppercase}
 
@@ -263,7 +265,6 @@
   .set-facts,.set-branches{grid-auto-flow:row}
   .set-links,.set-myth,.set-rule{grid-template-columns:minmax(0,1fr)}
   .set-rule>[data-key=otherwise]{grid-column:1;border-left:0}
-  .set-facts>*{border-top-width:1.5px;border-left:5px var(--who-line,solid) var(--edge,var(--cr-text))}
   .set-facts strong{display:inline;margin:0 0 0 .3em;font-size:1.1em}
   .set-facts .set-label+strong{display:block;margin:0}
   .set-flow{flex-direction:column}
