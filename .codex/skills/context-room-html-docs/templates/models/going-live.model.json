@@ -1,0 +1,55 @@
+{
+  "seen": { "REL-R01": "6a688c6c", "REL-F01": "0fd82562" },
+  "id": "going-live",
+  "question": "Where does change c-118 stop?",
+  "examples": ["4","5","1","2"],
+  "height": 250,
+  "token": "file",
+  "blocks": [
+    {"at":[78,14,260,222],"name":"Slipway"},
+    {"at":[356,14,116,222],"name":"The site"}
+  ],
+  "points": {"in":[34,112],"pages":[128,112],"total":[196,112],"before":[158,112],"wait":[238,112]},
+  "canals": [
+    ["in","live"]
+  ],
+  "parts": {
+    "agent": {"is":"end","at":"in","icon":"file","label":"Agent"},
+    "pages": {"is":"gate","at":"pages","dir":"right","label":"check 1"},
+    "total": {"is":"gate","at":"total","dir":"right","label":"check 2"},
+    "you": {"is":"valve","at":[286,112],"dir":"right"},
+    "who": {"is":"text","at":[286,166],"text":"you","strong":false},
+    "live": {"is":"room","at":[414,112],"size":[100,72],"states":{"old":["4 EUR","c-117"],"now":["5 EUR","c-118"]},"good":"now"}
+  },
+  "cases": [
+    { "id": "approve", "label": "You press Approve", "path": ["in","wait","live"],
+      "play": [
+        ["say","The agent pushes. Slipway builds and checks."],
+        ["with",["go","wait",2.4],["seq",["wait",0.5],["set","pages","open"]],["seq",["wait",1.2],["set","total","open"]]],
+        ["say","The change waits for you."],
+        ["wait",0.8],
+        ["set","you","open"],
+        ["go","live"],
+        ["set","live","now"]
+      ],
+      "end": "Visitors pay 5 EUR.", "rule": "REL-R01" },
+    { "id": "back", "label": "You press Send back", "path": ["in","wait"],
+      "play": [
+        ["say","The agent pushes. Slipway builds and checks."],
+        ["with",["go","wait",2.4],["seq",["wait",0.5],["set","pages","open"]],["seq",["wait",1.2],["set","total","open"]]],
+        ["say","You read the preview and send it back."],
+        ["set","you","stuck"],
+        ["wait",0.4]
+      ],
+      "end": "Visitors still pay 4 EUR. The agent keeps its branch.", "rule": "REL-R01" },
+    { "id": "fail", "label": "A check fails", "path": ["in","before"],
+      "play": [
+        ["say","The agent pushes. Slipway builds and checks."],
+        ["with",["go","before",1.6],["seq",["wait",0.5],["set","pages","open"]]],
+        ["set","total","stuck"],
+        ["say","The order total is wrong."],
+        ["wait",0.6]
+      ],
+      "end": "The change never reaches you. The agent gets the report.", "rule": "REL-F01" }
+  ]
+}

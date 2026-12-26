@@ -1,0 +1,53 @@
+/* model.css: the look of the models (references/models.md). A machine cut in half: steel, hollow, the thing that moves (red-orange), what you can touch (brass), done (green).
+   Colours follow the reader's theme: the hollow is the page background, the ink is its text. */
+.cr-page{--m-call:#e0361a;--m-brass:#e3a81c;--m-brassedge:#7d5600;--m-yes:#13804a;--m-other:#5b7780;--m-ink:var(--cr-text);--m-hollow:var(--cr-bg);--m-steel:#bdcfd1;--m-hatch:#a2b9bc;--m-shade:#d5e0de;--m-din:"DIN Alternate","Bahnschrift","Avenir Next",system-ui,sans-serif}
+@supports (color:light-dark(#000,#fff)){.cr-page{--m-call:light-dark(#e0361a,#ff5a36);--m-brass:light-dark(#e3a81c,#e7b13a);--m-brassedge:light-dark(#7d5600,#ffdd8a);--m-yes:light-dark(#13804a,#3cc27e);--m-other:light-dark(#5b7780,#7f9ba2)}}
+@supports (color:color-mix(in srgb,#fff,#fff)){.cr-page{--m-steel:color-mix(in srgb,#6f97a0 40%,var(--cr-bg));--m-hatch:color-mix(in srgb,var(--cr-text) 16%,var(--m-steel));--m-shade:color-mix(in srgb,var(--cr-text) 15%,var(--cr-bg))}}
+.cr-page :is(h1,h2,h3,figcaption){font-family:var(--m-din)}
+.cr-page a{text-decoration-color:var(--m-brass);text-decoration-thickness:2px}
+
+.set-model{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;max-width:35rem;margin:1.1em 0 0}
+.set-model figcaption{flex:1 1 calc(100% - 9rem);order:-2;font-size:1.12em;font-weight:700;color:var(--cr-text)}
+.cr-page .set-model>input{position:absolute;width:1px;height:1px;min-height:0;margin:0;padding:0;opacity:0;pointer-events:none}
+.set-model>label,.cr-page .set-again{display:inline-flex;align-items:center;box-sizing:border-box;min-height:44px;padding:.3em .8em;border:1.5px solid var(--m-brassedge);border-radius:9px;background:transparent;color:var(--cr-text);font:inherit;font-size:.95em;font-weight:600;line-height:1.25;cursor:pointer}
+.set-model>input:checked+label{background:var(--m-brass);color:#1c2526}
+.set-model>input:focus-visible+label,.set-again:focus-visible{outline:3px solid var(--m-call);outline-offset:3px}
+.cr-page .set-again{order:-1;margin-left:auto;border-color:transparent;padding-inline:.3em;text-decoration:underline;text-decoration-color:var(--m-brass);text-decoration-thickness:2px;text-underline-offset:4px}
+.set-again:active~.set-stage *,.set-again:active~.set-tell *{animation:none!important}
+.set-stage{position:relative;flex:0 0 100%;order:2}
+.set-stage svg{display:block;width:100%;height:auto;overflow:visible}
+.set-touch{position:absolute;display:none;border-radius:20px;border:4px solid var(--m-brass);outline:2px solid var(--m-brassedge);cursor:pointer}
+.set-round{border-radius:50%}
+.set-touch:hover{background:color-mix(in srgb,var(--m-brass) 25%,transparent)}
+.set-touch span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.set-tell{flex:0 0 100%;order:3;min-height:3.2em}
+.set-tell>div{display:none}
+.cr-page .set-tell p{grid-area:1/1;margin:0;max-width:none;font-size:1.06em;font-weight:600;text-wrap:pretty}
+.cr-page .set-tell .set-case-name{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* drawn once, used four times: one class each, no parent in the selector (a <use> copy has no parent) */
+.sm-c,.sm-r{stroke:var(--c);stroke-linejoin:round}
+.sm-c{fill:none;stroke-width:calc(var(--d,30px) + var(--e,0px))}
+.sm-r{fill:var(--c);stroke-width:var(--e,0px)}
+.set-stage .edge{--c:var(--m-ink);--e:6px}.set-stage .cut{--c:var(--m-shade)}.set-stage .lit{--c:var(--m-hollow)}.set-stage .white{--c:#fff}
+.set-stage .steel{fill:var(--m-steel)}.set-stage .rim{fill:none;stroke:var(--m-ink);stroke-width:3}.set-stage .hatch{stroke:var(--m-hatch);stroke-width:2.4}
+.set-stage text{font:400 16px/1 var(--m-din);fill:var(--m-ink)}
+.set-stage .t{paint-order:stroke;stroke-linejoin:round}
+.set-stage .b{font-size:17.5px;font-weight:700}.set-stage .halo{stroke:var(--m-hollow);stroke-width:5px}
+.set-stage .plate{font-size:15px;font-weight:700;stroke:var(--m-steel);stroke-width:7px}
+.set-stage .i{fill:var(--m-ink)}.set-stage .inv{fill:var(--m-hollow)}
+.set-stage .leaf{fill:var(--m-ink);stroke:var(--m-hollow);stroke-width:1.5}
+.set-stage .other{fill:var(--m-other)}.set-stage .mine,.set-stage .liquid,.set-stage .ball{fill:var(--m-call)}.set-stage .ball{stroke:var(--m-hollow);stroke-width:3}
+.set-stage :is(.brass,.knob){fill:var(--m-brass);stroke:var(--m-brassedge);stroke-width:2.5}.set-stage .on-brass{fill:#1c2526;font-weight:700}
+.set-stage .bore{fill:none;stroke:var(--m-hollow);stroke-width:17;stroke-linejoin:round}
+.set-stage .late{fill:var(--m-other);opacity:.34}.set-stage .sweep{fill:none;stroke:var(--m-call);opacity:.3}
+.set-stage .tick{stroke:var(--m-ink);stroke-width:2}.set-stage .limit{stroke:var(--m-call);stroke-width:3}
+.set-stage .on text{fill:var(--m-hollow)}
+.set-stage .lamp{stroke:var(--m-ink);stroke-width:1.5}
+.set-stage .no{fill:none;stroke:var(--m-hollow);stroke-width:3.5;stroke-linecap:round}
+.set-stage .keyw,.set-stage .keyl{fill:none;stroke-linecap:round;stroke-linejoin:round}.set-stage .keyw{stroke:var(--m-hollow);stroke-width:10}.set-stage .keyl{stroke:var(--m-yes);stroke-width:5}
+.set-stage .way{display:none}.set-stage .flow{fill:none;stroke:var(--m-call);stroke-width:18;stroke-linecap:round;stroke-linejoin:round}
+.set-stage .flow{stroke-dasharray:100}
+.set-stage .tok{opacity:0;offset-rotate:0deg;offset-anchor:0 0}
+@media (prefers-reduced-motion:reduce),(update:slow){.set-model *{animation-duration:.01s!important}}
+@media print{.set-model>input:not(:checked)+label,.set-again{display:none}}

@@ -391,7 +391,7 @@ function v3page(row, L) {
       fr ? "Dans bil-refunds.view.html#bil-r03 et billy:src/billing/refund.ts#canRefund, change BIL-R03 « Délai de remboursement » de 14 jours à 30 jours. Puis mets à jour bil-hub.view.html#testez-cette-zone. Vérifie : npm test refunds."
         : 'In bil-refunds.view.html#bil-r03 and billy:src/billing/refund.ts#canRefund, change BIL-R03 "Refund window" from 14 days to 30 days. Then update bil-hub.view.html#check-this-area. Check: npm test refunds.',
       "<code>billy:src/billing/refund.ts#canRefund</code>"),
-    mechanism: notion("<section>" + h2(fr ? "Étapes" : "Steps") + "<p>" + (fr ? "Une facture." : "An invoice.") + "</p>" + fieldTable(fr) + "</section>",
+    mechanism: notion("<!-- no model: one sentence says it --><section>" + h2(fr ? "Étapes" : "Steps") + "<p>" + (fr ? "Une facture." : "An invoice.") + "</p>" + fieldTable(fr) + "</section>",
       fr ? "Dans docs/billing.md#invoices et billy:src/billing/invoice.ts#makeInvoice, change le jour de facture de 1 à 5. Vérifie : npm test invoices." : 'In docs/billing.md#invoices and billy:src/billing/invoice.ts#makeInvoice, change the invoice day from day 1 to day 5. Check: npm test invoices.',
       "<code>docs/billing.md#invoices</code>, <code>billy:src/billing/invoice.ts#makeInvoice</code>"),
   };
@@ -697,7 +697,7 @@ test("v3: without the app's resolver the checker stops with exit 2 and says why"
   const ok = run(mkV3());
   assert.equal(ok.status, 0);
   const lone = mkdtempSync(join(tmpdir(), "html-docs-lone-"));
-  cpSync(checker, join(lone, "check-set.mjs"));
+  for (const f of ["check-set.mjs", "models.mjs"]) cpSync(join(skill, "scripts", f), join(lone, f));
   const env = { ...process.env, HOME: lone };
   delete env.CONTEXT_ROOM_SRC;
   env.PATH = lone;
@@ -1714,7 +1714,7 @@ test("v3.9/v3.10: the same set.css in both copies, path names wrap above 760 px,
   assert.match(ref("writing.md"), /each doc of the project that describes the behaviour today, as path#anchor[\s\S]*the state that survives a run/);
   assert.match(ref("writing.md"), /Code names stay verbatim in `<code>`/);
   const sk = readFileSync(join(skill, "SKILL.md"), "utf8");
-  assert.match(sk, /\(v3\.1[234567]\)/);
+  assert.match(sk, /\(v4\.0\)/);
   assert.match(ref("question-test.md"), /it never says a set is ready\. The indicative score is round 1[\s\S]*Kind recheck[\s\S]*never a new section/, "v3.15");
   assert.match(ref("writing.md"), /It ends with a Fix line: the function to change/, "v3.14");
   assert.match(ref("small-set.md"), /One Start path: one page per tour step that creates an object or passes a gate/, "v3.15");
@@ -1823,7 +1823,7 @@ test("v3.11 D6: touches-entry: Also touches names the entries, not only files", 
 
 test("v3.11 D8: the resolver is found from the current folder when the checker is copied outside a checkout", () => {
   const lone = mkdtempSync(join(tmpdir(), "html-docs-lone-"));
-  cpSync(checker, join(lone, "check-set.mjs"));
+  for (const f of ["check-set.mjs", "models.mjs"]) cpSync(join(skill, "scripts", f), join(lone, f));
   const env = { ...process.env, HOME: lone, PATH: lone };
   delete env.CONTEXT_ROOM_SRC;
   const fromCwd = spawnSync(process.execPath, [join(lone, "check-set.mjs"), mkV3()], { encoding: "utf8", env, cwd: join(skill, "..", "..", "..") });
@@ -1900,10 +1900,10 @@ test("v3.12: render-set counts a code that breaks although it fits on one line",
   assert.equal(cutsOf({ text: "see CHG-R05 now", breaks: [8], whole: false }).length, 1);
 });
 
-test("v3.12 to v3.17: --rules lists every new code; SKILL.md says v3.17", () => {
+test("v3.12 to v3.17: --rules lists every new code; SKILL.md says v4.0", () => {
   const r = run("--rules").stdout;
   for (const c of ["selftest-profile", "coverage-branch", "coverage-object", "refusal-cited", "tour-steps", "heading-id", "cr-link", "selftest-keys", "selftest-roles", "coverage-state", "code-wbr", "exclusion-dest", "case-rule", "selftest-topic", "selftest-family", "nobr-name", "heading-repeat", "touches-doc", "edge-many", "coverage-inventory", "entry-run", "off-path", "cell-fragments", "selftest-coverage", "slot-repeat", "defect-fix", "coverage-start", "mode-final", "label-value", "open-words", "said-twice", "side-bar", "details-nested", "mark-repeat", "img-size"]) assert.match(r, new RegExp("\\b" + c + "\\b"), c);
-  assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /\(v3\.17\)/);
+  assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /\(v4\.0\)/);
   assert.doesNotMatch(run("--rules").stdout, /selftest-kinds|selftest-growth|cr-link-path/, "v3.15 removes them");
 });
 
@@ -2090,4 +2090,70 @@ test("v3.17: every template stays inside its open-words aim, with no legend, no 
     for (const p of json.pages) if (p.openAim) assert.ok(p.open <= p.openAim, p.file + ": " + p.open + "/" + p.openAim);
     for (const f of readdirSync(dir).filter((f) => f.endsWith(".view.html"))) assert.doesNotMatch(readFileSync(join(dir, f), "utf8"), /set-legend|nav legend|set-guide|class="set-type"|<details[^>]* open/, f);
   }
+});
+
+// v4.0: a mechanism is a model, drawn from models/<id>.model.json, with no script
+const { buildModel, PARTS } = await import("../.codex/skills/context-room-html-docs/scripts/models.mjs");
+const GATE = { id: "gate", question: "Which refunds need a second person?", facts: { max: { value: 14, rule: "BIL-R03" } }, height: 200,
+  points: { in: [34, 90], stop: [180, 90] }, canals: [["in", "paid"]],
+  parts: { clerk: { is: "end", at: "in", label: "Clerk" }, limit: { is: "gate", at: [220, 90], dir: "right", label: "{max} days or less" }, paid: { is: "room", at: [410, 90], size: [110, 64], states: { no: ["Waits"], yes: ["Paid"] }, good: "yes" } },
+  cases: [{ id: "early", label: "Early", path: ["in", "paid"], play: [["say", "The clerk asks."], ["set", "limit", "open"], ["go", "paid"], ["set", "paid", "yes"]], end: "Paid.", rule: "BIL-R03" },
+    { id: "late", label: "Late", path: ["in", "stop"], play: [["go", "stop"], ["set", "limit", "stuck"]], end: "Refused.", rule: "BIL-R03" }] };
+function withModel(model = GATE, { page = (s) => s, seen = true } = {}) {
+  const dir = mkV3({ change: onPage(REF, (s) => page(s.replace('href="set.css">', 'href="set.css"><link rel="stylesheet" href="model.css">').replace('<article class="set-rule">', '<!-- model gate -->\n<!-- /model -->\n<article class="set-rule">'))) });
+  cpSync(join(templates, "model.css"), join(dir, "model.css"));
+  mkdirSync(join(dir, "models")); writeFileSync(join(dir, "models", "gate.model.json"), JSON.stringify(model, null, 1));
+  if (seen) assert.equal(run(dir, "--seen", "gate").status, 0);
+  run(dir, "--write-nav");
+  return dir;
+}
+test("v4.0: a model is drawn on its page with no script, its first case plays, its numbers come from the rule", () => {
+  const dir = withModel(), r = run(dir);
+  assert.match(r.stdout, /0 errors, 0 warnings/, r.stdout);
+  const page = read(dir, REF), figure = page.match(/<figure class="set-model"[\s\S]*?<\/figure>/)[0];
+  assert.doesNotMatch(figure, /<script|\son[a-z]+=|xlink|#[0-9a-f]{6}\b/i);
+  assert.match(figure, /id="gate-early" checked>/);
+  assert.match(figure, />14 days or less</);
+  assert.match(figure, /Paid\. <a class="set-nobr" href="#bil-r03">BIL-R03<\/a>/);
+  assert.match(run(dir, "--write-nav").stdout, /nav written: no change/, "a second run changes nothing");
+  const words = (d) => JSON.parse(run(d, "--json").stdout).pages.find((p) => p.file === REF).words;
+  assert.equal(words(dir), words(mkV3()), "the text of a model is not counted twice");
+  assert.match(run(dir, "--cites", "BIL-R03").stdout, /^models\/gate\.model\.json$/m);
+});
+test("v4.0: a rule that changes stops its models until someone reads both; a value that leaves its rule is an error", () => {
+  const dir = withModel(), edit = (a, b) => editFile(dir, REF, (s) => { assert.ok(s.includes(a), a); return s.replace(a, b); });
+  const card = read(dir, REF).match(/<article class="set-rule">[\s\S]*?<\/article>/)[0], why = card.match(/Why:<\/span>([^<]*)/)[1];
+  edit(why, why + " And more.");
+  assert.match(run(dir).stdout, /ERROR   bil-refunds\.view\.html: model-changed: BIL-R03 changed since models\/gate\.model\.json was last read/);
+  assert.match(run(dir, "--seen", "gate").stdout, /models\/gate\.model\.json: read with BIL-R03/);
+  assert.doesNotMatch(run(dir).stdout, /model-/);
+  assert.match(run(withModel({ ...GATE, facts: { max: { value: 15, rule: "BIL-R03" } } })).stdout, /model-fact: max is 15 in models\/gate\.model\.json, and BIL-R03 does not say 15/);
+  assert.match(run(withModel({ ...GATE, facts: { max: { value: 14, rule: "BIL-R99" } } })).stdout, /model-fact: models\/gate\.model\.json names BIL-R99, and no page/);
+  assert.match(run(withModel(GATE, { seen: false })).stdout, /model-changed: nobody recorded/);
+  assert.equal(run(dir, "--seen", "nothing").status, 2);
+});
+test("v4.0: model-spec, model-stale, model-css, model-number, model-size, model-rule, model-none, model-unused", () => {
+  const out = (m, o) => run(withModel(m, o)).stdout, dir = withModel();
+  editFile(dir, REF, (s) => s.replace(">Clerk<", ">Clark<"));
+  assert.match(run(dir).stdout, /model-stale: the drawing of gate/);
+  assert.match(run(dir, "--write-nav").stdout, /nav written: bil-refunds/);
+  assert.match(out(GATE, { page: (s) => s.replace('<link rel="stylesheet" href="model.css">', "") }), /ERROR .*model-css/);
+  assert.match(out(GATE, { page: (s) => s.replace("<!-- /model -->", "") }), /ERROR .*model-spec: model gate has no/);
+  assert.match(out({ ...GATE, cases: GATE.cases.slice(0, 1) }), /ERROR .*model-spec: models\/gate\.model\.json: cases: 2 at least/);
+  assert.match(out({ ...GATE, cases: [GATE.cases[0], { ...GATE.cases[1], play: [["set", "limit", "melted"]] }] }), /no such state \(shut, open, stuck\)/);
+  assert.match(out({ ...GATE, cases: [GATE.cases[0], { ...GATE.cases[1], end: "Refused after 20 days." }] }), /warning .*model-number: models\/gate\.model\.json: 20 typed by hand/);
+  assert.doesNotMatch(out({ ...GATE, examples: ["20"], cases: [GATE.cases[0], { ...GATE.cases[1], end: "Refused after 20 days." }] }), /model-number/);
+  assert.match(out({ ...GATE, cases: [GATE.cases[0], { ...GATE.cases[1], play: [["say", words(15)]] }] }), /model-size: .*caption of 15 words/);
+  assert.match(out({ ...GATE, cases: [GATE.cases[0], { ...GATE.cases[1], rule: undefined }] }), /model-rule: .*case late names no rule/);
+  const more = withModel(); writeFileSync(join(more, "models", "alone.model.json"), JSON.stringify({ ...GATE, id: "alone" }));
+  assert.match(run(more).stdout, /model-unused: models\/alone\.model\.json is on no page/);
+  assert.match(run(mkV3({ change: onPage(INV, (s) => s.replace(/<!-- no model: [^>]*-->/, "")) })).stdout, /warning bil-invoices\.view\.html: model-none/);
+});
+test("v4.0: facts count ({max*2}), French labels, every part draws, a shape takes no script and no colour", () => {
+  const m = buildModel({ ...GATE, cases: [{ ...GATE.cases[0], end: "{max*2} then {max+1} then {max-1}." }, GATE.cases[1]] }, "fr");
+  assert.match(m.html, /28 then 15 then 13\./); assert.match(m.html, />Revoir</);
+  for (const [kind, p] of Object.entries(PARTS)) { const d = p.draw({ at: [9, 9], label: "L", from: [0, 0], to: [9, 9], limit: 5, max: 10, svg: "<path d='M0 0'/>", states: { a: {}, b: {} } }, "x", "m"); assert.ok(d.front || d.top, kind); assert.ok(kind === "text" || d.states[d.start], kind); }
+  const shape = (svg) => buildModel({ ...GATE, parts: { ...GATE.parts, s: { is: "shape", at: [9, 9], svg, states: { a: {} } } } }).errors;
+  assert.deepEqual(shape('<path class="leaf" d="M0 0h9"/>'), []);
+  for (const bad of ["<script>1</script>", '<path onclick="x"/>', '<path fill="#ff0000"/>']) assert.match(shape(bad)[0], /shape s: paths, rects and circles only/);
 });

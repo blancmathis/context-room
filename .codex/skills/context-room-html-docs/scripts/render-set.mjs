@@ -3,6 +3,7 @@
 // Usage: node render-set.mjs <set folder> [--out <folder>] [--runtime <folder>] [--only <page name>] [--sample]
 // --sample: home, Find and the longest page of each other type. A set of 15 pages or less renders whole: --sample is ignored.
 // Images per page: <name>-1280.png, <name>-480.png, <name>-grey.png (1280 px, no colour), <name>-dark.png (1280 px, dark theme).
+// A page with models also gets <name>-model-<id>.png: one row per case, 4 moments each, 480 px wide. In the page images the models show their end.
 // render.json holds, for each image: width, height, horizontal overflow (closed <details> opened; a block past the column counts),
 // clipped labels, code cut mid-word, pathRows (rows of the path bar; more than 2 at 480 fails), background.
 // Two needs, both on this machine:
@@ -153,9 +154,52 @@ const origin = "http://127.0.0.1:" + reader.server.address().port;
 const VARIANTS = [["1280", 1280, "light", false], ["480", 480, "light", false], ["grey", 1280, "light", true], ["dark", 1280, "dark", false]];
 const report = {};
 let failed = 0;
+// the models: 4 moments of each case on one sheet; at each moment, in the first font and in a wider spare one, a text that
+// leaves the drawing, touches another text or ends under the thing that moves is a problem
+async function renderModels() {
+  const withModels = pages.map((f) => [f, [...fs.readFileSync(path.join(setDir, f), "utf8").matchAll(/<!--\s*model\s+([a-z0-9-]+)\s*-->/g)].map((m) => m[1])]).filter(([, l]) => l.length);
+  if (!withModels.length) return;
+  const ctx = await browser.newContext({ viewport: { width: 480, height: 1400 }, colorScheme: "light", serviceWorkers: "block", reducedMotion: "no-preference" });
+  const page = await ctx.newPage(), sheet = await ctx.newPage(), MOMENTS = [.3, .55, .8, 1];
+  for (const [f, ids] of withModels) {
+    const name = f.replace(/\.view\.html$/, ""), models = {};
+    report[name] = { ...(report[name] || {}), models };
+    try {
+      await page.goto(origin + "/?ui=classic&hub=1&project=" + encodeURIComponent(pid) + "&view=file&file=" + encodeURIComponent("docs/guide/" + f));
+      await page.waitForSelector("iframe.html-preview-frame", { timeout: 30000 });
+      await page.waitForTimeout(1200);
+      const frame = page.frameLocator("iframe.html-preview-frame"), body = frame.locator("body");
+      for (const id of ids) {
+        const cases = await body.evaluate((_, id) => [...document.querySelectorAll("#m-" + id + ">input")].map((i) => i.id), id), problems = new Set(), shots = [];
+        models[id] = { cases: cases.length, problems: [] };
+        for (const c of cases) for (const at of MOMENTS) {
+          for (const spare of [true, false]) for (const x of await body.evaluate((_, [id, c, at, spare]) => {
+            const fig = document.getElementById("m-" + id), svg = fig.querySelector("svg"), out = [];
+            fig.style.setProperty("--m-din", spare ? "Verdana,Arial,sans-serif" : ""); if (!spare) fig.style.removeProperty("--m-din");
+            document.getElementById(c).checked = true; void fig.offsetWidth;
+            for (const a of fig.getAnimations({ subtree: true })) { a.pause(); a.currentTime = at * a.effect.getComputedTiming().endTime; }
+            const seen = (e) => { let o = 1; for (let n = e; n && n !== svg.parentElement; n = n.parentElement) { const s = getComputedStyle(n); if (s.display === "none") return 0; o *= +s.opacity; } return o; };
+            const box = svg.getBoundingClientRect(), texts = [...svg.querySelectorAll("text")].filter((t) => t.textContent.trim() && seen(t) > .5).map((t) => ({ s: t.textContent.trim(), r: t.getBoundingClientRect() }));
+            const over = (a, b, m) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > m && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > m, font = spare ? " (spare font)" : "";
+            for (const t of texts) if (t.r.left < box.left - 1 || t.r.right > box.right + 1 || t.r.top < box.top - 1 || t.r.bottom > box.bottom + 1) out.push("\"" + t.s + "\" leaves the drawing" + font);
+            texts.forEach((t, i) => { for (const u of texts.slice(i + 1)) if (over(t.r, u.r, 3) && t.s !== u.s) out.push("\"" + t.s + "\" touches \"" + u.s + "\"" + font); });
+            const tok = svg.querySelector(".tok"); if (at === 1 && !spare && tok && seen(tok) > .5) for (const t of texts) if (over(t.r, tok.getBoundingClientRect(), 5)) out.push("\"" + t.s + "\" ends under the thing that moves");
+            return out;
+          }, [id, c, at, spare])) problems.add(c + ": " + x);
+          shots.push((await frame.locator("#m-" + id).screenshot()).toString("base64"));
+        }
+        models[id].problems = [...problems]; if (problems.size) failed++;
+        await sheet.setViewportSize({ width: 1960, height: 600 });
+        await sheet.setContent('<body style="margin:0;background:#fff;display:grid;grid-template-columns:repeat(4,1fr);gap:18px 20px;padding:12px;align-items:start">' + shots.map((s) => '<img style="width:100%" src="data:image/png;base64,' + s + '">').join(""));
+        await sheet.screenshot({ path: path.join(out, name + "-model-" + id + ".png"), fullPage: true });
+      }
+    } catch (e) { models.error = String(e.message || e).split("\n")[0].slice(0, 300); failed++; }
+  }
+  await ctx.close();
+}
 try {
   for (const [tag, width, scheme, grey] of VARIANTS) {
-    const ctx = await browser.newContext({ viewport: { width, height: 1400 }, colorScheme: scheme, serviceWorkers: "block" });
+    const ctx = await browser.newContext({ viewport: { width, height: 1400 }, colorScheme: scheme, serviceWorkers: "block", reducedMotion: "reduce" });
     const page = await ctx.newPage();
     for (const f of pages) {
       const name = f.replace(/\.view\.html$/, "");
@@ -231,6 +275,7 @@ try {
     }
     await ctx.close();
   }
+  await renderModels();
 } finally {
   await browser.close();
   await new Promise((r) => { reader.server.closeAllConnections?.(); reader.server.close(r); });
@@ -244,6 +289,7 @@ if ((only || sample) && fs.existsSync(reportFile)) { try { merged = { ...JSON.pa
 fs.writeFileSync(reportFile, JSON.stringify(merged, null, 1));
 for (const [name, v] of Object.entries(report)) console.log(name.padEnd(18) + VARIANTS.map(([tag]) => tag + " " + (v[tag] ? v[tag].error ? "FAILED" : v[tag].width + "x" + v[tag].height + (v[tag].overflowX ? " OVERFLOW" : "") + (v[tag].clipped.length ? " clipped:" + v[tag].clipped.length : "") + (v[tag].cuts.length ? " cut:" + v[tag].cuts.length : "") + (tag === "480" && v[tag].pathRows ? " path:" + v[tag].pathRows + (v[tag].pathRows > 2 ? " PATH-ROWS" : "") : "") : "-")).join("  "));
 for (const [name, v] of Object.entries(report)) for (const [tag, x] of Object.entries(v)) for (const c of (x && x.cuts) || []) console.log("cut     " + name + "-" + tag + ": " + c);
+for (const [name, v] of Object.entries(report)) for (const [id, x] of Object.entries(v.models || {})) { if (id === "error") console.log("model   " + name + ": FAILED " + x); else { console.log("model   " + name + "-model-" + id + ".png: " + x.cases + " cases" + (x.problems.length ? ", " + x.problems.length + " problems" : "")); for (const p of x.problems) console.log("cut     " + name + " " + p); } }
 console.log("\nImages: " + out + " (" + pages.length + " pages x " + VARIANTS.length + "). Look at each image: the script cannot judge order, contrast or sense.");
 process.exit(failed ? 1 : 0);
 }

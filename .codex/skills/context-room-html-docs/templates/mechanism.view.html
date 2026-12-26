@@ -10,6 +10,7 @@ context_room:
 <meta charset="utf-8">
 <title>How a change goes live</title>
 <link rel="stylesheet" href="set.css">
+<link rel="stylesheet" href="model.css">
 </head>
 <body>
 <main class="cr-page" data-page-type="mechanism" data-area="REL">
@@ -46,15 +47,125 @@ context_room:
 
   <section>
     <h2 id="how-a-change-ends">How a change ends</h2>
-    <!-- The end states of a process are one fork. A branch that a rule card details ends with the rule ID as a link. -->
-    <div class="set-fork">
-      <div class="set-from">Change <strong>c-118</strong>: visitors pay 4 EUR</div>
-      <div class="set-branches">
-        <article data-state="stopped"><span class="set-if">If a check fails</span><span class="set-state" data-state="stopped">✕ Stopped</span><p>The agent gets the report: <a class="set-nobr" href="troubleshooting.view.html#rel-f01">REL-F01</a>.</p></article>
-        <article data-state="stopped"><span class="set-if">If you press <a href="glossary.view.html#send-back">Send back</a> <kbd>S</kbd></span><span class="set-state" data-state="stopped">✕ Stopped</span><p>The agent keeps its branch.</p></article>
-        <article data-state="ok"><span class="set-if">If you press Approve <kbd>A</kbd></span><span class="set-state" data-state="ok">✓ Live</span><p>Visitors pay 5 EUR: <a class="set-nobr" href="#rel-r01">REL-R01</a>.</p></article>
-      </div>
-    </div>
+    <!-- The mechanism, drawn: models/going-live.model.json, written here by check-set.mjs --write-nav (references/models.md). It replaces the fork: never both. -->
+<!-- model going-live -->
+<figure class="set-model" id="m-going-live">
+<figcaption>Where does change c-118 stop?</figcaption>
+<input type="radio" name="going-live" id="going-live-approve" checked><label for="going-live-approve">You press Approve</label>
+<input type="radio" name="going-live" id="going-live-back"><label for="going-live-back">You press Send back</label>
+<input type="radio" name="going-live" id="going-live-fail"><label for="going-live-fail">A check fails</label>
+<button type="button" class="set-again">Play again</button>
+<div class="set-stage"><svg viewBox="0 0 480 250" role="img" aria-label="Where does change c-118 stop?"><defs><pattern id="going-live-h" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path class="hatch" d="M0 0V9"/></pattern><g id="going-live-c"><path class="sm-c" d="M34 112L414 112"/><circle class="sm-r" cx="34" cy="112" r="21"/><circle class="sm-r" cx="286" cy="112" r="24"/><rect class="sm-r" x="364" y="76" width="100" height="72" rx="12"/></g><mask id="going-live-m" maskUnits="userSpaceOnUse" x="0" y="0" width="480" height="250"><use href="#going-live-c" class="white"/></mask></defs><rect class="steel" x="78" y="14" width="260" height="222" rx="26"/><rect class="" x="78" y="14" width="260" height="222" rx="26" fill="url(#going-live-h)"/><rect class="rim" x="78" y="14" width="260" height="222" rx="26"/><text class="t plate" x="96" y="222">Slipway</text><rect class="steel" x="356" y="14" width="116" height="222" rx="26"/><rect class="" x="356" y="14" width="116" height="222" rx="26" fill="url(#going-live-h)"/><rect class="rim" x="356" y="14" width="116" height="222" rx="26"/><text class="t plate" x="374" y="222">The site</text><use href="#going-live-c" class="edge"/><use href="#going-live-c" class="cut"/><g mask="url(#going-live-m)"><use href="#going-live-c" class="lit" x="2.5" y="4"/></g><g class="way way-approve"><path class="flow flow-approve" d="M34 112L238 112L414 112" pathLength="100"/></g><g class="way way-back"><path class="flow flow-back" d="M34 112L238 112" pathLength="100"/></g><g class="way way-fail"><path class="flow flow-fail" d="M34 112L158 112" pathLength="100"/></g><path class="i" d="M6 2h8l5 5v15H6zM14 2v5h5" transform="translate(21.4 99.4) scale(1.05)"/><text class="t b agent-l" x="34" y="154" text-anchor="middle">Agent</text><g class="pages-g"><rect class="leaf pages-f" x="116" y="89" width="24" height="46" rx="5"/><path class="i inv pages-y" d="M4 12.5l5 5L20 6.5l-2.5-2.5-8.5 8.5-2.5-2.5z" transform="translate(118.4 102.4) scale(0.8)"/><path class="no pages-n" d="M-5 -5L5 5M5 -5L-5 5" transform="translate(128 112)"/></g><text class="t s pages-l" x="128" y="157" text-anchor="middle">check 1</text><g class="total-g"><rect class="leaf total-f" x="184" y="89" width="24" height="46" rx="5"/><path class="i inv total-y" d="M4 12.5l5 5L20 6.5l-2.5-2.5-8.5 8.5-2.5-2.5z" transform="translate(186.4 102.4) scale(0.8)"/><path class="no total-n" d="M-5 -5L5 5M5 -5L-5 5" transform="translate(196 112)"/></g><text class="t s total-l" x="196" y="157" text-anchor="middle">check 2</text><g transform="translate(286 112) rotate(0)"><path class="leaf you-a" style="transform-origin:-10px -20px" d="M-12 -22C2 -23 14 -13 15 0C6 -4 -7 -10 -12 -22z"/><path class="leaf you-b" style="transform-origin:-10px 20px" d="M-12 22C2 23 14 13 15 0C6 4 -7 10 -12 22z"/></g><text class="t s" x="286" y="166" text-anchor="middle">you</text><rect class="fill live-f" x="365.5" y="77.5" width="97" height="69" rx="11"/><g class="live-0"><text class="t b" x="414" y="107.5" text-anchor="middle">4 EUR</text><text class="t s" x="414" y="128.5" text-anchor="middle">c-117</text></g><g class="live-1 on"><text class="t b" x="414" y="107.5" text-anchor="middle">5 EUR</text><text class="t s" x="414" y="128.5" text-anchor="middle">c-118</text></g><g class="tok"><circle class="ball" cx="0" cy="0" r="17"/><path class="i inv" d="M6 2h8l5 5v15H6zM14 2v5h5" transform="translate(-10.8 -10.8) scale(0.9)"/></g></svg></div>
+<div class="set-tell"><div class="tell-approve"><p class="set-case-name">You press Approve</p><p class="say-approve-0">The agent pushes. Slipway builds and checks.</p><p class="say-approve-1">The change waits for you.</p><p class="set-end say-approve-2">Visitors pay 5 EUR. <a class="set-nobr" href="#rel-r01">REL-R01</a></p></div>
+<div class="tell-back"><p class="set-case-name">You press Send back</p><p class="say-back-0">The agent pushes. Slipway builds and checks.</p><p class="say-back-1">You read the preview and send it back.</p><p class="set-end say-back-2">Visitors still pay 4 EUR. The agent keeps its branch. <a class="set-nobr" href="#rel-r01">REL-R01</a></p></div>
+<div class="tell-fail"><p class="set-case-name">A check fails</p><p class="say-fail-0">The agent pushes. Slipway builds and checks.</p><p class="say-fail-1">The order total is wrong.</p><p class="set-end say-fail-2">The change never reaches you. The agent gets the report. <a class="set-nobr" href="troubleshooting.view.html#rel-f01">REL-F01</a></p></div></div>
+<style>#m-going-live .agent-l{fill:var(--m-ink)}
+#m-going-live .pages-g{transform:translate(0,0)}
+#m-going-live .pages-f{fill:var(--m-ink)}
+#m-going-live .pages-y{opacity:0}
+#m-going-live .pages-n{opacity:0}
+#m-going-live .pages-l{fill:var(--m-ink)}
+#m-going-live .total-g{transform:translate(0,0)}
+#m-going-live .total-f{fill:var(--m-ink)}
+#m-going-live .total-y{opacity:0}
+#m-going-live .total-n{opacity:0}
+#m-going-live .total-l{fill:var(--m-ink)}
+#m-going-live .you-a{transform:rotate(0deg);fill:var(--m-ink)}
+#m-going-live .you-b{transform:rotate(0deg);fill:var(--m-ink)}
+#m-going-live .live-0{opacity:1}
+#m-going-live .live-1{opacity:0}
+#m-going-live .live-f{opacity:0;fill:var(--m-yes)}
+@keyframes going-live-approve-0{0%{offset-distance:0%;opacity:1}5.52%{offset-distance:0%}49.65%{offset-distance:53.68%}68.96%{offset-distance:53.68%}80.69%{opacity:1}84.37%{offset-distance:100%;opacity:0}100%{offset-distance:100%;opacity:0}}
+#going-live-approve:checked~.set-stage .tok{animation:going-live-approve-0 5.44s ease-in-out both}
+@keyframes going-live-approve-1{0%{stroke-dashoffset:100;opacity:1}5.52%{stroke-dashoffset:100}49.65%{stroke-dashoffset:46.32}68.96%{stroke-dashoffset:46.32}84.37%{stroke-dashoffset:0}91.73%{opacity:1}100%{stroke-dashoffset:0;opacity:0.28}}
+#going-live-approve:checked~.set-stage .flow-approve{animation:going-live-approve-1 5.44s ease-in-out both}
+@keyframes going-live-approve-2{0%{transform:translate(0,0)}14.71%{transform:translate(0,0)}19.31%{transform:translate(0,-42px)}100%{transform:translate(0,-42px)}}
+#going-live-approve:checked~.set-stage .pages-g{animation:going-live-approve-2 5.44s ease-in-out both}
+@keyframes going-live-approve-3{0%{fill:var(--m-ink)}14.71%{fill:var(--m-ink)}19.31%{fill:var(--m-yes)}100%{fill:var(--m-yes)}}
+#going-live-approve:checked~.set-stage .pages-f{animation:going-live-approve-3 5.44s ease-in-out both}
+@keyframes going-live-approve-4{0%{opacity:0}14.71%{opacity:0}19.31%{opacity:1}100%{opacity:1}}
+#going-live-approve:checked~.set-stage .pages-y{animation:going-live-approve-4 5.44s ease-in-out both}
+@keyframes going-live-approve-5{0%{transform:translate(0,0)}27.58%{transform:translate(0,0)}32.18%{transform:translate(0,-42px)}100%{transform:translate(0,-42px)}}
+#going-live-approve:checked~.set-stage .total-g{animation:going-live-approve-5 5.44s ease-in-out both}
+@keyframes going-live-approve-6{0%{fill:var(--m-ink)}27.58%{fill:var(--m-ink)}32.18%{fill:var(--m-yes)}100%{fill:var(--m-yes)}}
+#going-live-approve:checked~.set-stage .total-f{animation:going-live-approve-6 5.44s ease-in-out both}
+@keyframes going-live-approve-7{0%{opacity:0}27.58%{opacity:0}32.18%{opacity:1}100%{opacity:1}}
+#going-live-approve:checked~.set-stage .total-y{animation:going-live-approve-7 5.44s ease-in-out both}
+@keyframes going-live-approve-8{0%{transform:rotate(0deg)}64.36%{transform:rotate(0deg)}68.96%{transform:rotate(-34deg)}100%{transform:rotate(-34deg)}}
+#going-live-approve:checked~.set-stage .you-a{animation:going-live-approve-8 5.44s ease-in-out both}
+@keyframes going-live-approve-9{0%{transform:rotate(0deg)}64.36%{transform:rotate(0deg)}68.96%{transform:rotate(34deg)}100%{transform:rotate(34deg)}}
+#going-live-approve:checked~.set-stage .you-b{animation:going-live-approve-9 5.44s ease-in-out both}
+@keyframes going-live-approve-10{0%{opacity:1}84.37%{opacity:1}88.97%{opacity:0}100%{opacity:0}}
+#going-live-approve:checked~.set-stage .live-0{animation:going-live-approve-10 5.44s ease-in-out both}
+@keyframes going-live-approve-11{0%{opacity:0}84.37%{opacity:0}88.97%{opacity:1}100%{opacity:1}}
+#going-live-approve:checked~.set-stage .live-1{animation:going-live-approve-11 5.44s ease-in-out both}
+@keyframes going-live-approve-12{0%{opacity:0}84.37%{opacity:0}88.97%{opacity:1}100%{opacity:1}}
+#going-live-approve:checked~.set-stage .live-f{animation:going-live-approve-12 5.44s ease-in-out both}
+@keyframes going-live-approve-13{0%{opacity:0}5.33%{opacity:0}5.52%{opacity:1}49.47%{opacity:1}49.65%{opacity:0}100%{opacity:0}}
+#going-live-approve:checked~.set-tell .say-approve-0{animation:going-live-approve-13 5.44s ease-in-out both}
+@keyframes going-live-approve-14{0%{opacity:0}49.47%{opacity:0}49.65%{opacity:1}91.54%{opacity:1}91.73%{opacity:0}100%{opacity:0}}
+#going-live-approve:checked~.set-tell .say-approve-1{animation:going-live-approve-14 5.44s ease-in-out both}
+@keyframes going-live-approve-15{0%{opacity:0}91.54%{opacity:0}91.73%{opacity:1}100%{opacity:1}}
+#going-live-approve:checked~.set-tell .say-approve-2{animation:going-live-approve-15 5.44s ease-in-out both}
+#going-live-approve:checked~.set-stage .tok{offset-path:path("M34 112L238 112L414 112");opacity:1}
+#going-live-approve:checked~.set-stage .way-approve{display:inline}
+#going-live-approve:checked~.set-tell .tell-approve{display:grid}
+@keyframes going-live-back-0{0%{offset-distance:0%}7.59%{offset-distance:0%}68.35%{offset-distance:100%}100%{offset-distance:100%}}
+#going-live-back:checked~.set-stage .tok{animation:going-live-back-0 3.95s ease-in-out both}
+@keyframes going-live-back-1{0%{stroke-dashoffset:100;opacity:1}7.59%{stroke-dashoffset:100}68.35%{stroke-dashoffset:0}88.61%{opacity:1}100%{stroke-dashoffset:0;opacity:0.28}}
+#going-live-back:checked~.set-stage .flow-back{animation:going-live-back-1 3.95s ease-in-out both}
+@keyframes going-live-back-2{0%{transform:translate(0,0)}20.25%{transform:translate(0,0)}26.58%{transform:translate(0,-42px)}100%{transform:translate(0,-42px)}}
+#going-live-back:checked~.set-stage .pages-g{animation:going-live-back-2 3.95s ease-in-out both}
+@keyframes going-live-back-3{0%{fill:var(--m-ink)}20.25%{fill:var(--m-ink)}26.58%{fill:var(--m-yes)}100%{fill:var(--m-yes)}}
+#going-live-back:checked~.set-stage .pages-f{animation:going-live-back-3 3.95s ease-in-out both}
+@keyframes going-live-back-4{0%{opacity:0}20.25%{opacity:0}26.58%{opacity:1}100%{opacity:1}}
+#going-live-back:checked~.set-stage .pages-y{animation:going-live-back-4 3.95s ease-in-out both}
+@keyframes going-live-back-5{0%{transform:translate(0,0)}37.97%{transform:translate(0,0)}44.3%{transform:translate(0,-42px)}100%{transform:translate(0,-42px)}}
+#going-live-back:checked~.set-stage .total-g{animation:going-live-back-5 3.95s ease-in-out both}
+@keyframes going-live-back-6{0%{fill:var(--m-ink)}37.97%{fill:var(--m-ink)}44.3%{fill:var(--m-yes)}100%{fill:var(--m-yes)}}
+#going-live-back:checked~.set-stage .total-f{animation:going-live-back-6 3.95s ease-in-out both}
+@keyframes going-live-back-7{0%{opacity:0}37.97%{opacity:0}44.3%{opacity:1}100%{opacity:1}}
+#going-live-back:checked~.set-stage .total-y{animation:going-live-back-7 3.95s ease-in-out both}
+@keyframes going-live-back-8{0%{fill:var(--m-ink)}68.35%{fill:var(--m-ink)}74.68%{fill:var(--m-call)}100%{fill:var(--m-call)}}
+#going-live-back:checked~.set-stage .you-a{animation:going-live-back-8 3.95s ease-in-out both}
+@keyframes going-live-back-9{0%{fill:var(--m-ink)}68.35%{fill:var(--m-ink)}74.68%{fill:var(--m-call)}100%{fill:var(--m-call)}}
+#going-live-back:checked~.set-stage .you-b{animation:going-live-back-9 3.95s ease-in-out both}
+@keyframes going-live-back-10{0%{opacity:0}7.34%{opacity:0}7.59%{opacity:1}68.1%{opacity:1}68.35%{opacity:0}100%{opacity:0}}
+#going-live-back:checked~.set-tell .say-back-0{animation:going-live-back-10 3.95s ease-in-out both}
+@keyframes going-live-back-11{0%{opacity:0}68.1%{opacity:0}68.35%{opacity:1}88.35%{opacity:1}88.61%{opacity:0}100%{opacity:0}}
+#going-live-back:checked~.set-tell .say-back-1{animation:going-live-back-11 3.95s ease-in-out both}
+@keyframes going-live-back-12{0%{opacity:0}88.35%{opacity:0}88.61%{opacity:1}100%{opacity:1}}
+#going-live-back:checked~.set-tell .say-back-2{animation:going-live-back-12 3.95s ease-in-out both}
+#going-live-back:checked~.set-stage .tok{offset-path:path("M34 112L238 112");opacity:1}
+#going-live-back:checked~.set-stage .way-back{display:inline}
+#going-live-back:checked~.set-tell .tell-back{display:grid}
+@keyframes going-live-fail-0{0%{offset-distance:0%}8.96%{offset-distance:0%}56.72%{offset-distance:100%}100%{offset-distance:100%}}
+#going-live-fail:checked~.set-stage .tok{animation:going-live-fail-0 3.35s ease-in-out both}
+@keyframes going-live-fail-1{0%{stroke-dashoffset:100;opacity:1}8.96%{stroke-dashoffset:100}56.72%{stroke-dashoffset:0}86.57%{opacity:1}100%{stroke-dashoffset:0;opacity:0.28}}
+#going-live-fail:checked~.set-stage .flow-fail{animation:going-live-fail-1 3.35s ease-in-out both}
+@keyframes going-live-fail-2{0%{transform:translate(0,0)}23.88%{transform:translate(0,0)}31.34%{transform:translate(0,-42px)}100%{transform:translate(0,-42px)}}
+#going-live-fail:checked~.set-stage .pages-g{animation:going-live-fail-2 3.35s ease-in-out both}
+@keyframes going-live-fail-3{0%{fill:var(--m-ink)}23.88%{fill:var(--m-ink)}31.34%{fill:var(--m-yes)}100%{fill:var(--m-yes)}}
+#going-live-fail:checked~.set-stage .pages-f{animation:going-live-fail-3 3.35s ease-in-out both}
+@keyframes going-live-fail-4{0%{opacity:0}23.88%{opacity:0}31.34%{opacity:1}100%{opacity:1}}
+#going-live-fail:checked~.set-stage .pages-y{animation:going-live-fail-4 3.35s ease-in-out both}
+@keyframes going-live-fail-5{0%{fill:var(--m-ink)}56.72%{fill:var(--m-ink)}64.18%{fill:var(--m-call)}100%{fill:var(--m-call)}}
+#going-live-fail:checked~.set-stage .total-f{animation:going-live-fail-5 3.35s ease-in-out both}
+@keyframes going-live-fail-6{0%{opacity:0}56.72%{opacity:0}64.18%{opacity:1}100%{opacity:1}}
+#going-live-fail:checked~.set-stage .total-n{animation:going-live-fail-6 3.35s ease-in-out both}
+@keyframes going-live-fail-7{0%{fill:var(--m-ink)}56.72%{fill:var(--m-ink)}64.18%{fill:var(--m-call)}100%{fill:var(--m-call)}}
+#going-live-fail:checked~.set-stage .total-l{animation:going-live-fail-7 3.35s ease-in-out both}
+@keyframes going-live-fail-8{0%{opacity:0}8.66%{opacity:0}8.96%{opacity:1}63.88%{opacity:1}64.18%{opacity:0}100%{opacity:0}}
+#going-live-fail:checked~.set-tell .say-fail-0{animation:going-live-fail-8 3.35s ease-in-out both}
+@keyframes going-live-fail-9{0%{opacity:0}63.88%{opacity:0}64.18%{opacity:1}86.27%{opacity:1}86.57%{opacity:0}100%{opacity:0}}
+#going-live-fail:checked~.set-tell .say-fail-1{animation:going-live-fail-9 3.35s ease-in-out both}
+@keyframes going-live-fail-10{0%{opacity:0}86.27%{opacity:0}86.57%{opacity:1}100%{opacity:1}}
+#going-live-fail:checked~.set-tell .say-fail-2{animation:going-live-fail-10 3.35s ease-in-out both}
+#going-live-fail:checked~.set-stage .tok{offset-path:path("M34 112L158 112");opacity:1}
+#going-live-fail:checked~.set-stage .way-fail{display:inline}
+#going-live-fail:checked~.set-tell .tell-fail{display:grid}</style>
+</figure>
+<!-- /model -->
     <!-- One rule = one card. A mechanism page owns 3 rule IDs at most. This rule lives in an owner document: Lives in (Change this) names it, so the card has no Source row. -->
     <article class="set-rule">
       <h3 id="rel-r01">REL-R01 One approval, one build</h3>

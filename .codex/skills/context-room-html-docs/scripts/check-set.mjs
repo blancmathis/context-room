@@ -16,10 +16,12 @@ import { join, dirname, resolve, basename, sep, relative } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { homedir } from "node:os";
+import { createHash } from "node:crypto";
+import { REGION as MODEL, readModels, ruleHomes, drawModel, fillModels } from "./models.mjs";
 
-const USAGE = "Usage: check-set.mjs <folder> [--json] [--text <out-folder>] [--allow-placeholders] [--write-nav] [--repo <path>] [--commit <sha>] [--render <images folder>] [--against <git ref>] [--cites <ID>] [--uses <symbol>] [--stale <git ref|recorded>]  |  check-set.mjs --rules";
+const USAGE = "Usage: check-set.mjs <folder> [--json] [--text <out-folder>] [--allow-placeholders] [--write-nav] [--repo <path>] [--commit <sha>] [--render <images folder>] [--against <git ref>] [--cites <ID>] [--uses <symbol>] [--stale <git ref|recorded>] [--seen <model|all>]  |  check-set.mjs --rules";
 const args = process.argv.slice(2);
-const VALUE_OPTS = ["--text", "--cites", "--stale", "--repo", "--against", "--commit", "--uses", "--render"];
+const VALUE_OPTS = ["--text", "--cites", "--stale", "--repo", "--against", "--commit", "--uses", "--render", "--seen"];
 // --rules: every message code, its level and its fix. The references do not repeat these lines.
 // the indicative score of the selftest: change it here only. Calibration on frozen sets (2026-12-19): round 1 ranks sets
 // best, but no statistic of the rounds predicts the blind score; the selftest finds gaps, it never says ready
@@ -145,6 +147,17 @@ const RULES = [
   ["double-escape", "error", "the text shows no escaped entity (&amp;amp;, &amp;#39;; &amp;lt; outside code): write the character, or one entity"],
   ["cr-link", "warning", "a cr:// link leads nowhere outside the Hub: link a page of the set by its relative href; an owner outside the set is plain text with its path in <code> (docs/x.md#section)"],
   ["code-count", "error", "Where the code is (N): N is the number of addresses in the block; --write-nav writes it, never by hand (a hand-written block is a warning)"],
+  ["model-spec", "error", "each <!-- model <id> --> ... <!-- /model --> block has its models/<id>.model.json, valid (references/models.md)"],
+  ["model-stale", "error", "the drawing on the page is the one of its file: run --write-nav, never edit between the markers"],
+  ["model-fact", "error", "each value in the facts of a model is in the card of the rule it names, and each rule it names has its heading in the set"],
+  ["model-changed", "error", "a rule that a model shows changed since someone last read them together: read the rule, then each case of the model; fix the model; then --seen <model>"],
+  ["model-css", "error", "a page with a model links model.css after set.css (copy templates/model.css)"],
+  ["model-number", "warning", "a number in a model comes from its facts ({max}, {price*2}) or is listed in its examples"],
+  ["model-size", "warning", "one mechanism per model: 8 working parts, 12 s a case, captions of 14 words, an end of 16; a text fits its part"],
+  ["model-rule", "warning", "each case of a model names the rule that decides it"],
+  ["model-none", "warning", "a mechanism page shows its mechanism with a model, or says why not in a comment: <!-- no model: reason -->"],
+  ["model-unused", "warning", "each file of models/ is shown on a page"],
+  ["model-cut", "error", "(--render) no text of a model leaves the drawing, covers another text or sits under the thing that moves, in the first font or in the spare one"],
   ["inshort-term", "warning", "In short uses no undefined term: a <code> name or a term of ## Terms links to its entry, or comes with its plain words in parentheses"],
 ];
 // --help: the options SKILL.md leaves out
@@ -155,7 +168,8 @@ const HELP = `
   --commit <sha>         the subject's commit, for a copy without .git ("Checked <date> at <sha>")
   --uses <symbol>        the files that use a symbol, for "Also touches" (with --repo)
   --render <folder>      read render.json of render-set.mjs
-  --cites <ID>           the pages that name an ID
+  --cites <ID>           the pages and the models that name an ID
+  --seen <model|all>     record that you read a model next to the rules it shows (after a model-changed error)
   --stale <ref|recorded> pages whose sources changed since a ref or since their Checked line
   --against <ref>        renamed or removed files, headings and IDs since a ref
   --text <out>           the visible text of each page;  --json  the report as JSON
@@ -202,7 +216,7 @@ if (args.includes("--help")) { console.log(USAGE + HELP); process.exit(0); }
 if (args.includes("--rules")) { for (const [c, l, t] of RULES) console.log(c.padEnd(32) + l.padEnd(9) + t); console.log(RULES_MORE); console.log("\nOther messages say their fix in full. Exit 1 = errors, 2 = usage or setup."); process.exit(0); }
 const flag = (n) => args.includes(n);
 const opt = (n) => { const i = args.indexOf(n); if (i < 0) return null; const v = args[i + 1]; if (!v || v.startsWith("--")) { console.error(n + " needs a value\n" + USAGE); process.exit(2); } return v; };
-const textOut = opt("--text"), CITES = opt("--cites"), STALE = opt("--stale"), REPO = opt("--repo"), AGAINST = opt("--against"), COMMIT = opt("--commit"), USES = opt("--uses"), RENDER = opt("--render");
+const textOut = opt("--text"), CITES = opt("--cites"), STALE = opt("--stale"), REPO = opt("--repo"), AGAINST = opt("--against"), COMMIT = opt("--commit"), USES = opt("--uses"), RENDER = opt("--render"), SEEN = opt("--seen");
 const folder = args.find((a, i) => !a.startsWith("--") && !VALUE_OPTS.includes(args[i - 1]));
 if (!folder || !existsSync(folder)) { console.error(USAGE); process.exit(2); }
 if (REPO && !existsSync(REPO)) { console.error("--repo: no such folder: " + REPO); process.exit(2); }
@@ -274,7 +288,7 @@ const CHANGE_KEYS = ["lives-in", "decides", "fix", "touches", "depends-on", "use
 const ANSWER_KINDS = { mechanism: ["trigger", "steps", "screen", "returns", "edge-cases", "excludes", "mid-change", "on-failure", "limits", "who"], component: ["where", "in-out", "depends", "change-safely"], concept: ["is-isnt", "example", "seen-in"] };
 const EXCEPT = { en: /(?<![\p{L}\p{N}])(except|unless|but not|apart from|other than)(?![\p{L}\p{N}])/iu, fr: /(?<![\p{L}\p{N}])(sauf|hormis|excepté|à part|à moins)(?![\p{L}\p{N}])/iu };
 const Q_KINDS = { learn: "learn", find: "find", change: "change", apprendre: "learn", trouver: "find", changer: "change" };
-const SET_VISUAL = new Set(["set-flow", "set-fork", "set-facts", "set-steps", "set-track", "set-wire"]);
+const SET_VISUAL = new Set(["set-model", "set-flow", "set-fork", "set-facts", "set-steps", "set-track", "set-wire"]);
 const BUDGET = V3 ? { home: 180, hub: 220, tour: 320, concept: 260, mechanism: 380, component: 260, decision: 290 } : { home: 180, hub: 180, tour: 320, concept: 260, mechanism: 380, decision: 290 };
 // words open on the screen, closed blocks closed (French x 1.2); lookup pages (glossary, Find, troubleshooting) are not read from top to bottom
 const OPEN_AIM = { home: 170, hub: 220, tour: 240, concept: 220, component: 200, decision: 220, mechanism: 400 };
@@ -298,6 +312,7 @@ const RAW = new Set(["script", "style", "template"]);
 // table cells are not blocks: the app joins them with spaces, a row per line
 const BLOCK = new Set("address article aside blockquote body dd details div dl dt fieldset figcaption figure footer form header hr li main nav ol p pre section summary table tbody tfoot thead tr ul".split(" "));
 const NAV_OPEN = /^<!--\s*nav\s+([a-z-]+)\s*-->$/i, NAV_CLOSE = /^<!--\s*\/nav\s*-->$/i;
+const MODEL_OPEN = /^<!--\s*model\s+([a-z0-9-]+)\s*-->$/, MODEL_CLOSE = /^<!--\s*\/model\s*-->$/;
 const REGION = /<!--\s*nav\s+([a-z-]+)\s*-->([\s\S]*?)<!--\s*\/nav\s*-->/gi;
 const REGION_NAMES = ["frame", "pager", "hub", "areas", "code", "changes", "coverage", "find", "used-by", "legend", "duration", "start"];
 // nav markers pair up: open, close, open, close. No region inside a region, a name once per page.
@@ -317,6 +332,15 @@ function navMarkerProblems(raw) {
   if (open) probs.push("region " + open + " has no <!-- /nav -->");
   return probs;
 }
+// model markers pair up too
+function modelMarkerProblems(raw) {
+  let open = null; const probs = [];
+  for (const m of raw.matchAll(/<!--[\s\S]*?-->/g)) {
+    const o = m[0].match(MODEL_OPEN);
+    if (o) { if (open) probs.push("model " + open + " has no <!-- /model -->"); open = o[1]; } else if (MODEL_CLOSE.test(m[0])) { if (!open) probs.push("a <!-- /model --> closes no model"); open = null; }
+  }
+  return open ? [...probs, "model " + open + " has no <!-- /model -->"] : probs;
+}
 // authored blocks inside a region mean the markers are wrong: --write-nav refuses to replace them
 function unsafeInner(name, inner) {
   const bad = name === "find" ? /<h1\b|<\/?main\b|<header\b|<footer\b|<!--\s*\/?nav\b/i : /<h[1-6]\b|<\/?main\b|<header\b|<footer\b|<section\b|<!--\s*\/?nav\b/i;
@@ -332,7 +356,7 @@ function parse(html) {
   let m;
   while ((m = re.exec(html))) {
     const s = m[0];
-    if (s.startsWith("<!--")) { if (NAV_OPEN.test(s)) gen++; else if (NAV_CLOSE.test(s)) gen = Math.max(0, gen - 1); continue; }
+    if (s.startsWith("<!--")) { if (NAV_OPEN.test(s) || MODEL_OPEN.test(s)) gen++; else if (NAV_CLOSE.test(s) || MODEL_CLOSE.test(s)) gen = Math.max(0, gen - 1); continue; }
     if (/^<!doctype/i.test(s)) continue;
     if (!m[2]) { cur.children.push({ text: s, parent: cur, gen: gen > 0 }); continue; }
     const tag = m[2].toLowerCase();
@@ -841,6 +865,57 @@ function fixMinutes(p) {
   })).join("");
 }
 
+// ---- models: one mechanism drawn from models/<id>.model.json (references/models.md)
+const MODELS = readModels(dir), HOMES = ruleHomes(dir);
+// the text that states a rule: its card, its closed block or its row, else what follows its heading; the Source line may move alone
+function ruleText(id) {
+  const p = pages.get(HOMES[id]), h = p && all(p.root, (n) => /^h[1-4]$/.test(n.tag) && !n.gen && ID_HEAD(n) === id)[0];
+  if (!h) return null;
+  const say = (n) => n.text !== undefined ? n.text : n.attrs["data-key"] === "source" ? "" : " " + n.children.map(say).join("") + " ";
+  const box = ancestor(h, (n) => n.tag === "article" || n.tag === "details" || n.tag === "tr" || n.tag === "li");
+  if (box) return norm(say(box));
+  const sib = h.parent.children, out = [say(h)];
+  for (const n of sib.slice(sib.indexOf(h) + 1)) { if (n.tag && /^h[1-6]$/.test(n.tag)) break; out.push(say(n)); }
+  return norm(out.join(" "));
+}
+const printOf = (text) => createHash("sha1").update(text).digest("hex").slice(0, 8);
+if (SEEN) {
+  const ids = SEEN === "all" ? Object.keys(MODELS) : [SEEN];
+  for (const id of ids) {
+    const m = MODELS[id]; if (!m || m.error) { console.error("--seen: " + (m ? m.file + ": " + m.error : "no models/" + id + ".model.json")); process.exit(2); }
+    const { rules } = drawModel(m, "", "en", HOMES), marks = rules.map((r) => [r, ruleText(r)]).filter(([, t]) => t);
+    const src = readFileSync(join(dir, m.file), "utf8").replace(/\n?[ \t]*"seen"\s*:\s*\{[^}]*\},?/, "");
+    writeFileSync(join(dir, m.file), src.replace("{", () => '{\n  "seen": { ' + marks.map(([r, t]) => '"' + r + '": "' + printOf(t) + '"').join(", ") + " },"));
+    console.log(m.file + ": read with " + (marks.map(([r]) => r).join(", ") || "no rule"));
+  }
+  process.exit(0);
+}
+const modelsUsed = new Set();
+function checkModels(p, type) {
+  for (const m of modelMarkerProblems(p.raw)) err(p, "model-spec: " + m);
+  const blocks = [...p.raw.matchAll(MODEL)];
+  if (!blocks.length) { if (type === "mechanism" && V3 && !/<!--\s*no model:\s*\S/.test(p.raw)) warn(p, "model-none: the mechanism is told, not shown: draw it as a model (references/models.md), or write <!-- no model: reason -->"); return; }
+  if (!all(p.root, (n) => n.tag === "link" && /(^|\/)model\.css$/.test((n.attrs.href || "").trim())).length) err(p, 'model-css: add <link rel="stylesheet" href="model.css"> after set.css');
+  for (const [whole, id] of blocks) {
+    const m = MODELS[id], first = !modelsUsed.has(id); modelsUsed.add(id);
+    if (!m) { err(p, "model-spec: no models/" + id + ".model.json"); continue; }
+    const d = drawModel(m, p.f, p.lang, HOMES);
+    for (const e of d.errors) err(p, "model-spec: " + m.file + ": " + e);
+    if (d.errors.length) continue;
+    if (fillModels(whole, p.f, MODELS, HOMES, p.lang) !== whole) err(p, "model-stale: the drawing of " + id + " is not the one of " + m.file + ": run check-set.mjs --write-nav");
+    if (!first) continue;
+    for (const w of d.warnings) warn(p, w.replace(/^([a-z-]+): /, (x) => x + m.file + ": "));
+    for (const r of d.rules) {
+      const t = ruleText(r), seen = (m.raw.seen || {})[r];
+      if (t === null) { err(p, "model-fact: " + m.file + " names " + r + ", and no page of the set has its heading"); continue; }
+      if (!seen) err(p, "model-changed: nobody recorded that " + m.file + " was read next to " + r + ": read the rule, then each case, then run check-set.mjs --seen " + id);
+      else if (seen !== printOf(t)) err(p, "model-changed: " + r + " changed since " + m.file + " was last read next to it: read the rule, fix the cases, run --write-nav, then --seen " + id);
+      const flat = (s) => String(s).replace(/(\d)[\s\u00a0\u202f](?=\d{3})/g, "$1");
+      for (const [k, f] of Object.entries(m.raw.facts || {})) if (f.rule === r && !new RegExp("(?<![\\d.,])" + flat(f.value).replace(/[.*+?^$()[\]{}|\\]/g, "\\$&") + "(?![\\d])").test(flat(t))) err(p, "model-fact: " + k + " is " + f.value + " in " + m.file + ", and " + r + " does not say " + f.value);
+    }
+  }
+}
+
 // ---- --write-nav: fill every region from outline.md, deterministic
 const navWritten = [], navRefused = new Map();
 const WRITE_NAV_BLOCKED = (list) => { for (const p of list) navRefused.set(p.f, "nav markers unbalanced"); return list.length > 0; };
@@ -849,7 +924,11 @@ if (WRITE_NAV) {
   // a lost or misplaced marker would make a region swallow authored content, and it hides the page from the
   // blocks of the other pages (Find, hub cards): then --write-nav writes no page at all
   const unbalanced = [...pages.values()].filter((p) => O.rowOf.get(p.f) && navMarkerProblems(p.raw).length);
-  for (const p of WRITE_NAV_BLOCKED(unbalanced) ? [] : pages.values()) {
+  const blocked = WRITE_NAV_BLOCKED(unbalanced), wrote = (f, s) => { writeFileSync(join(dir, f), s); if (!navWritten.includes(f)) navWritten.push(f); };
+  // the models first: each one counts in the minutes that the navigation gives
+  if (!blocked) for (const p of pages.values()) if (O.rowOf.get(p.f) && !modelMarkerProblems(p.raw).length) { const next = fillModels(p.raw, p.f, MODELS, HOMES); if (next !== p.raw) wrote(p.f, next); }
+  if (navWritten.length) { pages = loadPages(); sharedHeads = null; O = model(); }
+  for (const p of blocked ? [] : pages.values()) {
     const r = O.rowOf.get(p.f);
     if (!r) continue;
     let refused = null;
@@ -861,7 +940,7 @@ if (WRITE_NAV) {
       return fill(name, c);
     });
     if (refused) { navRefused.set(p.f, refused + ", nothing written"); continue; }
-    if (next !== p.raw) { writeFileSync(join(dir, p.f), next); navWritten.push(p.f); }
+    if (next !== p.raw) wrote(p.f, next);
   }
   pages = loadPages(); sharedHeads = null;
   O = model();
@@ -914,8 +993,9 @@ if (CITES) {
     };
     go(p.root);
   }
+  for (const m of Object.values(MODELS)) if (m.raw && drawModel(m, "", "en", HOMES).rules.includes(CITES)) hits.push({ file: m.file, section: null, owner: false });
   if (JSON_OUT) console.log(JSON.stringify({ id: CITES, cites: hits }, null, 2));
-  else { for (const h of hits) console.log(h.file + (h.section ? "#" + h.section : "") + (h.owner ? "  (owner)" : "")); console.log("\n" + new Set(hits.map((h) => h.file)).size + " pages cite " + CITES); }
+  else { for (const h of hits) console.log(h.file + (h.section ? "#" + h.section : "") + (h.owner ? "  (owner)" : "")); console.log("\n" + new Set(hits.map((h) => h.file)).size + " files cite " + CITES); }
   process.exit(0);
 }
 
@@ -1371,7 +1451,7 @@ for (const p of pages.values()) {
   const bytes = Buffer.byteLength(raw);
   p.bytes = bytes;
   if (bytes > 750000) err(p, "file over 750 000 bytes (the reader refuses it)");
-  if (bytes > 40000 && !(V3 && row && row.type === "find")) warn(p, "page over 40 000 bytes");
+  if (Buffer.byteLength(raw.replace(MODEL, "")) > 40000 && !(V3 && row && row.type === "find")) warn(p, "page over 40 000 bytes");
   if (!ALLOW_PH && raw.includes("{{")) err(p, "placeholder {{ left in the page");
   // double-escape: an entity escaped twice shows as "&amp;" or "&#39;" to the reader (in code, only &#…; is wrong)
   {
@@ -1677,6 +1757,7 @@ for (const p of pages.values()) {
       if (w.length >= 3 && k / w.length >= 0.75) warn(p, 'said-twice: "' + norm(textOf(n)).slice(0, 60) + '" says In short again: remove it, or give a fact In short lacks'); } }
 
   if (V3) checkV3(p, row, type, h2);
+  checkModels(p, type);
 }
 // ---- set-level checks: reading time, main path, announced time and type, pager symmetry, diagrams, glossary
 const setPage = (p, href) => {
@@ -2146,6 +2227,7 @@ if (RENDER) {
     const words = Object.entries(v || {}).filter(([, x]) => x && (x.cuts || []).length);
     if (words.length) err(p, "render-word: a word is cut inside at " + words.map(([k]) => k).join(", ") + " (" + words[0][1].cuts.slice(0, 3).join(", ") + "): use the set.css of the skill (a code stays whole, a long one breaks after / _ . -); shorten the label or the short name, then render again");
     if (p.numSpace) err(p, "render-word: the number " + p.numSpace[0].trim() + " can split between its digit groups: join them with a no-break space (&nbsp;) or write them together");
+    for (const [id, x] of Object.entries((v && v.models) || {})) if ((x.problems || []).length) err(p, "model-cut: " + id + ": " + x.problems.slice(0, 3).join("; ") + ": move or shorten the text, then render again");
     if (cut.length) err(p, "render-cut: text is cut inside a block at " + cut.map(([k]) => k).join(", ") + " (" + cut[0][1].clipped.slice(0, 3).map((w) => typeof w === "string" ? w : w.sel || w.tag || w.text || JSON.stringify(w)).join(", ") + "): let the text wrap, shorten it or split the block, then render again"); }
 }
 // ---- --against <git ref>: renamed or removed files, headings and IDs break addresses
@@ -2224,6 +2306,7 @@ if (V3) {
   for (const [w, n] of [...count].sort((a, b) => b[1] - a[1])) if (n >= 2 && !known.has(w.toLowerCase())) termCandidates.push(w);
   if (termCandidates.length) setWarn.push("term-candidates: " + termCandidates.length + " word(s) on 2 pages or more, not in ## Terms: " + termCandidates.slice(0, 10).map((w) => w + " (" + count.get(w) + ")").join(", ") + ": add each to ## Terms and the glossary, or say it in plain words");
 }
+for (const [id, m] of Object.entries(MODELS)) if (!modelsUsed.has(id)) setWarn.push("model-unused: " + m.file + " is on no page: show it or delete it");
 // ---- report
 const totalBytes = [...pages.values()].reduce((s, p) => s + p.bytes, 0);
 if (!V3 && totalBytes > 500000) setWarn.push("set is " + totalBytes + " bytes (limit 500 000)");

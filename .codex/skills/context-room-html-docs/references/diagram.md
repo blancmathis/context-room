@@ -1,6 +1,6 @@
 # Diagrams: guide patterns, `cr-diagram`, simulations
 
-Read this file only when a set block does not fit ([visuals.md](visuals.md)): relations in two dimensions, quantities, comparisons, or an output that moves.
+Read this file only when neither a model ([models.md](models.md)) nor a set block fits ([visuals.md](visuals.md)): relations in two dimensions, quantities, comparisons, or an output that moves.
 
 ## Get a pattern
 
@@ -23,7 +23,7 @@ node -e 'console.log(JSON.parse(require("fs").readFileSync("/tmp/vg.json","utf8"
 | What depends on what? | `data-dependency-chain`, `data-pyramid`, `data-status-board` | Loose boxes |
 | How much? Which trend? | `data-bar-chart`, `data-grouped-bars`, `data-bullet-chart`, `data-dot-plot`, `data-waterfall`, `data-delta-grid` | `data-ring` or `data-gauge` to compare values |
 | Where is one item among many? | A filtered list (`data-cr-list`) | A long static table |
-| How does the result move when I change an input? | 2 or 3 static cases; a simulation only if they are not enough | Animation |
+| How does the result move when I change an input? | A model: 2 to 4 cases. A simulation only when the reader needs values between them | A script for what cases show |
 
 A chart only for real quantities with a unit and a source. Compare by position or length, not by angle or area.
 
@@ -53,7 +53,7 @@ A chart only for real quantities with a unit and a source. Compare by position o
 
 ## Simulations
 
-Scripts are off in the reader and in the review. A simulation is an addition, never the explanation. Make one only when understanding needs an output that moves: two variables that act together, a threshold, a state that changes step by step.
+Scripts are off in the reader and in the review. A model ([models.md](models.md)) needs none: it comes first, for a threshold or a state that changes step by step. A simulation is an addition, never the explanation. Make one only for a value the reader sets freely: two variables that act together.
 
 1. The static page is complete: the default case and 2 or 3 named cases in text.
 2. It starts on the values of the worked example.

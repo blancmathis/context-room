@@ -6,7 +6,7 @@ Read on demand: G6 in detail, page and set tests, a deeper agent reader test, an
 
 The gate table is in SKILL.md. Details:
 
-**G6 Render.** Look at each image of a set of 15 pages or less; above, `--sample`. Then the second look: for each block, "if it goes, who misses it?"; delete or merge, render again, stop after one round. List in the report what left, and where its fact now is. A `cut` line in the output is a code cut mid-word: shorten the address or split path and `#symbol` into two `<code>`. Exit 2 means "not rendered": say so, never "passed".
+**G6 Render.** Look at each image of a set of 15 pages or less; above, `--sample`. Then the second look: for each block, "if it goes, who misses it?"; delete or merge, render again, stop after one round. List in the report what left, and where its fact now is. A `cut` line in the output is a code cut mid-word: shorten the address or split path and `#symbol` into two `<code>`. Exit 2 means "not rendered": say so, never "passed". A model has its own sheet, one row per case ([models.md](models.md), "Look for"); `model-cut` names the text that is covered or leaves the drawing.
 
 ## Page tests
 
@@ -15,7 +15,7 @@ Answer yes or no. Repair each no.
 1. **10 seconds.** Do the title, the question and In short alone give a true, useful model?
 2. **One question.** Does everything on the page serve the question?
 3. **Case first.** Does a real case with names and values come before the rule? Is it the project case or a zoom on one of its steps?
-4. **Visuals.** Does each visual have a question before it, and a Rule after it only when it adds a fact? One zoom level? A verb on each arrow?
+4. **Visuals.** Is the mechanism shown by a model, and is the rest text? Does each case of a model end as the code ends? Does each visual have a question before it, and a Rule after it only when it adds a fact? One zoom level? A verb on each arrow?
 5. **Terms.** Is each new term defined at first use and linked? No synonym?
 6. **Wrong idea.** If the page has a myth block, is it an error seen or a pair named in the outline?
 7. **Prediction.** Do the checks ask to predict a new case? Does each answer link to its section?
@@ -108,6 +108,7 @@ An LLM reader is a filter, never the proof. Never a clarity score: judge by answ
 ## Upkeep
 
 - A fact changes: change its owner first. In the same proposal, fix or re-check every page that the app marks needs-review (`depends_on`) and every page that `check-set.mjs --cites <ID>` lists. Outdated references left for later linger.
+- A rule that changes stops the set until its models follow: `model-changed` names each one, `--cites` lists them before you start ([models.md](models.md)).
 - One rule change that touches more than 8 pages means the set copies too much: turn copies into ID mentions.
 - Drift signals, precise to broad: an owner changed (`depends_on`, the app queue); a cited code path is gone (`--repo`: error); an ID or symbol has no occurrence (`--repo`: warning, exact match misses renames); a cited file or owner changed since the recorded sha (`--stale`: a list to review, not a verdict).
 - Update "Checked <date> at <sha>" only when you checked the facts again. `--repo` reports missing IDs per owner and missing symbols per page.

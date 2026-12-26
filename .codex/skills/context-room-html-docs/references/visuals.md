@@ -4,7 +4,8 @@
 
 A picture helps when 3 relations or more must be seen together: who acts on what, what comes after what, which branch applies. Under 3, write a sentence, 3 bullets or a small table. Each visual answers one question, asked by the heading or the sentence before it. If you cannot say in one sentence what to conclude, remove the visual. Write that sentence as a Rule note only when In short does not say it already.
 
-- **Set blocks** (`set-*` classes of `set.css`): actors, order in time, options, states, rules. The default. Copy the block from the template that has it.
+- **Models** ([models.md](models.md)): one mechanism the reader plays, case by case. The first choice when something moves, waits, fills, stops or opens.
+- **Set blocks** (`set-*` classes of `set.css`): actors, order in time, options, states, rules. The default for the rest. Copy the block from the template that has it.
 - **Guide patterns** (`cr-diagram`, `data-*` charts): relations in two dimensions, quantities, comparisons. Read [diagram.md](diagram.md) first. No `data-role` or `data-state` on them.
 - **Structure view** (what exists, who owns what, borders: boxes, containment, no arrows) and **behaviour view** (what happens in time: flow, track, steps, verbs on arrows) are never mixed in one visual.
 
@@ -26,7 +27,8 @@ A picture helps when 3 relations or more must be seen together: who acts on what
 | Who does what? What exists at once? | `.set-facts` > `article[data-role]` or `[data-state]`; `[data-not]`: what it does not do, solid ink, label "not", no ✕ | a verb + 8 words each | `hub`, `decision` |
 | How do the parts connect? | `.set-flow`: a `span.set-verb` between each pair of nodes | 5 nodes, 3 words a label | `index` |
 | What happens in time? | `ol.set-steps` with `set-val` values. A `.set-track` above it (same numbers; under 760 px only its bands stay) only when two things run at once or a fact holds across steps (a band, below) | 6 steps, 2 sentences each | `tour`, `mechanism` |
-| What are my options? How does it end? | `.set-fork`: one start, branches "If …" with one chip | 3 branches | `mechanism`, `decision` |
+| What stops it? What opens it? How many, how long? | `figure.set-model`, generated ([models.md](models.md)) | 1 mechanism, 2 to 4 cases | `mechanism` |
+| What are my options, when nothing moves? | `.set-fork`: one start, branches "If …" with one chip | 3 branches | `decision` |
 | Which rule applies? | `article.set-rule` (below) | one per rule ID | `concept`, `mechanism` |
 | How do 3 items or more compare? | `table.cr-table` with keyed cells (below) | 2 to 4 columns | `component` |
 | What touches this? | `ul.set-rel`: `<li><b>verb</b> link</li>` | 5 links | `component` |
@@ -81,7 +83,7 @@ A real table only compares 3 items or more on 2 to 4 columns: transitions (From 
 ## Between blocks, and fewest words
 
 - No line between two HTML blocks (no SVG, no border trick). Position carries the relation: time is a track or an ordered list, same moment is side by side, alternatives are a fork.
-- Change over time is static frames (track, before / after): no scripts, and the e-ink reader cannot animate.
+- Change over time is a model, or static frames (track, before / after) when one look at both is enough. No scripts. A model never holds the only copy of a fact, and its end stays on the screen: on e-ink, that is what the reader sees.
 - All meaning is real text: actors, step numbers, marks, values, "Rule", keys. CSS `content:` is decoration only; source order is reading order. Test: remove the tags and read.
 
 ## Calm blocks
@@ -94,6 +96,6 @@ The 10 calm rules are in SKILL.md. For a visual they mean:
 
 ## The reader and the render
 
-The reader keeps your `<style>`, classes and inline SVG; use the theme variables, never fixed colours. `<img>` shows `data:` images only: draw a screen as a `set-wire`. Scripts are off ([diagram.md](diagram.md), "Run JavaScript"); details: `check-set.mjs --rules`.
+The reader keeps your `<style>`, classes and inline SVG; use the theme variables, never fixed colours (`model.css` holds the colours of the models, for both themes). `<img>` shows `data:` images only: draw a screen as a `set-wire`. Scripts are off ([diagram.md](diagram.md), "Run JavaScript"); details: `check-set.mjs --rules`.
 
-Look at the 4 images of each page (1280, 480, grey, dark). Look for: an element nobody would miss; a line that repeats another; a tag on a label; a first screen that does not answer; roles or states that do not differ in grey; text unreadable in dark; fork lines that miss a branch; track numbers out of line. The script itself flags sideways scroll at every width (closed `<details>` opened for the measure), text cut inside a block, code cut mid-word (`cut`: split path and `#symbol` into two `<code>`) and a path bar of more than 2 rows at 480.
+Look at the 4 images of each page (1280, 480, grey, dark) and at the sheet of each model. Look for: an element nobody would miss; a line that repeats another; a tag on a label; a first screen that does not answer; roles or states that do not differ in grey; text unreadable in dark; fork lines that miss a branch; track numbers out of line. The script itself flags sideways scroll at every width (closed `<details>` opened for the measure), text cut inside a block, code cut mid-word (`cut`: split path and `#symbol` into two `<code>`) and a path bar of more than 2 rows at 480.
