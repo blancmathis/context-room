@@ -3,7 +3,7 @@ name: context-room-html-docs
 description: Design and write multi-page HTML documentation in Context Room that a human understands fast, from one topic to a whole project: outline.md, Start path, areas and hubs, page types, generated navigation, rule cards, animated models that show a mechanism, visuals, item IDs and "Change this" requests for agents, an independent question test and a set checker; or an atlas, one page with a map of the whole system and a custom drawing to handle per mechanism. Use when asked to explain a project, a site, a feature or a notion to a human in Context Room, to create or improve `.view.html` pages or a documentation set, or when a human says the documentation is hard to follow.
 ---
 
-# Context Room HTML documentation (v4.0)
+# Context Room HTML documentation (v4.1)
 
 The human directs the agents, and can direct only what they understand. Their attention is the scarce resource. So write these pages for the human. The same words and addresses then serve the agents. This skill adds to `context-room-documentation`, which owns document IDs, dependencies, proposals and review.
 

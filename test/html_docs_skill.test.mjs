@@ -1714,7 +1714,7 @@ test("v3.9/v3.10: the same set.css in both copies, path names wrap above 760 px,
   assert.match(ref("writing.md"), /each doc of the project that describes the behaviour today, as path#anchor[\s\S]*the state that survives a run/);
   assert.match(ref("writing.md"), /Code names stay verbatim in `<code>`/);
   const sk = readFileSync(join(skill, "SKILL.md"), "utf8");
-  assert.match(sk, /\(v4\.0\)/);
+  assert.match(sk, /\(v4\.1\)/);
   assert.match(ref("question-test.md"), /it never says a set is ready\. The indicative score is round 1[\s\S]*Kind recheck[\s\S]*never a new section/, "v3.15");
   assert.match(ref("writing.md"), /It ends with a Fix line: the function to change/, "v3.14");
   assert.match(ref("small-set.md"), /One Start path: one page per tour step that creates an object or passes a gate/, "v3.15");
@@ -1900,10 +1900,10 @@ test("v3.12: render-set counts a code that breaks although it fits on one line",
   assert.equal(cutsOf({ text: "see CHG-R05 now", breaks: [8], whole: false }).length, 1);
 });
 
-test("v3.12 to v3.17: --rules lists every new code; SKILL.md says v4.0", () => {
+test("v3.12 to v3.17: --rules lists every new code; SKILL.md says v4.1", () => {
   const r = run("--rules").stdout;
   for (const c of ["selftest-profile", "coverage-branch", "coverage-object", "refusal-cited", "tour-steps", "heading-id", "cr-link", "selftest-keys", "selftest-roles", "coverage-state", "code-wbr", "exclusion-dest", "case-rule", "selftest-topic", "selftest-family", "nobr-name", "heading-repeat", "touches-doc", "edge-many", "coverage-inventory", "entry-run", "off-path", "cell-fragments", "selftest-coverage", "slot-repeat", "defect-fix", "coverage-start", "mode-final", "label-value", "open-words", "said-twice", "side-bar", "details-nested", "mark-repeat", "img-size"]) assert.match(r, new RegExp("\\b" + c + "\\b"), c);
-  assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /\(v4\.0\)/);
+  assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /\(v4\.1\)/);
   assert.doesNotMatch(run("--rules").stdout, /selftest-kinds|selftest-growth|cr-link-path/, "v3.15 removes them");
 });
 
@@ -2156,4 +2156,15 @@ test("v4.0: facts count ({max*2}), French labels, every part draws, a shape take
   const shape = (svg) => buildModel({ ...GATE, parts: { ...GATE.parts, s: { is: "shape", at: [9, 9], svg, states: { a: {} } } } }).errors;
   assert.deepEqual(shape('<path class="leaf" d="M0 0h9"/>'), []);
   for (const bad of ["<script>1</script>", '<path onclick="x"/>', '<path fill="#ff0000"/>']) assert.match(shape(bad)[0], /shape s: paths, rects and circles only/);
+});
+
+test("v4.1: the atlas starter builds alone, with no dependency, and no browser opens outside mute.mjs", () => {
+  const from = join(templates, "atlas"), dir = join(mkdtempSync(join(tmpdir(), "atlas-")), "atlas");
+  cpSync(from, dir, { recursive: true });
+  const r = spawnSync(process.execPath, ["build.mjs"], { cwd: dir, encoding: "utf8", env: { ...process.env, ATLAS_TOOLS: "" } });
+  assert.equal(r.status, 0, r.stderr);
+  const page = readFileSync(join(dir, "atlas.html"), "utf8");
+  assert.match(page, /The invoice book/);
+  assert.doesNotMatch(page, /(?:src|href)="https?:/);
+  for (const f of ["freeze.mjs", "check.mjs", "shots.mjs"]) assert.doesNotMatch(readFileSync(join(from, f), "utf8"), /\.launch\(/, f);
 });
