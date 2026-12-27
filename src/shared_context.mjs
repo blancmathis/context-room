@@ -1300,6 +1300,20 @@ function withSharedRepositoryCloneLock(repository, operation, timeoutMs) {
   });
 }
 
+/** Every lock a read of the bound repositories may take (clone, proposal registry, proposal observations): the Hub
+ * declares them for the workers that read Shared, so that read does not have to run on the Hub loop (T-vitesse). */
+export function sharedRepositoryReadLockPaths() {
+  const repositories = new Map();
+  for (const binding of readJson(registryPath(), { bindings: [] }).bindings || []) {
+    try { repositories.set(sharedRepositoryIdentity(binding.repository), binding.repository); } catch {}
+  }
+  return [...repositories.values()].flatMap((repository) => [
+    sharedRepositoryCloneLockPath(repository),
+    proposalRegistryLockPath(repository),
+    proposalObservationsLockPath(repository),
+  ]);
+}
+
 function registeredRepositoryTransport(repository, registry = null) {
   const requested = safeRepository(repository);
   const current = registry || readJson(registryPath(), { version: 1, bindings: [] });

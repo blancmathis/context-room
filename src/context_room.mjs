@@ -105,6 +105,7 @@ import {
   readSharedNotebookTarget,
   matchesAcceptedSharedDocument,
   readAcceptedSharedMetadataProfiles,
+  sharedRepositoryReadLockPaths,
   readSharedRevisionDocuments,
   assertCurrentSharedReviewRoom,
   readSharedReview,
@@ -17694,6 +17695,10 @@ function backgroundWorkerExecArgv() {
   return [];
 }
 
+// A worker supervises at most 32 locks: 8 Shared repositories (three locks each) beside its own. A project of
+// another repository still falls back to the Hub loop (filesystem_lock_worker_unsupervised).
+const MAX_SHARED_READ_LOCK_PATHS = 24;
+
 function ensureBackgroundWorker(root, group) {
   const rootKey = path.resolve(root);
   if (backgroundWorkerClosingRoots.has(rootKey)) {
@@ -17710,6 +17715,8 @@ function ensureBackgroundWorker(root, group) {
     docReviewEvidenceLockPath(root),
     ...ownerReviewAuthorityLockPaths(root, { trustedKinds: ["review-state"] }),
     ...ownerReviewAuthorityLockPaths(globalReviewLedgerRoot(root), { trustedKinds: ["review-ledger"] }),
+    // « What agents load », the checks and the documentation map of a project linked to Shared read its clone.
+    ...(["agents", "navigation"].includes(group) ? sharedRepositoryReadLockPaths().slice(0, MAX_SHARED_READ_LOCK_PATHS) : []),
   ]);
   const worker = new Worker(new URL("./background_worker.mjs", import.meta.url), {
     env: backgroundTaskEnvironment(),
@@ -20002,7 +20009,7 @@ async function rereadIfStartupFilesMoved(read) {
 // « What agents load », per level: one effective context at the root, then one walk for the subfolders
 // and for PLAN.md / CONTEXT.md (no inventory per folder).
 async function contextHubProjectAgents(root, contextUrl) {
-  const context = await projectAgentContextOffLoop(root, contextUrl);
+  const context = await projectAgentContextOffLoop(root, contextUrl, { levelsOnly: true });
   if (context.effectiveError) throw sharedRequestError(context.effectiveError.message, context.effectiveError.statusCode || 500, context.effectiveError.code || "context_effective_failed");
   return { provider: context.provider, instructionsOff: context.instructionsOff, levels: context.levels };
 }
@@ -20016,18 +20023,19 @@ const projectAgentContextRuns = new Map();
 // This keeps no result, only where the read can run.
 const projectAgentContextInlineRoots = new Set();
 
-function projectAgentContextOffLoop(root, contextUrl) {
+function projectAgentContextOffLoop(root, contextUrl, { levelsOnly = false } = {}) {
   const target = contextApiTarget(root, contextUrl);
   const refreshShared = contextUrl.searchParams.get("refresh") !== "0";
   const allowStale = contextUrl.searchParams.get("allowStale") === "1";
-  const key = [target.root, target.projectId, target.locationId, target.folder, target.provider, refreshShared, allowStale].join("\0");
+  const key = [target.root, target.projectId, target.locationId, target.folder, target.provider, refreshShared, allowStale, levelsOnly].join("\0");
   const running = projectAgentContextRuns.get(key);
   if (running) return running;
   const run = (async () => {
     let gitStatus = null;
-    try { gitStatus = await readGitStatusEntriesResultAsync(target.root); } catch {}
+    // The levels never read `git status`.
+    if (!levelsOnly) try { gitStatus = await readGitStatusEntriesResultAsync(target.root); } catch {}
     const { root: targetRoot, projectId, locationId, folder, provider, expectedRootIdentity } = target;
-    const payload = { target: { root: targetRoot, projectId, locationId, folder, provider, expectedRootIdentity }, gitStatus, refreshShared, allowStale };
+    const payload = { target: { root: targetRoot, projectId, locationId, folder, provider, expectedRootIdentity }, gitStatus, refreshShared, allowStale, levelsOnly };
     // A project linked to Shared reads the Shared clone under its lock, which a worker does not hold: that read runs here.
     const unsupervised = (error) => error?.code === "filesystem_lock_worker_unsupervised";
     if (projectAgentContextInlineRoots.has(targetRoot)) return buildProjectAgentContext(payload);
@@ -20050,7 +20058,8 @@ function projectAgentContextOffLoop(root, contextUrl) {
 
 // Worker side of projectAgentContextOffLoop. An error of the effective context is returned, not thrown: the checks
 // still show the rest; « What agents load » turns it back into the error it was.
-export async function buildProjectAgentContext({ target, gitStatus = null, refreshShared = false, allowStale = true } = {}) {
+// `levelsOnly`: the levels alone, without the review queue, the documents and the doctor that only the checks show.
+export async function buildProjectAgentContext({ target, gitStatus = null, refreshShared = false, allowStale = true, levelsOnly = false } = {}) {
   const [{ buildContextInventory, claudeInstructionRuntime }, engine, { contextCost }, { subfolderAgentRows, groupAgentLevels }] = await Promise.all([
     import("./context_inventory.mjs"),
     import("./context_engine.mjs"),
@@ -20074,7 +20083,7 @@ export async function buildProjectAgentContext({ target, gitStatus = null, refre
     try {
       const inventory = buildContextInventory({
         root: target.root, projectId: target.projectId, locationId: target.locationId, folder: target.folder, provider: target.provider,
-      }, { provider: target.provider, folder: target.folder, refreshShared, allowStale });
+      }, { provider: target.provider, folder: target.folder, refreshShared, allowStale, startupOnly: levelsOnly });
       const resolved = engine.resolveEffectiveContext(engine.buildContextGraph({ coordinate: inventory.coordinate, ...inventory }));
       effective = { ...resolved, cost: contextCost(resolved, { root: target.root }) };
     } catch (error) {
@@ -20093,7 +20102,9 @@ export async function buildProjectAgentContext({ target, gitStatus = null, refre
       managedOnly,
     });
     // « instructionsOff »: the panel offers to turn the agent instructions on (T-c1, P1-10).
-    return { provider: target.provider, enabled, effective, instructionsOff: !enabled.startupContext, levels: groupAgentLevels([{ folder: ".", effective }], { root: target.root, extra }) };
+    const levels = groupAgentLevels([{ folder: ".", effective }], { root: target.root, extra });
+    // The levels do not carry the whole graph (≈ 0.5 MB) across the thread for nothing.
+    return { provider: target.provider, enabled, ...(levelsOnly ? {} : { effective }), instructionsOff: !enabled.startupContext, levels };
   } finally {
     gitStatusesReadOffLoop = previous;
   }

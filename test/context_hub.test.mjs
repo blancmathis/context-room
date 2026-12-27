@@ -5178,7 +5178,7 @@ test("the --no-local Hub host root redirects the bare and saved-workspace URLs t
   assert.equal(explicit.status, 200);
 });
 
-test("a slow git status does not hold the Hub: /api/health answers while project-agents waits for Git, one status run per project (T-c1 L8)", async (t) => {
+test("a slow git status does not hold the Hub: /api/health answers while the checks wait for Git, one status run per project; « What agents load » needs none (T-c1 L8, T-vitesse)", async (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-hub-slow-git-"));
   withHubHome(t, path.join(base, "hub"));
   withSharedHome(t, path.join(base, "shared"));
@@ -5196,9 +5196,12 @@ test("a slow git status does not hold the Hub: /api/health answers while project
   });
   const origin = `http://127.0.0.1:${room.server.address().port}`;
   const agentsUrl = `${origin}/api/context-hub/project-agents?projectId=${encodeURIComponent(target.id)}&provider=codex`;
-  const quick = await fetch(agentsUrl);
+  const checksUrl = `${origin}/api/context-hub/project-inspection?projectId=${encodeURIComponent(target.id)}&provider=codex&fresh=1`;
+  const instructions = (body) => body.effectiveContext.instructions.map(({ resource }) => [resource.locator, resource.version, resource.review]);
+  const quick = await fetch(checksUrl);
   assert.equal(quick.status, 200);
-  const quickBody = await quick.json();
+  const quickInstructions = instructions(await quick.json());
+  const quickLevels = (await (await fetch(agentsUrl)).json()).levels;
 
   // A fake git first in PATH: `git status` takes 3 s and is logged; every other Git command runs at once.
   const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
@@ -5216,14 +5219,18 @@ exec '${realGit}' "$@"
   t.after(() => { process.env.PATH = previousPath; });
 
   const started = Date.now();
-  const slow = [fetch(agentsUrl), fetch(agentsUrl)];
+  const slow = [fetch(checksUrl), fetch(checksUrl)];
   // Wait until Git is really reading, then ask the Hub how it is.
   while (!fs.existsSync(statusLog) && Date.now() - started < 10_000) await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.ok(fs.existsSync(statusLog), "project-agents runs git status");
+  assert.ok(fs.existsSync(statusLog), "the checks run git status");
   const healthStarted = Date.now();
   const health = await fetch(`${origin}/api/health`);
   const healthMs = Date.now() - healthStarted;
   assert.equal(health.status, 200);
+  // « What agents load » reads no git status: it answers while the checks still wait for theirs.
+  const levels = (await (await fetch(agentsUrl)).json()).levels;
+  assert.ok(Date.now() - started < 2_900, "project-agents did not wait for git status");
+  assert.deepEqual(levels, quickLevels);
   const answers = await Promise.all(slow);
   assert.ok(Date.now() - started >= 2_500, "the slow git status really ran");
   assert.ok(healthMs < 1_500, `/api/health answered in ${healthMs} ms while git status was running`);
@@ -5233,7 +5240,7 @@ exec '${realGit}' "$@"
   // Same answer as with a quick Git.
   for (const answer of answers) {
     assert.equal(answer.status, 200);
-    assert.deepEqual((await answer.json()).levels, quickBody.levels);
+    assert.deepEqual(instructions(await answer.json()), quickInstructions);
   }
 });
 
