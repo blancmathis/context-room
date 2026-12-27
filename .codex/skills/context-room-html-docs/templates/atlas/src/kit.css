@@ -1,0 +1,77 @@
+/* Colours, type and the parts every region shares.
+   Change the colours for those of the product. One colour per actor, the same in all regions.
+   --good and --bad are only for a true state. */
+:root:root{color-scheme:light dark}
+/* Own fonts, optional: write their @font-face (subset woff2, in base64) in src/fonts.css, and name them in --title-font and --body-font. */
+:root{
+ --back:light-dark(#F3F5F4,#0E1512);--paper:light-dark(#FFFFFF,#18221E);--hollow:light-dark(#E9EDEB,#111A16);
+ --line:light-dark(#D8DEDB,#2B3833);--line2:light-dark(#A9B4AF,#566760);
+ --ink:light-dark(#10201A,#F1F6F3);--text:light-dark(#33413B,#CCD7D2);--soft:light-dark(#56645E,#9DABA5);
+ --billy:light-dark(#1D4FD0,#94B4FF);--customer:light-dark(#8B2F92,#E3A1E8);--you:light-dark(#7A5200,#E2BC6A);
+ --good:light-dark(#176B3A,#7FD09B);--bad:light-dark(#B3261E,#FF9C92);
+ --accent:var(--billy);--on-accent:light-dark(#FFFFFF,#0E1512);
+ --title-font:system-ui,-apple-system,sans-serif;--body-font:system-ui,-apple-system,sans-serif;--code-font:ui-monospace,Menlo,monospace;
+ --ease:cubic-bezier(.22,.8,.26,1)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--back);color:var(--text);font:400 16px/1.55 var(--body-font);-webkit-font-smoothing:antialiased}
+#atlas{max-width:1320px;margin:0 auto;padding:20px clamp(14px,2.6vw,36px) 56px}
+:where(#atlas){
+:is(h1,h2,h3){font-family:var(--title-font);color:var(--ink);font-weight:680;letter-spacing:-.012em;margin:0;text-wrap:balance}
+h1{font-size:clamp(28px,3.4vw,40px);line-height:1.1}
+h2{font-size:clamp(26px,3vw,36px);line-height:1.12}
+h3{font-size:19px;line-height:1.3}
+p{margin:0;text-wrap:pretty}
+:is(ul,ol){list-style:none;margin:0;padding:0}
+a{color:var(--accent)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left;touch-action:manipulation}
+code{font-family:var(--code-font);font-size:.88em}
+}
+#atlas :focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+[hidden]{display:none!important}
+
+/* One page at a time with the script. All of them, one under the other, without it. */
+.page:focus{outline:none!important}
+.js .page{display:none}
+.js .page.on{display:block;transform-origin:var(--ox,50%) var(--oy,0);animation:enter .4s var(--ease)}
+.js .page.from-map{animation-name:grow}
+@keyframes enter{from{opacity:0;transform:scale(.97)}}
+@keyframes grow{from{opacity:0;transform:scale(.45)}}
+html:not(.js) .live{display:none!important}
+html:not(.js) .page+.page{border-top:1px solid var(--line);margin-top:56px;padding-top:48px}
+.head{max-width:760px;margin:22px 0 26px}
+.head p{font-size:18px;line-height:1.5;margin-top:10px}
+
+/* The drawing's frame, a pill button, a closing sentence */
+.drawing{background:var(--paper);border-radius:16px;box-shadow:0 0 0 1px var(--line)}
+.pill{min-height:44px;padding:8px 16px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line2);font-weight:600;font-size:15px;color:var(--ink);white-space:nowrap}
+.pill:hover{box-shadow:inset 0 0 0 1px var(--ink)}
+.pill.strong{background:var(--accent);color:var(--on-accent);box-shadow:none}
+.pill[aria-pressed=true]{background:var(--ink);color:var(--back);box-shadow:none}
+.pills{display:flex;flex-wrap:wrap;gap:8px}
+.foot{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;border-top:1px solid var(--line);padding:14px 20px;min-height:72px}
+.foot p{flex:1 1 240px;color:var(--ink)}
+
+/* The exact part: closed rows */
+.exact{margin-top:40px;border-top:1px solid var(--line)}
+.exact details{border-bottom:1px solid var(--line)}
+.exact summary{list-style:none;display:grid;grid-template-columns:minmax(200px,280px) 1fr 24px;gap:4px 24px;align-items:baseline;padding:15px 0;cursor:pointer}
+.exact summary::-webkit-details-marker{display:none}
+.exact summary b{color:var(--ink);font-weight:600}
+.exact summary span{color:var(--soft)}
+.exact summary::after{content:"";width:9px;height:9px;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg);justify-self:end;align-self:center;grid-column:3;grid-row:1}
+.exact details[open] summary::after{transform:rotate(-135deg)}
+.exact .in{padding:0 0 24px 304px}
+.exact .in>*+*{margin-top:10px}
+.exact table{border-collapse:collapse;width:100%;font-size:15px}
+.exact :is(th,td){text-align:left;vertical-align:top;padding:8px 16px 8px 0;border-bottom:1px solid var(--line)}
+.exact th{font-weight:600;color:var(--ink)}
+@media(max-width:860px){.exact summary{grid-template-columns:1fr 24px}.exact summary span{grid-column:1}.exact .in{padding-left:0}}
+
+/* Read with no script: each case and its end */
+.cases{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px 32px;margin:24px 0 0}
+.cases dt{font-weight:600;color:var(--ink)}.cases dd{margin:2px 0 0}
+
+/* A word and its definition */
+dfn{font-style:inherit;text-decoration:underline dotted 1.5px var(--soft);text-underline-offset:4px;cursor:help}
+.bubble{position:fixed;z-index:50;width:max-content;max-width:min(290px,calc(100vw - 24px));padding:10px 14px;border-radius:10px;background:var(--ink);color:var(--back);font:500 15px/1.4 var(--body-font)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition:none!important}}

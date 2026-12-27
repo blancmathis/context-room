@@ -1,0 +1,36 @@
+/* EXAMPLE OF FORM: delete with numbers.js. Everything sits inside .r-numbers: nothing leaks. */
+.r-numbers{
+.desk{display:grid;grid-template-columns:300px 1fr;gap:20px 36px;padding:20px}
+.sub{font-size:15px;color:var(--soft);margin:2px 0 12px}
+.drafts h3{color:var(--you)}
+.draft{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:14px 16px;border-radius:12px;background:var(--hollow);margin-bottom:12px}
+.draft .none{grid-column:1/-1;font-size:13px;color:var(--you)}
+.draft b{color:var(--ink);font-weight:600}
+.draft .pills{grid-column:1/-1;margin-top:8px}
+.sum{color:var(--ink);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.book{position:relative;display:grid;grid-auto-rows:1fr;padding-left:28px;border-top:1px solid var(--line)}
+.book svg{position:absolute;left:0;top:0;width:24px;height:100%;overflow:visible}
+.book path{fill:none;stroke:var(--ink);stroke-width:2;vector-effect:non-scaling-stroke}
+.book li{display:grid;grid-template-columns:62px minmax(0,1fr) 72px 200px;gap:4px 14px;align-items:center;min-height:60px;padding:6px 0;border-bottom:1px solid var(--line)}
+:is(li,.foot p):focus{outline:none}
+.new{animation:r-numbers-in .5s var(--ease)}
+.no{font:600 15px/1 var(--code-font);color:var(--billy)}
+.who{color:var(--ink);line-height:1.35}
+small{display:block;font-size:14px;color:var(--soft)}
+small.bad{color:var(--bad)}
+.off :is(.who,.sum){color:var(--soft)}
+.off .sum{text-decoration:line-through}
+.acts{display:flex;gap:8px;justify-content:flex-end}
+.free .no{justify-self:start;padding:6px 0;outline:1.5px dashed var(--line2);outline-offset:4px;border-radius:2px;color:var(--soft)}
+.free .who{color:var(--soft)}
+.total{margin-top:14px;text-align:right;color:var(--text)}
+.total b{color:var(--ink);font-size:20px;margin-left:6px}
+/* Narrow: the book first, so that a sent draft lands just above the button */
+@media(max-width:1000px){.desk{grid-template-columns:1fr}.drafts{order:1}}
+@media(max-width:620px){
+ .desk{padding:16px 14px}
+ .book li{grid-template-columns:56px minmax(0,1fr) auto;gap:4px 10px;padding:8px 0}
+ .acts{grid-column:1/-1;justify-content:flex-start}
+}
+}
+@keyframes r-numbers-in{from{opacity:0;transform:translateX(-60px)}}

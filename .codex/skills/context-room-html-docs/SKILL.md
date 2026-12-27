@@ -1,6 +1,6 @@
 ---
 name: context-room-html-docs
-description: Design and write multi-page HTML documentation in Context Room that a human understands fast, from one topic to a whole project: outline.md, Start path, areas and hubs, page types, generated navigation, rule cards, animated models that show a mechanism, visuals, item IDs and "Change this" requests for agents, an independent question test and a set checker. Use when asked to explain a project, a site, a feature or a notion to a human in Context Room, to create or improve `.view.html` pages or a documentation set, or when a human says the documentation is hard to follow.
+description: Design and write multi-page HTML documentation in Context Room that a human understands fast, from one topic to a whole project: outline.md, Start path, areas and hubs, page types, generated navigation, rule cards, animated models that show a mechanism, visuals, item IDs and "Change this" requests for agents, an independent question test and a set checker; or an atlas, one page with a map of the whole system and a custom drawing to handle per mechanism. Use when asked to explain a project, a site, a feature or a notion to a human in Context Room, to create or improve `.view.html` pages or a documentation set, or when a human says the documentation is hard to follow.
 ---
 
 # Context Room HTML documentation (v4.0)
@@ -15,6 +15,7 @@ Markdown stays the default for exact facts, lists, contracts and procedures. Mak
 |---|---|---|---|
 | Small set | One topic, about 15 pages at most, no areas | `templates/small/` | SKILL.md, [small-set.md](references/small-set.md), [writing.md](references/writing.md), [models.md](references/models.md), [visuals.md](references/visuals.md), [question-test.md](references/question-test.md), then the templates you copy |
 | Whole project | 2 areas or more, or more than about 15 pages | `templates/` (one area, REL) | The Small set files, then [set-architecture.md](references/set-architecture.md) and [navigation.md](references/navigation.md) |
+| Atlas | A human wants to understand a whole system by seeing it work, or says the pages are heavy or hard to follow | `templates/atlas/`: one page, a map, then one custom drawing per mechanism | SKILL.md, [atlas.md](references/atlas.md), [writing.md](references/writing.md). Its work order and gates replace the workflow below |
 | One page | One notion or one mechanism | The project's set: add one row to its `outline.md`. No set: a lone page next to its owner, with no `outline.md`, no frame and no pager; delete the `<!-- nav … -->` markers. The checker checks sets only. | The Small set files |
 
 On demand only: [method.md](references/method.md) (a hard notion), [diagram.md](references/diagram.md) (diagrams, patterns), [upkeep.md](references/upkeep.md) (tests, upkeep), [trials.md](references/trials.md) (G8), [medium.md](references/medium.md) (reader limits), [evidence.md](references/evidence.md) (why).

@@ -1,0 +1,38 @@
+/* EXAMPLE OF FORM: delete with reminders.js. Everything sits inside .r-reminders: nothing leaks. */
+.r-reminders{
+.rail{display:grid;grid-template-columns:220px minmax(0,1fr) 250px;gap:8px 32px;align-items:center;padding:16px 20px}
+.rail+.rail{border-top:1px solid var(--line)}
+:is(.way,.top) p{font-size:15px;color:var(--soft)}
+.top h3{color:var(--customer)}
+output{font-size:17px;font-weight:600;color:var(--ink)}
+.line{position:relative;height:98px}
+.top .line{height:68px}
+.line>i{position:absolute;font-style:normal}
+.track{left:0;right:0;top:61px;height:2px;background:var(--line2)}
+.gap{top:57px;height:10px;background:repeating-linear-gradient(115deg,var(--bad) 0 3px,transparent 3px 7px)}
+:is(.paid,.knows){top:62px;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:var(--customer);transition:left .12s}
+.knows{background:var(--billy);box-shadow:0 0 0 2px var(--paper)}
+[data-way=card] .paid{width:24px;height:24px;margin:-12px 0 0 -12px}
+.knows span{position:absolute;left:0;top:23px;font-size:13px;line-height:1;color:var(--billy);white-space:nowrap}
+.knows.flip span{left:auto;right:0}
+.mail{top:0;width:34px;margin-left:-17px;text-align:center}
+.mail::after{content:"";position:absolute;left:16px;top:45px;height:16px;width:2px;background:var(--line2)}
+.mail svg{display:block;width:34px;height:24px;margin-top:20px}
+.mail rect{fill:var(--billy);stroke:var(--billy);stroke-width:2}
+.mail path{fill:none;stroke:var(--on-accent);stroke-width:2}
+.mail span{position:absolute;top:0;left:50%;transform:translateX(-50%);font-size:13px;line-height:1.2;white-space:nowrap;color:var(--billy)}
+.stopped rect{fill:none;stroke:var(--line2);stroke-dasharray:3 3}
+.stopped path{stroke:none}
+.stopped span{color:var(--soft)}
+.wrong rect{fill:var(--bad);stroke:var(--bad)}
+.wrong span{color:var(--bad);font-weight:600}
+.end{color:var(--ink)}
+.end.bad{color:var(--bad);font-weight:600}
+/* On the same scale as the rails: --share of the width, plus one thumb */
+input{position:absolute;left:-14px;top:0;width:calc(100%*var(--share) + 28px);height:44px;margin:0;appearance:none;-webkit-appearance:none;background:none;cursor:ew-resize}
+input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--customer)}
+input::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-12px;border-radius:50%;background:var(--customer);border:4px solid var(--paper);box-shadow:0 0 0 2px var(--customer)}
+.days span{position:absolute;top:46px;transform:translateX(-50%);font-size:13px;color:var(--soft)}
+@media(max-width:1000px){.rail{grid-template-columns:1fr;padding:14px 20px}}
+@media(max-width:620px){.rail{padding:14px}}
+}

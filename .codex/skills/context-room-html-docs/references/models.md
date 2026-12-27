@@ -2,6 +2,8 @@
 
 A model is a machine cut in half. The reader presses a case and sees the thing move, stop or pass. It runs in the reader and in the review with no script, before anyone accepts the page. An agent reads its cases and their ends as text.
 
+For a whole system, or when the same parts redrawn would teach nothing, make a custom drawing: [atlas.md](atlas.md).
+
 ## A page mixes text and models
 
 Text stays the best form for most of a page. A model goes where a movement explains better than a sentence.
