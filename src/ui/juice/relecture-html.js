@@ -374,7 +374,7 @@ export function openReview(host, { id, file, d, staged, key, read = null, shown,
     const { target, key: name } = event, command = event.metaKey || event.ctrlKey;
     if (event.defaultPrevented || event.isComposing || event.altKey) return;
     if (!command && /^(?:Enter| )$/.test(name) && target.closest?.('.cr-tag')) { event.preventDefault(); if (!event.repeat) target.click(); return; }
-    if (command ? name.toLowerCase() !== 'k' || event.shiftKey : name !== 'Escape' && (own(target) || !/^(?:Arrow(?:Up|Down|Left|Right)|\/|[arlpbn])$/i.test(name) || target.closest?.('[role=tab]'))) return;
+    if (command ? !/^[kb]$/i.test(name) || event.shiftKey || /b/i.test(name) && own(target) : name !== 'Escape' && (own(target) || !/^(?:Arrow(?:Up|Down|Left|Right)|\/|[arlpbn])$/i.test(name) || target.closest?.('[role=tab]'))) return;
     const same = new KeyboardEvent('keydown', { key: name, metaKey: event.metaKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, repeat: event.repeat, bubbles: true, cancelable: true });
     document.body.dispatchEvent(same);
     if (same.defaultPrevented) event.preventDefault();

@@ -20,6 +20,8 @@
   .has-talk > .sidebar.is-open { transform: none; }
   .has-talk > .sidebar-backdrop.is-open { display: block; }
   .has-talk > .panel-backdrop.is-page { left: 0; }
+  .no-side .has-talk > .side-open-btn { display: none; }
+  .no-side .has-talk .main :is(.app-line, .select-bar) { padding-left: 24px; }
 }
 @media (min-width: 1121px) and (max-width: 1200px) { .has-talk > .right-panel.is-open { right: 370px; } }
 

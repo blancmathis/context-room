@@ -5,11 +5,11 @@ const ICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewB
 const LOGO = '<svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="16" height="32" rx="4" fill="#e8ed7c"/><rect x="13" width="3" height="32" fill="#e8ed7c"/><rect x="16" width="16" height="32" rx="4" fill="#f7cf26"/><rect x="16" width="3" height="32" fill="#f7cf26"/><polyline points="11,11 6,16 11,21" fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="21,11 26,16 21,21" fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const attribute = value => String(value ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
-/** Before the first paint: the last known colour mode and the pointer, so nothing flashes. */
+/** Before the first paint: the last known colour mode, the hidden sidebar and the pointer, so nothing flashes. */
 const FIRST_PAINT = `(() => {
   const root = document.documentElement;
   let mode = 'system';
-  try { mode = localStorage.getItem('context-room:juice-mode') || mode; } catch {}
+  try { mode = localStorage.getItem('context-room:juice-mode') || mode; root.classList.toggle('no-side', localStorage.getItem('context-room:no-side') === '1'); } catch {}
   root.dataset.theme = mode === 'light' || mode === 'dark' ? mode : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   root.classList.toggle('is-touch', matchMedia('(pointer: coarse)').matches);
 })();`;
@@ -54,6 +54,7 @@ export function juicePage({ promptNonce = '', ownerNonce = '', reviewPolicy = ''
   </header>
   <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
   <aside class="sidebar" id="sidebar" aria-label="Projects and documents"></aside>
+  <button class="side-open-btn" id="sideOpenBtn" type="button" aria-label="Show sidebar (⌘B)" title="Show sidebar (⌘B)" aria-controls="sidebar" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg></button>
   <main class="main" id="main" tabindex="-1"><div class="main-scroll"><div id="screen"></div></div></main>
 </div>
 <div id="goto"></div>

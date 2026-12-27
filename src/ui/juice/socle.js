@@ -484,6 +484,13 @@ export function sidebar(open) {
   $('#sidebarBackdrop').classList.toggle('is-open', open);
   $('#mobileMenuBtn').setAttribute('aria-expanded', String(open));
 }
+/** Wide screen: the sidebar is put away, or comes back, for every page of this browser. Under the bar of a phone, it opens over the page. */
+export function foldSide(away = !root.classList.contains('no-side')) {
+  if ($('#mobileMenuBtn').offsetWidth) { sidebar(!$('#sidebar').classList.contains('is-open')); return; }
+  stay(() => root.classList.toggle('no-side', away));
+  stored.set('context-room:no-side', away ? '1' : '', localStorage);
+  (away ? $('#sideOpenBtn') : $('.cr-fold', $('#sidebar > .cr-side').shadowRoot))?.focus({ preventScroll: true });
+}
 
 // ---------- Keyboard ----------
 let gotoWindow = null;
@@ -501,6 +508,7 @@ function onKey(event) {
     return;
   }
   if (gotoWindow?.isOpen()) { gotoWindow.key(event); return; }
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'b' && !typing(event.composedPath()[0])) { event.preventDefault(); if (!event.repeat) foldSide(); return; }
   if (menu) { menuKeys(event); return; }
   if (event.key === 'Escape') {
     if ($('#sidebar').classList.contains('is-open')) { sidebar(false); $('#mobileMenuBtn').focus(); } else screen?.escape?.();
@@ -682,6 +690,7 @@ async function start() {
   for (const type of ['keydown', 'pointerdown']) addEventListener(type, () => { wanted = pressed = null; activeAt = Date.now(); });
   $('#mobileBrand').href = href();
   $('#mobileMenuBtn').onclick = () => sidebar(true);
+  $('#sideOpenBtn').onclick = () => foldSide(false);
   $('#mobileSearchBtn').onclick = openGoto;
   $('#sidebarBackdrop').onclick = () => sidebar(false);
   onData(() => screen?.update());

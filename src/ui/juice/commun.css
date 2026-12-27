@@ -21,6 +21,16 @@ button { cursor: pointer; }
 .mobile-search-btn:hover { background: var(--bg-hover); }
 .sidebar-backdrop { display: none; position: fixed; inset: 0; background: rgba(3, 3, 3, 0.65); z-index: 40; }
 .sidebar { width: 276px; flex-shrink: 0; background: var(--bg-sidebar); border-right: 1px solid var(--line-divider); display: flex; flex-direction: column; height: 100%; z-index: 50; }
+/* The sidebar is put away on a wide screen: a button in the corner brings it back, and the top bars leave it its place. */
+.side-open-btn { display: none; position: fixed; top: 9px; left: 12px; z-index: 31; width: 30px; height: 30px; align-items: center; justify-content: center; border: 1px solid var(--line-divider); border-radius: 6px; background: var(--bg-action); color: var(--ink-secondary); }
+.side-open-btn:hover { background: var(--bg-selected); color: var(--ink-white); }
+.is-touch .side-open-btn { top: 6px; left: 6px; width: 44px; height: 44px; }
+@media (min-width: 821px) {
+  .no-side .sidebar:not(.is-open) { display: none; }
+  .no-side .side-open-btn { display: inline-flex; }
+  .no-side .main :is(.app-line, .select-bar) { padding-left: 58px; }
+}
+@media (min-width: 821px) and (max-width: 1000px) { .no-side .main-scroll:not(:has(.app-line)) { padding-top: 56px; } }
 .brand { display: inline-flex; align-items: center; gap: 9px; padding: 4px 6px 4px 2px; border-radius: 6px; transition: background 150ms ease; }
 .brand:hover { background: var(--bg-hover); }
 #main:focus { outline: none; }

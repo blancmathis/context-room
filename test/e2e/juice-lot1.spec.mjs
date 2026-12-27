@@ -119,6 +119,49 @@ test("the project page shows the real project and leads to its review", async ({
   problems = problems.filter((text) => !/classic/.test(text));
 });
 
+test("the sidebar is put away and comes back: the page takes the width, and the choice stays", async ({ page }, info) => {
+  await open(page, hub.atlas.id);
+  const side = page.locator("#sidebar"), back = page.locator("#sideOpenBtn"), fold = page.locator("#sidebar .cr-fold"), width = () => page.locator("#main").evaluate((node) => node.getBoundingClientRect().width);
+  if (info.project.name === "chromium-mobile") {
+    await expect(back).toBeHidden();
+    await page.locator("#mobileMenuBtn").click();
+    await expect(side).toHaveClass(/is-open/);
+    await expect(fold).toBeHidden();
+    return;
+  }
+  await expect(back).toBeHidden();
+  const before = await width();
+  await fold.click();
+  await expect(side).toBeHidden();
+  await expect(back).toBeFocused();
+  expect(await width()).toBe(before + 276);
+  // It stays away on the next load, and from the first paint.
+  await page.reload({ waitUntil: "commit" });
+  await expect(page.locator("html")).toHaveClass(/no-side/);
+  await expect(page.locator(".project-title")).toBeVisible();
+  await expect(side).toBeHidden();
+  // A page with a top bar leaves the button its place.
+  await page.locator(".doc-row-main").first().click();
+  await expect(page.locator(".project-title")).toHaveCount(0);
+  await expect(side).toBeHidden();
+  await back.click();
+  await expect(side).toBeVisible();
+  await expect(fold).toBeFocused();
+  await expect(back).toBeHidden();
+  // The keys do the same, but not while one writes.
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect(side).toBeHidden();
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect(side).toBeVisible();
+  // Under the bar of a phone, the sidebar opens over the page as before.
+  await back.evaluate(() => localStorage.setItem("context-room:no-side", "1"));
+  await page.setViewportSize({ width: 700, height: 800 });
+  await page.reload();
+  await expect(back).toBeHidden();
+  await page.locator("#mobileMenuBtn").click();
+  await expect(side).toBeInViewport();
+});
+
 test("Go to: the keyboard finds a project and a document", async ({ page }, info) => {
   desktopOnly(info);
   await open(page, hub.atlas.id);

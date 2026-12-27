@@ -48,7 +48,7 @@ export function openHtml(host, { id, file, changed, openPath, openId, home }) {
     // The keys of the app work while the page has the focus.
     doc.addEventListener('keydown', event => {
       const command = event.metaKey || event.ctrlKey, typing = event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName);
-      if (event.defaultPrevented || event.isComposing || event.altKey || !(command ? event.key.toLowerCase() === 'k' && !event.shiftKey : event.key === 'Escape' || event.key === '/' && !typing)) return;
+      if (event.defaultPrevented || event.isComposing || event.altKey || !(command ? /^[kb]$/i.test(event.key) && !event.shiftKey && !(typing && /b/i.test(event.key)) : event.key === 'Escape' || event.key === '/' && !typing)) return;
       const same = new KeyboardEvent('keydown', { key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, bubbles: true, cancelable: true });
       document.body.dispatchEvent(same);
       if (same.defaultPrevented) event.preventDefault();
