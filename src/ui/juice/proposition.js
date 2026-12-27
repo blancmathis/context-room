@@ -648,7 +648,7 @@ function drawChecks() {
   if (!known() || decided() === 'closed') { paint(part, lost); return; }
   const d = data, can = open(), result = decided(), { here, away, count } = movedHere(), gone = can ? here.filter(emptied) : [], one = gone.length === 1 && gone[0].blocks === 1;
   if (can && !d.media) d.signals ||= d.kind === 'deleted' ? [] : reviewRiskSignals(d.before, d.after);
-  const mode = permissionsOf(d.got), seen = can ? sides?.notice() : null, f = entry(file);
+  const mode = permissionsOf(d.got), f = entry(file);
   paint(part, subjectNotes(own, f, several() && all().find(o => o.change === f?.change) === f) + (clash === file ? notice('The file in your project changed after this proposal was made.', button('passage-btn', 'compare', 'Compare with current file', ' id="compareBtn" data-key="compare"')) : '')
     + (shared() ? teamOf().notes(f).map(text => notice(esc(text))).join('') + (can && teamOf().together() ? notice('This proposal creates a project: its files are decided together.', button('passage-btn', 'select', 'Select files', ' data-key="together"')) : '') + (d.got.status === 'R' && d.got.fromPath ? notice('Renamed from <strong>' + esc(before(d.got.fromPath, f?.change)) + '</strong>. ' + (result === 'rejected' ? 'That path stays on main.' : (result ? '' : 'If you accept, ') + (result ? 'That' : 'that') + ' path leaves main with this proposal.')) : '')
       + (strayed() ? notice('Something else changed this file on this device. That version cannot go on main. If you put the proposed version back, it replaces what was written here. Then you decide.', slot(f?.change).asked ? '' : button('passage-btn', 'unreview', BACK, ' data-key="unreview" data-path="' + esc(file) + '"')) : '')
@@ -661,8 +661,8 @@ function drawChecks() {
     + lost
     + away.map(m => '<div class="check-banner"><div class="check-toggle"><span>' + (m.blocks === 1 ? '1 block is' : m.blocks + ' blocks are') + ' kept, unchanged, in ' + esc(nameOf(m.to)) + (m.result ? '' : ', if you accept that file') + '</span></div></div>').join('')
     + (count ? '<div class="check-banner is-moved"><button type="button" class="check-toggle" data-act="fold" data-fold="moved" data-key="fold-moved" aria-expanded="' + Boolean(folded.moved) + '"><span>' + plural(count, 'block') + ' moved here unchanged</span><span class="chev" aria-hidden="true">▸</span></button>' + (folded.moved ? '<div class="check-body">' + here.flatMap(m => m.parts.map(p => '<div class="check-item-row"><span class="check-line-num">Same text</span><span>' + quote(p.text) + ', from ' + esc(nameOf(m.from)) + '</span></div>')).join('') + '</div>' : '') + '</div>' : '')
-    + (sides?.said || '') + (seen ? banner('unseen', seen.title, seen.summary, seen.rows, button('quiet-btn', 'source', 'Show the changed lines', ' data-key="source"'), !folded.unseen) : '')
-    + (can && !d.media ? risks(d.signals, folded) + docChecks(d.checks, folded) : ''));
+    + (sides?.said || '')
+    + (can && !d.media && !isPage(file) ? risks(d.signals, folded) + docChecks(d.checks, folded) : ''));
 }
 
 // ---------- The page ----------
@@ -735,7 +735,6 @@ async function drawPage() {
   sides = made.openReview($('.page-host', box), { id: at.project, file: real(path), d: { before: d.before, after: mineText, kind: d.kind, changes, away: d.kind === 'deleted', compared: true, locked: false }, staged: false, key,
     async read(name, side) { const { mimeType, data } = await from.resource(name, side, d.got.revision, d.got.change); return mimeType === 'text/css' ? { content: textOf(bytesOf(data)) } : { dataUrl: 'data:' + mimeType + ';base64,' + data }; },
     shown() { if (mine !== views) return; shownNow(); drawChecks(); drawBar(); settle(true); }, changed() { if (mine === views) { drawChecks(); drawBar(); } } });
-  folded.unseen = sides.calm;
   drawChecks(); drawBar();
 }
 /** A picture, a PDF, a notebook: both versions, side by side. */
@@ -839,14 +838,14 @@ export function subject() {
 function menu(target) {
   const node = $('#moreMenu', box), there = inProject(), talk = Boolean(subject()), item = (name, text) => button('menu-item', name, '<span>' + text + '</span>', ' role="menuitem"'), rule = '<div class="menu-divider"></div>';
   node.innerHTML = (talk ? item('discuss', 'Discuss') : '') + (correctable() ? item('correct', 'Correct the proposed text') : '') + (open() && corrected() && matchMedia('(max-width: 820px)').matches ? item('undocorrection', 'Undo correction') : '') + (talk || correctable() ? rule : '') + item('why', 'Why review this file') + item('context', 'Context')
-    + (sides && data.kind !== 'deleted' ? item('source', data.kind === 'added' ? 'Page source' : 'Changed lines') : '') + (shared() ? item('revision', 'Git revision details') : '') + (there ? item('changes', 'Changes since last commit') + rule + item('delete', 'Delete…') : '');
+    + (sides && data.kind !== 'deleted' ? item('source', data.kind === 'added' ? 'Page source' : 'Changed lines') + item('hides', 'What the page does not show') : '') + (shared() ? item('revision', 'Git revision details') : '') + (there ? item('changes', 'Changes since last commit') + rule + item('delete', 'Delete…') : '');
   openUnder(target, node);
 }
 /** The version of Git, closed unless it is asked for. */
 const revision = () => aside(box, () => act('ask', { title: 'Git revision details', cancel: 'Close', html: '<div class="review-facts">' + teamOf().details().map(([name, value]) => '<div><span>' + esc(name) + '</span><code>' + esc(value) + '</code></div>').join('') + '</div>' }));
-const extra = name => aside(box, async () => {
+const extra = (name, more) => aside(box, async () => {
   const path = file, d = data;
-  try { await (await import('./relecture-menu.js'))[name]({ projectId: at.project, projectTitle: home(), path: shown(path), title: nameOf(path) }, d, () => { void follow(); void load(); }); } catch { notLoaded(); }
+  try { await (await import('./relecture-menu.js'))[name]({ projectId: at.project, projectTitle: home(), path: shown(path), title: nameOf(path) }, d, () => { void follow(); void load(); }, more); } catch { notLoaded(); }
 });
 
 // ---------- Gestures ----------
@@ -875,7 +874,7 @@ const ACTS = {
   stop: () => end('stopped'), prev: () => around(-1), next: () => around(1), nextpassage: () => stepTo(1), pick: b => { const path = b.dataset.path; closeMenu({ focus: true }); if (path !== file) move(path); }, rejectall: rejectRest,
   unreview: b => unreview(b.dataset.path), acceptproposal: b => conclude('accept', b.dataset.change), rejectproposal: b => conclude('reject', b.dataset.change), select: choose, pickfile: pickFile, acceptselected: () => together('accepted'), rejectselected: () => together('rejected'), morefiles: moreFiles, shownewer: showNewer, setaside: setAside, putback: putBack, aside: () => { showsAside = !showsAside; again('aside'); }, subject: b => { const { change, key } = b.dataset; turned = turned === change ? '' : change; again(key); }, revision, refreshstatus: b => newest(b.dataset.change),
   again: () => { data = null; newer = null; listError = null; if (!listed) { update(); void begin(); return; } draw(); void load(); }, fold: b => { const key = b.dataset.fold; folded[key] = !folded[key]; drawChecks(); },
-  correct: () => aside(box, startCorrection), why: () => extra('why'), context: () => extra('context'), changes: () => extra('changes'), delete: () => extra('erase'),
+  correct: () => aside(box, startCorrection), why: () => extra('why'), context: () => extra('context'), hides: () => extra('hides', sides?.notice()), changes: () => extra('changes'), delete: () => extra('erase'),
   side: b => { sides?.show(b.dataset.side); drawBar(); }, source: () => aside(box, () => sides?.source()),
 };
 const press = () => { pressed = true; }, release = () => { pressed = false; };
@@ -959,7 +958,7 @@ export function update() {
   if (!list.some(f => f.path === to.file)) { const id = ofTeam(to.file) && to.file.split(':/')[0], its = list.filter(f => f.change === id), next = waiting().find(f => f.path === failure?.path) || its.find(f => !f.decision) || its[0] || waiting()[0]; go(next ? url(next.path) : url('', true), { replace: true }); return; }
   if (to.file === file) { named(); if (!busy && !field && Boolean(haltOf(entry(file)?.change)) !== barred) { draw(); void load(); } else { drawChecks(); drawBar(); } return; }
   const first = !file;
-  file = to.file; data = files.get(file) || null; step = -1; field = null; drawn = ''; clash = ''; renewed = ''; newer = null; astray = ''; folded = isPage(file) ? { unseen: 1, risk: 1, docs: 1 } : {};
+  file = to.file; data = files.get(file) || null; step = -1; field = null; drawn = ''; clash = ''; renewed = ''; newer = null; astray = ''; folded = {};
   if (failure && failure.path !== file && !first) failure = null;
   if (!leaving) own.said = '';
   leaving = false; own.ended = '';

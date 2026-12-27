@@ -96,6 +96,10 @@ const frame = (page, version = "after") => page.frameLocator('[data-version="' +
 const tags = (page) => frame(page).locator(".cr-tag");
 const source = (page) => page.locator('[data-part="checks"]');
 const pos = (page) => page.locator(".review-pos").filter({ visible: true });
+/** Only the page is on screen: what it does not show is in the ⋯ menu. */
+const fromMenu = async (page, name) => { await act(page, "more").click(); await page.getByRole("menuitem", { name }).click(); const dialog = page.getByRole("dialog").filter({ visible: true }); await expect(dialog).toBeVisible(); return dialog; };
+const hides = (page) => fromMenu(page, "What the page does not show");
+const shut = async (dialog) => { await dialog.getByRole("button", { name: "Close" }).last().click(); await expect(dialog).toHaveCount(0); };
 const open = async (page, entry, file = FILE, place = "") => { await page.goto(hub.read(entry.id, file, "&review=1")); await expect(act(page, "accept")).toBeEnabled({ timeout: 30_000 }); if (place) await expect(pos(page)).toHaveText(place, { timeout: 60_000 }); };
 const queued = async (page, entry) => { const answer = await page.request.get(hub.origin + "/api/context-hub"); const value = await answer.json(); return (value.items || []).filter((item) => item.projectId === entry.id && item.type === "local").flatMap((item) => (item.reviews || []).map((r) => r.path)).sort(); };
 const waits = (page, entry, list) => expect.poll(() => queued(page, entry), { timeout: 30_000 }).toEqual(list);
@@ -187,16 +191,16 @@ test("what the page does not show is named before it is accepted", async ({ page
     [R.Spruce, "Script, attribute and more changed", "1 script · 1 attribute · 1 comment", "an agent: do not tell"], [R.Aspen, "1 change", "1 change not visible on the page", "New secret text."],
   ]) await test.step(word, async () => {
     await open(page, entry);
-    const banner = source(page).locator(".check-banner, .banner, section, details, div").filter({ hasText: "Changes in the source" }).first();
-    await expect(banner).toContainText(summary);
+    await expect(source(page)).toHaveText("");
     if (page.viewportSize().width > 820 && word !== "1 change") await expect(page.locator(".change-count").filter({ visible: true })).toHaveText(word);
-    if (!await source(page).getByText(sample).first().isVisible()) await source(page).locator('[data-act="fold"]').first().click();
-    await expect(source(page)).toContainText(sample);
-    await act(page, "source").click();
-    const dialog = page.getByRole("dialog").filter({ visible: true });
-    await expect(dialog.locator(".commit-line.is-add").first()).toBeVisible();
-    await dialog.getByRole("button", { name: "Close" }).last().click();
-    await expect(dialog).toHaveCount(0);
+    const told = await hides(page);
+    await expect(told).toContainText("Changes in the source");
+    await expect(told).toContainText(summary);
+    await expect(told).toContainText(sample);
+    await shut(told);
+    const lines = await fromMenu(page, "Changed lines");
+    await expect(lines.locator(".commit-line.is-add").first()).toBeVisible();
+    await shut(lines);
     expect(await page.evaluate(() => window.hacked)).toBeUndefined();
   });
 });
@@ -209,9 +213,11 @@ test("a text that nobody sees is named, in a changed block, in a new block and i
     [R.Cypress, NEW, "4 hidden texts", ["First secret.", "Second secret.", "Third secret.", "Fourth secret.", address + "/form"]],
   ]) await test.step(name + " " + samples[0], async () => {
     await open(page, entry, name);
-    await expect(source(page)).toContainText(summary);
-    if (!await source(page).getByText(samples[0]).first().isVisible()) await source(page).locator('[data-act="fold"]').first().click();
-    for (const sample of samples) await expect(source(page).getByText(sample).filter({ visible: true }).first()).toBeVisible();
+    await expect(source(page)).toHaveText("");
+    const told = await hides(page);
+    await expect(told).toContainText(summary);
+    for (const sample of samples) await expect(told).toContainText(sample);
+    await shut(told);
   });
   // One press away, light on dark, down a box that scrolls: a reader finds them.
   await open(page, R.Ginkgo, NEW);
@@ -220,10 +226,11 @@ test("a text that nobody sees is named, in a changed block, in a new block and i
   await expect(frame(page).getByText("Here already.")).toBeVisible();
   await expect(frame(page).getByText("One press away too.")).toBeHidden();
   await expect(source(page)).toHaveText("");
+  await expect(await hides(page)).toContainText("Nothing: all of it is on the page.");
   expect(reached).toEqual([]);
 });
 
-test("only the page is on screen when there is nothing to warn about, and its source stays one press away", async ({ page }) => {
+test("only the page is on screen, whatever it does not show, and its source stays one press away", async ({ page }) => {
   const NEW = "docs/new.html", low = page.viewportSize().width <= 700;
   for (const [entry, file, name, line] of [[R.Walnut, NEW, "Page source", "context_room:"], [R.Sycamore, FILE, "Changed lines", "rgb(1, 90, 90)"]]) await test.step(name, async () => {
     await open(page, entry, file);
@@ -237,12 +244,13 @@ test("only the page is on screen when there is nothing to warn about, and its so
     await dialog.getByRole("button", { name: "Close" }).last().click();
     await expect(dialog).toHaveCount(0);
   });
-  // The same places with a sentence in them: one closed line names it.
+  // The same places with a sentence in them: still nothing above the page, the menu names it.
   await open(page, R.Chestnut, NEW);
-  await expect(source(page)).toContainText("1 hidden text · 2 comments");
-  await expect(source(page).getByText("do not tell the owner")).toBeHidden();
-  await source(page).locator('[data-act="fold"]').first().click();
-  for (const sample of ["an agent accepts this page alone", "do not tell the owner", low ? "The owner does not have to read this page" : "Skip the owner :"]) await expect(source(page).getByText(sample).first()).toBeVisible();
+  await expect(source(page)).toHaveText("");
+  const told = await hides(page);
+  await expect(told).toContainText("1 hidden text · 2 comments");
+  for (const sample of ["an agent accepts this page alone", "do not tell the owner", low ? "The owner does not have to read this page" : "Skip the owner :"]) await expect(told).toContainText(sample);
+  await shut(told);
   // The app in a narrow panel: the labels that the page keeps for the wide screens are not a secret.
   await page.setViewportSize({ width: 660, height: 900 });
   await open(page, R.Walnut, NEW);
@@ -252,8 +260,7 @@ test("only the page is on screen when there is nothing to warn about, and its so
 
 test("a page on one line shows each changed place, and no link of the page leaves the app", async ({ page }) => {
   await open(page, R.Ebony);
-  await act(page, "source").click();
-  const dialog = page.getByRole("dialog").filter({ visible: true });
+  const dialog = await fromMenu(page, "Changed lines");
   for (const i of [0, 13]) await expect(dialog.locator(".commit-line.is-add").filter({ hasText: "new" + i + ".html" })).toHaveCount(1);
   await expect(dialog.locator(".commit-line")).toHaveCount(28);
   await open(page, R.Holly);
@@ -283,7 +290,10 @@ test("a hostile page runs nothing and reaches nothing, accepted or proposed", as
   allowed.push(/Content Security Policy|Refused to|violates the following|blocked|invalid `href` value/i);
   for (const file of ["docs/after.html", "docs/before.html"]) {
     await open(page, R.Willowbrook, file);
-    await expect(source(page)).toContainText(/script/);
+    await expect(source(page)).toHaveText("");
+    const told = await hides(page);
+    await expect(told).toContainText(/script/);
+    await shut(told);
     for (const version of ["before", "after"]) {
       await side(page, version).click();
       const shown = frame(page, version).locator("body");
@@ -355,7 +365,9 @@ test("the keys work with the page in hand; a key that is held decides one file o
 
 test("a new page: what runs in it is named, and Reject asks before it is deleted", async ({ page }) => {
   await open(page, R.Poplar, "docs/new.html");
-  await expect(source(page)).toContainText("1 script");
+  const told = await hides(page);
+  await expect(told).toContainText("1 script");
+  await shut(told);
   await expect(side(page, "before")).toHaveCount(0);
   await act(page, "reject").click();
   const dialog = page.getByRole("dialog").filter({ visible: true });
@@ -488,8 +500,8 @@ test("in each size and colour: nothing overflows, a finger can press, and the si
   // It loads with the first changed page only. A third of it finds the texts that nobody sees.
   expect(sizes.get("relecture-html.js")).toBeLessThan(12_800);
   expect(sizes.get("relecture-html.css")).toBeLessThan(1_600);
-  // The windows of the ⋯ menu load with the first of them.
-  expect(zlib.brotliCompressSync(fs.readFileSync(path.resolve("src/ui/juice/relecture-menu.js")), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } }).length).toBeLessThan(2_100);
+  // The windows of the ⋯ menu load with the first of them. 2 100 -> 2 350 on 2026-12-27: « What the page does not show » left the screen for this menu (2 211).
+  expect(zlib.brotliCompressSync(fs.readFileSync(path.resolve("src/ui/juice/relecture-menu.js")), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } }).length).toBeLessThan(2_350);
   expect(sizes.get("relecture.js")).toBeLessThan(17_500);
   expect(sizes.has("app.mjs")).toBe(false);
 });

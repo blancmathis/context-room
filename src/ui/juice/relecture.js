@@ -4,7 +4,7 @@
 import { acceptKeepsDisk, buildExternalReviewBlocks, createReviewSaves, reviewDecision, reviewRiskSignals, settleReviewFlow, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
 import { $, act, api, ASSET, classic, cue, docUrl, emit, esc, follow, go, gone, href, hub, isLocal, keyOf, nameOf, NOTEBOOK, notLoaded, paint, partLost, place, plural, problemOf, projectAt, refreshHub, reviewUrl, settle, sheet, talking, TALKS, toast, tools } from './socle.js';
 import { hide, isDone, queue, series } from './revue.js';
-import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, replace, risks, stepIn, verdictOf, words } from './passages.js';
+import { MARKDOWN, LOADING, PARTS, aside, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
 
 const HERE = 'The file stays in the review queue.';
@@ -448,9 +448,8 @@ function drawChecks() {
   if (!part) return;
   data.signals ||= data.away || decided(item.id) ? [] : reviewRiskSignals(data.before, data.after);
   const deps = (data.record?.dependencyChanges || []).map(d => d.documentId || d.path || '').filter(Boolean);
-  const seen = sides?.notice();
-  paint(part, decided(item.id) ? '' : (sides?.said || '') + (seen ? banner('unseen', seen.title, seen.summary, seen.rows, data.changes ? button('quiet-btn', 'source', 'Show the changed lines', ' data-key="source"') : '', !folded.unseen) : '') + (data.record?.reviewReason === 'dependency-changed' || deps.length ? '<div class="dep-notice">A document it depends on changed' + (deps.length ? ' · <strong>' + esc(deps.map(d => nameOf(d)).join(', ')) + '</strong>' : '') + (data.changes ? '' : '<div class="dep-notice-sub">No change in the text.</div>') + '</div>' : '')
-    + risks(data.signals, folded) + docChecks(data.checks, folded));
+  paint(part, decided(item.id) ? '' : (sides?.said || '') + (data.record?.reviewReason === 'dependency-changed' || deps.length ? '<div class="dep-notice">A document it depends on changed' + (deps.length ? ' · <strong>' + esc(deps.map(d => nameOf(d)).join(', ')) + '</strong>' : '') + (data.changes ? '' : '<div class="dep-notice-sub">No change in the text.</div>') + '</div>' : '')
+    + (isPage(item.path) ? '' : risks(data.signals, folded) + docChecks(data.checks, folded)));
 }
 
 // ---------- The page ----------
@@ -512,7 +511,6 @@ async function drawPage() {
   if (!made) { frame(card('This page could not be shown', 'Context Room does not answer.', button('btn-yellow', 'again', 'Try again'), i.path)); settle(true); return; }
   sides = made.openReview($('.page-host', page), { id: i.projectId, file: i.path, d, staged: d.changes && staged(), key,
     shown() { if (mine !== views) return; shownAt = performance.now(); drawn = item.id + '\n' + d.hash; drawChecks(); drawBar(); settle(true); }, changed() { if (mine === views) { drawChecks(); drawBar(); } } });
-  folded.unseen = sides.calm;
   drawChecks(); drawBar();
 }
 
@@ -562,13 +560,13 @@ function drawEnd() {
 // ---------- The ⋯ menu ----------
 function menu(target) {
   const node = $('#moreMenu', box), entry = (act, text) => button('menu-item', act, '<span>' + text + '</span>', ' role="menuitem"'), line = '<div class="menu-divider"></div>', known = data && !data.error && !data.other;
-  node.innerHTML = (subject() ? entry('discuss', 'Discuss') + line : '') + entry('why', 'Why review this file') + entry('context', 'Context') + (known && !data.away ? (sides && data.changes ? entry('source', data.kind === 'added' ? 'Page source' : 'Changed lines') : '') + (data.asset ? '' : entry('changes', 'Changes since last commit')) : '') + (known && !data.away && !data.locked ? line + entry('delete', 'Delete…') : '');
+  node.innerHTML = (subject() ? entry('discuss', 'Discuss') + line : '') + entry('why', 'Why review this file') + entry('context', 'Context') + (known && !data.away ? (sides && data.changes ? entry('source', data.kind === 'added' ? 'Page source' : 'Changed lines') + entry('hides', 'What the page does not show') : '') + (data.asset ? '' : entry('changes', 'Changes since last commit')) : '') + (known && !data.away && !data.locked ? line + entry('delete', 'Delete…') : '');
   openUnder(target, node);
 }
 /** What the menu opens is in its own file. */
-const extra = name => aside(box, async () => {
+const extra = (name, more) => aside(box, async () => {
   const i = item, d = data;
-  try { await (await import('./relecture-menu.js'))[name](i, d, () => dropped(i)); } catch { notLoaded(); }
+  try { await (await import('./relecture-menu.js'))[name](i, d, () => dropped(i), more); } catch { notLoaded(); }
 });
 /** Deleted from the menu. */
 function dropped(i) {
@@ -596,7 +594,7 @@ const ACTS = {
   accept: () => decide('accept'), reject: () => decide('reject'), later, passage: b => decide(b.dataset.verdict, b.dataset.block), undo,
   stop: () => end('stopped'), prev: () => around(-1), next: () => around(1), nextpassage: () => stepTo(1), retry: b => retry(b.dataset.id), again: () => { if (!hub.value) { void refreshHub(); return; } data = null; draw(); void load(); },
   fold: b => { folded[b.dataset.fold] = !folded[b.dataset.fold]; drawChecks(); }, more: b => menu(b), continue: () => { flow.paused = true; keep(); },
-  why: () => extra('why'), context: () => extra('context'), changes: () => extra('changes'), delete: () => extra('erase'),
+  why: () => extra('why'), context: () => extra('context'), hides: () => extra('hides', sides?.notice()), changes: () => extra('changes'), delete: () => extra('erase'),
   side: b => { sides?.show(b.dataset.side); drawBar(); }, source: () => aside(box, () => sides?.source()),
 };
 
@@ -652,7 +650,7 @@ export function update() {
     return;
   }
   if (key === shown && item) { item = one; data = null; }
-  shown = key; item = one; step = -1; folded = isPage(now.file) ? { unseen: 1, risk: 1, docs: 1 } : {}; busy = '';
+  shown = key; item = one; step = -1; folded = {}; busy = '';
   if (!leaving) flow.said = '';
   leaving = false; flow.ended = '';
   data = null;

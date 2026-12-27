@@ -1,5 +1,6 @@
 /** Juice — the ⋯ menu of the review: what it opens is asked when it is asked for (relecture.js draws the menu itself). */
 import { act, api, docUrl, esc, nameOf, sheet, when } from './socle.js';
+import { banner, docChecks, risks } from './passages.js';
 
 const link = (url, text) => '<a href="' + esc(url) + '">' + text + '</a>';
 const WHY = {
@@ -39,6 +40,11 @@ export async function changes(i, d) {
   said.textContent = marks.length ? '+' + diff.additions + ' −' + diff.deletions : diff.available === false || !diff.patch && diff.reason ? 'This project has no commit to compare with.' : 'No change since the last commit.';
   box.innerHTML = marks.slice(0, 400).map(line => '<div class="commit-line ' + (line[0] === '+' ? 'is-add' : 'is-del') + '">' + (line[0] === '+' ? '+ ' : '− ') + esc(line.slice(1)) + '</div>').join('') + (marks.length > 400 ? '<p class="diff-note">The first 400 lines are shown.</p>' : '');
   box.hidden = !marks.length;
+}
+/** An HTML page is alone on screen: what it does not show (`seen`) and the checks of its text are here. */
+export function hides(i, d, done, seen) {
+  const html = (seen ? banner('', seen.title, seen.summary, seen.rows) : '') + risks(d.signals || []) + docChecks(d.checks);
+  void act('ask', { title: 'What the page does not show', cancel: 'Close', large: true, ...(html ? { html: '<div class="page-hides" tabindex="0" role="region" aria-label="What the page does not show">' + html + '</div>' } : { text: 'Nothing: all of it is on the page.' }) });
 }
 /** `done`: the file is gone. */
 export async function erase(i, d, done) {

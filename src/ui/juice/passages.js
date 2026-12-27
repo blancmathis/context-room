@@ -131,18 +131,20 @@ export function verdictOf(before, after, earlier, verdict, block = '') {
 
 // ---------- What to look at before accepting ----------
 const NOUNS = { invisible: ['invisible character', 'Invisible character'], command: ['new shell command', 'Shell command'], env: ['new environment variable', 'Environment variable'], url: ['new URL', 'URL'] };
+/** Without a `key`, it is always open. */
 export function banner(key, title, summary, rows, foot = '', open = true) {
-  return '<div class="check-banner"><button type="button" class="check-toggle" data-act="fold" data-fold="' + key + '" data-key="fold-' + key + '" aria-expanded="' + open + '"><span class="chev" aria-hidden="true">▸</span><span><strong>' + title + '</strong>' + (summary ? ' · ' + esc(summary) : '') + '</span></button>' + (open ? '<div class="check-body">' + rows + '</div>' + foot : '') + '</div>';
+  const said = '<span><strong>' + title + '</strong>' + (summary ? ' · ' + esc(summary) : '') + '</span>';
+  return '<div class="check-banner">' + (!key ? '<div class="check-toggle">' + said + '</div>' : '<button type="button" class="check-toggle" data-act="fold" data-fold="' + key + '" data-key="fold-' + key + '" aria-expanded="' + open + '"><span class="chev" aria-hidden="true">▸</span>' + said + '</button>') + (open ? '<div class="check-body">' + rows + '</div>' + foot : '') + '</div>';
 }
 const cut = text => text.length > 120 ? text.slice(0, 119) + '…' : text, more = n => n > 8 ? '<div class="check-item-row"><span class="check-line-num">' + (n - 8) + ' more</span></div>' : '';
-/** What reads like a command, an address or a hidden sign in the new text. `folded`: what the person closed. */
-export const risks = (signals, folded) => !signals.length ? '' : banner('risk', 'Check before accepting', Object.keys(NOUNS).map(kind => { const n = signals.filter(s => s.kind === kind).length; return n ? plural(n, NOUNS[kind][0]) : ''; }).filter(Boolean).join(' · '), signals.slice(0, 8).map(s => '<div class="check-item-row"><span>' + NOUNS[s.kind][1] + '</span><span class="check-code">' + esc(cut(s.label)) + '</span><span class="check-line-num">line ' + s.lines.slice(0, 3).join(', ') + (s.lines.length > 3 ? '…' : '') + '</span></div>').join('') + more(signals.length), '', !folded.risk);
+/** What reads like a command, an address or a hidden sign in the new text. `folded`: what the person closed; nothing in a window. */
+export const risks = (signals, folded) => !signals.length ? '' : banner(folded && 'risk', 'Check before accepting', Object.keys(NOUNS).map(kind => { const n = signals.filter(s => s.kind === kind).length; return n ? plural(n, NOUNS[kind][0]) : ''; }).filter(Boolean).join(' · '), signals.slice(0, 8).map(s => '<div class="check-item-row"><span>' + NOUNS[s.kind][1] + '</span><span class="check-code">' + esc(cut(s.label)) + '</span><span class="check-line-num">line ' + s.lines.slice(0, 3).join(', ') + (s.lines.length > 3 ? '…' : '') + '</span></div>').join('') + more(signals.length), '', !folded?.risk);
 /** No change to decide on, line by line. */
 export const noChange = (before, after) => before === after ? 'No change in the text' : 'Only line breaks change';
 /** The documentation checks of the server: a warning, never a refusal. */
 export function docChecks(checks, folded) {
   const list = (checks || []).filter(c => /^(?:dead_link|duplicate_doc|duplicate_partial|checks_unavailable)$/.test(c?.type)), dead = list.filter(c => c.type === 'dead_link').length, has = type => list.some(c => c.type === type);
-  return !list.length ? '' : banner('docs', 'Documentation checks', [dead ? plural(dead, 'new dead link') : '', has('duplicate_doc') ? 'likely duplicate' : '', has('duplicate_partial') ? 'duplicate check partial' : '', has('checks_unavailable') ? 'unavailable' : ''].filter(Boolean).join(' · '), list.slice(0, 8).map(c => '<div class="check-item-row">' + (c.type === 'dead_link' ? '<span class="check-line-num">Line ' + Number(c.line) + '</span>' : '') + '<span>' + esc(c.message) + '</span></div>').join('') + more(list.length), '<div class="check-dead-link">You can still accept.</div>', !folded.docs);
+  return !list.length ? '' : banner(folded && 'docs', 'Documentation checks', [dead ? plural(dead, 'new dead link') : '', has('duplicate_doc') ? 'likely duplicate' : '', has('duplicate_partial') ? 'duplicate check partial' : '', has('checks_unavailable') ? 'unavailable' : ''].filter(Boolean).join(' · '), list.slice(0, 8).map(c => '<div class="check-item-row">' + (c.type === 'dead_link' ? '<span class="check-line-num">Line ' + Number(c.line) + '</span>' : '') + '<span>' + esc(c.message) + '</span></div>').join('') + more(list.length), '<div class="check-dead-link">You can still accept.</div>', !folded?.docs);
 }
 /** The checks were not ready with the file: they are asked once more when a newer file took their place. */
 export async function lateChecks(ask) {

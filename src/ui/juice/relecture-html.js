@@ -442,8 +442,6 @@ export function openReview(host, { id, file, d, staged, key, read = null, shown,
     /** The choice of the version, in the bar or (`low`) under it on a phone. */
     buttons: low => single ? '' : '<span class="segmented" role="group" aria-label="Version">' + [['before', 'Before'], ['after', 'After'], ['both', 'Side by side']].map(([one, name]) => '<button type="button" class="seg-btn' + (mode() === one ? ' is-active' : '') + '" data-act="side" data-side="' + one + '" data-key="side-' + one + low + '" aria-pressed="' + (mode() === one) + '"' + (one === 'both' ? '' : ' title="The other version (B)"') + '>' + name + '</button>').join('') + '</span>',
     get at() { return pref.cur; }, get side() { return mode(); }, step, show: side,
-    /** The page comes first: what it does not show is one closed line, except when nothing else changed. */
-    calm: view.total > 0 || single,
     /** What is not visible on the page: { title, summary, rows }, or nothing. */
     notice() {
       const lost = hidden ? hidden.split(',').map(u => view.units[u]) : [], whole = new Set(lost.flatMap(unit => unit.ops));

@@ -20,10 +20,13 @@
 .page-review > [data-part="checks"]:not(:empty) { padding-block: 10px; border-bottom: 1px solid var(--line-divider); }
 .page-review > [data-part="checks"] > * { margin-block: 0; }
 .page-review > [data-part="checks"] > * + * { margin-top: 8px; }
-.page-review .check-item-row { flex-wrap: wrap; }
-.page-review .check-item-row > .check-code { flex: 1 0 100%; overflow-wrap: anywhere; white-space: pre-wrap; }
-.page-review .check-code.is-minus { color: var(--state-red); }
-.page-review .check-code.is-plus { color: var(--state-green); }
+.page-hides { max-height: 60vh; overflow-y: auto; }
+.page-hides .check-banner { margin-bottom: 12px; }
+.page-hides .check-toggle { cursor: default; }
+.page-hides .check-item-row { flex-wrap: wrap; }
+.page-hides .check-item-row > .check-code { flex: 1 0 100%; overflow-wrap: anywhere; white-space: pre-wrap; }
+.page-hides .check-code.is-minus { color: var(--state-red); }
+.page-hides .check-code.is-plus { color: var(--state-green); }
 .page-note { font-size: 12px; color: var(--ink-secondary); }
 .page-host { flex: 1; display: flex; min-height: 0; }
 .page-sides { position: relative; flex: 1; display: flex; min-width: 0; min-height: 0; }
