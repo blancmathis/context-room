@@ -79,3 +79,13 @@ test("a reading made ahead that never ends does not stop the reviews behind it",
   const hub = await hubWith(t, ["one", "two"]);
   await hub.refresh(); assert.ok(await until(() => hub.made.length === 2, 25_000), "the second one was made"); assert.ok(hub.made[1].at - hub.made[0].at > 3_500, "after the limit of the first one");
 });
+
+test("an agent that writes without a stop delays the reviews of its own project only, and never for ever", async (t) => {
+  let n = 0; const hub = await hubWith(t, ["one", "two"]), writes = (root) => setInterval(() => put(root, "docs/README.md", "# Again " + n++ + "\n"), 400);
+  let timer = writes(hub.other); t.after(() => clearInterval(timer)); await later(1_200);
+  await hub.refresh(); assert.ok(await until(() => hub.made.length === 2, 20_000), "another project says nothing about these two");
+  // The Hub has seen the agent write before it knows the new version: publishing and reading stop this process for a moment.
+  clearInterval(timer); timer = writes(hub.team); await later(1_200); hub.publish("one", "Said again."); await later(1_200);
+  const from = performance.now(); hub.read(); await hub.refresh(); assert.ok(await until(() => hub.made.length === 3, 25_000), "made at last while the agent still writes");
+  assert.ok(hub.made[2].at - from > 4_000, "it waited first (" + Math.round(hub.made[2].at - from) + " ms)");
+});

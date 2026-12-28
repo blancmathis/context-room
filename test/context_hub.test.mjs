@@ -403,7 +403,7 @@ test("Context Hub opaque repository IDs open the exact repository when branch an
   assert.equal(fs.existsSync(forgedRepository), false);
 });
 
-test("Context Hub prepares its proposals one at a time, never while an agent writes, and lets the others open", async (t) => {
+test("Context Hub prepares its proposals one at a time, not while an agent writes in their project, and lets the others open", async (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-hub-one-at-a-time-"));
   withHubHome(t, path.join(base, "hub"));
   withSharedHome(t, path.join(base, "shared-home"));
@@ -411,7 +411,7 @@ test("Context Hub prepares its proposals one at a time, never while an agent wri
   for (const name of ["one", "two", "three"]) publishHubSharedProposal(root, shared, { branch: "proposal/demo/" + name, title: "Proposal " + name });
   registerContextHubSharedRepository(shared.remote);
   registerContextHubProject(root, { shared: { repository: shared.remote, projectId: "demo" } });
-  const other = registerContextHubProject(written);
+  const other = registerContextHubProject(written, { shared: { repository: shared.remote, projectId: "demo" } });
   const snapshot = contextHubUiState(root, { refreshShared: true, force: true });
   assert.equal(snapshot.proposals.length, 3);
   writeContextHubSnapshot(snapshot, { generatedAt: "2000-01-01T00:00:00.000Z" });

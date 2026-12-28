@@ -19140,9 +19140,11 @@ function exactSharedReviewRoomKey({ repository = "", proposal = "", proposalHead
 /** The main a room was opened for. A room that kept its decisions was made on an older one. */
 const sharedReviewRoomMain = (opened) => String(opened?.mainRevision || opened?.metadata?.baseRevision || "");
 
-// Reviews made ahead by the Hub, and the silence it waits for in every project before each one.
+// Reviews made ahead by the Hub, and the silence it waits for in the project of each one. An agent that writes without a stop
+// delays a review by 30 s, not for ever.
 const MAX_REVIEWS_AHEAD = 12;
 const QUIET_BEFORE_REVIEWS_MS = 2_000;
+const LONGEST_WAIT_BEFORE_REVIEWS_MS = documentChecksTestMs("CONTEXT_ROOM_TEST_REVIEW_WAIT_MS", 30_000);
 
 /** Another process holds the clone while it fetches: wait for it without holding the Hub. */
 async function whenSharedCloneIsFree(read) {
@@ -22781,7 +22783,7 @@ export function createMemoryServer({
   // The Hub answers while a worker reads its open reviews. What needs them waits for sharedReviewsRestored.
   let sharedReviewsRestored = null;
   let serverClosed = false;
-  let projectWrittenAt = 0;
+  const projectsWrittenAt = new Map();
   // A review that a human opens goes before the ones to prepare.
   let reviewsOpening = 0;
   let reviewOpenedAt = 0;
@@ -22942,26 +22944,38 @@ export function createMemoryServer({
       return opened;
     } finally { reviewsOpening -= 1; reviewOpenedAt = Date.now(); }
   };
-  // Made ahead one at a time, the last changed first, and never while an agent writes in a project: a click opens its own
-  // proposal without waiting for its turn. Each one is a folder on the disk: the others are made when they are opened.
+  // Made ahead one at a time, the last changed first, and not while an agent writes in the project of the proposal: a click opens
+  // its own proposal without waiting for its turn. Each one is a folder on the disk: the others are made when they are opened.
   const reviewsToPrepare = new Map();
   const reviewsReadAhead = new Set();
   let preparingReviews = false;
   const prepareContextHubSnapshot = (snapshot) => {
     if (remoteAccess || snapshot?.freshness?.fresh !== true) return;
+    const waiting = new Map([...reviewsToPrepare.values()].map((item) => [`${item.proposal.id}@${item.proposal.head}`, item.since]));
     reviewsToPrepare.clear();
     const last = [...snapshot.proposals || []].sort((left, right) => String(right.updatedAt || "").localeCompare(String(left.updatedAt || ""))).slice(0, MAX_REVIEWS_AHEAD);
-    for (const proposal of last) reviewsToPrepare.set(proposal.id, [snapshot, proposal]);
+    // A new list does not start the wait of a proposal again.
+    for (const proposal of last) reviewsToPrepare.set(proposal.id, { snapshot, proposal, since: waiting.get(`${proposal.id}@${proposal.head}`) || Date.now() });
     if (!preparingReviews && reviewsToPrepare.size) void prepareReviewsInTurn();
+  };
+  const lastWriteOfProposalProject = ({ snapshot, proposal }) => {
+    const projects = (snapshot.projects || []).filter((project) => project.shared?.projectId && project.shared.projectId === proposal.projectId
+      && (project.shared.repositoryId && project.shared.repositoryId === proposal.repositoryId || sameContextHubRepository(project.shared.repository, proposal.repository)));
+    const roots = projects.flatMap((project) => [project, ...(project.worktrees || [])]).map((place) => place.root).filter(Boolean);
+    return Math.max(0, ...roots.map((place) => projectsWrittenAt.get(path.resolve(place)) || 0));
+  };
+  const reviewReadyIn = (item) => {
+    const now = Date.now(), human = (reviewsOpening ? now : reviewOpenedAt) + QUIET_BEFORE_REVIEWS_MS - now;
+    return Math.max(human, Math.min(lastWriteOfProposalProject(item) + QUIET_BEFORE_REVIEWS_MS, item.since + LONGEST_WAIT_BEFORE_REVIEWS_MS) - now);
   };
   const prepareReviewsInTurn = async () => {
     preparingReviews = true;
     try {
       while (reviewsToPrepare.size && !serverClosed) {
-        const quietIn = (reviewsOpening ? Date.now() : Math.max(projectWrittenAt, reviewOpenedAt)) + QUIET_BEFORE_REVIEWS_MS - Date.now();
-        if (quietIn > 0) { await new Promise((resolve) => { setTimeout(resolve, quietIn).unref?.(); }); continue; }
-        const [id, [snapshot, proposal]] = reviewsToPrepare.entries().next().value;
-        reviewsToPrepare.delete(id);
+        const waits = [...reviewsToPrepare].map(([id, item]) => [reviewReadyIn(item), id]), next = waits.find(([wait]) => wait <= 0);
+        if (!next) { await new Promise((resolve) => { setTimeout(resolve, Math.min(...waits.map(([wait]) => wait))).unref?.(); }); continue; }
+        const { snapshot, proposal } = reviewsToPrepare.get(next[1]);
+        reviewsToPrepare.delete(next[1]);
         const opened = await prepareSharedReview(snapshot, proposal).catch(() => null);
         if (opened && !serverClosed) await readReviewAhead(opened);
       }
@@ -23229,7 +23243,7 @@ export function createMemoryServer({
           source: "filesystem",
         });
         // Git's own files and installed packages are never reviewed.
-        if (resolvedRoot !== path.resolve(root) && !/(?:^|\/)(?:\.git|node_modules)\//.test(String(changedPath || ""))) { projectWrittenAt = Date.now(); followProjectWriteInHub(); }
+        if (resolvedRoot !== path.resolve(root) && !/(?:^|\/)(?:\.git|node_modules)\//.test(String(changedPath || ""))) { projectsWrittenAt.set(resolvedRoot, Date.now()); followProjectWriteInHub(); }
       },
     }));
   };
