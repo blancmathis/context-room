@@ -732,6 +732,9 @@ test("@perf writing comes on demand, and stays small", async ({ page }, info) =>
     if (/\/ui\/app\.(mjs|css)$/.test(pathname)) files.set(pathname, Infinity);
     if (/\.(css|m?js)$/.test(pathname)) files.set(pathname, zlib.brotliCompressSync(await response.body()).length);
   });
+  // Once the page is complete it loads the code of the other screens in advance, « Go to » first: that has its own limit (juice-vitesse).
+  // It never begins here, so that everything that comes after the click is counted, and nothing else.
+  await page.route("**/juice/goto.js*", () => {});
   await read(page, one);
   await page.waitForTimeout(500);
   const reading = new Set(files.keys());
