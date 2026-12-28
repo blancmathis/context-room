@@ -202,6 +202,7 @@ import {
   ownerReviewAuthorityLockPaths,
   ownerWatchRemovals,
   ownerReviewScopeSaveBase,
+  signWithAuthorityKey,
   witnessOwnerReviewScope,
 } from "./review_authority.mjs";
 import { createAnswerKeeper, createKeptAnswers } from "./kept_answers.mjs";
@@ -22999,7 +23000,7 @@ export function createMemoryServer({
     if (hubWatchQueue.length && !hubWatchTimer) { hubWatchTimer = setTimeout(next, 20); hubWatchTimer.unref?.(); }
   };
   const hubAnswers = !remoteAccess && root === contextHubHostRoot() && (!process.env.NODE_TEST_CONTEXT || process.env.CONTEXT_ROOM_TEST_WARM_ANSWERS);
-  if (hubAnswers) keptAnswers.useDisk(path.join(contextHubHome(), "kept-answers"), keptAnswersStamp());
+  if (hubAnswers) keptAnswers.useDisk(path.join(contextHubHome(), "kept-answers"), keptAnswersStamp(), (bytes) => signWithAuthorityKey("kept-answers", bytes));
   const saveKeptAnswers = () => { if (hubAnswers) keptAnswers.saveAll(); };
   // A stop signal ends the process without closing the server.
   if (hubAnswers) process.once("exit", saveKeptAnswers);

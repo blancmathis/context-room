@@ -144,6 +144,22 @@ test("after a restart the pages read nothing; a file changed while the Hub was c
   assert.deepEqual(Object.keys(reads).filter((name) => name !== "attention"), reads.reports ? ["reports"] : [], JSON.stringify(reads));
   await room.stop();
 
+  // Another program of this account writes in the copy: it is not read.
+  const copies = path.join(process.env.CONTEXT_ROOM_HUB_HOME, "kept-answers");
+  const key = fs.readFileSync(path.join(process.env.CONTEXT_ROOM_HUB_HOME, "review-authority", "authority.key"));
+  let forged = 0;
+  for (const name of fs.readdirSync(copies)) {
+    const bytes = fs.readFileSync(path.join(copies, name));
+    assert.ok(!bytes.includes(key) && !bytes.includes(key.toString("hex")), "the key stays in its file");
+    for (let at = bytes.indexOf("First"); at >= 0; at = bytes.indexOf("First", at + 1), forged += 1) bytes.write("Forge", at);
+    fs.writeFileSync(path.join(copies, name), bytes);
+  }
+  assert.ok(forged);
+  room = await hub(t, hubRoot);
+  const timeless = (answers) => JSON.stringify(answers).replace(/"generatedAt":"[^"]*"/g, "");
+  assert.equal(timeless(await room.page(a.id)), timeless(page), "made again");
+  await room.stop();
+
   fs.writeFileSync(path.join(a.root, DOC), "# Changed while closed\n");
   room = await hub(t, hubRoot);
   assert.equal(await room.pending(a.id), true);

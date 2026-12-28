@@ -5,6 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { createHmac } from "node:crypto";
+import { deserialize, serialize } from "node:v8";
+
 import { createAnswerKeeper, createKeptAnswers } from "../src/kept_answers.mjs";
 import { noteFolderNames, repositorySources, sourceHolds, traceFileReads, traceSources, withoutTrace } from "../src/source_trace.mjs";
 
@@ -225,9 +228,11 @@ test("the copy on the disk gives an answer after a restart without a read, only 
   for (const file of files) fs.writeFileSync(file, "one");
   await settle();
   const log = [];
-  const start = (stamp) => {
+  const signer = (key) => (bytes) => key && createHmac("sha256", key).update(bytes).digest("hex");
+  fs.mkdirSync(disk, { mode: 0o755 });
+  const start = (stamp, key = "ours") => {
     const answers = createKeptAnswers({ events: () => null, gitState: async () => ({ events: 1, digest: "same" }) });
-    answers.useDisk(disk, stamp);
+    answers.useDisk(disk, stamp, signer(key));
     const traced = (name, file, parents = () => []) => async () => {
       log.push(name);
       const made = await parents();
@@ -246,6 +251,24 @@ test("the copy on the disk gives an answer after a restart without a read, only 
 
   assert.deepEqual(await start("v1").ask(), ["one", "one"], "no read after a restart");
   assert.deepEqual(await start("v2").ask(), ["one", "one", "checks", "reports"], "another version reads again");
+  // Only this Hub signs a copy: any other one is not read, and is removed.
+  const [copy] = fs.readdirSync(disk).map((name) => path.join(disk, name));
+  const written = fs.readFileSync(copy), line = written.indexOf("\n") + 1, stamped = written.indexOf("\n", line) + 1;
+  const signed = (body, key = "ours") => { const data = Buffer.concat([written.subarray(line, stamped), body]); return Buffer.concat([Buffer.from(signer(key)(data) + "\n"), data]); };
+  const forged = Buffer.from(written);
+  forged[forged.indexOf("one", stamped)] ^= 1;
+  for (const [name, bytes, key] of [["one byte changed", forged], ["no signature", written.subarray(line)], ["another key", signed(written.subarray(stamped), "theirs")], ["no key here", written, ""], ["empty", Buffer.alloc(0)]]) {
+    fs.writeFileSync(copy, bytes);
+    assert.deepEqual(await start("v1", key).ask(), ["one", "one", "checks", "reports"], name);
+    assert.ok(!fs.existsSync(copy), name + ": removed");
+  }
+  // A signed copy that makes no sense: read again, and nothing stops.
+  const saved = deserialize(written.subarray(stamped));
+  for (const wrong of [{ ...saved, sources: [] }, { ...saved, answers: saved.answers.map((answer) => ({ ...answer, worktrees: [["/p", null]] })) }, { root: "/p" }]) {
+    fs.writeFileSync(copy, signed(serialize(wrong)));
+    assert.deepEqual(await start("v1").ask(), ["one", "one", "checks", "reports"]);
+  }
+  fs.writeFileSync(copy, written);
   // Changed while the Hub was closed: the answer, and the one made from it.
   fs.writeFileSync(files[0], "two");
   assert.deepEqual(await start("v1").ask(), ["one", "two", "checks", "reports"]);

@@ -56,7 +56,12 @@ export function createKeptAnswers({ events, gitState, maxBytes = MAX_KEPT_BYTES 
   function holds(entry) {
     if (!asked) {
       asked = new Map();
-      setImmediate(() => { const checks = asked; asked = null; check(checks); });
+      // An error here has no request to go to: the answer does not hold, and the Hub goes on.
+      setImmediate(() => {
+        const checks = asked;
+        asked = null;
+        try { check(checks); } catch { for (const { resolve } of checks.values()) resolve(false); }
+      });
     }
     let item = asked.get(entry);
     if (!item) {
@@ -72,8 +77,14 @@ export function createKeptAnswers({ events, gitState, maxBytes = MAX_KEPT_BYTES 
     // Last, and in one go: nothing runs between this check and the answer.
     const settle = (items, unmoved) => {
       const seen = new Map();
-      for (const [entry, { resolve }] of items) resolve(unmoved && entry.parents.every((parent) => entries.get(parent.key) === parent)
-        && [entry, ...entry.parents].every((item) => item.sources.every((source) => sourceHolds(source, seen))));
+      for (const [entry, { resolve }] of items) {
+        let same = false;
+        try {
+          same = unmoved && entry.parents.every((parent) => entries.get(parent.key) === parent)
+            && [entry, ...entry.parents].every((item) => item.sources.every((source) => sourceHolds(source, seen)));
+        } catch {}
+        resolve(same);
+      }
     };
     const groups = new Map();
     for (const item of checks) {
@@ -96,7 +107,7 @@ export function createKeptAnswers({ events, gitState, maxBytes = MAX_KEPT_BYTES 
         const same = ([entry]) => [entry, ...entry.parents].every((item) => [...item.worktrees.values()].every((seen) => !broken.has(seen)));
         settle(items.filter(same), true);
         settle(items.filter((item) => !same(item)), false);
-      });
+      }).catch(() => settle(items, false));
     }
   }
 
@@ -158,14 +169,20 @@ export function createKeptAnswers({ events, gitState, maxBytes = MAX_KEPT_BYTES 
     }
   }
 
-  // One file per project. Its first line says which code, Node and settings made it: another one never reads it.
+  // One file per project. Its first line signs the rest: a copy that this Hub did not write is never read. The next one
+  // says which code, Node and settings made it: another one never reads it.
   const fileOf = (root) => path.join(disk.folder, createHash("sha256").update(root).digest("hex").slice(0, 32) + ".answers");
 
   function loadFromDisk(root) {
     if (!disk || disk.loaded.has(root)) return;
     disk.loaded.add(root);
+    let file = null;
+    try { file = fs.readFileSync(fileOf(root)); } catch { return; }
     try {
-      const data = fs.readFileSync(fileOf(root));
+      const end = file.indexOf("\n");
+      const data = file.subarray(end + 1);
+      const signature = disk.sign(data);
+      if (!signature || file.toString("latin1", 0, Math.max(end, 0)) !== signature) throw new Error("not signed by this Hub");
       const head = disk.stamp + "\n";
       if (data.toString("latin1", 0, head.length) !== head) return;
       const saved = deserialize(data.subarray(head.length));
@@ -178,8 +195,13 @@ export function createKeptAnswers({ events, gitState, maxBytes = MAX_KEPT_BYTES 
         entry.parents = entry.parents.map((key) => newer.has(key) ? null : made.get(key));
         if (!newer.has(entry.key) && entry.parents.every(Boolean)) keep(entry);
       }
-    } catch {}
+    } catch { try { fs.unlinkSync(fileOf(root)); } catch {} }
   }
+
+  const privateFolder = () => {
+    fs.mkdirSync(disk.folder, { recursive: true, mode: 0o700 });
+    if ((fs.statSync(disk.folder).mode & 0o777) !== 0o700) fs.chmodSync(disk.folder, 0o700);
+  };
 
   function save(root) {
     if (!disk?.dirty.delete(root)) return;
@@ -199,15 +221,25 @@ export function createKeptAnswers({ events, gitState, maxBytes = MAX_KEPT_BYTES 
     const target = fileOf(root);
     const temporary = `${target}.${process.pid}.tmp`;
     try {
-      fs.mkdirSync(disk.folder, { recursive: true, mode: 0o700 });
-      fs.writeFileSync(temporary, Buffer.concat([Buffer.from(disk.stamp + "\n", "latin1"), serialize({ root, sources: [...table.values()].map(([, source]) => source), answers })]), { mode: 0o600 });
+      const data = Buffer.concat([Buffer.from(disk.stamp + "\n", "latin1"), serialize({ root, sources: [...table.values()].map(([, source]) => source), answers })]);
+      const signature = disk.sign(data);
+      if (!signature) return;
+      privateFolder();
+      fs.rmSync(temporary, { force: true });
+      fs.writeFileSync(temporary, Buffer.concat([Buffer.from(signature + "\n", "latin1"), data]), { mode: 0o600, flag: "wx" });
       fs.renameSync(temporary, target);
     } catch { try { fs.unlinkSync(temporary); } catch {} }
   }
 
   return {
-    /** Keeps a copy of the answers in `folder`. `stamp`: one line that names the code and the settings that make them. */
-    useDisk(folder, stamp) { disk = { folder, stamp, loaded: new Set(), dirty: new Set(), savedAt: new Map() }; },
+    /**
+     * Keeps a copy of the answers in `folder`. `stamp`: one line that names the code and the settings that make them.
+     * sign(bytes): the signature of a copy, or "" when it cannot be made: then no copy is written, and none is read.
+     */
+    useDisk(folder, stamp, sign) {
+      disk = { folder, stamp, sign, loaded: new Set(), dirty: new Set(), savedAt: new Map() };
+      try { privateFolder(); } catch {}
+    },
     /** Writes the answers of `root` that changed, at most once per `everyMs`. */
     save(root, everyMs = 0) { if (Date.now() - (disk?.savedAt.get(root) || 0) >= everyMs) save(root); },
     saveAll() { for (const root of [...disk?.dirty || []]) save(root); },

@@ -640,6 +640,13 @@ function authoritySignature(key, payload) {
   return createHmac("sha256", key).update(JSON.stringify(stableValue(payload))).digest("hex");
 }
 
+/** Signs a private file of the Hub that holds no decision. `purpose` keeps its signature apart from theirs. Without a key: "", and none is made. */
+export function signWithAuthorityKey(purpose, bytes, options = {}) {
+  let key;
+  try { key = fs.readFileSync(path.join(authorityBase(options), "authority.key")); } catch { return ""; }
+  return key.length < 32 ? "" : createHmac("sha256", key).update(`${purpose}\0`).update(bytes).digest("hex");
+}
+
 function signedStateBytes(state) {
   return Buffer.from(JSON.stringify(state, null, 2) + "\n", "utf8");
 }
