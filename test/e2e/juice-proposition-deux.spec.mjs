@@ -277,9 +277,25 @@ test("the repository of the team does not answer: the page of two branches says 
       const project = (await fetch("/api/context-hub")).headers.get("x-context-room-project");
       await fetch("/api/context-hub/refresh", { method: "POST", headers: { "content-type": "application/json", "x-context-room-project": project, "x-context-room-owner-nonce": window.state.ownerMutationNonce }, body: "{}" });
     });
+    await page.goto(hub.origin + "/?hub=1");
+    await expect(page.locator(".proposal-block .section-meta")).toHaveText(/awaiting review · Offline · Seen at \d\d:\d\d$/, { timeout: 60_000 });
     await page.goto(on(entry, one, "Alpha"));
     await expect(page.locator(".dep-notice").filter({ hasText: "Shared is offline. Review and navigation use cached accepted main @" })).toBeVisible({ timeout: 60_000 });
   } finally { fs.renameSync(entry.remote + ".away", entry.remote); }
+});
+
+test("a list that was not confirmed just now says when it was seen, and nothing moves when it is confirmed", async ({ page }) => {
+  const entry = T.Elder, one = entry.propose(written("Ada", "Alpha"), { title: "Seen before" }); await known(page, one);
+  const at = new Date(); at.setHours(0, 7, 0, 0); let fresh = false;
+  await page.route(/\/api\/context-hub(\?|$)/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch(), value = await response.json(); value.freshness.fresh = fresh;
+    for (const team of value.sharedRepositories) Object.assign(team.status, { online: true, syncedAt: at.toISOString() });
+    return route.fulfill({ response, json: value });
+  });
+  const meta = page.locator(".proposal-block .section-meta"), first = page.locator(".proposal-row").first();
+  await page.goto(hub.origin + "/?hub=1"); await expect(meta).toHaveText(/awaiting review · Seen at 00:07$/); const before = await first.boundingBox();
+  fresh = true; await page.goto(hub.origin + "/?hub=1"); await expect(meta).toHaveText(/awaiting review$/); expect((await first.boundingBox()).y).toBe(before.y);
 });
 
 // ---------- Snooze, one branch at a time ----------

@@ -8,7 +8,14 @@ export const LOUPE = svg(15, 1.75, '<circle cx="11" cy="11" r="7"/><line x1="20"
 export const enter = (url, label, text = 'Enter review') => '<a class="enter-review-btn" href="' + esc(url) + '" aria-label="' + esc(text + ': ' + label) + '"><span>' + text + '</span><span class="arrow" aria-hidden="true">→</span></a>';
 export const pill = n => '<span class="pending-count-pill">' + n + '</span>';
 const subOf = r => (r.under || r.projectName) + ' · ' + (r.left ? plural(r.left, 'file') + ' left' : plural(r.files, 'file')) + ' · ' + r.from + (r.flag ? ' · ' + r.flag : '');
-export const proposalBlock = list => !list.length ? '' : '<div class="proposal-block"><div class="section-head"><h2 class="section-label">Proposals</h2><span class="section-meta">' + list.length + ' awaiting review</span></div><div class="review-group">'
+/** When the list of a team was not confirmed just now: when the computer last heard from it, and « Offline » when it does not answer. */
+function seenAt(list) {
+  const { sharedRepositories: all = [], freshness } = hub.value || {}, off = all.filter(r => r.status?.online === false), from = off.length ? off : all;
+  if (!list.some(r => r.shared) || !off.length && sure() && freshness?.fresh !== false) return '';
+  const at = new Date(from.map(r => r.status?.syncedAt).filter(Boolean).sort()[0] || NaN), day = at.toDateString() === new Date().toDateString() ? '' : at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ';
+  return (off.length ? ' · Offline' : '') + (isNaN(at) ? '' : ' · Seen at ' + day + at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
+}
+export const proposalBlock = list => !list.length ? '' : '<div class="proposal-block"><div class="section-head"><h2 class="section-label">Proposals</h2><span class="section-meta">' + list.length + ' awaiting review' + seenAt(list) + '</span></div><div class="review-group">'
   + list.map(r => '<div class="review-group-head is-collapsed proposal-row" data-item="' + esc(r.id) + '"><a class="review-group-left" href="' + esc(r.url) + '">' + pill(r.files) + '<span class="project-main"><span class="review-group-name">' + esc(r.title) + '</span><span class="proposal-sub">' + esc(subOf(r)) + '</span></span></a>' + enter(r.url, r.title, r.begun ? 'Continue' : 'Enter review') + '</div>').join('') + '</div></div>';
 export const optionsMenu = snoozed => '<button type="button" class="more-btn" data-act="options" data-key="options" aria-label="Review options" aria-haspopup="menu" aria-expanded="false">⋯</button><div class="menu-popover align-right" id="reviewMenu" role="menu" aria-label="Review options">'
   + '<button type="button" class="menu-item" role="menuitem" data-act="decisions">Recent decisions</button><button type="button" class="menu-item" role="menuitem" data-act="snoozed"><span>Snoozed</span><span class="menu-check" style="width:auto;color:var(--ink-muted)">' + (snoozed || '') + '</span></button><button type="button" class="menu-item" role="menuitem" data-act="cleanup">Clean up older changes</button></div>';
