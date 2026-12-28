@@ -175,6 +175,18 @@ test("a kept list that is damaged, or that has another form, is dropped: the pag
   }
 });
 
+test("a project that is hidden or removed leaves no kept list", async ({ page }) => {
+  const { Pine, Tide } = hub.others, kept = async (id) => Object.keys(await stored(page)).filter((key) => key.includes(id)).length;
+  for (const [one, title] of [[Pine, "Pine"], [Tide, "Tide"]]) {
+    await visit(page, hub.page(one.id), title);
+    await expect.poll(() => kept(one.id), { timeout: 30_000 }).toBeGreaterThanOrEqual(3);
+  }
+  await hubSays(page, (body) => { const pine = body.projects.find((p) => p.id === Pine.id); (body.attention ||= {}).hiddenProjects = [pine.projectKey || "local:" + pine.id]; body.projects = body.projects.filter((p) => p.id !== Tide.id); });
+  await page.goto(hub.page(""));
+  await expect.poll(async () => [await kept(Pine.id), await kept(Tide.id)], { timeout: 30_000 }).toEqual([0, 0]);
+  expect(await kept("hub")).toBe(1);
+});
+
 test("two parts of the page that need the same list ask for it once", async ({ page }) => {
   const asked = [];
   // No news from the Hub here: a file that changes is a reason to ask again.

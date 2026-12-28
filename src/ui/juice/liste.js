@@ -1,6 +1,6 @@
 /** Juice — how the lists of reviews are drawn: the start page and the full list. The other screens only read the queue (revue.js).
  * At the end, the lists kept from one visit to the next and what is read in advance: every page loads this file once it is complete. */
-import { HERE, KNOWN, activeAt, api, asking, docsOf, early, esc, firstHub, hub, isJuice, isLocal, known, learn, learned, orderIn, partsOf, plural, problemOf, projectAt, projects, sumOf, sure } from './socle.js';
+import { HERE, KNOWN, activeAt, api, asking, docsOf, early, esc, firstHub, hub, isJuice, isLocal, keyOf, known, learn, learned, orderIn, partsOf, plural, problemOf, projectAt, projects, spaceOf, sumOf, sure } from './socle.js';
 import { agentsOf } from './barre.js';
 import { isDone, series, svg } from './revue.js';
 
@@ -56,8 +56,11 @@ function write() {
   try {
     let sizes = {};
     try { sizes = { ...JSON.parse(localStorage.getItem(KNOWN)) }; } catch { /* damaged: counted again from here */ }
-    if (sure()) for (const key of Object.keys(localStorage)) if (key.startsWith(KNOWN) && key !== KNOWN && !known(key.slice(KNOWN.length))) { localStorage.removeItem(key); delete sizes[key.slice(KNOWN.length)]; }
+    // A project that is hidden, or that is not in the Hub any more, leaves nothing here.
+    const here = new Set(['', spaceOf()?.id, ...projects().flatMap(p => [p.id, keyOf(p), ...(p.worktrees || []).map(tree => tree.id)])]), left = name => name && name !== 'hub' && !here.has(name.split(' ')[1]);
+    if (sure()) for (const key of Object.keys(localStorage)) if (key.startsWith(KNOWN) && key !== KNOWN && (left(key.slice(KNOWN.length)) || !known(key.slice(KNOWN.length)))) { localStorage.removeItem(key); delete sizes[key.slice(KNOWN.length)]; }
     for (const [name, value] of learned) {
+      if (left(name)) continue;
       const text = JSON.stringify(name === 'hub' ? brief(value) : value);
       delete sizes[name];
       if (text.length > ROOM / 2) { localStorage.removeItem(KNOWN + name); continue; }
