@@ -1581,6 +1581,22 @@ test("concurrent proposal publication preserves both registry and observation up
   }
 });
 
+test("reading the proposals again leaves the list of what was seen as it is, until one changes", (t) => {
+  const fixture = makeFixture();
+  withSharedHome(t, fixture);
+  connectSharedContext(fixture.project, { repository: fixture.remote, projectId: "demo" });
+  const proposal = createSharedProposal(fixture.project, { title: "Seen once" });
+  configureGit(proposal.root);
+  const publish = (text) => { writeFile(proposal.root, "projects/demo/docs/seen.md", text); return publishSharedProposal(fixture.project, { proposal: proposal.branch, description: "Seen" }).head; };
+  publish("# One\n");
+  const seen = fs.readdirSync(process.env.CONTEXT_ROOM_SHARED_HOME).map((name) => path.join(process.env.CONTEXT_ROOM_SHARED_HOME, name, "proposal-observations.json")).find((file) => fs.existsSync(file));
+  const read = () => { listSharedProposals(fixture.project); return fs.readFileSync(seen, "utf8"); };
+  const first = read();
+  assert.equal(read(), first, "nothing changed: no write");
+  const head = publish("# Two\n");
+  assert.equal(JSON.parse(read()).proposals[proposal.branch].head, head);
+});
+
 test("same-title same-second proposals remain unique across independent Shared homes", async (t) => {
   const fixture = makeFixture();
   withSharedHome(t, fixture);
