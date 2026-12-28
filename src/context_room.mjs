@@ -8627,12 +8627,12 @@ function writeDocReviewDecisionUnderLock(root, relPath, {
   })) {
     throw reviewIndexMismatch(normalized, gitIndexState, { resourceState, resourceMode });
   }
-  const dependencyState = providedDependencyVersions == null
-    ? buildAcceptedDependencyState(root, listMemoryFiles(root), state)
-    : null;
   const metadata = providedDependencyVersions == null ? parseDocMetadata(file.content || "", normalized) : null;
+  // Only a document that names dependencies needs the accepted versions of the others: that reads every file of the project.
   const dependencyVersions = providedDependencyVersions == null
-    ? directDependencyVersions(metadata, dependencyState.byId)
+    ? metadata.dependsOn?.length
+      ? directDependencyVersions(metadata, buildAcceptedDependencyState(root, listMemoryFiles(root), state).byId)
+      : {}
     : stableStringMap(providedDependencyVersions);
   if (expectedDependencyVersions && JSON.stringify(expectedDependencyVersions) !== JSON.stringify(dependencyVersions)) {
     const error = new Error(`Document dependencies changed before the decision was saved: ${normalized}`);
