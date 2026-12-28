@@ -307,6 +307,8 @@ const HTTP_REQUEST_FORCE_CLOSE = Symbol("context-room-http-force-close");
 const HTTP_REQUEST_BOUNDED_REJECT_DRAIN = Symbol("context-room-http-bounded-reject-drain");
 const HTTP_REQUEST_HOSTED = Symbol("context-room-http-hosted");
 const PROJECT_EXPLORER_MAX_FILES = 20000;
+// The first review scope of a project names at most this many documents of one folder.
+const DOCUMENTATION_SETUP_MAX_FILES = 5000;
 const PROJECT_EXPLORER_PAGE_SIZE = 250;
 const PROJECT_EXPLORER_MAX_PAGE_SIZE = 500;
 const MAX_BATCH_REVIEW_PATHS = 5000;
@@ -1223,7 +1225,8 @@ export function listExplorerFiles(root = process.cwd(), { externalRoots = [], sh
   for (const file of listMemoryFiles(root, { externalRoots, settings, readOnly })) {
     byPath.set(file.path, { ...file, readOnly: isReadOnlyMemoryPath(file.path, settings), explorerScope: "allowed" });
   }
-  for (const rel of walkProjectExplorerTextFiles(root, { showHiddenFiles })) {
+  const walked = walkProjectExplorerTextFiles(root, { showHiddenFiles });
+  for (const rel of walked) {
     if (byPath.has(rel)) continue;
     const abs = path.join(root, rel);
     if (!projectPathIsContained(root, abs)) continue;
@@ -1256,9 +1259,10 @@ export function listExplorerFiles(root = process.cwd(), { externalRoots = [], sh
       explorerScope: allowed && !sensitive ? "allowed" : "project",
     });
   }
-  return [...byPath.values()]
+  const files = [...byPath.values()]
     .filter((file) => showHiddenFiles || !isHiddenProjectPath(file.path))
     .sort((a, b) => categoryRank(a.category) - categoryRank(b.category) || a.path.localeCompare(b.path, "fr"));
+  return walked.truncated ? Object.assign(files, { truncated: true }) : files;
 }
 
 export function listExplorerDirectories(root = process.cwd(), { externalRoots = [], showHiddenFiles = true, readOnly = false } = {}) {
@@ -1403,11 +1407,14 @@ export function listProjectExplorerPage(root = process.cwd(), {
   const needle = String(query || "").trim().toLowerCase();
   let entries = [];
   let unlisted = [];
+  let truncated = false;
   let normalizedDirectory = normalizeRelPath(String(directory || "")).replace(/\/$/, "");
   if (needle) {
     normalizedDirectory = "";
     // The settings folder must not use up the walk's file cap.
-    entries = walkProjectExplorerTextFiles(root, { showHiddenFiles, skipConfig: true })
+    const walked = walkProjectExplorerTextFiles(root, { showHiddenFiles, skipConfig: true });
+    truncated = walked.truncated === true;
+    entries = walked
       .filter((relPath) => relPath.toLowerCase().includes(needle))
       .sort((left, right) => left.localeCompare(right, "en"));
   } else {
@@ -1470,6 +1477,8 @@ export function listProjectExplorerPage(root = process.cwd(), {
     total: entries.length,
     nextCursor,
     unlisted,
+    // The walk stopped at PROJECT_EXPLORER_MAX_FILES: other files can match too.
+    ...(truncated ? { truncated } : {}),
     revision,
   };
 }
@@ -15291,9 +15300,10 @@ export function inferProjectDocumentationSetup(root = process.cwd()) {
       const abs = path.join(projectRoot, relPath.replace(/\/$/, ""));
       return realPathIsWithinRoot(projectRoot, abs) && directoryContainsDocumentation(abs);
     });
-  const skillDocumentationFiles = skillRoots.flatMap((relPath) =>
+  const skillDocumentation = skillRoots.map((relPath) =>
     collectDocumentationFiles(path.join(projectRoot, relPath.replace(/\/$/, "")), projectRoot),
   );
+  const skillDocumentationFiles = skillDocumentation.flat();
   const discovered = discoverProjectDocumentationBoundaries(projectRoot);
   const documentationRoots = discovered.documentationRoots
     .filter((relPath) => !skillRoots.some((skillRoot) => pathMatchesSetting(relPath, skillRoot)));
@@ -15317,6 +15327,9 @@ export function inferProjectDocumentationSetup(root = process.cwd()) {
   const hubSections = inferredDocumentationHubSections(files, documentationDirectories, documentationRoots, agentInstructionPaths, skillDocumentationFiles, projectRoot);
 
   return {
+    // Some documents are left out of this scope: a folder that also holds other files names DOCUMENTATION_SETUP_MAX_FILES of
+    // them at most. A folder of documents alone is in the scope as a whole: nothing of it is left out.
+    truncated: discovered.truncated || skillDocumentation.some((files) => files.truncated === true),
     allowedPaths,
     watchAllow: [...allowedPaths],
     hubSections,
@@ -15513,6 +15526,7 @@ export function initializeContextRoomProject(root = process.cwd(), options = {})
     configPath,
     agentContextPath: agentContext.entryPath,
     documentationPaths: inferred.documentationFiles,
+    ...(inferred.truncated && !options.allowedPaths?.length ? { documentationLimit: DOCUMENTATION_SETUP_MAX_FILES } : {}),
     gitIgnoredDocumentation,
     discoverySkipped: configExists,
     fresh: !configExists,
@@ -15709,6 +15723,7 @@ function discoverProjectDocumentationBoundaries(root) {
   const documentationRoots = [];
   const documentationDirectories = [];
   const exactDocumentationFiles = [];
+  let truncated = false;
   const visit = (dir, depth = 0) => {
     if (depth > 4) return;
     let entries = [];
@@ -15730,7 +15745,10 @@ function discoverProjectDocumentationBoundaries(root) {
         const directoryPath = rel.replace(/\/$/, "") + "/";
         documentationDirectories.push(directoryPath);
         if (documentationOnly) documentationRoots.push(directoryPath);
-        else exactDocumentationFiles.push(...documentationFiles);
+        else {
+          exactDocumentationFiles.push(...documentationFiles);
+          truncated ||= documentationFiles.truncated === true;
+        }
         continue;
       }
       visit(abs, depth + 1);
@@ -15743,6 +15761,7 @@ function discoverProjectDocumentationBoundaries(root) {
     documentationRoots: uniqueSorted(documentationRoots),
     documentationDirectories: uniqueSorted(documentationDirectories),
     exactDocumentationFiles: uniqueSorted(exactDocumentationFiles),
+    truncated,
   };
 }
 
@@ -15809,7 +15828,7 @@ function discoverProjectAgentInstructionPaths(root) {
 }
 
 function collectDocumentationFiles(dir, root, results = [], { allowTargetDirectory = false } = {}) {
-  if (results.length >= 5000) return results;
+  if (results.truncated) return results;
   let entries = [];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -15817,13 +15836,15 @@ function collectDocumentationFiles(dir, root, results = [], { allowTargetDirecto
     return results;
   }
   for (const entry of entries) {
-    if (results.length >= 5000) break;
+    if (results.truncated) break;
     if (entry.isDirectory()) {
       if (shouldSkipProjectDiscoveryDirectory(entry.name, { allowTargetDirectory })) continue;
       collectDocumentationFiles(path.join(dir, entry.name), root, results, { allowTargetDirectory });
     } else if (entry.isFile() && isDocumentationFileName(entry.name)) {
       const relPath = normalizeRelPath(path.relative(root, path.join(dir, entry.name)));
-      if (isSafeDiscoveredDocumentationPath(relPath)) results.push(relPath);
+      if (!isSafeDiscoveredDocumentationPath(relPath)) continue;
+      if (results.length >= DOCUMENTATION_SETUP_MAX_FILES) results.truncated = true;
+      else results.push(relPath);
     }
   }
   return results;
@@ -25533,7 +25554,8 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
         resource: { path: added.projectRoot },
         data: { title: added.registered.title },
       });
-      sendJson(res, 201, { project: added.registered, projectRoot: added.projectRoot, alreadyRegistered: false, catalog: addedCatalog });
+      const { documentationLimit } = added.initialized || {};
+      sendJson(res, 201, { project: added.registered, projectRoot: added.projectRoot, alreadyRegistered: false, ...(documentationLimit ? { documentationLimit } : {}), catalog: addedCatalog });
       return;
     }
     let created;
@@ -26247,10 +26269,11 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       // Only this read-only walk shares a worker across projects. The server owns its
       // lifetime. Every request names the exact registered root and its identity.
       const showHiddenFiles = readGlobalContextRoomPreferences(globalPreferencesPath).appearance.showHiddenFiles !== false;
-      const files = await readProjectDocsList(root, project, showHiddenFiles, { onLeave: (leave) => res.once("close", leave) });
+      const { files, more } = await readProjectDocsList(root, project, showHiddenFiles, { onLeave: (leave) => res.once("close", leave) });
       if (res.destroyed) return;
       assertManagedProjectRootIdentity(project.root, project.rootIdentity);
-      sendJson(res, 200, { files });
+      // `more`: docs on the disk that this list does not hold, for the page to say so.
+      sendJson(res, 200, { files, ...(more ? { more } : {}) });
       return;
     }
     if (url.pathname.endsWith("/project-tools")) {
@@ -27553,8 +27576,10 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     if (startupContextOrder) externalRoots.push(startupContextExplorerPath(root, startupContextOrder));
     const appearance = readGlobalContextRoomPreferences(globalPreferencesPath).appearance;
     const showHiddenFiles = appearance.showHiddenFiles !== false;
+    const files = listExplorerFiles(root, { externalRoots, showHiddenFiles, readOnly: true });
     sendJson(res, 200, {
-      files: listExplorerFiles(root, { externalRoots, showHiddenFiles, readOnly: true }),
+      files,
+      ...(files.truncated ? { truncated: true } : {}),
       directories: listExplorerDirectories(root, { externalRoots, showHiddenFiles, readOnly: true }),
       root,
     });
@@ -28409,8 +28434,9 @@ function walkTextFiles(dir, root, settings = defaultMemoryWebappSettings(), dire
 function walkProjectExplorerTextFiles(root, { showHiddenFiles = true, skipConfig = false } = {}) {
   const resolvedRoot = path.resolve(root);
   const results = [];
+  // One file past the limit: the list says that it is cut (`truncated`), and stops.
   const walk = (dir) => {
-    if (results.length >= PROJECT_EXPLORER_MAX_FILES) return;
+    if (results.truncated) return;
     if (!projectPathIsContained(resolvedRoot, dir)) return;
     let entries = [];
     try {
@@ -28419,7 +28445,7 @@ function walkProjectExplorerTextFiles(root, { showHiddenFiles = true, skipConfig
       return;
     }
     for (const entry of entries) {
-      if (results.length >= PROJECT_EXPLORER_MAX_FILES) return;
+      if (results.truncated) return;
       if (PROJECT_EXPLORER_SKIP_DIRS.has(entry.name)) continue;
       const abs = path.join(dir, entry.name);
       const rel = path.relative(resolvedRoot, abs).replaceAll(path.sep, "/");
@@ -28431,7 +28457,9 @@ function walkProjectExplorerTextFiles(root, { showHiddenFiles = true, skipConfig
       } else if (entry.isFile() && (isProjectTextFile(rel) || isProjectVisualAssetFile(rel) || isProjectNotebookFile(rel))) {
         try {
           const maxBytes = isProjectNotebookFile(rel) ? NOTEBOOK_LIMITS.bytes : isProjectVisualAssetFile(rel) ? MAX_VISUAL_ASSET_BYTES : MAX_FILE_BYTES;
-          if (fs.statSync(abs).size <= maxBytes) results.push(rel);
+          if (fs.statSync(abs).size > maxBytes) continue;
+          if (results.length >= PROJECT_EXPLORER_MAX_FILES) results.truncated = true;
+          else results.push(rel);
         } catch {}
       }
     }
@@ -28445,22 +28473,23 @@ function walkProjectExplorerTextFiles(root, { showHiddenFiles = true, skipConfig
 // Every doc of one project for « All docs » (see the /project-docs route).
 export async function buildProjectDocsList({ root, rootIdentity = null, showHiddenFiles = true, cancelled } = {}) {
   const stopped = () => cancelled && Atomics.load(cancelled, 0);
-  if (stopped()) return [];
+  const none = { files: [], more: null };
+  if (stopped()) return none;
   let titled = 0;
   const head = Buffer.alloc(2048);
   const { decodeHtmlEntities } = await import("./documentation.mjs");
   const settings = effectiveMemoryWebappSettings(root, { readOnly: true, expectedRootIdentity: rootIdentity });
   const watched = listMemoryFiles(root, { settings, readOnly: true, metadataOnly: true, expectedRootIdentity: rootIdentity })
     .filter((file) => file.exists && !file.path.startsWith("~") && !file.path.startsWith(".context-room/") && !resolveExternalPath(file.path));
-  if (stopped()) return [];
+  if (stopped()) return none;
   const known = new Set(watched.map((file) => file.path));
-  const unwatched = listUnwatchedProjectDocs(root, known, { showHiddenFiles });
+  const { docs: unwatched, more } = listUnwatchedProjectDocs(root, known, { showHiddenFiles });
   // T-c1 L10: a doc of the scope whose watch is off (an agent ran « watch set <path> --mode off ») is « Not watched »
   // here too, by the rule the tree uses. A change still waiting holds the doc in To review; the watch itself is off.
   const watchSettings = { ...settings, reviewHolds: [] };
   const files = [];
   for (const file of [...watched, ...unwatched]) {
-    if (stopped()) return [];
+    if (stopped()) return none;
     const off = file.watched === false || !isWatchedPath(file.path, watchSettings);
     const doc = { path: file.path, updatedAt: file.updatedAt || "", ...(off ? { watched: false } : {}) };
     const page = /\.html?$/i.test(file.path);
@@ -28477,15 +28506,18 @@ export async function buildProjectDocsList({ root, rootIdentity = null, showHidd
     }
     files.push(doc);
   }
-  return files;
+  return { files, more };
 }
 
 function listUnwatchedProjectDocs(root, known, { showHiddenFiles = true, limit = 2000 } = {}) {
   const resolvedRoot = path.resolve(root);
   const results = [];
+  // Past the limit the docs are counted, not listed: `more` is what the page must say. `atLeast`: the count stopped too.
+  let left = 0;
+  let atLeast = false;
   let visited = 0;
   const walk = (dir) => {
-    if (results.length >= limit || visited >= PROJECT_EXPLORER_MAX_FILES) return;
+    if (left >= PROJECT_EXPLORER_MAX_FILES || visited >= PROJECT_EXPLORER_MAX_FILES) { atLeast = true; return; }
     visited += 1;
     let entries = [];
     try {
@@ -28494,7 +28526,6 @@ function listUnwatchedProjectDocs(root, known, { showHiddenFiles = true, limit =
       return;
     }
     for (const entry of entries) {
-      if (results.length >= limit) return;
       if (PROJECT_EXPLORER_SKIP_DIRS.has(entry.name) || entry.name === CONFIG_DIR) continue;
       if (!showHiddenFiles && entry.name.startsWith(".")) continue;
       const abs = path.join(dir, entry.name);
@@ -28505,13 +28536,15 @@ function listUnwatchedProjectDocs(root, known, { showHiddenFiles = true, limit =
       } else if (entry.isFile() && /\.(md|mdx|markdown|txt|html?)$/i.test(entry.name) && !known.has(rel)) {
         try {
           const stats = fs.statSync(abs);
-          if (stats.size <= MAX_FILE_BYTES) results.push({ path: rel, updatedAt: stats.mtime.toISOString(), watched: false });
+          if (stats.size > MAX_FILE_BYTES) continue;
+          if (results.length >= limit) left += 1;
+          else results.push({ path: rel, updatedAt: stats.mtime.toISOString(), watched: false });
         } catch {}
       }
     }
   };
   walk(resolvedRoot);
-  return results;
+  return { docs: results, more: left || atLeast ? { count: left, ...(atLeast ? { atLeast } : {}) } : null };
 }
 
 function isHiddenProjectPath(relPath) {

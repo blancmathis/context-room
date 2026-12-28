@@ -53,7 +53,7 @@ const READ = {
   // The hook files of the project that the Hub opens; their commands are left out.
   hooks: here => [here.id + ' hooks', () => api('/api/startup-hooks', { project: here.id }).then(value => (value.files || []).map(({ startupContext: h }) => ({ locator: h.displayPath, name: h.fileName, event: h.event || h.sourceLabel || '' })))],
   folder: (here, where) => [here.id + ' folder ' + here.agent + ' ' + where, () => api('/api/context/effective?projectId=' + enc(here.id) + '&locationId=' + enc(here.id) + '&folder=' + enc(where) + '&provider=' + here.agent + '&allowStale=1')],
-  files: here => [here.id + ' files', () => api('/api/files', { project: here.id }).then(value => (value.files || []).map(f => f.path))],
+  files: here => [here.id + ' files', () => api('/api/files', { project: here.id }).then(value => Object.assign((value.files || []).map(f => f.path), { cut: value.truncated }))],
   // The files of a global skill: no project lists them.
   beside: (here, where) => [here.id + ' beside ' + where, () => readHome({ type: 'agent-file', path: where }, here).then(value => value.files || [])],
 };
@@ -171,7 +171,7 @@ function choose(item, agent, here) {
 }
 function skillRow(item, here, files) {
   const state = stateOf(item, here.agent, here), on = state !== 'off', tag = tagOf(item, here), n = inside(files, item).length;
-  return '<div class="item-row has-switch' + (on ? '' : ' is-off') + '">' + link('row-open', to({ skill: skillKey(item) }, here), '<span class="row-main">' + name(item.name) + sub(item.description) + '</span><span class="row-right">' + (tag ? '<span class="quiet-tag">' + tag + '</span>' : '') + (n > 1 ? '<span class="row-files">' + n + ' files</span>' : '')
+  return '<div class="item-row has-switch' + (on ? '' : ' is-off') + '">' + link('row-open', to({ skill: skillKey(item) }, here), '<span class="row-main">' + name(item.name) + sub(item.description) + '</span><span class="row-right">' + (tag ? '<span class="quiet-tag">' + tag + '</span>' : '') + (n > 1 || files?.cut ? '<span class="row-files">' + n + (files?.cut ? '+' : '') + ' files</span>' : '')
     + (state === 'on' ? tokens(item.startupTokens) : '<span class="row-tokens">' + (on ? esc(state) : 'Off') + '</span>') + '</span>', ' data-key="' + esc('skill ' + skillKey(item)) + '"') + '<span class="switch-cell">' + (differs(item, here.agent, here) ? link('switch-choose', to({ skill: skillKey(item) }, here), 'Choose', ' title="The Claude Code folders differ" aria-label="' + esc('Choose for ' + item.name + ': the folders differ') + '"') : toggle(item, here.agent, here)) + '</span></div>';
 }
 const some = (list, id, draw) => (every.has(id) ? list : list.slice(0, FEW)).map(draw).join('') + (list.length > FEW && !every.has(id) ? button('more-row-btn', 'every ' + id, '+ ' + (list.length - FEW) + ' more') : '');
@@ -271,7 +271,7 @@ function subject(here) {
     if (!item) return { wait: !tools.value && !tools.error, error: tools.error };
     const own = item, folder = folderOf(item), files = folder ? item.path ? get('files', here) : get('beside', here, item.source) : null, list = item.path ? inside(files?.value, own) : [...files?.value || []], file = here.file || 'SKILL.md';
     if (folder && !list.includes('SKILL.md')) list.unshift('SKILL.md');
-    return { item: own, counted: Boolean(item.path || files?.value), main: file === 'SKILL.md' || !folder, file, list, title: here.file && file !== 'SKILL.md' ? leaf(file) : item.name, where: folder ? folder + '/' + file : item.source, path: item.path ? folder ? dirOf(item.path) + '/' + file : item.path : '' };
+    return { item: own, counted: Boolean(item.path || files?.value), cut: files?.value?.cut, main: file === 'SKILL.md' || !folder, file, list, title: here.file && file !== 'SKILL.md' ? leaf(file) : item.name, where: folder ? folder + '/' + file : item.source, path: item.path ? folder ? dirOf(item.path) + '/' + file : item.path : '' };
   }
   // Its text is read only when it is opened.
   if (here.section === 'hook') return { hook: true, title: leaf(here.file), where: here.file, path: '', level: 'root', list: [] };
@@ -316,7 +316,7 @@ export function side() {
   if (!here.skill) return null;
   const doc = subject(here), back = link('back-link', to({ section: 'skills' }, here), '← Skills' + (here.project ? ' of ' + esc(here.title) : ''));
   if (!doc.item) return { head: '<div class="skill-head">' + back + '</div>', html: '' };
-  return { head: '<div class="skill-head">' + back + '<div class="sidebar-project-head"><span class="sidebar-project-name">' + esc(doc.item.name) + '</span><span class="sidebar-project-meta">' + (doc.counted ? plural(Math.max(1, doc.list.length), 'file') + ' · ' : '') + esc(levelName(doc.item.level, here)) + '</span></div></div>', html: '<div class="skill-tree">' + tree(doc, here, ROWS) + '</div>' };
+  return { head: '<div class="skill-head">' + back + '<div class="sidebar-project-head"><span class="sidebar-project-name">' + esc(doc.item.name) + '</span><span class="sidebar-project-meta">' + (doc.counted ? doc.cut ? Math.max(1, doc.list.length) + '+ files · ' : plural(Math.max(1, doc.list.length), 'file') + ' · ' : '') + esc(levelName(doc.item.level, here)) + '</span></div></div>', html: '<div class="skill-tree">' + tree(doc, here, ROWS) + '</div>' };
 }
 /** Folders and « + N more » of that sidebar. */
 export function press(target) { if (target.dataset.act) act(target.dataset.act, target); }
@@ -440,9 +440,9 @@ async function takeAway(url, body, here) {
 }
 function left(message, next) { leaving = false; toast(message); if (box) { go(next, { replace: true }); refresh(); } }
 async function removeSkill() {
-  const here = spot(), doc = subject(here), { item } = doc, folder = text.value.home.at, count = Math.max(1, inside((await api('/api/files', { project: here.id }).catch(() => null))?.files?.map(f => f.path) || [], item).length);
+  const here = spot(), doc = subject(here), { item } = doc, folder = text.value.home.at, all = await api('/api/files', { project: here.id }).catch(() => null), count = Math.max(1, inside(all?.files?.map(f => f.path) || [], item).length);
   void windowOf('ask', { title: 'Delete ' + item.name + '?', html: '<p class="file-path">' + esc(folder).replaceAll('/', '/<wbr>') + '</p>', ok: 'Delete skill', busy: 'Deleting…',
-    text: 'Agents stop using it in ' + here.title + '. A copy of its ' + plural(count, 'file') + ' is kept in the backups. To keep it but not use it, turn it off.',
+    text: 'Agents stop using it in ' + here.title + '. A copy of its ' + (!all || all.truncated ? 'files' : plural(count, 'file')) + ' is kept in the backups. To keep it but not use it, turn it off.',
     async run() {
       const home = await homeOf(doc, here);
       if (!home) throw gone();

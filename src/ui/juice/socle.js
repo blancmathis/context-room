@@ -202,10 +202,13 @@ export function docsOf(id) {
   if (!entry) {
     // The list of the last visit first: `known` until the Hub has read the folder again.
     const last = known('docs ' + id);
-    entry = { files: last, known: Boolean(last), error: null };
+    entry = { files: last, more: last && known('more ' + id), known: Boolean(last), error: null };
     entry.load = single(async () => {
       try {
-        entry.files = (await once('/api/context-hub/project-docs?projectId=' + encodeURIComponent(id))).files || []; entry.known = false; entry.error = null;
+        const { files = [], more = null } = await once('/api/context-hub/project-docs?projectId=' + encodeURIComponent(id));
+        // `more`: the documents on the disk that the list does not hold.
+        if (more || entry.more) learn('more ' + id, more);
+        entry.files = files; entry.more = more; entry.known = false; entry.error = null;
         learn('docs ' + id, entry.files.map(({ path, title, updatedAt, watched }) => ({ path, title, updatedAt, watched })));
       }
       catch (error) {

@@ -217,7 +217,7 @@ export function createGotoEngine({ listFiles, resolveFile, ...overrides }) {
   async function search(projects, query, { limit = 40 } = {}) {
     const startedAt = Date.now();
     const terms = foldSearchText(query).split(/\s+/).filter(Boolean);
-    const result = { terms, files: [], text: [], truncated: false, building: false, searchedProjects: 0, filesTotal: 0, textTotal: 0 };
+    const result = { terms, files: [], text: [], truncated: false, building: false, unread: 0, searchedProjects: 0, filesTotal: 0, textTotal: 0 };
     if (!terms.length) return result;
     protectedRoots = new Set(projects.map((project) => project.root));
     prune(protectedRoots);
@@ -244,6 +244,8 @@ export function createGotoEngine({ listFiles, resolveFile, ...overrides }) {
       for (const entry of index.entries.values()) {
         const rank = rankOf(entry, phrase, terms);
         if (rank >= 0) { files.push({ project, entry, rank }); continue; }
+        // Its text is not in the index (too large, or no room left): « not found » is not proven for it.
+        if (!entry.read) { result.unread += 1; continue; }
         if (!entry.fold || !terms.every((term) => entry.fold.includes(term))) continue;
         const at = entry.fold.indexOf(phrase);
         let count = 0;

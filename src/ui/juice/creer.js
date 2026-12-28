@@ -270,7 +270,7 @@ export function project() {
       const path = now.current, title = w.val('name') || leaf(path);
       const answer = await api('/api/context-hub/projects', { method: 'POST', body: { existing: true, path, title } });
       if (answer.alreadyRegistered) { void refreshHub(); refuse(KNOWN, 'path'); }
-      return arrive(answer.project, 'Added ' + (answer.project.title || title), true);
+      return arrive(answer.project, 'Added ' + (answer.project.title || title) + (answer.documentationLimit ? '. A folder has more than ' + answer.documentationLimit + ' documents: the others are not watched.' : ''), true);
     },
   });
   const dirs = $('.win-dirs', w.box), up = $('.win-up', w.box), path = w.el('path'), name = w.el('name');

@@ -242,6 +242,14 @@ test("Go to evicts old projects so the newest one keeps its text search, and say
     const huge = mk("huge", 40); // 40 KB of text, cap 30 KB: some files cannot be read
     const partial = await engine.search([huge], "hugeneedle1");
     assert.equal(partial.truncated, true, "a project that does not fit says so");
+    // Every document that is not found is either searched, or counted as not searched.
+    const absent = await engine.search([huge], "nowhere-in-any-text");
+    assert.equal(absent.text.length + absent.files.length, 0);
+    assert.equal(absent.unread > 0 && absent.unread < 40, true, String(absent.unread));
+    fs.writeFileSync(path.join(a.root, "large.md"), "y".repeat(300_000) + " largeneedle\n");
+    const alone = createGotoEngine({ listFiles: listDir, resolveFile: (root, rel) => path.join(root, rel) });
+    assert.equal((await alone.search([a], "largeneedle")).unread, 1, "a file too large for the index");
+    assert.equal((await alone.search([b], "nothing")).unread, 0);
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
