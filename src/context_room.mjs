@@ -100,6 +100,7 @@ import {
   openSharedProposalWorkspace,
   publishSharedProposal,
   markSharedReviewOpened,
+  sharedReviewRoomsToRemove,
   readPreparedSharedProposalRevision,
   sharedRepositorySyncedAt,
   readSharedMainRevision,
@@ -18102,6 +18103,20 @@ function runContextHubProjectSyncProcessTask(root, {
   });
 }
 
+/** Removes the folders of review rooms in a process of its own: it holds the lock of the clone, and Git reads each folder. */
+function runSharedReviewRemovalProcessTask({ ids, open }) {
+  const script = `
+    const [moduleUrl, ids, open] = process.argv.slice(1);
+    const { removeSharedReviewRooms } = await import(moduleUrl);
+    process.stdout.write(JSON.stringify(removeSharedReviewRooms(JSON.parse(ids), { open: JSON.parse(open) })));
+  `;
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, ["--input-type=module", "--eval", script, new URL("./shared_context.mjs", import.meta.url).href, JSON.stringify(ids), JSON.stringify(open)], { encoding: "utf8", env: backgroundTaskEnvironment(), maxBuffer: 1024 * 1024, timeout: 120_000 }, (error, stdout) => {
+      try { if (error) throw error; resolve(JSON.parse(stdout)); } catch (failure) { reject(failure); }
+    });
+  });
+}
+
 function runSharedReviewMaterializationProcessTask({
   repository = "",
   sourceRoot = "",
@@ -19145,6 +19160,17 @@ const sharedReviewRoomMain = (opened) => String(opened?.mainRevision || opened?.
 const MAX_REVIEWS_AHEAD = 12;
 const QUIET_BEFORE_REVIEWS_MS = 2_000;
 const LONGEST_WAIT_BEFORE_REVIEWS_MS = documentChecksTestMs("CONTEXT_ROOM_TEST_REVIEW_WAIT_MS", 30_000);
+// Each review is a folder. Under this free space none is made ahead: a click still opens its own.
+const FREE_SPACE_BEFORE_REVIEWS = 10 * 1024 ** 3;
+const REVIEW_ROOMS_REMOVED_AT_ONCE = 20;
+
+/** The free space where the reviews are. A test asks for it by name: the disk of the computer that runs it says nothing. */
+function freeSpaceForReviews() {
+  if (process.env.NODE_TEST_CONTEXT) return Infinity;
+  for (let folder = process.env.CONTEXT_ROOM_SHARED_HOME || path.join(process.env.HOME || os.homedir(), ".context-room", "shared"); ; folder = path.dirname(folder)) {
+    try { const { bavail, bsize } = fs.statfsSync(folder); return bavail * bsize; } catch { if (folder === path.dirname(folder)) return Infinity; }
+  }
+}
 
 /** Another process holds the clone while it fetches: wait for it without holding the Hub. */
 async function whenSharedCloneIsFree(read) {
@@ -22715,6 +22741,7 @@ export function createMemoryServer({
   sharedReviewMaterializationTask = runSharedReviewMaterializationProcessTask,
   sharedReviewServerListen = listenContextRoomServer,
   sharedReviewDocQaTask = buildSharedReviewDocQaReport,
+  freeReviewSpace = freeSpaceForReviews,
   deviceService = null,
   assistantOptions = {},
 } = {}) {
@@ -22784,6 +22811,8 @@ export function createMemoryServer({
   let sharedReviewsRestored = null;
   let serverClosed = false;
   const projectsWrittenAt = new Map();
+  // The reviews that a page asked for since the start: their folders stay.
+  const reviewsUsedAt = new Map();
   // A review that a human opens goes before the ones to prepare.
   let reviewsOpening = 0;
   let reviewOpenedAt = 0;
@@ -22971,15 +23000,28 @@ export function createMemoryServer({
   const prepareReviewsInTurn = async () => {
     preparingReviews = true;
     try {
-      while (reviewsToPrepare.size && !serverClosed) {
+      let cleaned = false;
+      while (!serverClosed && (reviewsToPrepare.size || !cleaned)) {
+        if (!reviewsToPrepare.size) { await removeReviewRooms().catch(() => {}); cleaned = true; continue; }
         const waits = [...reviewsToPrepare].map(([id, item]) => [reviewReadyIn(item), id]), next = waits.find(([wait]) => wait <= 0);
         if (!next) { await new Promise((resolve) => { setTimeout(resolve, Math.min(...waits.map(([wait]) => wait))).unref?.(); }); continue; }
         const { snapshot, proposal } = reviewsToPrepare.get(next[1]);
         reviewsToPrepare.delete(next[1]);
+        if (freeReviewSpace() < FREE_SPACE_BEFORE_REVIEWS) { reviewsToPrepare.clear(); continue; }
         const opened = await prepareSharedReview(snapshot, proposal).catch(() => null);
         if (opened && !serverClosed) await readReviewAhead(opened);
       }
     } finally { preparingReviews = false; }
+  };
+  // A room that has to stay is not looked at again before the next start.
+  const reviewRoomsKept = new Set();
+  const removeReviewRooms = async () => {
+    for (const [id, at] of reviewsUsedAt) if (Date.now() - at > 7 * 24 * 60 * 60_000) reviewsUsedAt.delete(id);
+    const open = () => [...reviewsUsedAt.keys()], ids = sharedReviewRoomsToRemove({ skip: [...reviewRoomsKept], open: open() }).slice(0, REVIEW_ROOMS_REMOVED_AT_ONCE);
+    if (!ids.length || reviewsOpening) return;
+    const { removed, kept } = await runSharedReviewRemovalProcessTask({ ids, open: open() });
+    for (const id of Object.keys(kept)) if (!/busy|in use/.test(kept[id])) reviewRoomsKept.add(id);
+    for (const id of removed) remoteReviewRoutes.delete(id);
   };
   // What the page asks first, read by a worker: Git needs 0.1 to 0.4 s for it, and the Hub answers the others meanwhile.
   const readReviewAhead = async (opened) => {
@@ -23316,6 +23358,7 @@ export function createMemoryServer({
           return;
         }
         remoteReview = remoteReviewRoutes.get(routeId) || null;
+        if (remoteReview) reviewsUsedAt.set(routeId, Date.now());
         if (!remoteReview) {
           const reviewPath = reviewRouteMatch[2] || "/";
           const isReviewPage = ["GET", "HEAD"].includes(String(req.method || "GET").toUpperCase()) && reviewPath === "/";

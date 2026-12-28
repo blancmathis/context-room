@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { withFilesystemLock } from "../src/filesystem_lock.mjs";
-import { SHARED_REPOSITORY_CONFIG, acceptSharedReview, connectSharedContext, createSharedProposal, initializeSharedRepository, listSharedRepositoryProposals, materializeSharedRepositoryReview, openSharedRepositoryProposalWorkspace, publishSharedRepositoryProposal, rejectSharedRepositoryProposal, markSharedReviewOpened, materializeSharedReview, proposeSharedProject, publishSharedProposal, readPreparedSharedProposalRevision, sharedRepositoryReadLockPaths } from "../src/shared_context.mjs";
+import { SHARED_REPOSITORY_CONFIG, acceptSharedReview, connectSharedContext, createSharedProposal, initializeSharedRepository, listSharedRepositoryProposals, materializeSharedRepositoryReview, openSharedRepositoryProposalWorkspace, publishSharedRepositoryProposal, rejectSharedRepositoryProposal, removeSharedReviewRooms, sharedReviewRoomsToRemove, markSharedReviewOpened, materializeSharedReview, proposeSharedProject, publishSharedProposal, readPreparedSharedProposalRevision, sharedRepositoryReadLockPaths } from "../src/shared_context.mjs";
 import * as contextRoom from "../src/context_room.mjs";
 import { createMemoryServer, initializeContextRoomProject, readSharedReviewFile, readSharedReviewFiles, readSharedReviewResource, writeSharedProposalFileBatchDecision, writeDocReviewDecision, writeSharedProposalFileUnreview } from "../src/context_room.mjs";
 
@@ -740,16 +740,94 @@ test("a review that the Hub prepares is in progress when a human opens it, not b
   assert.equal(second(), status(), "opened, as a review that the human asked for"); assert.notEqual(second(), before);
 });
 
-/** The Git commands of this process that `work` starts. */
-function gitStarts(work) {
-  const trace = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "git-starts-")), "trace.json"), before = process.env.GIT_TRACE2_EVENT;
-  process.env.GIT_TRACE2_EVENT = trace;
-  try { work(); } finally { if (before === undefined) delete process.env.GIT_TRACE2_EVENT; else process.env.GIT_TRACE2_EVENT = before; }
-  const starts = fs.existsSync(trace) ? fs.readFileSync(trace, "utf8").split("\n").filter((line) => line.includes('"event":"start"')).length : 0;
-  fs.rmSync(path.dirname(trace), { recursive: true, force: true });
-  return starts;
+// ---- The folders of the review rooms
+const WEEK = 8 * 24 * 60 * 60_000, idOf = (room) => path.basename(authority(room), ".json");
+/** What the Hub does after its reviews are made. `later`: as if this time had passed. */
+function clean(room, { later = 0, open = [] } = {}) {
+  const ids = sharedReviewRoomsToRemove({ open, now: Date.now() + later });
+  if (later) for (const id of ids) {
+    // The removal asks the same question again: the last use of the room was then.
+    const file = path.join(room.base, ".context-room", "shared", "review-authority", id + ".json"), then = new Date(Date.now() - later), stored = JSON.parse(fs.readFileSync(file, "utf8"));
+    rewrite(file, (now) => ({ ...now, createdAt: then.toISOString(), ...(now.acceptedAt ? { acceptedAt: then.toISOString() } : {}), ...(now.rejectedAt ? { rejectedAt: then.toISOString() } : {}) }));
+    for (const used of [file.replace(/json$/, "opened"), path.join(stored.reviewRoot, ".context-room", "review-state.json"), path.join(stored.reviewRoot, ".context-room", "session-state.json")]) if (fs.existsSync(used)) fs.utimesSync(used, then, then);
+  }
+  return removeSharedReviewRooms(ids, { open });
 }
+const more = (word) => (root) => put(root, DOCS + "new.md", "# New\n\n" + word + ".\n");
 
+test("each version of a proposal that nobody opened leaves no folder behind, and its authority stays", (t) => {
+  let room = fixture(t); const roots = [], files = [];
+  for (let n = 0; n < 6; n += 1) { room = reopen(agent(room, more("Version " + n)), { ...KEEP, prepared: true }); roots.push(room.root); files.push(authority(room)); assert.deepEqual(clean(room).kept, {}); }
+  assert.deepEqual(roots.map((root) => fs.existsSync(root)), [false, false, false, false, false, true]);
+  assert.ok(files.every((file) => fs.existsSync(file)));
+  assert.equal(git(path.join(path.dirname(path.dirname(room.root)), "repository"), "worktree", "list", "--porcelain").includes(roots[0]), false, "Git forgot it too");
+  decide(room, "accept", readSharedReviewFiles(room.root).files.map((item) => item.path));
+  assert.equal(acceptSharedReview(room.root, { message: "Accept" }).accepted, true);
+});
+
+test("a room that a human opened, or that a page shows, stays; seven days after its last use it goes", (t) => {
+  const start = fixture(t), first = reopen(agent(start, more("One")), { ...KEEP, prepared: true }), id = idOf(first);
+  markSharedReviewOpened({ prepared: true, authorityId: id });
+  const second = reopen(agent(first, more("Two")), { ...KEEP, prepared: true });
+  assert.deepEqual(clean(second).removed, []); assert.ok(fs.existsSync(first.root));
+  assert.deepEqual(clean(second, { later: WEEK, open: [id, idOf(start)] }).removed, [], "a page still asks for it");
+  assert.ok(clean(second, { later: WEEK }).removed.includes(id)); assert.equal(fs.existsSync(first.root), false); assert.ok(fs.existsSync(second.root));
+});
+
+test("a room goes when the newer one holds every decision, the corrected text and the refusal too", (t) => {
+  const start = decided(t); teammate(start, DOCS + "dot.svg", "<svg xmlns='http://www.w3.org/2000/svg'><g/></svg>");
+  const room = reopen(agent(start, more("Said again")), KEEP), before = said(room), id = idOf(start);
+  assert.deepEqual([before["pricing.md"], before["old.md"], before["long.md"]], ["accepted", "rejected", "accepted"]);
+  assert.deepEqual(clean(room, { later: WEEK }), { removed: [id], kept: {} });
+  assert.equal(fs.existsSync(start.root), false); assert.deepEqual(said(room), before);
+  assert.equal(text(readSharedReviewFile(room.root, DOCS + "pricing.md").acceptedBase64), mine);
+});
+
+test("a decision, a text or a file that is only in an old room keeps its folder as it is", (t) => {
+  const own = "# Pricing\n\nMy own text.\n";
+  for (const [name, change, why] of [
+    ["a decision that the agent made old", (room) => decide(room, "accept", [DOCS + "new.md"]), /decision on .*new\.md/],
+    ["a text that was not decided", (room) => put(room.root, DOCS + "pricing.md", own), /pricing\.md was changed here/],
+    ["a file of somebody", (room) => put(room.root, "notes.txt", "mine"), /notes\.txt was changed here/],
+    ["a file that Git ignores", (room) => { fs.appendFileSync(path.join(git(room.root, "rev-parse", "--path-format=absolute", "--git-common-dir"), "info", "exclude"), "\nsecret.env\n"); put(room.root, "secret.env", "mine"); }, /secret\.env was changed here/],
+    ["a remark of the human", (room) => put(room.root, ".context-room/agent-annotations.json", "{}"), /agent-annotations\.json was changed here/],
+    ["a commit", (room) => git(room.root, "commit", "-qam", "Mine"), /history moved/],
+    ["a damaged state", (room) => put(room.root, ".context-room/review-state.json", "{"), /JSON/],
+  ]) {
+    const start = fixture(t); change(start);
+    const listed = () => execFileSync("find", [start.root, "-type", "f", "-not", "-path", "*/.context-room/*", "-exec", "shasum", "{}", "+"]).toString(), before = listed(), head = git(start.root, "rev-parse", "HEAD");
+    const room = reopen(agent(start, more("Said again")), KEEP), told = clean(room, { later: WEEK });
+    assert.deepEqual(told.removed, [], name); assert.match(told.kept[idOf(start)], why, name);
+    assert.equal(listed(), before, name); assert.equal(git(start.root, "rev-parse", "HEAD"), head, name);
+  }
+});
+
+test("the folder of a review that was sent or rejected goes after seven days, and its status stays the same", (t) => {
+  const room = fixture(t), id = idOf(room), status = () => listSharedRepositoryProposals(room.remote, { includeTerminal: true }).proposals.find((item) => item.branch === room.branch)?.reviewStatus;
+  decide(room, "accept", readSharedReviewFiles(room.root).files.map((item) => item.path)); assert.equal(acceptSharedReview(room.root, { message: "Accept" }).accepted, true);
+  // A branch that GitHub still has: its status says what this computer sent.
+  git(room.remote, "update-ref", "refs/heads/" + room.branch, room.head); const before = status(); assert.equal(before, "merged"); assert.deepEqual(clean(room).removed, []);
+  assert.deepEqual(clean(room, { later: WEEK }), { removed: [id], kept: {} });
+  assert.equal(fs.existsSync(room.root), false); assert.equal(status(), before);
+});
+
+test("a folder that is not a room of this proposal is never removed", (t) => {
+  const start = fixture(t), room = reopen(agent(start, more("Said again")), KEEP), elsewhere = path.join(start.base, "mine");
+  put(elsewhere, "text.md", "mine"); put(elsewhere, ".context-room/shared-review.json", fs.readFileSync(path.join(start.root, ".context-room/shared-review.json"), "utf8"));
+  const file = authority(start); rewrite(file, (now) => ({ ...now, reviewRoot: elsewhere }));
+  assert.deepEqual(clean(room, { later: WEEK }).removed, []); assert.equal(fs.readFileSync(path.join(elsewhere, "text.md"), "utf8"), "mine");
+  rewrite(file, (now) => ({ ...now, reviewRoot: path.join(start.base, "project") }));
+  assert.deepEqual(clean(room, { later: WEEK }).removed, []); assert.ok(fs.existsSync(path.join(start.base, "project")));
+  rewrite(file, (now) => ({ ...now, reviewRoot: start.root })); rewrite(authority(room), (now) => ({ ...now, corrected: { "a.png": { hash: "", at: path.join(start.root, "a.png") } } }));
+  assert.deepEqual(clean(room, { later: WEEK }).removed, [], "the picture that a human corrected is still shown from there");
+});
+
+/** What a new process reads, and what this one says from what it kept. */
+const MODULE = new URL("../src/context_room.mjs", import.meta.url).href;
+const cold = (root) => JSON.parse(String(execFileSync(process.execPath, ["--input-type=module", "-e", `
+  const R = await import(${JSON.stringify(MODULE)}); const root = ${JSON.stringify(root)};
+  const list = R.readSharedReviewFiles(root); process.stdout.write(JSON.stringify({ list, each: list.files.map((f) => R.readSharedReviewFile(root, f.path)) }));`], { maxBuffer: 1e8, stdio: ["ignore", "pipe", "inherit"] })));
+const warm = (root) => { const list = readSharedReviewFiles(root); return JSON.parse(JSON.stringify({ list, each: list.files.map((f) => readSharedReviewFile(root, f.path)) })); };
 test("a proposal of many files is checked with as many Git commands as a small one, and each file is still checked", (t) => {
   const many = (count, extra = () => {}) => fixture(t, (root) => { for (let index = 0; index < count; index += 1) put(root, DOCS + "many-" + index + ".md", "# " + index + "\n\nÉcrit.\n"); extra(root); });
   const few = gitStarts(() => many(2)), more = gitStarts(() => many(42));

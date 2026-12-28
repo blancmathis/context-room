@@ -89,3 +89,18 @@ test("an agent that writes without a stop delays the reviews of its own project 
   const from = performance.now(); hub.read(); await hub.refresh(); assert.ok(await until(() => hub.made.length === 3, 25_000), "made at last while the agent still writes");
   assert.ok(hub.made[2].at - from > 4_000, "it waited first (" + Math.round(hub.made[2].at - from) + " ms)");
 });
+
+test("with little free space nothing is made ahead, and a click still opens its proposal", async (t) => {
+  let space = 9 * 1024 ** 3; const hub = await hubWith(t, ["one", "two"], { space: () => space });
+  await hub.refresh(); await later(4_000); assert.equal(hub.made.length, 0);
+  assert.equal((await hub.click("one")).status, 201); assert.deepEqual(hub.made.map((item) => [item.name, item.prepared]), [["one", false]]);
+  space = 11 * 1024 ** 3; await hub.refresh(); assert.ok(await until(() => hub.made.some((item) => item.name === "two" && item.prepared)));
+});
+
+test("the Hub removes the folder of the version before, and keeps one folder for each proposal", async (t) => {
+  const hub = await hubWith(t, ["one"], { task: async ({ repository, proposal, expectedHead, prepared, observedBaseRevision }) => materializeSharedRepositoryReview(repository, { proposal, expectedHead, prepared, observedBaseRevision, keepDecisions: true, carry: (await import("../src/context_room.mjs")).carrySharedReviewDecisions }) });
+  await hub.refresh(); assert.ok(await until(async () => hub.folders().length === 1)); const [first] = hub.folders();
+  hub.publish("one", "Said again."); hub.read(); await hub.refresh();
+  assert.ok(await until(() => hub.made.length === 2)); assert.ok(await until(() => { const now = hub.folders(); return now.length === 1 && now[0] !== first; }), JSON.stringify(hub.folders()));
+  assert.equal((await hub.click("one")).status, 201);
+});

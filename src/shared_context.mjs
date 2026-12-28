@@ -10685,6 +10685,122 @@ function reusableSharedReview(synced, match, { keepDecisions = false } = {}) {
   return null;
 }
 
+// What Context Room itself writes in a review room. A room that holds another file here is never removed.
+const REVIEW_ROOM_CONTROL_FILE = /^\.context-room\/(?:(?:config|shared-review|review-state|review-gate|review-ledger|session-state)\.json|README\.md|agent-context\/.+|review-baselines\/.+)$/;
+const REVIEW_ROOM_KEPT_MS = 7 * 24 * 60 * 60_000;
+
+/** The last room that took the place of `room`, when each one of the chain is whole. */
+function currentRoomAfter(rooms, room) {
+  let current = room;
+  for (const seen = new Set(); current?.supersededBy; ) {
+    if (seen.has(current.supersededBy)) return null;
+    seen.add(current.supersededBy);
+    current = rooms.get(current.supersededBy);
+    if (!current || current.carrying) return null;
+  }
+  return current === room ? null : current;
+}
+
+/** The rooms that nothing asks for any more: replaced by a newer one, sent, or rejected. One that a human opened stays seven days after its last use.
+ * `open`: the rooms that a page used in this time. Only the authorities are read here: each room is proved useless again before it goes. */
+export function sharedReviewRoomsToRemove({ skip = [], open = [], now = Date.now() } = {}) {
+  const rooms = sharedReviewAuthorities(), kept = new Set([...skip, ...open]);
+  // The picture that a human corrected is still shown from the room where they did it.
+  const shown = [...rooms.values()].flatMap((room) => Object.values(room.corrected || {}).map((item) => String(item?.at || ""))).filter(Boolean);
+  return [...rooms].filter(([id, room]) => {
+    if (kept.has(id) || room.authorityId !== id || room.carrying || !room.reviewRoot) return false;
+    if (!room.accepted && !room.rejected && !currentRoomAfter(rooms, room)) return false;
+    if (shown.some((file) => file.startsWith(room.reviewRoot + path.sep))) return false;
+    try { if (!fs.lstatSync(room.reviewRoot).isDirectory()) return false; } catch { return false; }
+    const times = [openedReviewMark(id), path.join(room.reviewRoot, ".context-room", "review-state.json"), path.join(room.reviewRoot, ".context-room", "session-state.json")]
+      .map((file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } });
+    if (room.prepared && !times[0] && !room.accepted && !room.rejected) return true;
+    const last = Math.max(...times, ...[room.createdAt, room.acceptedAt, room.rejectedAt].map((at) => Date.parse(at || "") || 0));
+    return now - last > REVIEW_ROOM_KEPT_MS;
+  }).sort(([, left], [, right]) => String(left.createdAt || "").localeCompare(String(right.createdAt || ""))).map(([id]) => id);
+}
+
+/** Removes the folder of each room, one lock at a time, and keeps its authority. In doubt the room stays: `kept` says why. */
+export function removeSharedReviewRooms(ids, { open = [] } = {}) {
+  const removed = [], kept = {};
+  for (const id of ids) {
+    try {
+      const room = readJson(sharedReviewAuthorityPath(id));
+      withSharedRepositoryCloneLock(registeredRepositoryTransport(room.repository), () => {
+        // Asked again under the lock: another process may have opened it since.
+        if (!sharedReviewRoomsToRemove({ open }).includes(id)) throw new Error("in use");
+        removeSharedReviewRoomUnderLock(id);
+      }, 5_000);
+      removed.push(id);
+    } catch (error) { kept[id] = String(error?.message || error).slice(0, 300); }
+  }
+  return { removed, kept };
+}
+
+function removeSharedReviewRoomUnderLock(id) {
+  const rooms = sharedReviewAuthorities(), room = rooms.get(id), next = currentRoomAfter(rooms, room);
+  const checkout = repositoryCheckout(room.repository), reviewRoot = path.resolve(room.reviewRoot), keep = (why) => { throw new Error(why); };
+  // Only a folder that Context Room made for this very proposal, and that says so itself.
+  if (path.dirname(reviewRoot) !== stableRoot(path.join(repositoryCacheRoot(room.repository), "reviews")) || !new RegExp(`^${hashKey(room.proposal)}-\\d+$`).test(path.basename(reviewRoot))
+    || fs.realpathSync(reviewRoot) !== reviewRoot || readJson(path.join(reviewRoot, SHARED_REVIEW_CONFIG))?.authorityId !== id) keep("not a room of this proposal");
+  const base = safeRevision(room.baseRevision, "review base"), head = safeRevision(room.proposalHead, "proposal head");
+  // `stdio` is named so that no answer of Git comes from memory.
+  const git = (args, options = {}) => executeGit(reviewRoot, args, { stdio: ["ignore", "pipe", "ignore"], ...options });
+  if (git(["rev-parse", "HEAD"]).trim() !== base) keep("its history moved");
+  const receipt = room.accepted?.accepted ? room.accepted : null, partial = receipt?.partial || null;
+  if (room.accepted) {
+    // The status "merged" must be the same without the folder: the signed decision has to say it alone.
+    const signed = ownerProposalDecisionIndex(safeRepository(room.repository)).decisions.get(partial ? `${receipt.slice?.proposal}\0${receipt.slice?.proposalHead}` : `${room.proposal}\0${head}`);
+    if (receipt?.delivery !== "main" || signed?.decision !== "accepted" || signed.acceptedCommit !== receipt.commit || !gitObjectExists(checkout, `${receipt.commit}^{commit}`)) keep("its sending has no signed receipt");
+  } else if (room.rejected && !(room.rejected.rejected && room.rejected.rejectionBranch)) keep("its rejection has no receipt");
+  const readState = (root) => { const file = path.join(root, ".context-room", "review-state.json"); return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).reviews || {} : {}; };
+  const decided = Object.entries(readState(reviewRoot)).filter(([, entry]) => entry?.status === "verified");
+  if (partial && decided.some(([file]) => ![...(partial.sent || []), ...(partial.rejected || [])].includes(file))) keep("a decision was not sent");
+  if (!room.accepted && !room.rejected && decided.length) {
+    const later = readState(next.reviewRoot);
+    for (const [file, entry] of decided) {
+      const same = later[file];
+      if (same?.status !== "verified" || same.contentHash !== entry.contentHash || same.resourceState !== entry.resourceState || !entry.structuralReceipt?.decision || same.structuralReceipt?.decision !== entry.structuralReceipt.decision) keep(`the decision on ${file} is not in the newer room`);
+    }
+  }
+  const proposed = sharedProposalTree(checkout, base, head);
+  if (!proposed) keep("main and the proposal conflict");
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "context-room-review-end-")), env = { GIT_INDEX_FILE: path.join(folder, "index"), ...LITERAL_PATHS };
+  try {
+    // Against what the proposal gave: each text that a human changed has to be on main, in the base or in the newer room.
+    git(["read-tree", proposed], { env });
+    try { git(["update-index", "-q", "--refresh"], { env }); } catch { /* some files differ: listed below */ }
+    const changed = splitNull(git(["diff-files", "--name-only", "-z", "--ignore-submodules=none"], { env, encoding: null }));
+    const others = splitNull(git(["ls-files", "--others", "-z"], { env, encoding: null })).filter((file) => !REVIEW_ROOM_CONTROL_FILE.test(file));
+    const entryAt = (revision, file) => revision ? git(["ls-tree", "-z", revision, "--", file], { env }).split("\t")[0].replace(/\0$/, "") : "";
+    for (const file of [...changed, ...others]) {
+      const absolute = path.join(reviewRoot, ...file.split("/")), stats = lstatIfPresent(absolute);
+      if (stats && !stats.isFile()) keep(`${file} is not a plain file`);
+      const here = stats ? `${stats.mode & 0o111 ? "100755" : "100644"} blob ${git(["hash-object", "--no-filters", "--", file], { env }).trim()}` : "";
+      if (here === entryAt(base, file) || (receipt && here === entryAt(receipt.commit, file))) continue;
+      const copy = next && path.join(next.reviewRoot, ...file.split("/"));
+      if (!stats || !copy || !lstatIfPresent(copy)?.isFile() || !fs.readFileSync(copy).equals(fs.readFileSync(absolute))) keep(`${file} was changed here`);
+    }
+    for (const file of [...changed, ...others]) git(["update-index", "--add", "--remove", "--", file], { env });
+    const author = { GIT_AUTHOR_NAME: "Context Room", GIT_AUTHOR_EMAIL: "context-room@localhost", GIT_COMMITTER_NAME: "Context Room", GIT_COMMITTER_EMAIL: "context-room@localhost" };
+    const end = git(["commit-tree", git(["write-tree"], { env }).trim(), "-p", base, "-m", "End of a review room"], { env: author }).trim();
+    // Git now compares the folder with what was just proved, and refuses to remove it when one byte moved since. Never --force.
+    const index = git(["rev-parse", "--path-format=absolute", "--git-path", "index"]).trim(), before = fs.existsSync(index) ? fs.readFileSync(index) : null, excludes = path.join(folder, "excludes");
+    fs.writeFileSync(excludes, "/.context-room/\n");
+    git(["update-ref", "--no-deref", "HEAD", end, base]);
+    try {
+      git(["read-tree", end]);
+      executeGit(checkout, ["-c", `core.excludesFile=${excludes}`, "worktree", "remove", reviewRoot], { stdio: ["ignore", "ignore", "pipe"] });
+    } catch (error) {
+      if (fs.existsSync(path.join(reviewRoot, ".git"))) {
+        git(["update-ref", "--no-deref", "HEAD", base, end]);
+        if (before) fs.writeFileSync(index, before);
+      }
+      throw error;
+    }
+  } finally { fs.rmSync(folder, { recursive: true, force: true }); }
+}
+
 const proposedRevisions = new Map(), PROPOSED_REVISION_LIFETIME = 60 * 60_000;
 
 /** Shared main with the change of a proposal, as Git merges them: the proposal itself while main did not move, else a tree. Null where both changed the same place.
