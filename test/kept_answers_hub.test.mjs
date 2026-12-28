@@ -115,3 +115,39 @@ test("the Hub reads its projects ahead: a page reads nothing, a changed file is 
   const { agents, navigation, docs } = (await room.stats()).reads;
   assert.deepEqual({ agents, navigation, docs }, { agents: before.agents, navigation: before.navigation, docs: before.docs }, "a decision in one project leaves the answers of the others");
 });
+
+test("after a restart the pages read nothing; a file changed while the Hub was closed is to review; other settings read again", async (t) => {
+  const { base, hubRoot } = setup(t);
+  const a = project(base, "a");
+  // A Git that says what it is asked.
+  const log = path.join(base, "git.log");
+  fs.writeFileSync(log, "");
+  const bin = path.join(base, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\necho "$*" >> '${log}'\nexec '${execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim()}' "$@"\n`, { mode: 0o755 });
+  process.env.PATH = bin + path.delimiter + process.env.PATH;
+  let room = await hub(t, hubRoot);
+  await room.ready(1);
+  const hash = (await room.get("/api/file?path=" + encodeURIComponent(DOC), a.id)).contentHash;
+  assert.equal((await room.decide(a.id, { expectedContentHash: hash })).status, 200);
+  const page = await room.page(a.id);
+  await room.stop();
+
+  room = await hub(t, hubRoot);
+  fs.writeFileSync(log, "");
+  assert.deepEqual((await room.get("/api/notebooks")).notebooks, []);
+  assert.doesNotMatch(fs.readFileSync(log, "utf8"), /^remote/m, "a list of notebooks asks nothing about Shared");
+  assert.deepEqual(await room.page(a.id), page, "the same page");
+  const { reads } = await room.stats();
+  assert.deepEqual(Object.keys(reads).filter((name) => name !== "attention"), reads.reports ? ["reports"] : [], JSON.stringify(reads));
+  await room.stop();
+
+  fs.writeFileSync(path.join(a.root, DOC), "# Changed while closed\n");
+  room = await hub(t, hubRoot);
+  assert.equal(await room.pending(a.id), true);
+  await room.stop();
+
+  room = await hub(t, hubRoot, { CONTEXT_ROOM_ANOTHER_SETTING: "1" });
+  await room.page(a.id);
+  assert.equal((await room.stats()).reads.agents, 4);
+});

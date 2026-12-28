@@ -17560,8 +17560,11 @@ function readGitStatusEntriesResultAsync(root) {
         maxBuffer: MAX_GIT_COMMAND_OUTPUT_BYTES,
       }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
     });
+    // The first time, after a start, both questions go to Git together: the page waits for the longer one only.
+    const early = gitTopLevelCache.has(key) ? null : status();
+    early?.catch(() => {});
     if (!gitTopLevelRoot(root)) return { statuses: new Map(), available: false, events, sources, digest: "no repository" };
-    const output = await status();
+    const output = await (early || status());
     const statuses = parseGitPorcelainV1Z(output, gitRepoPrefixForRoot(root));
     return { statuses, available: true, events, sources, digest: gitStatusDigest(root, statuses) };
   })().finally(() => {
@@ -18632,6 +18635,15 @@ const keptAnswers = createKeptAnswers({
   gitState: readGitStatusEntriesResultAsync,
 });
 
+// The code, the Node and the settings that make the answers: with another one, an answer on the disk is not read.
+function keptAnswersStamp() {
+  const folder = path.dirname(fileURLToPath(import.meta.url));
+  const hash = createHash("sha256").update(process.version);
+  for (const name of fs.readdirSync(folder).filter((item) => item.endsWith(".mjs")).sort()) hash.update(`\0${name}\0`).update(fs.readFileSync(path.join(folder, name)));
+  for (const name of Object.keys(process.env).filter((item) => /^(?:HOME|PATH|LANG|LC_|TZ|XDG_|GIT_|CODEX|CLAUDE|CONTEXT_ROOM_)/.test(item)).sort()) hash.update(`\0${name}=${process.env[name]}`);
+  return hash.digest("hex");
+}
+
 const lockUnsupervised = (error) => error?.code === "filesystem_lock_worker_unsupervised";
 
 // One traced read in a worker of `root`, for keptAnswers. `git`: it reads the project's `git status`, run once off the loop.
@@ -18644,6 +18656,9 @@ async function tracedProjectRead(task, root, { workerRoot = root, payload = {}, 
   const result = await reading;
   return { ...result, worktrees: status ? [[root, { events: status.events, digest: status.digest }]] : [] };
 }
+
+// The copy on the disk follows the answers of a project at most this often; the end of the Hub writes the rest.
+const KEPT_ANSWERS_SAVE_MS = 10 * 60_000;
 
 // The workers of a project stop after a minute without work: each holds 40 to 60 MB.
 const PROJECT_WORKER_IDLE_MS = 60_000;
@@ -22902,15 +22917,24 @@ export function createMemoryServer({
     if (hubWatchQueue.length && !hubWatchTimer) { hubWatchTimer = setTimeout(next, 20); hubWatchTimer.unref?.(); }
   };
   const hubAnswers = !remoteAccess && root === contextHubHostRoot() && (!process.env.NODE_TEST_CONTEXT || process.env.CONTEXT_ROOM_TEST_WARM_ANSWERS);
+  if (hubAnswers) keptAnswers.useDisk(path.join(contextHubHome(), "kept-answers"), keptAnswersStamp());
+  const saveKeptAnswers = () => { if (hubAnswers) keptAnswers.saveAll(); };
+  // A stop signal ends the process without closing the server.
+  if (hubAnswers) process.once("exit", saveKeptAnswers);
   // T-vitesse: the answers of the project pages are made ahead, after the start and after each change.
   const answerKeeper = remoteAccess ? null : createAnswerKeeper({
     visitedAt: keptAnswers.visitedAt,
-    refresh: (keptRoot) => keptAnswers.refresh(`${keptRoot}\0`),
+    refresh: async (keptRoot) => {
+      const took = await keptAnswers.refresh(`${keptRoot}\0`);
+      keptAnswers.save(keptRoot, KEPT_ANSWERS_SAVE_MS);
+      return took;
+    },
     warm: async (warmRoot) => {
       const project = listContextHubProjects({ refreshGit: false, readOnly: true }).find((item) => item.available && path.resolve(item.root) === warmRoot);
       if (!project) return;
       watchRuntimeRoot(warmRoot);
       await prepareProjectAnswers(root, project, readGlobalContextRoomPreferences(globalPreferencesPath).appearance.showHiddenFiles !== false);
+      keptAnswers.save(warmRoot);
       closeWarmWorkers(warmRoot);
     },
   });
@@ -22918,6 +22942,7 @@ export function createMemoryServer({
     const hidden = new Set(readContextHubAttention().hiddenProjects || []);
     const isHidden = (project) => [project.id, project.logicalProjectId, `local:${project.id}`].some((key) => hidden.has(key));
     const projects = listContextHubProjects({ refreshGit: false, readOnly: true }).filter((project) => project.available && project.mode !== "shared");
+    keptAnswers.prune([root, ...projects.map((project) => project.root)].map((item) => path.resolve(item)));
     // The project opened last comes first; the hidden ones come last: an address can still open them.
     answerKeeper.warm(projects
       .sort((a, b) => isHidden(a) - isHidden(b) || String(b.lastOpenedAt || "").localeCompare(String(a.lastOpenedAt || "")))
@@ -23568,6 +23593,8 @@ export function createMemoryServer({
     contextHubLastNotifiedGenerations.clear();
     contextHubProjectSyncs.clear();
     answerKeeper?.close();
+    saveKeptAnswers();
+    process.off("exit", saveKeptAnswers);
     for (const stopWatch of backgroundWatchStops.values()) stopWatch();
     backgroundWatchStops.clear();
     hubFollow.close();

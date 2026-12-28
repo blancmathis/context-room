@@ -1,8 +1,14 @@
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { deserialize, serialize } from "node:v8";
+
 import { sourceHolds } from "./source_trace.mjs";
 
 // T-vitesse. The answers of a project page, kept by the Hub. An answer is given again only after every source it was
 // made from was looked at again and still says the same: a changed file is never shown in its old state. A project that
-// changes is read again in the background, so the next visit finds its answer ready.
+// changes is read again in the background, so the next visit finds its answer ready. useDisk() keeps a copy in the
+// private folder of the Hub, so the answers are there right after a restart: they are checked in the same way.
 const MAX_KEPT_BYTES = 96 * 1024 * 1024;
 const MAX_JOINS = 3;
 const MAX_AGE_MS = 10 * 60_000;
@@ -27,6 +33,7 @@ export function createKeptAnswers({ events, gitState, maxBytes = MAX_KEPT_BYTES 
   const reads = {};
   let clock = 0;
   let bytes = 0;
+  let disk = null;
   let checked = 0;
 
   const drop = (key) => {
@@ -106,6 +113,7 @@ export function createKeptAnswers({ events, gitState, maxBytes = MAX_KEPT_BYTES 
       const size = trace.bytes + trace.sources.reduce((sum, source) => sum + 2 * source[1].length + 160, 0);
       run.entry = { key, read, value, sources: trace.sources, worktrees: known, parents, bytes: size, started: run.started, usedAt: Date.now(), madeAt: Date.now() };
       keep(run.entry);
+      disk?.dirty.add(rootOf(key));
       return run;
     }).finally(() => { if (runs.get(key) === run) runs.delete(key); });
     runs.set(key, run);
@@ -128,12 +136,14 @@ export function createKeptAnswers({ events, gitState, maxBytes = MAX_KEPT_BYTES 
     const asked = ++clock;
     const root = rootOf(key);
     if (!ahead) visits.set(root, Date.now());
+    loadFromDisk(root);
     for (let join = 0; ; join += 1) {
       const kept = entries.get(key);
       if (kept && !(fresh && kept.started < asked) && Date.now() - kept.madeAt < MAX_KEPT_MS && (kept.started > asked || await holds(kept)) && entries.get(key) === kept) {
         entries.delete(key);
         entries.set(key, kept);
         kept.usedAt = Date.now();
+        kept.read ||= read;
         // « 3 days ago » moves without any file: an old answer is given, then read again.
         if (Date.now() - kept.madeAt > MAX_AGE_MS && !runs.has(key)) void reread(kept);
         return { value: kept.value, entry: kept };
@@ -148,7 +158,67 @@ export function createKeptAnswers({ events, gitState, maxBytes = MAX_KEPT_BYTES 
     }
   }
 
+  // One file per project. Its first line says which code, Node and settings made it: another one never reads it.
+  const fileOf = (root) => path.join(disk.folder, createHash("sha256").update(root).digest("hex").slice(0, 32) + ".answers");
+
+  function loadFromDisk(root) {
+    if (!disk || disk.loaded.has(root)) return;
+    disk.loaded.add(root);
+    try {
+      const data = fs.readFileSync(fileOf(root));
+      const head = disk.stamp + "\n";
+      if (data.toString("latin1", 0, head.length) !== head) return;
+      const saved = deserialize(data.subarray(head.length));
+      if (saved.root !== root) return;
+      const made = new Map(saved.answers.map(({ parents, worktrees, sources, ...answer }) => [answer.key, {
+        ...answer, sources: Array.from(sources, (index) => saved.sources[index]), read: null, started: 0, parents, worktrees: new Map(worktrees.map(([worktree, digest]) => [worktree, { events: null, digest }])),
+      }]));
+      const newer = new Set(entries.keys());
+      for (const entry of made.values()) {
+        entry.parents = entry.parents.map((key) => newer.has(key) ? null : made.get(key));
+        if (!newer.has(entry.key) && entry.parents.every(Boolean)) keep(entry);
+      }
+    } catch {}
+  }
+
+  function save(root) {
+    if (!disk?.dirty.delete(root)) return;
+    disk.savedAt.set(root, Date.now());
+    // The answers of a project are made from much the same files: each source is written once.
+    const table = new Map();
+    const indexOf = (source) => {
+      const name = source.join("\0");
+      if (!table.has(name)) table.set(name, [table.size, source]);
+      return table.get(name)[0];
+    };
+    const answers = [...entries.values()].filter((entry) => rootOf(entry.key) === root && [...entry.worktrees.values()].every((seen) => seen.digest)
+      && entry.parents.every((parent) => entries.get(parent.key) === parent && rootOf(parent.key) === root))
+      .map(({ key, value, sources, worktrees, parents, bytes: size, usedAt, madeAt }) => ({
+        key, value, sources: Uint32Array.from(sources, indexOf), worktrees: [...worktrees].map(([worktree, seen]) => [worktree, seen.digest]), parents: parents.map((parent) => parent.key), bytes: size, usedAt, madeAt,
+      }));
+    const target = fileOf(root);
+    const temporary = `${target}.${process.pid}.tmp`;
+    try {
+      fs.mkdirSync(disk.folder, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(temporary, Buffer.concat([Buffer.from(disk.stamp + "\n", "latin1"), serialize({ root, sources: [...table.values()].map(([, source]) => source), answers })]), { mode: 0o600 });
+      fs.renameSync(temporary, target);
+    } catch { try { fs.unlinkSync(temporary); } catch {} }
+  }
+
   return {
+    /** Keeps a copy of the answers in `folder`. `stamp`: one line that names the code and the settings that make them. */
+    useDisk(folder, stamp) { disk = { folder, stamp, loaded: new Set(), dirty: new Set(), savedAt: new Map() }; },
+    /** Writes the answers of `root` that changed, at most once per `everyMs`. */
+    save(root, everyMs = 0) { if (Date.now() - (disk?.savedAt.get(root) || 0) >= everyMs) save(root); },
+    saveAll() { for (const root of [...disk?.dirty || []]) save(root); },
+    /** Removes the copies of the projects that are not in `roots` any more. */
+    prune(roots) {
+      if (!disk) return;
+      const known = new Set(roots.map((root) => path.basename(fileOf(root))));
+      let names = [];
+      try { names = fs.readdirSync(disk.folder); } catch {}
+      for (const name of names) if (/\.(?:answers|tmp)$/.test(name) && !known.has(name)) try { fs.unlinkSync(path.join(disk.folder, name)); } catch {}
+    },
     visitedAt: (root) => visits.get(root) || 0,
     get: async (key, read, options) => (await entryOrValue(key, read, options)).value,
     entry: entryOrValue,
@@ -158,13 +228,14 @@ export function createKeptAnswers({ events, gitState, maxBytes = MAX_KEPT_BYTES 
       // The checks count too: a git status and a look at thousands of files, even when nothing has to be read again.
       const startedAt = performance.now();
       for (const entry of [...entries.values()].filter((item) => item.key.startsWith(prefix))) {
-        if (entries.get(entry.key) !== entry || runs.has(entry.key)) continue;
+        // Without its `read`, an answer from the disk waits for the first request.
+        if (!entry.read || entries.get(entry.key) !== entry || runs.has(entry.key)) continue;
         if (await holds(entry)) continue;
         await reread(entry);
       }
       return performance.now() - startedAt;
     },
-    forget(prefix) { for (const key of [...entries.keys()]) if (key.startsWith(prefix)) drop(key); },
+    forget(prefix) { for (const key of [...entries.keys()]) if (key.startsWith(prefix)) drop(key); disk?.loaded.delete(rootOf(prefix)); },
     stats: () => ({ reads: { ...reads }, checked, answers: entries.size, bytes, sources: [...entries.values()].reduce((sum, entry) => sum + entry.sources.length, 0) }),
   };
 }

@@ -208,6 +208,45 @@ test("answers asked together are checked together, and a read nobody can check i
   assert.deepEqual([await first, await later], ["old", "new"]);
 });
 
+test("the copy on the disk gives an answer after a restart without a read, only to the same code, and never an old state", async (t) => {
+  const root = folder(t);
+  const disk = path.join(root, "disk");
+  const files = ["a", "b"].map((name) => path.join(root, name + ".md"));
+  for (const file of files) fs.writeFileSync(file, "one");
+  await settle();
+  const log = [];
+  const start = (stamp) => {
+    const answers = createKeptAnswers({ events: () => null, gitState: async () => ({ events: 1, digest: "same" }) });
+    answers.useDisk(disk, stamp);
+    const traced = (name, file, parents = () => []) => async () => {
+      log.push(name);
+      const made = await parents();
+      const { value, trace } = await traceSources(() => fs.readFileSync(file, "utf8"));
+      return { value, trace: { ...trace, bytes: 3 }, worktrees: [["/p", { events: 1, digest: "same" }]], parents: made };
+    };
+    const reports = () => answers.entry("/p\0reports", traced("reports", files[0]));
+    const ask = async () => { log.length = 0; const value = [await answers.get("/p\0checks", traced("checks", files[1], async () => [(await reports()).entry])), (await reports()).value]; return [...value, ...log]; };
+    return { answers, ask };
+  };
+  const first = start("v1");
+  assert.deepEqual(await first.ask(), ["one", "one", "checks", "reports"]);
+  first.answers.saveAll();
+  assert.equal(fs.statSync(disk).mode & 0o777, 0o700);
+  assert.ok(fs.readdirSync(disk).every((name) => (fs.statSync(path.join(disk, name)).mode & 0o777) === 0o600));
+
+  assert.deepEqual(await start("v1").ask(), ["one", "one"], "no read after a restart");
+  assert.deepEqual(await start("v2").ask(), ["one", "one", "checks", "reports"], "another version reads again");
+  // Changed while the Hub was closed: the answer, and the one made from it.
+  fs.writeFileSync(files[0], "two");
+  assert.deepEqual(await start("v1").ask(), ["one", "two", "checks", "reports"]);
+
+  const last = start("v1").answers;
+  last.prune(["/p"]);
+  assert.equal(fs.readdirSync(disk).length, 1);
+  last.prune([]);
+  assert.equal(fs.readdirSync(disk).length, 0, "a project that left the Hub leaves no copy");
+});
+
 test("a project that nobody visited for an hour waits longer before it is read again", async (t) => {
   const log = [];
   const keeper = createAnswerKeeper({ warm: async () => {}, refresh: async (root) => { log.push(root); return 0; }, visitedAt: (root) => (root === "/open" ? Date.now() : 0), quietMs: 20, awayMs: 250 });
