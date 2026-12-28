@@ -169,6 +169,7 @@ export const refreshHub = single(async () => {
     // The Hub refused, or does not answer: that is what the page says, not the list of the last visit.
     if (hub.known) { hub.value = null; hub.known = false; }
   }
+  tellLine();
   emit();
   // A count that is not known yet arrives a little later: ask again, more and more slowly.
   clearTimeout(unreadTimer);
@@ -713,15 +714,20 @@ function refresh() {
     void refreshHub().then(() => { const spot = at(); if (spot && !problemOf(spot.project, spot.tree)) { docs.get(spot.tree.id)?.load(); screen?.refresh?.(); } else if (['settings', 'agents'].includes(place().view)) screen?.refresh?.(); });
   }, Math.max(150, refreshedAt + 2000 - Date.now()));
 }
+/** `slow`: the page has been open for more than a second. */
+let slow = false;
+function tellLine() {
+  const line = $('#offlineLine'), text = wasLost ? 'Hub unreachable · reconnecting…' : slow && hub.value && !sure() ? 'Checking…' : '';
+  line.textContent = text; line.hidden = !text;
+}
 function lost() {
-  lostTimer ||= setTimeout(() => { wasLost = true; $('#offlineLine').textContent = 'Hub unreachable · reconnecting…'; $('#offlineLine').hidden = false; }, 8000);
+  lostTimer ||= setTimeout(() => { wasLost = true; tellLine(); }, 8000);
 }
 function connected() {
   failures = 0;
   clearTimeout(lostTimer); lostTimer = 0;
-  $('#offlineLine').hidden = true;
   if (missed) { missed = false; reloadWhenFree(); }
-  if (wasLost) { wasLost = false; toast('Hub reconnected'); refresh(); }
+  if (wasLost) { wasLost = false; tellLine(); toast('Hub reconnected'); refresh(); }
 }
 function connect() {
   source?.close();
@@ -753,7 +759,7 @@ function recall() {
   const at = place(), value = ['proposal', 'settings'].includes(at.view) ? null : known('hub');
   if (!Array.isArray(value?.projects) || !Array.isArray(value.items)) return;
   hub.value = value;
-  if (at.project && !projectAt(at.project)) hub.value = null; else hub.known = true;
+  if (at.project && !projectAt(at.project)) hub.value = null; else { hub.known = true; setTimeout(() => { slow = true; tellLine(); }, 1000); }
 }
 async function start() {
   const asked = new URL(location.href), was = arrival(asked);

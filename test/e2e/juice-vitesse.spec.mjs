@@ -145,6 +145,20 @@ test("Awaiting review on a list of the last visit: the counts are there, every g
   for (const at of ["[data-removal]", "#selectBar button"]) expect(new Set(await looks(page.locator(at)))).toEqual(new Set(["false,1"]));
 });
 
+test("a list of the last visit that is not confirmed after a second is said to be checked, until the Hub answers", async ({ page }) => {
+  await visit(page, hub.page(hub.atlas.id), "Atlas");
+  const held = await gate(page, HUB), line = page.locator("#offlineLine");
+  await page.reload();
+  await expect(page.locator(".project-title")).toHaveText("Atlas");
+  await expect(line).toHaveText("Checking…", { timeout: 3000 });
+  await expect(line).toBeVisible();
+  // The live events answer meanwhile: the list is still not confirmed.
+  await page.waitForTimeout(1500);
+  await expect(line).toBeVisible();
+  held.open();
+  await expect(line).toBeHidden();
+});
+
 test("two parts of the page that need the same list ask for it once", async ({ page }) => {
   const asked = [];
   // No news from the Hub here: a file that changes is a reason to ask again.
