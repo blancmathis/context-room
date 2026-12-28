@@ -14,6 +14,16 @@ const stored = {
 /** The window title; the same one is not written again. */
 export const titled = text => { if (document.title !== text) document.title = text; };
 
+// ---------- The last known lists: on screen at once after a reload, then read again ----------
+// Names and states only, never the text of a document, and only on the computer itself: not on a linked device.
+export const HERE = /^(?:127\.0\.0\.1|localhost)$/.test(location.hostname) && !globalThis.ContextRoomNativeOwner && !$('meta[name="context-room-browser-device"]')?.content;
+export const KNOWN = 'context-room:known:1:', learned = new Map();
+/** liste.js, once the page is complete: it writes these lists. */
+let lists = null;
+const listing = () => import('./liste.js').then(module => lists = module);
+export function known(name) { if (!HERE) return null; try { return JSON.parse(localStorage.getItem(KNOWN + name) || 'null'); } catch { return null; } }
+/** Written when nothing else happens: the page never waits for it. */
+export function learn(name, value) { if (HERE) { learned.set(name, value); lists?.keep(); } }
 /** Small per-tab memory (folds, sort): never project data. */
 export function remember(key, value) {
   if (value !== undefined) return stored.set('context-room:juice:' + key, JSON.stringify(value));
@@ -115,10 +125,26 @@ export function once(path, project = '') {
 }
 
 // ---------- Data shared by the sidebar, « Go to » and the screens ----------
-export const hub = { value: null, error: null };
+/** `known`: the list of the last visit, the Hub has not answered yet; `short`: some counts are those of before, the Hub counts again. Nothing is decided on them. */
+export const hub = { value: null, error: null, known: false, short: false };
+export const sure = () => Boolean(hub.value) && !hub.known && !hub.short;
 const docs = new Map(), listeners = new Set();
 export const onData = listener => { listeners.add(listener); return () => listeners.delete(listener); };
-export const emit = () => listeners.forEach(listener => listener());
+export const emit = () => { listeners.forEach(listener => listener()); hold(); };
+/** While the list on screen is not confirmed, its buttons that decide do nothing. A file under review has its own check. */
+const HOLDS = /^(?:accept|reject|trust|undo|restore|dismiss|confirm|cleanup|snooze|snooze-one|snoozed|decisions|watch|unwatch|watch-folder|delete)$/, decides = ({ dataset: d }) => Boolean(d && (HOLDS.test(d.act) || d.removal || d.confirm));
+const holding = () => !sure() && ['accueil', 'changements', 'projet'].includes(screenName);
+let held = false;
+function hold() {
+  const now = holding();
+  if (!now && !held) return;
+  held = now;
+  for (const button of $('#screen').querySelectorAll('button')) {
+    if (!decides(button)) continue;
+    if (now && !button.disabled) { button.disabled = true; button.dataset.held = ''; }
+    else if (!now && 'held' in button.dataset) { button.disabled = false; delete button.dataset.held; }
+  }
+}
 /** One request at a time; a call made while one runs asks for one more. */
 function single(work) {
   let running = null, again = false;
@@ -130,11 +156,22 @@ function single(work) {
 }
 let unread = 0, unreadTimer = 0;
 export const refreshHub = single(async () => {
-  try { hub.value = await api('/api/context-hub'); hub.error = null; } catch (error) { hub.error = error; }
+  let counting = false;
+  try {
+    const value = await api('/api/context-hub');
+    counting = value.projects.some(p => p.available && p.localReviewCount === null);
+    hub.short = counting && unread < 10 && (hub.known || hub.short) ? await listing().then(module => module.fill(value, hub.value), () => false) : false;
+    hub.value = value; hub.known = false; hub.error = null;
+    learn('hub', value);
+  } catch (error) {
+    hub.error = error;
+    // The Hub refused, or does not answer: that is what the page says, not the list of the last visit.
+    if (hub.known) { hub.value = null; hub.known = false; }
+  }
   emit();
   // A count that is not known yet arrives a little later: ask again, more and more slowly.
   clearTimeout(unreadTimer);
-  if (!hub.value?.projects.some(p => p.available && p.localReviewCount === null)) unread = 0;
+  if (!counting) unread = 0;
   else if (unread < 10) unreadTimer = setTimeout(refreshHub, Math.min(30_000, 1000 * 2 ** unread++));
 });
 /** Asks the Hub until its answer is younger than this moment: it reads the projects again thirty seconds after the last time, at the latest. */
@@ -147,11 +184,17 @@ export async function follow(since = Date.now(), turn = 0) {
 export function docsOf(id) {
   let entry = docs.get(id);
   if (!entry) {
-    entry = { files: null, error: null };
+    // The list of the last visit first: `known` until the Hub has read the folder again.
+    const last = known('docs ' + id);
+    entry = { files: last, known: Boolean(last), error: null };
     entry.load = single(async () => {
-      try { entry.files = (await once('/api/context-hub/project-docs?projectId=' + encodeURIComponent(id))).files || []; entry.error = null; }
+      try {
+        entry.files = (await once('/api/context-hub/project-docs?projectId=' + encodeURIComponent(id))).files || []; entry.known = false; entry.error = null;
+        learn('docs ' + id, entry.files.map(({ path, title, updatedAt, watched }) => ({ path, title, updatedAt, watched })));
+      }
       catch (error) {
         entry.error = error;
+        if (entry.known) { entry.files = null; entry.known = false; }
         // The folder is not the one the Hub knows any more: only a younger answer of the Hub can say why.
         if (error.status === 409) void follow();
       }
@@ -275,6 +318,8 @@ export function docList({ project, tree }) {
   for (const doc of list) if (seen.get(doc.folder + '\n' + doc.title) > 1) doc.title += ' · ' + leaf(doc.path);
   return list;
 }
+/** The reading order of a project, when it has an index. */
+export const orderIn = value => value.index ? (value.sequence || []).map(step => step.path) : null;
 /** Folders on the disk, one level at a time. */
 export const foldersIn = async (id, path = '') => ((await api('/api/context-hub/project-explorer?' + new URLSearchParams({ projectId: id, path }))).entries || []).filter(entry => entry.type === 'directory').map(entry => entry.path);
 /** The document that was just created here: the reader opens it ready to write, once. */
@@ -445,6 +490,8 @@ async function show() {
   closeMenu();
   gotoWindow?.close({ focus: false });
   sidebar(false);
+  // These take the list of the Hub as the truth: they wait for the one of now.
+  if (hub.known && ['proposition', 'reglages'].includes(name)) await firstHub;
   const [module, ...drawn] = await Promise.all([SCREENS[name](), ...SHEETS[name].map(part => sheet(part, DRAWINGS.has(part)))].map(part => part.catch(() => false)));
   if (mine !== turn) return;
   if (!module || drawn.includes(false)) mount(UNREAD, ''); else {
@@ -694,6 +741,14 @@ function connect() {
 }
 
 // ---------- Start ----------
+export let firstHub = null;
+/** The list of the last visit, when it holds the place of the address: a project or a file it does not know yet is never said to be gone. */
+function recall() {
+  const at = place(), value = ['proposal', 'settings'].includes(at.view) ? null : known('hub');
+  if (!Array.isArray(value?.projects) || !Array.isArray(value.items)) return;
+  hub.value = value;
+  if (at.project && !projectAt(at.project)) hub.value = null; else hub.known = true;
+}
 async function start() {
   const asked = new URL(location.href), was = arrival(asked);
   if (!was) { location.replace(asked); return; }
@@ -707,6 +762,7 @@ async function start() {
   addEventListener('keydown', onKey);
   addEventListener('click', onClick);
   addEventListener('click', onBeat, true);
+  addEventListener('click', event => { if (holding() && event.composedPath().some(node => decides(node))) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
   keepClicks(document);
   addEventListener('popstate', () => { tools?.away(); clearTimeout(scrollTimer); wanted = history.state?.scroll || 0; void show(); });
   addEventListener('pagehide', keepScroll);
@@ -721,7 +777,8 @@ async function start() {
   $('#mobileSearchBtn').onclick = openGoto;
   $('#sidebarBackdrop').onclick = () => sidebar(false);
   onData(() => screen?.update());
-  const known = refreshHub().then(present);
+  recall();
+  const known = firstHub = refreshHub().then(present);
   void readSettings();
   const bar = await import('./barre.js').catch(() => null);
   if (!bar) { mount(UNREAD, ''); return; }
@@ -734,6 +791,6 @@ async function start() {
   await register({ required: true }).then(async () => /[#&](pair|session|label)=/.test(location.hash) && (await import('./commande.js')).pair()).then(readCommand).catch(() => {});
   import('/assets/ui/perso-reload.mjs').catch(() => {});
   // The page is complete: what comes now is for the next ones.
-  setTimeout(() => void finder().catch(() => {}), 2000);
+  setTimeout(() => void finder().then(listing).then(module => module.begin(), () => {}), 2000);
 }
 void start();

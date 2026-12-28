@@ -224,7 +224,7 @@ const staged = () => isPage(item.path) && data.kind !== 'added' && /^[^ ?]/.test
 const clash = () => /U|AA|DD/.test(data?.record?.gitStatus || '');
 const rejectKind = () => !data.changes && !data.away || data.locked || clash() || !data.compared || staged() ? '' : data.kind === 'added' ? 'new' : 'diff';
 /** The text has been on screen for a moment: a second tap meant for the page before decides nothing here. */
-const ready = () => Boolean(item && data && !data.error && !data.other && !data.unsure && !data.waits && data.hash && !clash() && !busy && !tooling && !flying.has(item.id) && !decided(item.id) && flow.results[item.id] !== 'saving' && drawn === item.id + '\n' + data.hash && performance.now() - shownAt > 300 && (data.compared || !data.changes));
+const ready = () => Boolean(item && data && !data.error && !data.other && !data.unsure && !data.waits && !hub.known && data.hash && !clash() && !busy && !tooling && !flying.has(item.id) && !decided(item.id) && flow.results[item.id] !== 'saving' && drawn === item.id + '\n' + data.hash && performance.now() - shownAt > 300 && (data.compared || !data.changes));
 async function decide(verdict, block = '') {
   if (!ready() || verdict === 'reject' && !rejectKind()) return;
   if (data.asset) { if (verdict === 'reject' && data.kind === 'added') removeNew(item, data); else await decideFile(item, data, verdict); return; }

@@ -1,5 +1,6 @@
-/** Juice — how the lists of reviews are drawn: the start page and the full list. The other screens only read the queue (revue.js). */
-import { esc, hub, plural } from './socle.js';
+/** Juice — how the lists of reviews are drawn: the start page and the full list. The other screens only read the queue (revue.js).
+ * At the end, the lists kept from one visit to the next; every page loads this file once it is complete. */
+import { KNOWN, esc, hub, learned, plural } from './socle.js';
 import { isDone, series, svg } from './revue.js';
 
 export const LOUPE = svg(15, 1.75, '<circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/>');
@@ -23,3 +24,47 @@ export function entry(group, text = 'Enter review') {
   const first = waits.find(r => flow.results[r.id] !== 'later') || waits[0], total = Math.max(flow?.total || 0, done + group.rows.length);
   return enter((first || group.rows[0]).url, group.name, first ? 'Continue · ' + Math.min(done + 1, total) + ' of ' + total : text);
 }
+
+// ---------- The lists kept for the next visit: names and states only ----------
+const ROOM = 1_500_000;
+let keeping = 0;
+export function keep() { keeping ||= setTimeout(write, 1500); }
+/** What the lists show, without the identities of the folders, without the people and without the words of a proposal. */
+const LEFT_OUT = /^(?:hubSections|author|description|localReviewFiles|reviewId|createdAt|(?!confirm).*Identity)$/;
+const brief = value => JSON.parse(JSON.stringify(value, (key, one) => LEFT_OUT.test(key) ? undefined : one));
+/** After a restart the counts come a little later: the last ones stay on screen meanwhile. */
+export function fill(value, last) {
+  let short = false;
+  for (const p of value.projects || []) {
+    if (!p.available || p.localReviewCount !== null || p.localReviewError) continue;
+    const was = last?.projects?.find(one => one.id === p.id);
+    if (!Number.isInteger(was?.localReviewCount)) continue;
+    short = true;
+    p.localReviewCount = was.localReviewCount; p.localReviews = was.localReviews;
+    for (const tree of p.worktrees || []) if (tree.localReviewCount === null) tree.localReviewCount = was.worktrees?.find(one => one.id === tree.id)?.localReviewCount ?? null;
+    const there = new Set((value.items || []).map(item => item.id));
+    value.items = [...(value.items || []), ...(last.items || []).filter(item => item.type === 'local' && item.projectId === p.id && !there.has(item.id))];
+  }
+  return short;
+}
+function write() {
+  clearTimeout(keeping); keeping = 0;
+  if (!learned.size) return;
+  try {
+    const sizes = JSON.parse(localStorage.getItem(KNOWN) || '{}');
+    for (const [name, value] of learned) {
+      const text = JSON.stringify(name === 'hub' ? brief(value) : value);
+      delete sizes[name];
+      if (text.length > ROOM / 2) { localStorage.removeItem(KNOWN + name); continue; }
+      localStorage.setItem(KNOWN + name, text);
+      sizes[name] = text.length;
+    }
+    // The oldest ones leave first: the drafts of the documents need this place too.
+    let all = Object.values(sizes).reduce((n, size) => n + size, 0);
+    for (const name of Object.keys(sizes)) { if (all <= ROOM) break; all -= sizes[name]; delete sizes[name]; localStorage.removeItem(KNOWN + name); }
+    localStorage.setItem(KNOWN, JSON.stringify(sizes));
+  } catch { try { for (const key of Object.keys(localStorage)) if (key.startsWith(KNOWN)) localStorage.removeItem(key); } catch { /* storage refused */ } }
+  learned.clear();
+}
+
+export function begin() { addEventListener('pagehide', write); keep(); }

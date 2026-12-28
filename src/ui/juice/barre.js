@@ -1,5 +1,5 @@
 /** Juice — left sidebar: every project at home, the documents of one project inside it. */
-import { $, act, byFolder, closeMenu, docList, docsOf, docUrl, emit, esc, foldSide, href, hub, calm, isLocal, leaveSettings, onData, once, openGoto, openMenu, paint, place, plural, pressSide, problemOf, projectAt, projects, proposalsOf, remember, screenSide, shadow, troubleOf, waitingIn } from './socle.js';
+import { $, act, byFolder, closeMenu, docList, docsOf, docUrl, emit, esc, foldSide, href, hub, calm, isLocal, known, learn, leaveSettings, onData, once, openGoto, openMenu, paint, place, plural, pressSide, problemOf, projectAt, projects, proposalsOf, remember, screenSide, shadow, troubleOf, waitingIn } from './socle.js';
 
 const CHEVRON = '<span class="tree-chevron" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3,4.5 6,7.5 9,4.5"/></svg></span>';
 const DOT = '<span class="pending-dot" role="img" aria-label="Pending review"></span>';
@@ -17,7 +17,8 @@ function folder(id, name, items, agents = false) {
 // ---------- Agents: instruction files, skills and MCP servers, for the device or for one project ----------
 const agents = new Map();
 export function agentsOf(id) {
-  if (!agents.has(id)) { agents.set(id, { files: null, skills: null, mcp: null }); agentsAgain(id); }
+  // The rows of the last visit stay until the Hub has inspected the project again.
+  if (!agents.has(id)) { const last = known('agents ' + id); agents.set(id, { files: null, skills: null, mcp: null, before: Boolean(last), ...last }); agentsAgain(id); }
   return agents.get(id);
 }
 /** Read again without a flash: the rows stay until the answer comes. */
@@ -32,10 +33,12 @@ export function agentsAgain(id) {
   ])).then(([claude, codex, tools]) => {
     const both = new Map();
     for (const f of [...claude, ...codex]) { const id = f.locator || f.path; both.set(id, both.has(id) ? { ...f, provider: '' } : f); }
-    entry.files = [...both.values()];
+    entry.files = [...both.values()]; entry.before = false;
     entry.skills = tools.skills || []; entry.mcp = tools.mcp || [];
+    const counts = list => list.map(l => ({ level: l.level, items: l.items.map(i => ({ providers: i.providers })) }));
+    learn('agents ' + id, { files: entry.files.map(({ name, level, locator, path, provider }) => ({ name, level, locator, path, provider })), skills: counts(entry.skills), mcp: counts(entry.mcp) });
     emit();
-  }).catch(() => { if (!entry.files) agents.delete(id); });
+  }).catch(() => { if (!entry.files || entry.before) agents.delete(id); });
 }
 /** What the Hub said last here about one agent, or about the tools, and when: the Agents screen starts with it. */
 export const saidOf = (id, name) => agents.get(id)?.said?.[name] || null;

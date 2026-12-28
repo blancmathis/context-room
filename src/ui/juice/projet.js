@@ -1,6 +1,6 @@
 /** Juice — project page: what waits for review, pinned documents, and every document by folder. */
 import { contextHubProjectSharedRecovery } from '/assets/ui/shared-recovery.mjs';
-import { $, act as run, api, assetsOf, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, folderOf, foldersIn, go, href, hub, isLocal, keyOf, namesOf, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, reviewUrl, settle, sheet, toast, tools, when, titled } from './socle.js';
+import { $, act as run, api, assetsOf, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, folderOf, foldersIn, go, href, hub, isLocal, keyOf, known, learn, namesOf, orderIn, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, reviewUrl, settle, sheet, toast, tools, when, titled } from './socle.js';
 
 const CHEVRON = size => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3,4.5 6,7.5 9,4.5"/></svg>';
 const LOUPE = (size, style = '') => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + style + '><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>';
@@ -144,14 +144,16 @@ function strips() {
 // ---------- Pinned documents and folders: shortcuts of the project; every other shortcut stays as it is ----------
 const pages = new Map(), stale = new Set();
 function readPins(project) {
-  const key = keyOf(project), old = pages.get(key);
+  const key = keyOf(project);
   if (pages.has(key) && !stale.has(key)) return;
   stale.delete(key);
-  if (!old) pages.set(key, null);
+  // The pins of the last visit are shown; they change only once the Hub has given its own.
+  if (!pages.get(key)) { const tiles = known('pins ' + key); pages.set(key, tiles && { tiles, before: true }); }
+  const old = pages.get(key);
   // While a new answer is on its way the last one stays on screen; a change made meanwhile wins.
   api('/api/context-hub/project-page?project=' + encodeURIComponent(key))
-    .then(({ page, revision }) => { if ((pages.get(key) || null) === (old || null) && !old?.busy) { pages.set(key, { tiles: page.tiles, revision, busy: 0, saving: Promise.resolve() }); update(); } })
-    .catch(() => { if (pages.get(key)) return; pages.delete(key); if (spot && keyOf(spot.project) === key) settle(true); });
+    .then(({ page, revision }) => { if ((pages.get(key) || null) === (old || null) && !old?.busy) { pages.set(key, { tiles: page.tiles, revision, busy: 0, saving: Promise.resolve() }); learn('pins ' + key, page.tiles || []); update(); } })
+    .catch(() => { if (pages.get(key)) { if (old?.before) stale.add(key); return; } pages.delete(key); if (spot && keyOf(spot.project) === key) settle(true); });
 }
 /** A folder at the top of the project is one of the default shortcuts of the classic page: nobody pinned it. */
 const isShown = tile => tile.type === 'file' || tile.type === 'folder' && tile.path.includes('/');
@@ -165,7 +167,7 @@ function pinned() {
 }
 function savePins(change, said) {
   const { project } = spot, key = keyOf(project), page = pages.get(key);
-  if (!page) { toast('The pinned documents are not read yet. Try again.'); return; }
+  if (!page || page.before) { toast('The pinned documents are not read yet. Try again.'); return; }
   // The first pin keeps the default shortcuts of the classic page: one per top-level folder.
   const now = page.tiles || [...new Set((list || []).filter(d => d.folder).map(d => d.folder.split('/')[0]))].map(path => ({ type: 'folder', path, size: 'half' }));
   page.tiles = change([...now]);
@@ -200,9 +202,10 @@ const orders = new Map();
 function readOrder(id) {
   if (orders.has(id) && !stale.has(id)) return;
   stale.delete(id);
-  if (!orders.has(id)) orders.set(id, null);
+  const paths = known('order ' + id);
+  if (!orders.has(id)) { orders.set(id, paths && new Map(paths.map((path, i) => [path, i]))); }
   api('/api/docs/navigation', { project: id })
-    .then(value => { orders.set(id, value.index ? new Map((value.sequence || []).map((step, i) => [step.path, i])) : null); if (value.index && id === shown) update(); })
+    .then(value => { learn('order ' + id, orderIn(value)); orders.set(id, value.index ? new Map((value.sequence || []).map((step, i) => [step.path, i])) : null); if (id === shown && (value.index || paths)) update(); })
     .catch(() => { if (!orders.get(id)) orders.delete(id); });
 }
 /** Something changed on this device: the answers already here are asked again. */

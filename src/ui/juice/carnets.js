@@ -1,5 +1,5 @@
 /** Juice — the notebooks of a project, and the notes without a project: their list, a new one, its first image. */
-import { NOTEBOOK, api, docUrl, emit, go, hub, isLocal, place, problemOf, projectAt, projects, refreshHub, spaceOf, toast, when } from './socle.js';
+import { NOTEBOOK, api, docUrl, emit, go, hub, isLocal, known as lastOf, learn, place, problemOf, projectAt, projects, refreshHub, spaceOf, toast, when } from './socle.js';
 
 /** What a new note brings to its screen, once: { project, path, resourceId, title, image }. */
 export const brought = { value: null };
@@ -10,14 +10,17 @@ export function notesOf(id) {
   let entry = kept.get(id);
   if (!entry) {
     let asked = null;
-    entry = { list: null, error: null, of: null, load: () => asked ||= api('/api/notebooks', { project: id }).then(({ notebooks = [] }) => {
+    // The names of the last visit, until the folder is read again.
+    let last = lastOf('notes ' + id);
+    entry = { list: last, error: null, of: null, load: () => asked ||= api('/api/notebooks', { project: id }).then(({ notebooks = [] }) => {
       const list = notebooks.filter(one => NOTEBOOK.test(one.path)).sort((a, b) => String(b.changedAt).localeCompare(String(a.changedAt))), same = JSON.stringify(list) === JSON.stringify(entry.list);
-      entry.error = null; entry.list = list;
+      entry.error = null; entry.list = list; last = null;
+      if (!same) learn('notes ' + id, list.map(({ path, title, changedAt, resourceId }) => ({ path, title, changedAt, resourceId })));
       if (!same) emit();
-    }, error => { entry.error = error; }).finally(() => { asked = null; }) };
+    }, error => { entry.error = error; if (last) entry.list = last = null; }).finally(() => { asked = null; }) };
     kept.set(id, entry);
   }
-  if (entry.of !== hub.value) { entry.of = hub.value; void entry.load(); }
+  if (!hub.known && entry.of !== hub.value) { entry.of = hub.value; void entry.load(); }
   return entry;
 }
 /** Known without a question to the server. */

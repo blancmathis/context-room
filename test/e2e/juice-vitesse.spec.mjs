@@ -38,6 +38,59 @@ async function visit(page, url, title) {
   await expect.poll(async () => Object.keys(await stored(page)).join(), { timeout: 30_000 }).toMatch(/known:1:hub.*/);
 }
 
+test("after a reload, the last known lists are on screen before the Hub has answered", async ({ page }) => {
+  await visit(page, hub.page(hub.atlas.id), "Atlas");
+  await expect(page.locator(".doc-row").first()).toBeVisible();
+  await expect.poll(async () => Object.keys(await stored(page)).some((key) => key.endsWith("docs " + hub.atlas.id)), { timeout: 30_000 }).toBe(true);
+  const rows = await page.locator(".doc-row").count(), hubGate = await gate(page, HUB), lists = await gate(page, LISTS);
+  await page.reload();
+  await expect(page.locator(".project-title")).toHaveText("Atlas");
+  await expect(page.locator(".doc-row")).toHaveCount(rows);
+  expect(hubGate.asked.length).toBe(1);
+  hubGate.open(); lists.open();
+  await expect(page.locator(".doc-row")).toHaveCount(rows);
+});
+
+test("the kept lists hold names and states, never the text of a document", async ({ page }) => {
+  await page.route(HUB, async (route) => { const answer = await route.fetch(), body = await answer.json(); body.items[0].description = "Why the agent wrote this proposal"; await route.fulfill({ response: answer, json: body }); });
+  await visit(page, hub.page(hub.atlas.id), "Atlas");
+  await page.goto(hub.read(hub.atlas.id, "docs/engineering/offline-sync.md"));
+  await expect(page.locator("#docProse")).toContainText(SYNC_CHANGE[0]);
+  await page.goto(hub.read(hub.reviews.Maple.id, "docs/plan.md", "&review=1"));
+  await expect(page.locator(".diff-passage")).toHaveCount(1);
+  await page.goto(hub.page(""));
+  await page.waitForTimeout(2000);
+  const all = Object.values(await stored(page)).join("\n");
+  expect(all).toContain("How offline sync works");
+  for (const text of [SYNC_CHANGE[0], SYNC_CHANGE[1], "The team ships every", "must never do", "Read docs/ first", "Why the agent wrote"]) expect(all).not.toContain(text);
+});
+
+test("a linked device keeps no list", async ({ page }) => {
+  // What the Hub writes at the top of the page it gives to a linked device.
+  await page.route((url) => url.pathname === "/", async (route) => { const answer = await route.fetch(), body = await answer.text(); await route.fulfill({ response: answer, body: body.replace("<head>", '<head><meta name="context-room-browser-device" content="tablet">') }); });
+  await page.goto(hub.page(hub.atlas.id));
+  await expect(page.locator(".doc-row").first()).toBeVisible();
+  await page.waitForTimeout(2000);
+  expect(await stored(page)).toEqual({});
+  // This device was never linked: the browser writes a line when the Hub says so.
+  problems = problems.filter((text) => !/404/.test(text));
+});
+
+test("a decision waits for the answer of now: its button does nothing on a list of the last visit", async ({ page }) => {
+  const trust = page.locator("[data-act=trust]"), dialog = page.locator(".modal-window");
+  await visit(page, hub.page(hub.beacon.id), "Beacon");
+  await expect(trust).toBeEnabled();
+  await page.waitForTimeout(1800);
+  const held = await gate(page, HUB);
+  await page.reload();
+  await expect(trust).toBeVisible();
+  await expect(trust).toBeDisabled();
+  await trust.dispatchEvent("click");
+  await expect(dialog.filter({ visible: true })).toHaveCount(0);
+  held.open();
+  await expect(trust).toBeEnabled();
+});
+
 test("two parts of the page that need the same list ask for it once", async ({ page }) => {
   const asked = [];
   // No news from the Hub here: a file that changes is a reason to ask again.
@@ -82,4 +135,40 @@ test("a file under review opened again shows its text at once, and waits for the
   // The file changed meanwhile: only its text of now can be accepted.
   await expect(page.locator("#reviewProse")).toContainText("every third week", { timeout: 30_000 });
   await expect(accept).toBeEnabled({ timeout: 30_000 });
+});
+
+test("the last known lists never hide a refusal of the Hub: its real message is shown", async ({ page }) => {
+  await visit(page, hub.page(hub.atlas.id), "Atlas");
+  await expect.poll(async () => Object.keys(await stored(page)).some((key) => key.endsWith("docs " + hub.atlas.id)), { timeout: 30_000 }).toBe(true);
+  const refuse = (match, error) => page.route(match, (route) => route.fulfill({ status: 500, json: { error } }));
+  await refuse(/project-docs\?/, "The folder is busy.");
+  await page.reload();
+  await expect(page.locator("#screen")).toContainText("The list of files could not be read.");
+  await expect(page.locator("#screen")).toContainText("The folder is busy.");
+  await expect(page.locator(".doc-row")).toHaveCount(0);
+  await refuse(HUB, "The list is not ready.");
+  await page.reload();
+  await expect(page.locator("#screen")).toContainText("Context Room could not be read. The list is not ready.");
+  await expect(page.locator(".project-title")).toHaveCount(0);
+  problems = problems.filter((text) => !/status of 500/.test(text));
+});
+
+test("nothing on screen moves when the answers of now replace the last known lists", async ({ page }) => {
+  // The browser itself says what moved, in the page and in the sidebar.
+  await page.addInitScript(() => { window.moves = []; new PerformanceObserver((list) => { for (const one of list.getEntries()) window.moves.push([Math.round(one.startTime), one.value, one.sources.map((s) => s.node?.className || s.node?.nodeName).join()]); }).observe({ type: "layout-shift", buffered: true }); });
+  for (const [url, ready] of [[hub.page(""), ".home-inner"], [hub.page(hub.atlas.id), ".doc-row"], [hub.agents(hub.atlas.id), ".agents-page .tokens-line"]]) {
+    await page.goto(url);
+    await expect(page.locator(ready).first()).toBeVisible({ timeout: 30_000 });
+    // Until every list of this page is kept.
+    await page.waitForTimeout(6000);
+    const held = await gate(page, (to) => HUB(to) || LISTS.test(to.pathname + "?") || /navigation|project-inspection/.test(to.pathname));
+    await page.reload();
+    await expect(page.locator(ready).first()).toBeVisible();
+    await page.waitForTimeout(500);
+    const before = await page.evaluate(() => window.moves.length);
+    held.open();
+    await page.waitForTimeout(2500);
+    expect((await page.evaluate(() => window.moves)).slice(before), url).toEqual([]);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
 });

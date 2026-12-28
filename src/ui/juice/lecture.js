@@ -1,7 +1,7 @@
 /** Juice — reading screen: one Markdown document, its outline, its context, find in page and the ⋯ menu.
  * Writing, Delete and Revert live in edition.js, loaded on the first use. The graph opens the classic page at the same file. Discuss is in parler.js: a Markdown, HTML or .txt file only, as on the server.
  * An HTML page, an image or a PDF fills this same screen: its surface is in page-html.js, loaded with the first one. Its text is not edited here, as in the classic page: it is only shown, and run on request. */
-import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, nameOf as labelOf, NOTEBOOK, notLoaded, openMenu, partLost, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, talking, TALKS, toast, when, titled } from './socle.js';
+import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, nameOf as labelOf, NOTEBOOK, notLoaded, openMenu, partLost, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, talking, TALKS, toast, when, sure, titled } from './socle.js';
 import { about, DIAGRAM, dress, editorLine, engine, IMAGE, isTwin, leaf, plainLine, plainLineAt, prose, reach } from './texte.js';
 import { queue } from './revue.js';
 
@@ -177,7 +177,7 @@ async function ahead(mine, asked) {
   if (soon()) draw();
 }
 /** The list can come after the text: tried again each time it is read. */
-const soon = () => early?.mine === reads && !page && !isPage(file) && list?.some(doc => doc.path === file && doc.watched && !doc.pending) && (page = { text: early.text, review: { available: false }, soon: true });
+const soon = () => early?.mine === reads && !page && !isPage(file) && sure() && !docsOf(id).known && list?.some(doc => doc.path === file && doc.watched && !doc.pending) && (page = { text: early.text, review: { available: false }, soon: true });
 const locked = text => text.linked ? 'Read only: this file is a link to another one' : 'Read only';
 const sameBytes = (text, review) => !text.contentHash || !review.currentHash || text.contentHash === review.currentHash;
 /** This file in the review queue: a picture or a file without a preview is not in the list of documents. */
@@ -191,7 +191,8 @@ function verdict() {
   if (ASSET.test(file) && !gone && waits()) return answer('new', [updated], { title: '1 proposed change awaiting your review', sub: 'You are looking at the file as it is now.' });
   if (list && !doc?.watched && !doc?.pending && !gone) return answer(text.readOnly ? 'readonly' : 'unwatched', [text.readOnly ? locked(text) : 'Not watched', updated]);
   if (ASSET.test(file) && !gone) return answer('readonly', ['Read only']);
-  const counted = Number.isInteger(spot.tree.localReviewCount), queued = facts?.trust?.contentVerification === 'needs-review';
+  // The counts of the last visit do not say that a text is accepted.
+  const counted = sure() && Number.isInteger(spot.tree.localReviewCount), queued = facts?.trust?.contentVerification === 'needs-review';
   // Right after a save, the list of the Hub can still hold the state of the moment before: the file and its record, read now, say it is accepted.
   const late = reviewed && !differs && sameBytes(text, review) && facts?.trust?.contentVerification === 'accepted' && facts.trust.dependencyFreshness === 'current';
   const waiting = doc?.pending && !late || reviewed && differs || !counted && (queued || facts?.trust?.dependencyFreshness === 'needs-review');
@@ -325,7 +326,7 @@ function crumbs() {
 /** Every state goes through here: the same parts, in the same order. */
 function draw() {
   if (writing()) { drawEditing(); return; }
-  const wrong = spot && problemOf(spot.project, spot.tree), known = spot && (list || docsOf(id).error);
+  const wrong = spot && problemOf(spot.project, spot.tree), known = spot && (list && (!docsOf(id).known || list.some(d => d.path === file)) || docsOf(id).error);
   let title = leaf(file) || 'Document', stop = '', top = crumbs(), view = null, text = null;
   const back = link('btn-secondary', href({ project: id }), 'Back to ' + esc(spot?.project.title)), again = button('quiet-btn', 'retry', 'Retry');
   if (!spot) stop = !hub.value && !hub.error ? LOADING : hub.value ? missing('This project is not in Context Room any more', 'It may have been removed on this device.', link('btn-secondary', href(), 'All projects')) : missing('Context Room could not be read', esc(hub.error.message), again);

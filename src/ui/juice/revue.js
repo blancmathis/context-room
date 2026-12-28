@@ -1,5 +1,5 @@
 /** Juice — what waits for review: one model, drawn by the start page and by the full list. */
-import { CLOSED, NOTEBOOK, awayUntil, docsOf, emit, esc, folderOf, gone, hub, isAsset, joined, keyOf, nameOf, namesOf, plural, projects, remember, reviewUrl, spaceOf, tokenOf } from './socle.js';
+import { CLOSED, NOTEBOOK, awayUntil, docsOf, emit, esc, folderOf, gone, hub, isAsset, joined, keyOf, known, nameOf, namesOf, plural, projects, remember, reviewUrl, spaceOf, sure, tokenOf } from './socle.js';
 
 /** The notebooks of a folder, once they are read. */
 let notes;
@@ -23,7 +23,7 @@ function pump() {
     const id = line.shift(), entry = titles.get(id);
     reading++;
     // The same list as the project page: one request for both. When it cannot be read, the names stay.
-    const own = docsOf(id), read = !own.files ? own.first : own.load();
+    const own = docsOf(id), read = own.known || !own.files ? own.first : own.load();
     void read.then(() => { if (own.files) entry.names = namesIn(own.files); emit(); })
       .finally(() => { reading--; pump(); });
   }
@@ -31,7 +31,7 @@ function pump() {
 const namesIn = files => files && new Map(files.map(file => [file.path, file.title]));
 function titlesOf(id, versions) {
   let entry = titles.get(id);
-  if (!entry) titles.set(id, entry = { names: null, versions: '' });
+  if (!entry) titles.set(id, entry = { names: namesIn(known('docs ' + id)), versions: '' });
   if (entry.versions !== versions) { entry.versions = versions; if (!line.includes(id)) line.push(id); pump(); }
   return entry.names;
 }
@@ -144,7 +144,7 @@ function lastVisit() {
 }
 function covered() {
   const value = hub.value;
-  if (!value) return new Set();
+  if (!value || !sure()) return new Set();
   const shared = !(value.repositoryErrors || []).length && (value.sharedRepositories || []).every(r => r.status?.online === true);
   return new Set(value.projects.filter(p => p.available !== false && !p.localReviewError && Number.isInteger(p.localReviewCount) && (p.worktrees || []).every(t => t.available === false || Number.isInteger(t.localReviewCount)) && (shared || (!p.shared && p.mode !== 'shared'))).map(keyOf));
 }
