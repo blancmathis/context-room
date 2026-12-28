@@ -16,8 +16,8 @@ test.afterAll(async () => { await hub?.close(); });
 
 let problems;
 test.beforeEach(async ({ page }, info) => {
-  test.skip(info.project.name === "chromium-mobile", "the same code, and a pointer");
   problems = [];
+  test.skip(info.project.name === "chromium-mobile", "the same code, and a pointer");
   page.on("console", (message) => { if (isFault(message)) problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(String(error)));
 });
@@ -138,13 +138,16 @@ test("a file under review opened again shows its text at once, and waits for the
 });
 
 test("a project under the pointer is read ahead, two requests at most, and a click elsewhere stops them", async ({ page }) => {
-  await page.goto(hub.page(""));
   const link = (id) => page.locator('a[href*="project=' + encodeURIComponent(id) + '"]').filter({ visible: true }).first(), { Kite, Meridian } = hub.others;
+  // Held from the start, and a hand on the page all the time: what is read when nobody touches it does not begin.
+  const held = await gate(page, (url) => LISTS.test(url.pathname + "?") && url.searchParams.get("projectId") === Kite.id), stopped = [];
+  await page.addInitScript(() => setInterval(() => document.querySelector(".main-scroll")?.dispatchEvent(new WheelEvent("wheel")), 200));
+  await page.goto(hub.page(""));
   await expect(link(Kite.id)).toBeVisible();
   // Reading in advance starts when the page is complete, with « Go to ».
   await expect.poll(() => page.evaluate(() => Boolean(document.querySelector("#goto").shadowRoot)), { timeout: 30_000 }).toBe(true);
   await page.waitForTimeout(300);
-  const held = await gate(page, (url) => LISTS.test(url.pathname + "?") && url.searchParams.get("projectId") === Kite.id), stopped = [];
+  expect(held.asked).toEqual([]);
   page.on("requestfailed", (request) => { if (request.url().includes(encodeURIComponent(Kite.id))) stopped.push(request.url()); });
   await link(Kite.id).hover();
   await expect.poll(() => held.asked.length).toBe(2);

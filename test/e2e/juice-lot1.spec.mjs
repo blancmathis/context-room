@@ -385,7 +385,8 @@ test("@perf the new page stays small and quick", async ({ page }, info) => {
   for (let i = 0; i < 5; i++) {
     await page.reload();
     await expect(page.locator(".doc-row").first()).toBeVisible();
-    boots.push(await page.evaluate(() => performance.getEntriesByName("first-contentful-paint")[0].startTime));
+    // The kept rows are in the page before its first picture: the browser notes that picture a little later.
+    boots.push(await page.evaluate(async () => { for (;;) { const [first] = performance.getEntriesByName("first-contentful-paint"); if (first) return first.startTime; await new Promise(requestAnimationFrame); } }));
   }
   const sizes = { html: 0, css: 0, js: 0 };
   for (const { kind, size } of files.values()) sizes[kind] += size;
