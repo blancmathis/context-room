@@ -1,6 +1,6 @@
 /** Juice — how the lists of reviews are drawn: the start page and the full list. The other screens only read the queue (revue.js).
  * At the end, the lists kept from one visit to the next and what is read in advance: every page loads this file once it is complete. */
-import { HERE, KNOWN, activeAt, api, asking, docsOf, early, esc, firstHub, hub, isJuice, isLocal, keyOf, known, learn, learned, orderIn, partsOf, plural, problemOf, projectAt, projects, spaceOf, sumOf, sure } from './socle.js';
+import { $, HERE, KNOWN, activeAt, api, asking, docsOf, early, esc, firstHub, hub, isJuice, isLocal, keyOf, known, learn, learned, orderIn, partsOf, plural, problemOf, projectAt, projects, spaceOf, sumOf, sure } from './socle.js';
 import { agentsOf } from './barre.js';
 import { isDone, series, svg } from './revue.js';
 
@@ -115,7 +115,8 @@ function onAim(event) {
 /** Nobody has touched the page for a moment, and it is on screen. */
 const quiet = async () => { do await wait(400); while (document.hidden || Date.now() - activeAt < 1500 || under()); };
 export async function begin() {
-  if (HERE) for (const type of ['pointerover', 'focusin']) addEventListener(type, onAim, { passive: true });
+  // From one link of the side bar to the next, the event does not leave its shadow tree: it is heard there too.
+  if (HERE) for (const node of [window, $('#sidebar > .cr-side').shadowRoot]) for (const type of ['pointerover', 'focusin']) node.addEventListener(type, onAim, { passive: true });
   addEventListener('pagehide', write);
   keep();
   // The code of the screens, one after the other.

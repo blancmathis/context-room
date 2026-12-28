@@ -266,6 +266,8 @@ test("a project under the pointer is read ahead, two requests at most, and a cli
   await expect.poll(() => page.evaluate(() => Boolean(document.querySelector("#goto").shadowRoot)), { timeout: 30_000 }).toBe(true);
   await page.waitForTimeout(300);
   expect(held.asked).toEqual([]);
+  // The hand is on the side bar already: from there to a link the browser says nothing outside the side bar.
+  await page.locator("#sidebar .brand").hover();
   page.on("requestfailed", (request) => { if (request.url().includes(encodeURIComponent(Kite.id))) stopped.push(request.url()); });
   await link(Kite.id).hover();
   await expect.poll(() => held.asked.length).toBe(2);
