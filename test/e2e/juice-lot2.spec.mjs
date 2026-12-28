@@ -491,15 +491,18 @@ test("touch: large targets, no zoom on a field, nothing wider than the screen", 
 
 test("@perf the two screens stay small", async ({ page }, info) => {
   test.skip(info.project.name !== "chromium-desktop", "measured once");
+  // The code of the other screens, loaded in advance, « Go to » first, has its own limit (juice-vitesse): it never begins here.
+  await page.route("**/juice/goto.js*", () => {});
   for (const [name, open, css, js] of [["home", home, 14_000, 34_000], ["list", list, 14_000, 36_000]]) {
-    const files = new Map(), seen = async (response) => {
+    const files = new Map(), weighing = [], seen = (response) => {
       const { pathname } = new URL(response.url()), kind = pathname.endsWith(".css") ? "css" : /\.m?js$/.test(pathname) ? "js" : "";
-      if (kind && !files.has(pathname)) files.set(pathname, { kind, size: zlib.brotliCompressSync(await response.body()).length });
+      if (kind) weighing.push(response.body().then((body) => files.set(pathname, { kind, size: zlib.brotliCompressSync(body).length })));
     };
     page.on("response", seen);
     await open(page);
     await page.waitForTimeout(500);
     page.off("response", seen);
+    await Promise.all(weighing);
     const sizes = { css: 0, js: 0 };
     for (const { kind, size } of files.values()) sizes[kind] += size;
     console.log("juice " + name + " (brotli)", JSON.stringify(sizes));

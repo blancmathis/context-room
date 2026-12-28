@@ -77,9 +77,10 @@ async function teamServer(page, branches, { available, answer = {} } = {}) {
   await page.route(/\/api\/shared-context\/(review-files|accept)(\?|$)/, async (route) => {
     const request = route.request(), body = request.method() === "POST" ? request.postDataJSON() : null;
     if (/review-files$/.test(new URL(request.url()).pathname)) {
-      if (body || available === undefined) return route.continue();
-      const response = await route.fetch({ maxRetries: 2 }), value = await response.json();
-      if (response.ok()) { if (available) value.partialSend = available; else delete value.partialSend; }
+      if (available === undefined) return route.continue();
+      // The answer to a decision brings the list too.
+      const response = await route.fetch(body ? { timeout: 120_000 } : { maxRetries: 2 }), value = await response.json(), files = body ? value.reviewFiles : value;
+      if (response.ok() && files) { if (available) files.partialSend = available; else delete files.partialSend; }
       return route.fulfill({ response, json: value });
     }
     const what = answer[branches.find((one) => one.head === body.expectedProposalHead)?.branch];
