@@ -279,6 +279,7 @@ function executeGit(cwd, args, options) {
       stdio,
       maxBuffer: options.maxBuffer || 64 * 1024 * 1024,
       env: environment || { ...process.env, ...options.env },
+      ...(options.input === undefined ? {} : { input: options.input }),
       ...(bounded ? { timeout: Math.floor(timeoutMs), killSignal: "SIGTERM" } : {}),
     };
     if (!bounded) {
@@ -461,6 +462,38 @@ function assertSafeTreeEntries(cwd, revision, prefixes) {
   }
 }
 
+/** The size of each blob, and the bytes of those that can be a text to review. One Git for them all: one by file took 25 ms each. */
+function readGitTexts(cwd, blobs) {
+  const found = new Map(), ask = (option, ids) => runGit(cwd, ["cat-file", option], { input: ids.join("\n") + "\n", stdio: ["pipe", "pipe", "pipe"], encoding: null, maxBuffer: 64 * 1024 * 1024 });
+  const ids = [...new Set(blobs.map((entry) => entry.object))];
+  if (!ids.length) return found;
+  for (const line of ask("--batch-check", ids).toString("utf8").split("\n")) {
+    const match = /^([a-f0-9]+) blob (\d+)$/.exec(line);
+    if (match) found.set(match[1], { size: Number(match[2]), content: null });
+  }
+  const texts = new Set(blobs.filter((entry) => !isDocumentAssetPath(entry.path)).map((entry) => entry.object));
+  let group = [], bytes = 0;
+  const read = () => {
+    if (!group.length) return;
+    const output = ask("--batch", group);
+    let at = 0;
+    for (const id of group) {
+      const { size } = found.get(id), from = output.indexOf(10, at) + 1;
+      if (output.toString("utf8", at, from) !== `${id} blob ${size}\n`) throw new Error("Git did not give the files of this proposal");
+      found.get(id).content = output.subarray(from, from + size);
+      at = from + size + 1;
+    }
+    group = []; bytes = 0;
+  };
+  for (const [id, { size }] of found) {
+    if (!texts.has(id) || size > MAX_SHARED_TEXT_BYTES) continue;
+    if (bytes + size > 32 * 1024 * 1024) read();
+    group.push(id); bytes += size;
+  }
+  read();
+  return found;
+}
+
 function assertReviewableChangedPaths(cwd, baseRevision, headRevision, changedPaths) {
   for (const filePath of changedPaths) {
     const base = path.posix.basename(filePath);
@@ -470,15 +503,16 @@ function assertReviewableChangedPaths(cwd, baseRevision, headRevision, changedPa
   }
   for (const revision of [baseRevision, headRevision]) {
     const entries = new Map(gitTreeEntries(cwd, revision, changedPaths).map((entry) => [entry.path, entry]));
+    const texts = readGitTexts(cwd, [...entries.values()].filter((entry) => entry.type === "blob"));
     for (const filePath of changedPaths) {
       const entry = entries.get(filePath);
       if (!entry) continue;
       if (!["100644", "100755"].includes(entry.mode) || entry.type !== "blob") {
         throw new Error(`Shared proposals reject symlinks, gitlinks, and special files: ${filePath}`);
       }
-      const content = runGit(cwd, ["cat-file", "blob", entry.object], { encoding: null, maxBuffer: (isDocumentAssetPath(filePath) ? 20 * 1024 * 1024 : MAX_SHARED_TEXT_BYTES) + 1 });
-      if (content.length > (isDocumentAssetPath(filePath) ? 20 * 1024 * 1024 : MAX_SHARED_TEXT_BYTES)) throw new Error(`Shared proposal file is too large to review: ${filePath}`);
-      if (!isDocumentAssetPath(filePath) && (!isUtf8(content) || content.includes(0))) throw new Error(`Shared proposals only support reviewable UTF-8 text files: ${filePath}`);
+      const { size, content } = texts.get(entry.object) || {};
+      if (!(size <= (isDocumentAssetPath(filePath) ? 20 * 1024 * 1024 : MAX_SHARED_TEXT_BYTES))) throw new Error(`Shared proposal file is too large to review: ${filePath}`);
+      if (!isDocumentAssetPath(filePath) && (!content || !isUtf8(content) || content.includes(0))) throw new Error(`Shared proposals only support reviewable UTF-8 text files: ${filePath}`);
     }
   }
 }

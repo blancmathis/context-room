@@ -700,3 +700,21 @@ test("another version of the proposal, or another main, is never shown with the 
   fs.writeFileSync(authority, JSON.stringify({ ...stored, proposalFiles: stored.proposalFiles.slice(1) }));
   assert.throws(() => readSharedReviewFiles(moved.root), refused(409), "a list of files that lacks one is refused, kept or not");
 });
+
+/** The Git commands of this process that `work` starts. */
+function gitStarts(work) {
+  const trace = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "git-starts-")), "trace.json"), before = process.env.GIT_TRACE2_EVENT;
+  process.env.GIT_TRACE2_EVENT = trace;
+  try { work(); } finally { if (before === undefined) delete process.env.GIT_TRACE2_EVENT; else process.env.GIT_TRACE2_EVENT = before; }
+  const starts = fs.existsSync(trace) ? fs.readFileSync(trace, "utf8").split("\n").filter((line) => line.includes('"event":"start"')).length : 0;
+  fs.rmSync(path.dirname(trace), { recursive: true, force: true });
+  return starts;
+}
+
+test("a proposal of many files is checked with as many Git commands as a small one, and each file is still checked", (t) => {
+  const many = (count, extra = () => {}) => fixture(t, (root) => { for (let index = 0; index < count; index += 1) put(root, DOCS + "many-" + index + ".md", "# " + index + "\n\nÉcrit.\n"); extra(root); });
+  const few = gitStarts(() => many(2)), more = gitStarts(() => many(42));
+  assert.ok(more - few < 40, `${more - few} Git commands more for 40 files more`);
+  assert.throws(() => many(3, (root) => put(root, DOCS + "bad.md", Buffer.from([35, 32, 255, 254, 10]))), /UTF-8 text files: projects\/demo\/docs\/bad\.md/);
+  assert.throws(() => many(3, (root) => put(root, DOCS + "huge.md", "x".repeat(8 * 1024 * 1024))), /too large/);
+});
