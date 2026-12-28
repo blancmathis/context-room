@@ -105,6 +105,7 @@ if (workerData?.persistent) {
     if (typeof result?.then === "function") result.then(post);
     else post(result);
   });
+  parentPort.postMessage({ ready: true });
 } else {
   const result = taskResult(workerData?.task, workerData?.root, workerData?.payload);
   Promise.resolve(result).then((settled) => parentPort.postMessage(settled));

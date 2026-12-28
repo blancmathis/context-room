@@ -153,6 +153,23 @@ test("after a restart the pages read nothing; a file changed while the Hub was c
   assert.equal((await room.stats()).reads.agents, 4);
 });
 
+test("the first file of a project is read by the free worker of the Hub while the project's own one starts", async (t) => {
+  const { base, hubRoot } = setup(t);
+  const a = project(base, "a");
+  const room = await hub(t, hubRoot);
+  await room.ready(1);
+  fs.writeFileSync(path.join(a.root, DOC), "# Second\n");
+  const url = "/api/file/review-base?path=" + encodeURIComponent(DOC);
+  // The document checks come later, in a worker of their own.
+  const read = async () => { const { documentChecks, documentChecksPending, ...body } = await room.get(url, a.id); return body; };
+  const first = await read();
+  const { spareFileReads } = await room.stats();
+  assert.deepEqual([first.changeKind, first.currentContent, spareFileReads > 0], ["modified", "# Second\n", true]);
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  assert.deepEqual(await read(), first, "the project's worker says the same");
+  assert.equal((await room.stats()).spareFileReads, spareFileReads);
+});
+
 test("the Hub answers while its open proposal reviews are read, and the address of a review waits for them", async (t) => {
   const { base, hubRoot } = setup(t);
   const remote = path.join(base, "remote.git"), seed = path.join(base, "seed");

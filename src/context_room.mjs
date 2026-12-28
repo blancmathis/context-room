@@ -17745,6 +17745,7 @@ function ensureBackgroundWorker(root, group) {
   const entry = {
     key,
     worker,
+    ready: false,
     filesystemLockOwner,
     pending: new Map(),
     filesystemLocksCleaned: false,
@@ -17774,6 +17775,7 @@ function ensureBackgroundWorker(root, group) {
     entry.pending.clear();
   };
   worker.on("message", (message = {}) => {
+    if (message.ready) { entry.ready = true; return; }
     const request = entry.pending.get(message.id);
     if (!request) return;
     entry.pending.delete(message.id);
@@ -18230,7 +18232,27 @@ function runBackgroundTask(task, root, payload = {}, secrets = {}, { traced = nu
   // Hosted repositories likewise use repository-specific clone and proposal
   // locks that cannot be declared on a long-lived worker ahead of time.
   if (task === "hosted-shared-repository") return runHostedSharedRepositoryProcessTask(root, payload, secrets);
-  return askBackgroundWorker(ensureBackgroundWorker(root, backgroundWorkerGroup(task, payload)), task, root, payload, traced);
+  const own = () => askBackgroundWorker(ensureBackgroundWorker(root, backgroundWorkerGroup(task, payload)), task, root, payload, traced);
+  const spare = spareFilesWorker(task, root);
+  if (!spare) return own();
+  // The Hub's worker holds only its own locks: a read that needs one of the project runs in the project's worker.
+  return askBackgroundWorker(spare, task, root, payload, traced).catch((error) => {
+    if (!lockUnsupervised(error)) throw error;
+    return own();
+  });
+}
+
+let spareFileReads = 0;
+const FILE_TASKS = ["file-diff", "review-base", "interactive-html"];
+
+// A worker needs 0.1 to 0.2 s to start. While the one of a project starts, the free one of the Hub reads its first file.
+function spareFilesWorker(task, root) {
+  if (!FILE_TASKS.includes(task) || backgroundWorkerPools.get(backgroundWorkerKey(root, "files"))?.ready) return null;
+  const hub = backgroundWorkerPools.get(backgroundWorkerKey(contextHubHostRoot(), "files"));
+  if (!hub?.ready || hub.pending.size) return null;
+  ensureBackgroundWorker(root, "files");
+  spareFileReads += 1;
+  return hub;
 }
 
 function askBackgroundWorker(entry, task, root, payload, traced) {
@@ -18253,7 +18275,7 @@ function askBackgroundWorker(entry, task, root, payload, traced) {
       },
     };
     entry.pending.set(id, request);
-    if (["file-diff", "review-base", "interactive-html"].includes(task)) {
+    if (FILE_TASKS.includes(task)) {
       timer = setTimeout(() => {
         if (entry.pending.get(id) !== request) return;
         const error = sharedRequestError(
@@ -18330,6 +18352,7 @@ function readBackgroundFileTask(task, root, payload = {}, { expectedRootIdentity
 // documentChecksPending and the page asks /api/docqa/document-checks, which waits for the same run.
 const DOCUMENT_CHECK_TASKS = new Set(["review-checks", "local-proposal-checks"]);
 const DOCUMENT_CHECKS_GRACE_MS = 0;
+const DOCUMENT_CHECKS_START_MS = 100;
 // A hung run must not freeze a project's checks: past the timeout the run says "unavailable" and the
 // checks worker is closed (the next run starts a new one). Per project and kind one run at a time; a
 // run still waiting when a newer file asks is dropped (the reviewer moved on). An idle worker is closed.
@@ -18360,7 +18383,9 @@ function documentChecksRun(root, { path: rel = "", proposal = "" } = {}) {
           documentChecksTestMs("CONTEXT_ROOM_TEST_DOCUMENT_CHECKS_TIMEOUT_MS", 20_000));
         timer.unref?.();
       });
-      Promise.race([Promise.resolve().then(() => runBackgroundTask(task, rootKey, { path: rel, proposal, generation })), timeout])
+      // Checks that need a new worker cannot be ready with the file: it starts after the file is sent, not before (T-vitesse).
+      const started = backgroundWorkerPools.has(backgroundWorkerKey(rootKey, "checks")) ? Promise.resolve() : new Promise((go) => setTimeout(go, DOCUMENT_CHECKS_START_MS));
+      Promise.race([started.then(() => runBackgroundTask(task, rootKey, { path: rel, proposal, generation })), timeout])
         .then((checks) => ({ documentChecks: Array.isArray(checks) ? checks : [] }), (error) => {
           if (error?.code === "document_checks_timeout") closeBackgroundWorkerByKey(backgroundWorkerKey(rootKey, "checks"), "Documentation checks timed out");
           return { documentChecksUnavailable: true, documentChecks: [{ type: "checks_unavailable", path: normalizeRelPath(rel), line: 1,
@@ -18677,7 +18702,7 @@ function closeWorkerWhenIdle(root, group) {
 }
 
 /** Test seam: what the Hub read, and what it keeps. */
-export const keptAnswerStats = () => keptAnswers.stats();
+export const keptAnswerStats = () => ({ ...keptAnswers.stats(), spareFileReads });
 
 // The start reads every project once: its workers stop as soon as their project is ready, unless a page uses it.
 function closeWarmWorkers(root) {
@@ -23343,7 +23368,8 @@ export function createMemoryServer({
       serverBackgroundRoots.add(requestRoot);
       watchRuntimeRoot(requestRoot);
       res.setHeader("x-context-room-target-project", targetProject.id);
-      ensureBackgroundWorker(requestRoot, "files");
+      // Ready for the first file, but after the answers of the page: a worker that starts holds the loop 40 ms.
+      setTimeout(() => { if (!serverClosed) try { ensureBackgroundWorker(targetProject.root, "files"); } catch {} }, 250).unref?.();
     }
     try {
       assertManagedProjectRootIdentity(requestRoot, requestExpectedRootIdentity);
