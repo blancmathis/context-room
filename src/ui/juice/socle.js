@@ -496,8 +496,16 @@ export function foldSide(away = !root.classList.contains('no-side')) {
 }
 
 // ---------- Keyboard ----------
-let gotoWindow = null;
-export const openGoto = () => { closeMenu(); sidebar(false); gotoWindow?.open(); };
+let gotoWindow = null, finding = null;
+/** « Go to » comes when the page is complete, or with its first use. */
+const finder = () => finding ||= import('./goto.js').then(async module => {
+  if (!$('#goto').shadowRoot) module.mount($('#goto'));
+  // Without its drawing it is hidden, and takes no key.
+  const link = $('link', $('#goto').shadowRoot);
+  if (!link.sheet) await new Promise(done => { link.addEventListener('load', done); link.addEventListener('error', done); });
+  return gotoWindow = module;
+}).catch(error => { finding = null; throw error; });
+export const openGoto = () => { closeMenu(); sidebar(false); if (gotoWindow) gotoWindow.open(); else finder().then(window => window.open(), notLoaded); };
 const ARROWS = {
   ArrowUp: '#breadcrumbNav [data-step="-1"]', ArrowDown: '#breadcrumbNav [data-step="1"]',
   ArrowLeft: '#breadcrumbNav [data-act="prev"], #pdfPrevBtn', ArrowRight: '#breadcrumbNav [data-act="next"], #pdfNextBtn',
@@ -699,11 +707,9 @@ async function start() {
   onData(() => screen?.update());
   const known = refreshHub().then(present);
   void readSettings();
-  const [bar, finder] = await Promise.all([import('./barre.js'), import('./goto.js')]).catch(() => []);
+  const bar = await import('./barre.js').catch(() => null);
   if (!bar) { mount(UNREAD, ''); return; }
   bar.mount($('#sidebar'));
-  finder.mount($('#goto'));
-  gotoWindow = finder;
   await show();
   connect();
   setInterval(() => { if (!document.hidden && source?.readyState !== EventSource.OPEN) refresh(); }, 60_000);
@@ -711,5 +717,7 @@ async function start() {
   if (place().view === 'hub' && (was.search || was.filters[0])) void known.then(() => import('./commande.js')).then(module => module.arrive({ ...was, projectId: place().project })).catch(() => {});
   await register({ required: true }).then(async () => /[#&](pair|session|label)=/.test(location.hash) && (await import('./commande.js')).pair()).then(readCommand).catch(() => {});
   import('/assets/ui/perso-reload.mjs').catch(() => {});
+  // The page is complete: what comes now is for the next ones.
+  setTimeout(() => void finder().catch(() => {}), 2000);
 }
 void start();
