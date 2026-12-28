@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { contextHubHostRoot, registerContextHubProject } from "../src/context_hub.mjs";
 import { initializeContextRoomProject } from "../src/context_room.mjs";
+import { connectSharedContext, createSharedProposal, initializeSharedRepository, materializeSharedReview, publishSharedProposal } from "../src/shared_context.mjs";
 
 // T-vitesse: what the Hub reads for a page is counted, never timed.
 const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -150,4 +151,44 @@ test("after a restart the pages read nothing; a file changed while the Hub was c
   room = await hub(t, hubRoot, { CONTEXT_ROOM_ANOTHER_SETTING: "1" });
   await room.page(a.id);
   assert.equal((await room.stats()).reads.agents, 4);
+});
+
+test("the Hub answers while its open proposal reviews are read, and the address of a review waits for them", async (t) => {
+  const { base, hubRoot } = setup(t);
+  const remote = path.join(base, "remote.git"), seed = path.join(base, "seed");
+  git(base, "init", "-q", "--bare", "--initial-branch=main", remote);
+  git(base, "clone", "-q", remote, seed);
+  initializeSharedRepository(seed, { name: "Kept answers" });
+  fs.writeFileSync(path.join(seed, "projects.json"), JSON.stringify({ version: 1, projects: [{ id: "demo", title: "Demo" }] }));
+  fs.mkdirSync(path.join(seed, "projects/demo/docs"), { recursive: true });
+  fs.writeFileSync(path.join(seed, "projects/demo", DOC), "# Demo\n");
+  git(seed, "add", ".");
+  git(seed, "commit", "-qm", "first");
+  git(seed, "push", "-q", "origin", "main");
+  const a = project(base, "a");
+  connectSharedContext(a.root, { repository: remote, projectId: "demo" });
+  const proposal = createSharedProposal(a.root, { branch: "proposal/demo/one", title: "One" });
+  fs.writeFileSync(path.join(proposal.root, "projects/demo", DOC), "# Proposed\n");
+  const published = publishSharedProposal(a.root, { proposal: proposal.branch });
+  const review = materializeSharedReview(a.root, { proposal: proposal.branch, expectedHead: published.head });
+  const { authorityId } = review.metadata || review.review || review;
+
+  // A Git that waits, in the folder of that review, until the gate opens.
+  const gate = path.join(base, "gate"), held = path.join(base, "held"), bin = path.join(base, "bin");
+  const reviewRoot = fs.realpathSync(review.reviewRoot || review.root);
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh
+case "$(pwd -P)" in '${reviewRoot}'*) echo "$*" >> '${held}'; while [ ! -e '${gate}' ]; do sleep 0.05; done;; esac
+exec '${execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim()}' "$@"
+`, { mode: 0o755 });
+  const room = await hub(t, hubRoot, { PATH: bin + path.delimiter + process.env.PATH });
+  let answered = false;
+  const opened = fetch(room.origin + `/reviews/${authorityId}/api/docqa`).then((response) => { answered = true; return response; });
+  for (let tries = 0; !fs.existsSync(held); tries += 1) { assert.ok(tries < 200, "the review is read"); await new Promise((resolve) => setTimeout(resolve, 50)); }
+  assert.equal((await fetch(room.origin + "/api/health")).status, 200, "the Hub answers while Git holds the review");
+  assert.equal(answered, false);
+  fs.writeFileSync(gate, "");
+  const response = await opened;
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).pendingPaths, ["projects/demo/" + DOC]);
 });

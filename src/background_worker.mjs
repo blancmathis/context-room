@@ -13,6 +13,7 @@ import {
   projectSkillAndMcpLevels,
   readFileDiff,
   readInteractiveHtmlFile,
+  readPersistedSharedReviews,
   readReviewBaseFile,
   refreshReviewDocumentIndexes,
   withReviewDocumentChecks,
@@ -38,6 +39,7 @@ function runTask(task, root, payload = {}) {
   // « What agents load » and the project checks (T-c1 L11): the payload names the project and brings its git status.
   if (task === "project-agent-context") return buildProjectAgentContext(payload);
   if (task === "local-attention") return readLocalAttentionForRoots(payload.roots || []);
+  if (task === "shared-reviews") return readPersistedSharedReviews();
   if (task === "project-docs") return buildProjectDocsList(payload);
   if (task === "file-diff") return readFileDiff(root, payload.path || "", { readOnly: true });
   if (task === "interactive-html") return readInteractiveHtmlFile(root, payload.path);

@@ -17696,6 +17696,7 @@ function backgroundWorkerGroup(task, payload = {}) {
   if (task === "docs-navigation") return "navigation";
   if (["project-agent-context", "project-tools", "skill-switches"].includes(task)) return "agents";
   if (task === "local-attention") return "attention";
+  if (task === "shared-reviews") return "shared-reviews";
   if (task === "project-docs") return "docs";
   if (task === "hosted-shared-repository") return hostedSharedBackgroundWorkerGroup(payload.repositoryId);
   if (DOCUMENT_CHECK_TASKS.has(task)) return "checks";
@@ -17734,7 +17735,7 @@ function ensureBackgroundWorker(root, group) {
     ...ownerReviewAuthorityLockPaths(root, { trustedKinds: ["review-state"] }),
     ...ownerReviewAuthorityLockPaths(globalReviewLedgerRoot(root), { trustedKinds: ["review-ledger"] }),
     // « What agents load », the checks and the documentation map of a project linked to Shared read its clone.
-    ...(["agents", "navigation", "reports"].includes(group) ? sharedRepositoryReadLockPaths().slice(0, MAX_SHARED_READ_LOCK_PATHS) : []),
+    ...(["agents", "navigation", "reports", "shared-reviews"].includes(group) ? sharedRepositoryReadLockPaths().slice(0, MAX_SHARED_READ_LOCK_PATHS) : []),
   ]);
   const worker = new Worker(new URL("./background_worker.mjs", import.meta.url), {
     env: backgroundTaskEnvironment(),
@@ -19056,7 +19057,26 @@ function sharedReviewAuthorityFile(authorityId) {
   return path.join(sharedRoot, "review-authority", `${normalized}.json`);
 }
 
-function rehydratePersistedSharedReviewRooms(rooms, routes) {
+/**
+ * Worker side of the start of the Hub: the open proposal reviews, each with its list of files. Reading one runs Git ten
+ * times: 6 s for five reviews, when the Hub answered nobody (T-vitesse). `unread`: a review this worker may not lock.
+ */
+export function readPersistedSharedReviews() {
+  const rooms = new Map();
+  const unread = [];
+  rehydratePersistedSharedReviewRooms(rooms, new Map(), { onError: (name, error) => { if (lockUnsupervised(error)) unread.push(name); } });
+  const reports = [];
+  for (const opened of rooms.values()) {
+    try {
+      const fingerprint = sharedReviewDocQaCacheFingerprint(opened.reviewRoot, opened.metadata);
+      reports.push([opened.reviewRoot, { fingerprint, report: buildSharedReviewDocQaReport(opened.reviewRoot, opened.metadata) }]);
+    } catch {}
+  }
+  return { rooms: [...rooms], reports, unread };
+}
+
+// The proposal reviews that no human ended yet: [file name, what the file says].
+function openSharedReviewAuthorities() {
   const sharedRoot = process.env.CONTEXT_ROOM_SHARED_HOME
     ? path.resolve(process.env.CONTEXT_ROOM_SHARED_HOME)
     : path.join(process.env.HOME || os.homedir(), ".context-room", "shared");
@@ -19064,14 +19084,20 @@ function rehydratePersistedSharedReviewRooms(rooms, routes) {
   let names = [];
   try {
     names = fs.readdirSync(authorityDirectory).filter((name) => /^[a-f0-9-]{36}\.json$/i.test(name));
-  } catch {
-    return [];
-  }
-  const restored = [];
-  for (const name of names) {
+  } catch {}
+  return names.flatMap((name) => {
     try {
       const metadata = readJsonFile(path.join(authorityDirectory, name), null);
-      if (!metadata || metadata.accepted || metadata.rejected || metadata.supersededBy || metadata.carrying) continue;
+      return !metadata || metadata.accepted || metadata.rejected || metadata.supersededBy || metadata.carrying ? [] : [[name, metadata]];
+    } catch { return []; }
+  });
+}
+
+function rehydratePersistedSharedReviewRooms(rooms, routes, { only = null, onError = null } = {}) {
+  const restored = [];
+  for (const [name, metadata] of openSharedReviewAuthorities()) {
+    if (only && !only.includes(name)) continue;
+    try {
       const reviewRoot = path.resolve(String(metadata.reviewRoot || ""));
       const current = readSharedReview(reviewRoot);
       if (current.accepted
@@ -19098,7 +19124,7 @@ function rehydratePersistedSharedReviewRooms(rooms, routes) {
       rooms.set(reviewKey, opened);
       routes.set(routeId, opened);
       restored.push(opened);
-    } catch {}
+    } catch (error) { onError?.(name, error); }
   }
   return restored;
 }
@@ -22592,11 +22618,28 @@ export function createMemoryServer({
     sharedReviewDocQaReports.set(reviewRoot, { fingerprint, report });
     return report;
   };
-  if (!remoteAccess) {
-    for (const opened of rehydratePersistedSharedReviewRooms(sharedReviewRooms, remoteReviewRoutes)) {
+  const restoreSharedReviews = (options) => {
+    for (const opened of rehydratePersistedSharedReviewRooms(sharedReviewRooms, remoteReviewRoutes, options)) {
       try { cachedSharedReviewDocQaReport(opened); } catch {}
     }
-  }
+  };
+  // The Hub answers while a worker reads its open reviews. What needs them waits for sharedReviewsRestored.
+  let sharedReviewsRestored = null;
+  let serverClosed = false;
+  if (!remoteAccess && landOnHubHome && openSharedReviewAuthorities().length) {
+    sharedReviewsRestored = Promise.resolve().then(() => runBackgroundTask("shared-reviews", root)).then(({ rooms, reports, unread }) => {
+      for (const [reviewKey, opened] of rooms) {
+        if (sharedReviewRooms.has(reviewKey)) continue;
+        sharedReviewRooms.set(reviewKey, opened);
+        remoteReviewRoutes.set(opened.routeId, opened);
+      }
+      for (const [reviewRoot, report] of reports) if (!sharedReviewDocQaReports.has(reviewRoot)) sharedReviewDocQaReports.set(reviewRoot, report);
+      if (unread.length) restoreSharedReviews({ only: unread });
+    }).catch(() => { if (!serverClosed) restoreSharedReviews(); }).finally(() => {
+      sharedReviewsRestored = null;
+      void closeBackgroundWorkerByKey(backgroundWorkerKey(root, "shared-reviews"), "Shared reviews read");
+    });
+  } else if (!remoteAccess) restoreSharedReviews();
   const sharedProposalSnapshotBinding = (snapshot, proposal) => {
     const repository = String(proposal.repository || "");
     const repositoryState = (snapshot?.sharedRepositories || []).find((candidate) => (
@@ -22657,6 +22700,20 @@ export function createMemoryServer({
     sharedReviewPreparationStates.set(reviewKey, { status: "preparing" });
     const preparation = (async () => {
       try {
+        if (sharedReviewsRestored) {
+          await sharedReviewsRestored;
+          const restored = exactSharedReviewRoom(sharedReviewRooms, binding);
+          if (restored) {
+            sharedReviewPreparationStates.set(reviewKey, { status: "ready" });
+            runtimeEvents?.publish("proposal-readiness", {
+              proposalId: String(proposal.id || ""),
+              proposalHead: binding.proposalHead,
+              baseRevision: binding.baseRevision,
+              openReadiness: { status: "ready" },
+            });
+            return restored;
+          }
+        }
         const exact = readPreparedSharedProposalRevision(binding.repository, {
           proposal: binding.proposal,
           defaultBranch: binding.defaultBranch,
@@ -23017,6 +23074,7 @@ export function createMemoryServer({
     }
     const reviewRouteMatch = /^\/reviews\/([^/]+)(\/.*)?$/.exec(requestUrl.pathname);
     if (reviewRouteMatch) {
+        if (sharedReviewsRestored) await sharedReviewsRestored;
         if (remoteAccess && !reviewRouteMatch[2]) {
           sendJson(res, 404, {
             error: "This operation is unavailable on hosted Context Room.",
@@ -23323,7 +23381,8 @@ export function createMemoryServer({
         remoteAcceptanceRequired: Boolean(remoteAccess),
         acceptancePush: requestScopedSharedPush,
         rejectionPush: requestScopedSharedPush,
-        onSharedProposalRejected: (result = {}) => {
+        onSharedProposalRejected: async (result = {}) => {
+          if (sharedReviewsRestored) await sharedReviewsRestored;
           for (const [reviewKey, opened] of sharedReviewRooms) {
             const metadata = opened?.metadata || {};
             if (!sameContextHubRepository(metadata.repository, result.repository)
@@ -23337,6 +23396,7 @@ export function createMemoryServer({
         publicationPush: requestScopedSharedPush,
         anonymousSharedReadRepositoryIdentities,
         startSharedReview: async ({ proposal, repository = "", expectedHead = "", observedBaseRevision = "", reuseOnly = false, projectRoot = requestRoot }) => {
+          if (sharedReviewsRestored) await sharedReviewsRestored;
           const sourceRoot = path.resolve(projectRoot || requestRoot);
           if (fs.existsSync(path.join(sourceRoot, SHARED_REVIEW_CONFIG))) {
             throw sharedRequestError("This Context Room already represents an exact proposal review", 409, "shared_context_review_already_open");
@@ -23572,6 +23632,7 @@ export function createMemoryServer({
     if ("keepAliveTimeoutBuffer" in server) server.keepAliveTimeoutBuffer = 1_000;
   }
   server.once("close", () => {
+    serverClosed = true;
     cleanupTask?.kill();
     const pendingRefreshes = [...contextHubRefreshNotifications.values()];
     for (const syncRoot of contextHubProjectSyncs.keys()) killContextHubProjectSyncChildren(syncRoot);
@@ -26882,7 +26943,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
             push: delivery.push,
             ...(delivery.push?.timeoutMs ? { timeoutMs: delivery.push.timeoutMs } : {}),
           });
-          onSharedProposalRejected?.(result);
+          await onSharedProposalRejected?.(result);
           const rejectionPrefix = hostedSharedProvider
             ? hostedSharedRepositoryRejectionPrefix(delivery.repository)
             : "";
@@ -27398,7 +27459,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
           ...(push?.timeoutMs ? { timeoutMs: push.timeoutMs } : {}),
         });
         const persistedReview = persistRejectedSharedReviewAuthority(root, review, rejectedResult);
-        onSharedProposalRejected?.(rejectedResult);
+        void onSharedProposalRejected?.(rejectedResult);
         return {
           result: rejectedResult,
           review: persistedReview,
