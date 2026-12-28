@@ -91,6 +91,35 @@ test("a decision waits for the answer of now: its button does nothing on a list 
   await expect(trust).toBeEnabled();
 });
 
+/** The answer of the Hub, changed by `change`; after `hold()` it waits for the function that `hold` gives. */
+async function hubSays(page, change) {
+  let wait = null;
+  await page.route(HUB, async (route) => { await wait; const answer = await route.fetch(), body = await answer.json(), more = change(body); await route.fulfill({ response: answer, json: body, ...more }).catch(() => {}); });
+  return { hold() { let open; wait = new Promise((done) => { open = done; }); return () => { wait = null; open(); }; } };
+}
+const shifts = (page) => page.addInitScript(() => { window.moves = []; new PerformanceObserver((list) => { for (const one of list.getEntries()) window.moves.push([Math.round(one.startTime), one.value, one.sources.map((s) => s.node?.className || s.node?.nodeName).join()]); }).observe({ type: "layout-shift", buffered: true }); });
+
+test("a list of the last visit never says that all is reviewed: these words wait for the Hub, and nothing moves when they come", async ({ page }) => {
+  await shifts(page);
+  const says = await hubSays(page, (body) => { body.items = []; body.workingDrafts = []; body.repositoryErrors = []; for (const p of body.projects) { p.localReviewCount = 0; p.localReviews = []; for (const t of p.worktrees || []) Object.assign(t, { localReviewCount: 0, trustOffered: false, watchRemovals: [] }); } });
+  for (const [url, ready, words] of [[hub.page(""), ".home-inner", ["All changes reviewed"]], [hub.list, ".queue-title", ["Nothing waits for you", "All changes reviewed"]], [hub.page(hub.others.Kite.id), ".doc-row", ["Nothing to review"]]]) {
+    await page.goto(url);
+    for (const text of words) await expect(page.getByText(text)).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(4000);
+    const open = says.hold();
+    await page.reload();
+    await expect(page.locator(ready).first()).toBeVisible();
+    await page.waitForTimeout(500);
+    for (const text of words) await expect(page.getByText(text)).toBeHidden();
+    expect(await page.locator("#main").innerText()).not.toMatch(/All changes reviewed|Nothing (waits|to review)|no new change/);
+    const before = await page.evaluate(() => window.moves.length);
+    open();
+    for (const text of words) await expect(page.getByText(text)).toBeVisible();
+    await page.waitForTimeout(500);
+    expect((await page.evaluate(() => window.moves)).slice(before), url).toEqual([]);
+  }
+});
+
 test("two parts of the page that need the same list ask for it once", async ({ page }) => {
   const asked = [];
   // No news from the Hub here: a file that changes is a reason to ask again.

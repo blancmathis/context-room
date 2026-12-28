@@ -1,6 +1,6 @@
 /** Juice — how the lists of reviews are drawn: the start page and the full list. The other screens only read the queue (revue.js).
  * At the end, the lists kept from one visit to the next and what is read in advance: every page loads this file once it is complete. */
-import { HERE, KNOWN, activeAt, api, asking, docsOf, early, esc, firstHub, hub, isJuice, isLocal, known, learn, learned, orderIn, partsOf, plural, problemOf, projectAt, projects } from './socle.js';
+import { HERE, KNOWN, activeAt, api, asking, docsOf, early, esc, firstHub, hub, isJuice, isLocal, known, learn, learned, orderIn, partsOf, plural, problemOf, projectAt, projects, sure } from './socle.js';
 import { agentsOf } from './barre.js';
 import { isDone, series, svg } from './revue.js';
 
@@ -12,6 +12,8 @@ export const proposalBlock = list => !list.length ? '' : '<div class="proposal-b
   + list.map(r => '<div class="review-group-head is-collapsed proposal-row" data-item="' + esc(r.id) + '"><a class="review-group-left" href="' + esc(r.url) + '">' + pill(r.files) + '<span class="project-main"><span class="review-group-name">' + esc(r.title) + '</span><span class="proposal-sub">' + esc(subOf(r)) + '</span></span></a>' + enter(r.url, r.title, r.begun ? 'Continue' : 'Enter review') + '</div>').join('') + '</div></div>';
 export const optionsMenu = snoozed => '<button type="button" class="more-btn" data-act="options" data-key="options" aria-label="Review options" aria-haspopup="menu" aria-expanded="false">⋯</button><div class="menu-popover align-right" id="reviewMenu" role="menu" aria-label="Review options">'
   + '<button type="button" class="menu-item" role="menuitem" data-act="decisions">Recent decisions</button><button type="button" class="menu-item" role="menuitem" data-act="snoozed"><span>Snoozed</span><span class="menu-check" style="width:auto;color:var(--ink-muted)">' + (snoozed || '') + '</span></button><button type="button" class="menu-item" role="menuitem" data-act="cleanup">Clean up older changes</button></div>';
+/** Said only when the Hub has just said it: until then these words keep their place, and are not seen. */
+export const surely = (html, tag = 'div') => sure() ? html : '<' + tag + ' style="visibility:hidden">' + html + '</' + tag + '>';
 export const ALL_CLEAR = '<div class="all-clear-card">' + svg(18, 2.2, '<polyline points="20 6 9 17 4 12"/>', 'all-clear-icon') + '<div><div class="all-clear-title">All changes reviewed</div><div class="all-clear-sub">New changes will appear here.</div></div></div>';
 export const waitingCard = text => '<div class="loading-card" role="status"><div class="loading-head"><span class="spinner"></span><span>' + text + '</span></div>' + [[46, 16], [36, 12], [52, 14]].map(([a, b]) => '<div class="skeleton-row"><div class="skeleton-bar" style="width:' + a + '%"></div><div class="skeleton-bar" style="width:' + b + '%"></div></div>').join('') + '</div>';
 export const notice = (title, sub, actions = '') => '<div class="notice" role="status"><div><div class="notice-title">' + title + '</div>' + (sub ? '<div class="notice-sub">' + sub + '</div>' : '') + '</div>' + (actions ? '<div class="notice-actions">' + actions + '</div>' : '') + '</div>';

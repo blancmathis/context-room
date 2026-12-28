@@ -1,7 +1,7 @@
 /** Juice — every change that waits, across projects: read one, or select several and decide them together. */
 import { $, act, api, closeMenu, esc, hub, href, openMenu, paint, plural, problemOf, projects, refreshHub, remember, settle, toast, when, titled } from './socle.js';
 import { doubts, queue, tick } from './revue.js';
-import { ALL_CLEAR, entry, incomplete, notice, optionsMenu, pill, proposalBlock, unreachable, waitingCard } from './liste.js';
+import { ALL_CLEAR, entry, incomplete, notice, optionsMenu, pill, proposalBlock, surely, unreachable, waitingCard } from './liste.js';
 
 const PAGE = 80;
 let box = null, page = null, bar = null, model = null, selecting = false, drafts = false, more = new Map(), folds = {}, allNotices = false;
@@ -113,10 +113,10 @@ export function update() {
   if (!rows.length) selecting = false;
   for (const [tree, set] of sets) if (set.open && set.versions !== versionsOf(tree)) void readSet(tree);
   const later = snoozed.length ? ' · <button type="button" id="snoozedLink" data-act="snoozed" data-key="later">' + snoozed.length + ' snoozed</button>' : '', notes = (hub.error ? unreachable() : '') + removals() + incomplete(state.unread);
-  const sub = rows.length ? [proposals.length ? plural(proposals.length, 'proposal') : '', files ? plural(files, 'change') + ' across ' + plural(groups.length, 'project') : ''].filter(Boolean).join(' · ') : state.checking ? 'Loading changes…' : state.unread.length ? 'Nothing waits in the projects that could be checked' : 'Nothing waits for you';
+  const sub = rows.length ? [proposals.length ? plural(proposals.length, 'proposal') : '', files ? plural(files, 'change') + ' across ' + plural(groups.length, 'project') : ''].filter(Boolean).join(' · ') : state.checking ? 'Loading changes…' : surely(state.unread.length ? 'Nothing waits in the projects that could be checked' : 'Nothing waits for you', 'span');
   paint(page, top((rows.length ? '<button type="button" class="quiet-btn" id="selectBtn" data-act="select" data-key="select"' + (selecting ? ' hidden' : '') + '>Select</button>' : '') + optionsMenu(snoozed.length)) + '<p class="queue-sub">' + sub + later + '</p>' + notes
     + (selecting ? (proposals.length ? '<div class="proposal-block"><div class="section-head"><h2 class="section-label">Proposals</h2></div><div class="review-group">' + proposals.map(rowOf).join('') + '</div></div>' : '') : proposalBlock(proposals))
-    + (groups.length ? '<div class="section-head"><h2 class="section-label">Changes</h2></div><div class="review-queue">' + groups.map(groupOf).join('') + '</div>' : rows.length ? '' : state.checking ? waitingCard('Checking ' + plural(projects().length, 'project') + '…') : state.unread.length ? '' : ALL_CLEAR)
+    + (groups.length ? '<div class="section-head"><h2 class="section-label">Changes</h2></div><div class="review-queue">' + groups.map(groupOf).join('') + '</div>' : rows.length ? '' : state.checking ? waitingCard('Checking ' + plural(projects().length, 'project') + '…') : state.unread.length ? '' : surely(ALL_CLEAR))
     + draftBlock());
   drawBar();
   settle(!state.checking);

@@ -155,6 +155,8 @@ function pendingIn(keys) {
 export function sinceVisit() {
   const before = lastVisit();
   if (!before) return '';
+  // The place of the sentence, until the Hub has said what waits now.
+  if (hub.value && !sure()) return before.covered.length ? '\u00a0' : '';
   const now = covered(), both = new Set(before.covered.filter(key => now.has(key)));
   if (!both.size) return '';
   const then = new Map(before.reviews.filter(([, , key]) => both.has(key)).map(([id, token]) => [id, bare(token)])), current = pendingIn(both), where = new Map();

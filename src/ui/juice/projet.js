@@ -1,6 +1,6 @@
 /** Juice — project page: what waits for review, pinned documents, and every document by folder. */
 import { contextHubProjectSharedRecovery } from '/assets/ui/shared-recovery.mjs';
-import { $, act as run, api, assetsOf, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, folderOf, foldersIn, go, href, hub, isLocal, keyOf, known, learn, namesOf, orderIn, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, reviewUrl, settle, sheet, toast, tools, when, titled } from './socle.js';
+import { $, act as run, api, assetsOf, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, folderOf, foldersIn, go, href, hub, isLocal, keyOf, known, learn, namesOf, orderIn, openMenu, paint, place, plural, problemOf, projectAt, proposalsOf, refreshHub, remember, reviewUrl, settle, sheet, sure, toast, tools, when, titled } from './socle.js';
 
 const CHEVRON = size => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3,4.5 6,7.5 9,4.5"/></svg>';
 const LOUPE = (size, style = '') => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + style + '><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>';
@@ -90,8 +90,9 @@ function header(docs) {
     '<span>' + [list ? plural(list.length, 'document') : '', project.shared || project.mode === 'shared' ? 'Shared' : 'Local'].filter(Boolean).join(' · ') + '</span>',
     trees.length > 1 ? '<span class="worktree-wrap"><button type="button" class="worktree-btn" id="worktreeBtn" data-act="worktrees" data-key="worktrees" aria-haspopup="menu" aria-expanded="false"><span>' + name(tree) + '</span>' + CHEVRON(10) + '</button><div class="menu-popover align-left" id="worktreeMenu" role="menu" aria-label="Worktrees">'
       + trees.map(t => '<a class="menu-item" role="menuitemradio" aria-checked="' + (t.id === id) + '" href="' + esc(href({ project: t.id })) + '"><span style="font-family:var(--font-mono);font-size:12px">' + name(t) + '</span><span class="menu-check">' + (t.id === id ? '✓' : '') + '</span></a>').join('') + '</div></span>' : '',
-    list?.length && waiting === 0 && !assetsOf(id).length && !proposalsOf(project).length && !tree.trustOffered ? '<span>Nothing to review</span>' : '',
-  ].filter(Boolean).join('<span>·</span>');
+  ].filter(Boolean).join('<span>·</span>')
+    // Said only when the Hub has just said it: until then these words keep their place, and are not seen.
+    + (list?.length && waiting === 0 && !assetsOf(id).length && !proposalsOf(project).length && !tree.trustOffered ? '<span>·</span><span>Nothing to review</span>'.replaceAll('<span', () => sure() ? '<span' : '<span style="visibility:hidden"') : '');
   const holds = isLocal(project, tree) && !problemOf(project, tree), item = (text, url) => link('menu-item" role="menuitem', url, text);
   return '<a class="mobile-back-link" id="mobileBackBtn" href="' + esc(href()) + '">← All projects</a><div class="project-header"><div class="project-title-block"><h1 class="project-title">' + esc(project.title) + '</h1><div class="project-subtitle">' + facts + '</div></div><div class="header-actions">'
     + (list ? '<button type="button" class="header-btn' + (finding ? ' is-active' : '') + '" id="findBtn" data-act="find" data-key="find" aria-expanded="' + finding + '">' + LOUPE(13) + '<span class="label-full">Find in ' + esc(project.title) + '</span><span class="label-short">Find</span></button>' : '')

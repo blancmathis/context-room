@@ -2,7 +2,7 @@
 import { $, act, closeMenu, docsOf, docUrl, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, spaceOf, troubleOf, waitingIn, when, titled } from './socle.js';
 import { agentUrl, agentsOf } from './barre.js';
 import { doubts, notesIn, queue, sinceVisit } from './revue.js';
-import { ALL_CLEAR, LOUPE, entry, incomplete, optionsMenu, pill, proposalBlock, unreachable, waitingCard } from './liste.js';
+import { ALL_CLEAR, LOUPE, entry, incomplete, optionsMenu, pill, proposalBlock, surely, unreachable, waitingCard } from './liste.js';
 
 const phone = matchMedia('(max-width: 820px)'), FEW = 3;
 let box = null, every = new Set(), opened = new Set(), allProjects = false;
@@ -77,7 +77,7 @@ export function update() {
   }
   const { rows, proposals, groups, snoozed } = queue(), files = rows.length - proposals.length, state = doubts(), since = sinceVisit();
   const list = esc(href({ view: 'changes' })), label = files ? plural(files, 'change') + ' across ' + plural(groups.length, 'project') : 'Full list';
-  const body = groups.length ? '<div class="review-queue">' + groups.map(groupOf).join('') + '</div>' : state.checking ? waitingCard('Checking ' + plural(projects().length, 'project') + '…') : proposals.length || state.unread.length ? '' : ALL_CLEAR;
+  const body = groups.length ? '<div class="review-queue">' + groups.map(groupOf).join('') + '</div>' : state.checking ? waitingCard('Checking ' + plural(projects().length, 'project') + '…') : proposals.length || state.unread.length ? '' : surely(ALL_CLEAR);
   paint(box, '<h1 class="is-spoken">Home</h1>' + SEARCH + (hub.error ? unreachable() : '') + resume() + incomplete(state.unread) + proposalBlock(proposals)
     + '<div>' + (body || snoozed.length ? '<div class="section-head"><h2 class="section-label">Awaiting review</h2><div class="section-head-right">' + (rows.length || snoozed.length ? '<a class="section-meta-link" id="fullReviewListLink" href="' + list + '">' + label + '</a>' : '') + optionsMenu(snoozed.length) + '</div></div>' : '')
     + (since ? '<p class="since-visit">' + esc(since) + '</p>' : '') + body + '</div>' + agents() + projectList() + notes());
