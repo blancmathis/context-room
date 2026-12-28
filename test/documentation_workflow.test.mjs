@@ -534,6 +534,27 @@ test("documentation checks run in the checks worker, never on the Hub main threa
   assert.deepEqual(reviewDocumentIndexStats(), mainThread, "the Hub main thread never listed or indexed documents");
 });
 
+test("the checks of a file that the page just read do not ask Git again", async (t) => {
+  const root = fixture(t), trace = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "checks-trace-")), "trace.json"), git = (...args) => execFileSync("git", ["-c", "user.email=review@example.test", "-c", "user.name=Review Test", ...args], { cwd: root, stdio: "ignore" });
+  git("init"); git("add", "."); git("commit", "-m", "Start");
+  fs.writeFileSync(path.join(root, "docs/b.md"), "# b\n\nAccepted b. New [missing](missing.md).\n");
+  process.env.GIT_TRACE2_EVENT = trace; t.after(() => { delete process.env.GIT_TRACE2_EVENT; fs.rmSync(path.dirname(trace), { recursive: true, force: true }); });
+  const { server } = createMemoryServer({ root });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const get = async (url) => (await fetch(`http://127.0.0.1:${server.address().port}${url}`)).json();
+  const starts = () => fs.existsSync(trace) ? fs.readFileSync(trace, "utf8").split("\n").filter((line) => line.includes('"event":"start"')).length : 0;
+  assert.equal((await get("/api/file/review-base?path=docs/b.md")).available, true);
+  const first = await get("/api/docqa/document-checks?path=docs/b.md"), before = starts();
+  assert.ok(before > 0, "the file was read with Git");
+  assert.deepEqual((await get("/api/docqa/document-checks?path=docs/b.md")).documentChecks, first.documentChecks);
+  assert.equal(starts() - before, 0);
+  assert.deepEqual(first.documentChecks.map((item) => [item.type, item.evidence]), [["dead_link", "missing.md"]]);
+  fs.writeFileSync(path.join(root, "docs/b.md"), "# b\n\nAccepted b.\n");
+  for (const limit = Date.now() + 5_000; Date.now() < limit && (await get("/api/docqa/document-checks?path=docs/b.md")).documentChecks.length;) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual((await get("/api/docqa/document-checks?path=docs/b.md")).documentChecks, [], "a changed file is read again");
+});
+
 test("the review index keeps its list until a document is added, removed or renamed, and re-reads a replaced file", (t) => {
   const root = fixture(t);
   const article = duplicateArticle();

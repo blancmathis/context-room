@@ -49,7 +49,7 @@ function runTask(task, root, payload = {}) {
     // Test seam: a run that hangs (the Hub must time it out).
     const hangMs = Number(process.env.NODE_TEST_CONTEXT && process.env.CONTEXT_ROOM_TEST_DOCUMENT_CHECKS_HANG_MS);
     if (hangMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, hangMs);
-    return withReviewDocumentChecks(root, readReviewBaseFile(root, payload.path || "", { readOnly: true }), { generation: payload.generation })?.documentChecks || [];
+    return withReviewDocumentChecks(root, payload.review || readReviewBaseFile(root, payload.path || "", { readOnly: true }), { generation: payload.generation })?.documentChecks || [];
   }
   if (task === "local-proposal-checks") {
     return localProposalFileDocumentChecks(root, payload.proposal, readLocalProposalFile(root, payload.proposal, payload.path || ""), { generation: payload.generation });

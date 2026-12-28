@@ -18449,7 +18449,9 @@ function documentChecksRun(root, { path: rel = "", proposal = "" } = {}) {
       });
       // Checks that need a new worker cannot be ready with the file: it starts after the file is sent, not before (T-vitesse).
       const started = backgroundWorkerPools.has(backgroundWorkerKey(rootKey, "checks")) ? Promise.resolve() : new Promise((go) => setTimeout(go, DOCUMENT_CHECKS_START_MS));
-      Promise.race([started.then(() => runBackgroundTask(task, rootKey, { path: rel, proposal, generation })), timeout])
+      // The page just read this file: its checks take the same reading, not a second one by Git.
+      const read = proposal ? null : readBackgroundFileTask("review-base", rootKey, { path: rel }).then((review) => ({ review }), () => ({}));
+      Promise.race([started.then(async () => runBackgroundTask(task, rootKey, { path: rel, proposal, generation, ...await read })), timeout])
         .then((checks) => ({ documentChecks: Array.isArray(checks) ? checks : [] }), (error) => {
           if (error?.code === "document_checks_timeout") closeBackgroundWorkerByKey(backgroundWorkerKey(rootKey, "checks"), "Documentation checks timed out");
           return { documentChecksUnavailable: true, documentChecks: [{ type: "checks_unavailable", path: normalizeRelPath(rel), line: 1,
