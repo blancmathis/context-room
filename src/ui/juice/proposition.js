@@ -971,6 +971,8 @@ export function refresh() {
   const from = source;
   void relist().then(() => { if (from !== source || !box) return; if (file) { drawBar(); void load(); } else update(); });
 }
+/** What the Hub says now asks for the files again, even while the person writes. */
+export const behind = () => Boolean(source?.behind?.());
 /** The files of the proposal, on top of the side bar. */
 export const side = () => own && listed && !halted() && !(at.head && own.result?.head === at.head) ? { title: own.title || home(), files: all().map((f, i, list) => ({ title: nameOf(f.path), url: url(f.path), kind: f.kind, result: f.decision, on: f.path === file, group: headOf(f, i, list) })) } : null;
 /** What proposition-partagee.js reads of this screen, as it is now, and the only way it writes in it. */

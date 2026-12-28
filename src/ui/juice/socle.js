@@ -715,8 +715,20 @@ export async function act(name, ...rest) {
 /** From now on, no answer to an older question is shared. */
 export let newsAt = 0;
 export function news() { newsAt = Date.now(); lists?.drop(); early.clear(); asking.clear(); }
-/** What this window has just changed, and has the answer of (« project path »): the news of it does not ask the screen again. */
-export const answered = [];
+/** What this window has just changed, and has the answer of (« project path »): the news of it does not ask the screen again. `relisted`: nor does the list that the Hub makes again after it, once and before this moment. */
+const answered = [];
+let relisted = 0;
+/** Before a decision whose answer brings the list. What it gives is called at the end: when the news does not come it is forgotten, and hides no other change. */
+export function expects(name) {
+  const own = { name }, drop = () => { const at = answered.indexOf(own); if (at >= 0) answered.splice(at, 1); };
+  answered.push(own);
+  return done => { if (done) { relisted = Date.now() + 10_000; setTimeout(drop, 10_000); } else drop(); };
+}
+function expected({ projectId, path, source: from } = {}) {
+  if (from === 'context-hub-refresh') { const own = Date.now() < relisted; relisted = 0; return own; }
+  const at = answered.findIndex(one => one.name === projectId + ' ' + path);
+  return at >= 0 && Boolean(answered.splice(at, 1));
+}
 let whole = false;
 /** Something changed: read again what is on screen, at most every 2 seconds. `own`: only the lists. */
 function refresh(own = false) {
@@ -730,7 +742,7 @@ function refresh(own = false) {
     // The old list stays on screen until the new one is here.
     for (const [id, entry] of docs) if (id !== shown) entry.stale = true;
     // The Hub answers first: a folder that is gone is not read again.
-    void refreshHub().then(() => { const spot = at(); if (spot && !problemOf(spot.project, spot.tree)) { docs.get(spot.tree.id)?.load(); if (again) screen?.refresh?.(); } else if (['settings', 'agents'].includes(place().view)) screen?.refresh?.(); });
+    void refreshHub().then(() => { const spot = at(); if (spot && !problemOf(spot.project, spot.tree)) { docs.get(spot.tree.id)?.load(); if (again || screen?.behind?.()) screen?.refresh?.(); } else if (['settings', 'agents'].includes(place().view)) screen?.refresh?.(); });
   }, Math.max(150, refreshedAt + 2000 - Date.now()));
 }
 /** `slow`: the page has been open for more than a second. */
@@ -760,11 +772,11 @@ function connect() {
   });
   source.addEventListener('runtime', event => {
     const message = JSON.parse(event.data);
-    if (message.type === 'resync-required') { resynced = true; answered.length = 0; setCursor(message.cursor); refresh(); return; }
+    if (message.type === 'resync-required') { resynced = true; answered.length = relisted = 0; setCursor(message.cursor); refresh(); return; }
     if (message.cursor <= cursor) return;
     setCursor(message.cursor);
     if (message.type === 'workspace-command') void readCommand().catch(() => {});
-    else { const own = answered.indexOf(message.data?.projectId + ' ' + message.data?.path); if (own >= 0) answered.splice(own, 1); refresh(own >= 0); }
+    else refresh(expected(message.data));
   });
   source.onerror = () => {
     lost();

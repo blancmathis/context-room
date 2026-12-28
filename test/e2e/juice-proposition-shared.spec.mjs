@@ -26,7 +26,7 @@ const teams = {
   Alder: docs("Alpha", "Bravo", "Charlie"), Aspen: docs("Alpha", "Bravo"), Beech: docs("Alpha", "Bravo"), Clover: docs("Alpha", "Bravo"),
   Hawthorn: { ...docs("Bravo"), "docs/plan.md": PLAN() }, Linden: docs("Alpha", "Bravo", "Charlie"),
   Sorrel: docs("Alpha", "Bravo"), Willow: docs("Alpha", "Bravo"),
-  Myrtle: docs("Charlie"), Nettle: docs("Alpha"), Osier: { "docs/.mcp.json": SERVERS("old") }, Quince: docs("Bravo"), Rush: docs("Alpha"), Tulip: docs("Alpha", "Bravo"), Umber: { ...docs("Alpha", "Bravo", "Charlie"), "docs/.mcp.json": SERVERS("old") }, Violet: { "docs/guide.md": GUIDE }, Yarrow: docs("Alpha"), Zinnia: docs("Alpha", "Bravo"),
+  Myrtle: docs("Charlie"), Nettle: docs("Alpha"), Osier: { "docs/.mcp.json": SERVERS("old") }, Quince: docs("Bravo"), Rush: docs("Alpha"), Sedge: docs("Alpha"), Tulip: docs("Alpha", "Bravo"), Umber: { ...docs("Alpha", "Bravo", "Charlie"), "docs/.mcp.json": SERVERS("old") }, Violet: { "docs/guide.md": GUIDE }, Yarrow: docs("Alpha"), Zinnia: docs("Alpha", "Bravo"),
 };
 // Each opening reads real Git repositories.
 test.describe.configure({ timeout: 240_000 });
@@ -702,7 +702,7 @@ test.describe(() => {
 });
 
 test.describe(() => {
-  hubOf("Myrtle", "Nettle", "Osier", "Quince", "Rush", "Tulip", "Umber", "Violet", "Yarrow", "Zinnia");
+  hubOf("Myrtle", "Nettle", "Osier", "Quince", "Rush", "Sedge", "Tulip", "Umber", "Violet", "Yarrow", "Zinnia");
   test("closed, to be recovered, unavailable, accepted without proof: said in words, and nothing can be decided", async ({ page }) => {
     const entry = T.Umber, made = entry.propose(rewrite("Alpha"), { title: "States" }), all = sent(page), item = await known(page, entry, made);
     for (const [patch, title, words] of [
@@ -931,6 +931,29 @@ test.describe(() => {
     // The news of this decision comes back from the Hub a little later: it asks for nothing more.
     await page.waitForTimeout(3000);
     expect(traffic, "the list is in the answer of the decision").toEqual(["POST"]);
+  });
+
+  test("the news of my own decision hides nothing: what another window decides is shown, right after it and when my news never came", async ({ page }) => {
+    const entry = T.Sedge, made = entry.propose(Object.fromEntries(["a", "b", "c", "d"].map((name) => ["docs/window/" + name + ".md", "# Window " + name + "\n\nNew.\n"])));
+    // One news of a decision is lost on its way, when the test asks for it.
+    await page.addInitScript(() => { const Real = window.EventSource; window.EventSource = class extends Real { addEventListener(type, heard, ...rest) { super.addEventListener(type, type !== "runtime" ? heard : (event) => { if (window.lose && /review-files/.test(event.data)) window.lose = false; else heard(event); }, ...rest); } }; });
+    await open(page, entry, made, "", "File 1 of 4");
+    const mine = page.waitForRequest((request) => request.method() === "POST" && /shared-context\/review-files$/.test(new URL(request.url()).pathname));
+    await accept(page, "File 2 of 4");
+    const request = await mine, headers = Object.fromEntries(Object.entries(await request.allHeaders()).filter(([name]) => !name.startsWith(":") && name !== "content-length")), body = request.postDataJSON();
+    const other = async (name) => { const answer = await page.request.post(request.url(), { headers, data: { ...body, files: [body.files[0].replace(/a\.md$/, name + ".md")] } }); expect(answer.status()).toBe(200); };
+    await other("b");
+    await act(page, "stop").click();
+    await expect(results(page)).toHaveText(["Accepted", "Accepted", "Not decided", "Not decided"], { timeout: 20_000 });
+    await page.evaluate(() => { window.lose = true; });
+    await page.locator(".finished-title a").nth(2).click();
+    await accept(page, "File 4 of 4");
+    await act(page, "stop").click();
+    await expect.poll(() => page.evaluate(() => window.lose)).toBe(false);
+    // Long enough for a news that does not come any more.
+    await page.waitForTimeout(11_000);
+    await other("d");
+    await expect(results(page)).toHaveText(["Accepted", "Accepted", "Accepted", "Accepted"], { timeout: 20_000 });
   });
 
   test("a new project is decided, and taken back, as a whole", async ({ page }) => {
