@@ -18,7 +18,7 @@ export const titled = text => { if (document.title !== text) document.title = te
 // Names and states only, never the text of a document, and only on the computer itself: not on a linked device.
 export const HERE = /^(?:127\.0\.0\.1|localhost)$/.test(location.hostname) && !globalThis.ContextRoomNativeOwner && !$('meta[name="context-room-browser-device"]')?.content;
 export const KNOWN = 'context-room:known:1:', learned = new Map();
-/** liste.js, once the page is complete: it writes these lists. */
+/** liste.js, once the page is complete: it writes these lists, and reads the next ones in advance. */
 let lists = null;
 const listing = () => import('./liste.js').then(module => lists = module);
 export function known(name) { if (!HERE) return null; try { return JSON.parse(localStorage.getItem(KNOWN + name) || 'null'); } catch { return null; } }
@@ -66,7 +66,7 @@ export const TALKS = /\.(?:md|markdown|txt|html?)$/i;
 export const ASSET = /\.(?:png|jpe?g|gif|webp|avif|svg|pdf|docx|xlsx|pptx)$/i;
 export const docUrl = (project, file) => href({ project, view: 'file', file });
 export const reviewUrl = (project, file) => href({ project, view: 'file', file, review: 1 });
-const isJuice = ({ origin, pathname, searchParams: q }) => origin === location.origin && pathname === '/' && q.get('hub') === '1' && (q.get('ui') || 'juice') === 'juice' && !elsewhere(q)
+export const isJuice = ({ origin, pathname, searchParams: q }) => origin === location.origin && pathname === '/' && q.get('hub') === '1' && (q.get('ui') || 'juice') === 'juice' && !elsewhere(q)
   && (['', 'hub', 'changes', 'settings', 'agents', 'file'].includes(q.get('view') || '') || q.get('view') === 'proposal' && Boolean(q.get('proposal')));
 /** The first address of a window, with the names this page uses. Links of the classic page, of the agents and old favourites stay good. */
 function arrival(url) {
@@ -116,10 +116,11 @@ async function ask(path, { method = 'GET', body, project = '', room = '', signal
   }
 }
 
-/** A read shared by all those who ask it at the same moment. After a change on this device a question is a new one. */
-export const asking = new Map();
+/** A read shared by all those who ask it at the same moment. One made in advance (liste.js) serves once, when it is young. After a change on this device a question is a new one. */
+export const asking = new Map(), early = new Map();
 export function once(path, project = '') {
-  const key = project + ' ' + path;
+  const key = project + ' ' + path, ready = early.get(key);
+  if (ready) { early.delete(key); if (!ready.done || Date.now() - ready.at < 10_000) return ready.answer.catch(() => once(path, project)); }
   if (!asking.has(key)) { const one = api(path, { project }).finally(() => { if (asking.get(key) === one) asking.delete(key); }); asking.set(key, one); }
   return asking.get(key);
 }
@@ -436,6 +437,8 @@ export function sheet(name, own = false) {
   }));
   return sheets.get(name);
 }
+/** The code of a screen, then its stylesheets; false for what did not arrive. */
+export const partsOf = name => [SCREENS[name](), ...SHEETS[name].map(part => sheet(part, DRAWINGS.has(part)))].map(part => part.catch(() => false));
 let screen = null, screenName = '', turn = 0, shownTurn = -1;
 const scroller = () => $('.main-scroll');
 let wanted = null, scrollTimer = 0;
@@ -492,7 +495,7 @@ async function show() {
   sidebar(false);
   // These take the list of the Hub as the truth: they wait for the one of now.
   if (hub.known && ['proposition', 'reglages'].includes(name)) await firstHub;
-  const [module, ...drawn] = await Promise.all([SCREENS[name](), ...SHEETS[name].map(part => sheet(part, DRAWINGS.has(part)))].map(part => part.catch(() => false)));
+  const [module, ...drawn] = await Promise.all(partsOf(name));
   if (mine !== turn) return;
   if (!module || drawn.includes(false)) mount(UNREAD, ''); else {
     if (screenName !== name) mount(module, name);
@@ -538,6 +541,7 @@ export function go(target, { replace = false } = {}) {
   if (url.href === location.href) { sidebar(false); return; }
   if (!replace) keepScroll();
   wanted = 0;
+  lists?.drop(url.searchParams.get('project'));
   history[replace ? 'replaceState' : 'pushState']({ scroll: 0, came: replace ? history.state?.came : 1, ...steps(url, replace) }, '', url);
   void show();
 }
@@ -693,7 +697,7 @@ export async function act(name, ...rest) {
 }
 /** From now on, no answer to an older question is shared. */
 export let newsAt = 0;
-export function news() { newsAt = Date.now(); asking.clear(); }
+export function news() { newsAt = Date.now(); lists?.drop(); early.clear(); asking.clear(); }
 /** Something changed: read again what is on screen, at most every 2 seconds. */
 function refresh() {
   if (refreshTimer) return;

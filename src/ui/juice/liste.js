@@ -1,6 +1,7 @@
 /** Juice — how the lists of reviews are drawn: the start page and the full list. The other screens only read the queue (revue.js).
- * At the end, the lists kept from one visit to the next; every page loads this file once it is complete. */
-import { KNOWN, esc, hub, learned, plural } from './socle.js';
+ * At the end, the lists kept from one visit to the next and what is read in advance: every page loads this file once it is complete. */
+import { HERE, KNOWN, activeAt, api, asking, docsOf, early, esc, firstHub, hub, isJuice, isLocal, known, learn, learned, orderIn, partsOf, plural, problemOf, projectAt, projects } from './socle.js';
+import { agentsOf } from './barre.js';
 import { isDone, series, svg } from './revue.js';
 
 export const LOUPE = svg(15, 1.75, '<circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/>');
@@ -67,4 +68,65 @@ function write() {
   learned.clear();
 }
 
-export function begin() { addEventListener('pagehide', write); keep(); }
+// ---------- In advance: the project under the pointer or the focus, two requests at most; a real click stops the others ----------
+let waiting = [], aimed = 0, turn = 0;
+const wait = ms => new Promise(done => setTimeout(done, ms)), under = () => [...early.values()].filter(one => !one.done).length;
+const canRead = spot => Boolean(spot) && isLocal(spot.project, spot.tree) && !problemOf(spot.project, spot.tree);
+export function drop(project = '') {
+  clearTimeout(aimed);
+  turn++;
+  waiting = [];
+  for (const [key, one] of early) if (!one.done && one.project !== project) { early.delete(key); one.stop.abort(); }
+}
+function pump() {
+  while (waiting.length && under() < 2) {
+    const { project, path } = waiting.shift(), key = ' ' + path, stop = new AbortController();
+    if (asking.has(key) || early.has(key) && Date.now() - early.get(key).at < 10_000) continue;
+    const one = { project, stop, at: Date.now(), done: false, answer: api(path, { signal: stop.signal }) };
+    early.set(key, one);
+    one.answer.then(() => { one.at = Date.now(); }, () => { if (early.get(key) === one) early.delete(key); }).finally(() => { one.done = true; pump(); });
+  }
+}
+/** The Hub answers one question after the other: where the agent files take long to read, a click would wait behind them. */
+const slow = () => performance.getEntriesByType('resource').some(one => one.duration > 300 && one.name.includes('/project-agents?'));
+/** The four lists of a project, then a moment when none of them is on its way. */
+async function bring(project) {
+  const at = '?projectId=' + encodeURIComponent(project);
+  waiting = ['docs' + at, 'tools' + at, ...slow() ? [] : ['agents' + at + '&provider=claude-code', 'agents' + at + '&provider=codex']].map(path => ({ project, path: '/api/context-hub/project-' + path }));
+  pump();
+  while (waiting.length || under()) await wait(100);
+}
+/** A project that was open once, here or in an earlier visit, is on screen at once: nothing is asked for it. */
+const seen = id => known('agents ' + id) && known('docs ' + id);
+function onAim(event) {
+  const link = event.composedPath().find(node => node.tagName === 'A' && node.href), url = link && new URL(link.href), project = url?.searchParams.get('project');
+  clearTimeout(aimed);
+  if (!project || !isJuice(url) || !['', 'hub'].includes(url.searchParams.get('view') || '')) return;
+  const spot = projectAt(project);
+  if (canRead(spot) && !seen(spot.tree.id)) aimed = setTimeout(() => void bring(spot.tree.id), 60);
+}
+/** Nobody has touched the page for a moment, and it is on screen. */
+const quiet = async () => { do await wait(400); while (document.hidden || Date.now() - activeAt < 1500 || under()); };
+export async function begin() {
+  if (HERE) for (const type of ['pointerover', 'focusin']) addEventListener(type, onAim, { passive: true });
+  addEventListener('pagehide', write);
+  keep();
+  // The code of the screens, one after the other.
+  for (const name of ['projet', 'lecture', 'relecture', 'agents', 'changements', 'accueil']) { await quiet(); await Promise.all(partsOf(name)); }
+  await firstHub;
+  // The lists of the projects never opened here, one at a time: their first page opens on them, like the next ones.
+  for (const { id } of HERE ? projects() : []) {
+    const spot = projectAt(id);
+    if (!canRead(spot) || seen(spot.tree.id)) continue;
+    await quiet();
+    if (slow()) return;
+    const mine = ++turn, began = Date.now();
+    await bring(spot.tree.id);
+    // A click came meanwhile: this project waits for its own.
+    if (mine !== turn) continue;
+    docsOf(spot.tree.id); agentsOf(spot.tree.id);
+    await api('/api/docs/navigation', { project: spot.tree.id }).then(value => learn('order ' + spot.tree.id, orderIn(value)), () => {});
+    // The Hub is slow here, and a click would wait behind it: the others come with a next visit.
+    if (Date.now() - began > 2500) return;
+  }
+}

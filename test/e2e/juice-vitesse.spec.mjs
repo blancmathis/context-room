@@ -137,6 +137,45 @@ test("a file under review opened again shows its text at once, and waits for the
   await expect(accept).toBeEnabled({ timeout: 30_000 });
 });
 
+test("a project under the pointer is read ahead, two requests at most, and a click elsewhere stops them", async ({ page }) => {
+  await page.goto(hub.page(""));
+  const link = (id) => page.locator('a[href*="project=' + encodeURIComponent(id) + '"]').filter({ visible: true }).first(), { Kite, Meridian } = hub.others;
+  await expect(link(Kite.id)).toBeVisible();
+  // Reading in advance starts when the page is complete, with « Go to ».
+  await expect.poll(() => page.evaluate(() => Boolean(document.querySelector("#goto").shadowRoot)), { timeout: 30_000 }).toBe(true);
+  await page.waitForTimeout(300);
+  const held = await gate(page, (url) => LISTS.test(url.pathname + "?") && url.searchParams.get("projectId") === Kite.id), stopped = [];
+  page.on("requestfailed", (request) => { if (request.url().includes(encodeURIComponent(Kite.id))) stopped.push(request.url()); });
+  await link(Kite.id).hover();
+  await expect.poll(() => held.asked.length).toBe(2);
+  await page.waitForTimeout(500);
+  expect(held.asked.length).toBe(2);
+  await link(Meridian.id).click();
+  await expect(page.locator(".project-title")).toHaveText("Meridian");
+  await expect(page.locator(".doc-row").first()).toBeVisible();
+  await expect.poll(() => stopped.length).toBe(2);
+  expect(held.asked.length).toBe(2);
+  held.open();
+});
+
+test("where the agent files are slow to read, they are never asked in advance: a click would wait behind them", async ({ page }) => {
+  const asked = [], { Kite } = hub.others;
+  await page.route("**/project-agents?**", async (route) => { asked.push(new URL(route.request().url()).searchParams.get("projectId")); await new Promise((done) => setTimeout(done, 500)); await route.continue(); });
+  await page.goto(hub.page(""));
+  const link = page.locator('a[href*="project=' + encodeURIComponent(Kite.id) + '"]').filter({ visible: true }).first();
+  await expect(link).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Boolean(document.querySelector("#goto").shadowRoot)), { timeout: 30_000 }).toBe(true);
+  await page.waitForTimeout(300);
+  const read = page.waitForResponse((answer) => answer.url().includes("/project-tools?projectId=" + encodeURIComponent(Kite.id)));
+  await link.hover();
+  await read;
+  // Long enough for the projects that are read when nobody touches the page.
+  await page.waitForTimeout(6_000);
+  expect(new Set(asked).size).toBe(1);
+  await link.click();
+  await expect.poll(() => asked.includes(Kite.id)).toBe(true);
+});
+
 test("the last known lists never hide a refusal of the Hub: its real message is shown", async ({ page }) => {
   await visit(page, hub.page(hub.atlas.id), "Atlas");
   await expect.poll(async () => Object.keys(await stored(page)).some((key) => key.endsWith("docs " + hub.atlas.id)), { timeout: 30_000 }).toBe(true);
@@ -171,4 +210,20 @@ test("nothing on screen moves when the answers of now replace the last known lis
     expect((await page.evaluate(() => window.moves)).slice(before), url).toEqual([]);
     await page.unrouteAll({ behavior: "ignoreErrors" });
   }
+});
+
+test("@perf what is loaded in advance comes after the page is complete, and has its own limit", async ({ page }) => {
+  const sizes = new Map();
+  page.on("response", async (response) => { const { pathname } = new URL(response.url()); if (/\.(css|m?js)$/.test(pathname) && !sizes.has(pathname)) { const body = await response.body().catch(() => null); if (body) sizes.set(pathname, zlib.brotliCompressSync(body).length); } });
+  await page.goto(hub.page(hub.atlas.id));
+  await expect(page.locator(".doc-row").first()).toBeVisible();
+  await page.waitForLoadState("load");
+  await page.waitForTimeout(500);
+  const first = new Set(sizes.keys());
+  expect([...first].filter((name) => /\/(goto|liste|lecture|relecture|agents|changements|accueil)\.js$/.test(name))).toEqual([]);
+  await expect.poll(() => sizes.has("/assets/ui/juice/accueil.js"), { timeout: 60_000 }).toBe(true);
+  await page.waitForTimeout(500);
+  const total = [...sizes].filter(([name]) => !first.has(name)).reduce((sum, [, size]) => sum + size, 0);
+  console.log("juice in advance (brotli)", total);
+  expect(total).toBeLessThan(110_000);
 });
