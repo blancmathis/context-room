@@ -18340,6 +18340,8 @@ function runBackgroundTask(task, root, payload = {}, secrets = {}, { traced = nu
 
 let spareFileReads = 0;
 const FILE_TASKS = ["file-diff", "review-base", "interactive-html"];
+// The reading of a review made ahead has the same limit: a stopped worker must not hold the reviews behind it.
+const TIMED_TASKS = [...FILE_TASKS, "shared-review-ahead"];
 
 // A worker needs 0.1 to 0.2 s to start. While the one of a project starts, the free one of the Hub reads its first file.
 function spareFilesWorker(task, root) {
@@ -18371,7 +18373,7 @@ function askBackgroundWorker(entry, task, root, payload, traced) {
       },
     };
     entry.pending.set(id, request);
-    if (FILE_TASKS.includes(task)) {
+    if (TIMED_TASKS.includes(task)) {
       timer = setTimeout(() => {
         if (entry.pending.get(id) !== request) return;
         const error = sharedRequestError(
@@ -22960,7 +22962,7 @@ export function createMemoryServer({
         if (quietIn > 0) { await new Promise((resolve) => { setTimeout(resolve, quietIn).unref?.(); }); continue; }
         const [id, [snapshot, proposal]] = reviewsToPrepare.entries().next().value;
         reviewsToPrepare.delete(id);
-        const opened = await prepareSharedReview(snapshot, proposal);
+        const opened = await prepareSharedReview(snapshot, proposal).catch(() => null);
         if (opened && !serverClosed) await readReviewAhead(opened);
       }
     } finally { preparingReviews = false; }
@@ -23649,8 +23651,11 @@ export function createMemoryServer({
           const warmRoom = exactSharedReviewRoom(sharedReviewRooms, exactRoomBinding);
           if (warmRoom || reuseOnly) return warmRoom;
           const openingKey = `${contextHubRepositoryIdentity(reviewRepository)}\0${reviewProposal}@${reviewHead}~${String(observedBaseRevision || "")}`;
-          const existingOpening = sharedReviewOpenings.get(openingKey);
-          if (existingOpening) return existingOpening;
+          // A preparation that fails gives nothing: this click then opens the proposal itself, or joins the click that does.
+          for (let joining = sharedReviewOpenings.get(openingKey), before = null; joining && joining !== before; before = joining, joining = sharedReviewOpenings.get(openingKey)) {
+            const joined = await joining;
+            if (joined) return joined;
+          }
           const opening = (async () => {
             let result;
             try {

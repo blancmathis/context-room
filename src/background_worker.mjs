@@ -41,7 +41,12 @@ function runTask(task, root, payload = {}) {
   if (task === "project-agent-context") return buildProjectAgentContext(payload);
   if (task === "local-attention") return readLocalAttentionForRoots(payload.roots || []);
   if (task === "shared-reviews") return readPersistedSharedReviews();
-  if (task === "shared-review-ahead") return readSharedReviewAhead(payload.reviewRoot);
+  if (task === "shared-review-ahead") {
+    // Test seam: a reading that never ends (the Hub must go on with the next review).
+    const hangMs = Number(process.env.NODE_TEST_CONTEXT && process.env.CONTEXT_ROOM_TEST_REVIEW_AHEAD_HANG_MS);
+    if (hangMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, hangMs);
+    return readSharedReviewAhead(payload.reviewRoot);
+  }
   if (task === "project-docs") return buildProjectDocsList(payload);
   if (task === "file-diff") return readFileDiff(root, payload.path || "", { readOnly: true });
   if (task === "interactive-html") return readInteractiveHtmlFile(root, payload.path);
