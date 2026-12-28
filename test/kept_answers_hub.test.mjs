@@ -107,6 +107,11 @@ test("the Hub reads its projects ahead: a page reads nothing, a changed file is 
   const refused = await room.decide(a.id, { expectedContentHash: accepted });
   assert.deepEqual([refused.status, (await refused.json()).code], [409, "review_revision_conflict"], "the old state cannot be accepted");
   assert.equal(await room.pending(a.id), true);
+  await room.page(b.id);
+  const before = (await room.stats()).reads;
   assert.equal((await room.decide(a.id, { expectedContentHash: await hashOf() })).status, 200);
   assert.equal(await room.pending(a.id), false);
+  await room.page(b.id);
+  const { agents, navigation, docs } = (await room.stats()).reads;
+  assert.deepEqual({ agents, navigation, docs }, { agents: before.agents, navigation: before.navigation, docs: before.docs }, "a decision in one project leaves the answers of the others");
 });

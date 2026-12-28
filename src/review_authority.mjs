@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { withFilesystemLock } from "./filesystem_lock.mjs";
+import { noteFolderNames, withoutTrace } from "./source_trace.mjs";
 
 const REVIEW_AUTHORITY_VERSION = 1;
 const LIVE_MODES = new Set(["recursive-live", "direct-live"]);
@@ -630,7 +631,8 @@ export function ensureAuthorityKey(paths) {
       try { fs.unlinkSync(temporary); } catch {}
     }
   }
-  fs.chmodSync(paths.key, 0o600);
+  // A chmod is a change of the file even when the mode is the same: the Hub would read every project again.
+  if ((fs.lstatSync(paths.key).mode & 0o7777) !== 0o600) fs.chmodSync(paths.key, 0o600);
   return fs.readFileSync(paths.key);
 }
 
@@ -1113,9 +1115,13 @@ function authorityDirectoryStamp(base) {
 
 function legacyRootStateCandidates(canonicalRoot, paths, options = {}) {
   const cacheKey = [paths.base, paths.key, paths.state, canonicalRoot, options.rootField, options.kind || "", String(options.fileNamePattern)].join("\0");
+  // A state file is named after its root and never moves to another one: only a new name can bring a state for this root.
+  // Without this, each decision in one project would make the Hub read all the others again.
+  noteFolderNames(paths.base);
   const stamp = authorityDirectoryStamp(paths.base);
   if (stamp && emptyLegacyDiscoveries.get(cacheKey) === stamp) return { candidates: [], overflow: false };
-  const discovery = scanLegacyRootStateCandidates(canonicalRoot, paths, options);
+  let discovery = withoutTrace(() => scanLegacyRootStateCandidates(canonicalRoot, paths, options));
+  if (discovery.candidates.length || discovery.overflow) discovery = scanLegacyRootStateCandidates(canonicalRoot, paths, options);
   if (stamp && !discovery.overflow && !discovery.candidates.length && authorityDirectoryStamp(paths.base) === stamp) {
     if (emptyLegacyDiscoveries.size >= MAX_EMPTY_LEGACY_DISCOVERIES) emptyLegacyDiscoveries.clear();
     emptyLegacyDiscoveries.set(cacheKey, stamp);

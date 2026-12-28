@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { createAnswerKeeper, createKeptAnswers } from "../src/kept_answers.mjs";
-import { repositorySources, sourceHolds, traceFileReads, traceSources } from "../src/source_trace.mjs";
+import { noteFolderNames, repositorySources, sourceHolds, traceFileReads, traceSources, withoutTrace } from "../src/source_trace.mjs";
 
 traceFileReads();
 
@@ -43,6 +43,16 @@ test("a read is traced to every file, missing file, folder and link it looked at
     assert.ok(!holds(trace), name + ": changed");
     await settle();
   }
+  // A read that says itself what it depends on: the names of a folder, not the files it opened there.
+  const names = await traceSources(() => { noteFolderNames(at("docs")); return withoutTrace(() => fs.readFileSync(at("docs/a.md"), "utf8")); });
+  assert.deepEqual(names.trace.sources.map(([, file]) => file), [at("docs")]);
+  fs.writeFileSync(at("docs/a.md"), "ten");
+  fs.renameSync(at("docs/a.md"), at("docs/tmp"));
+  fs.renameSync(at("docs/tmp"), at("docs/a.md"));
+  assert.ok(holds(names.trace));
+  fs.writeFileSync(at("docs/c.md"), "");
+  assert.ok(!holds(names.trace));
+  await settle();
   // Written again with the same bytes, or a folder where a file came and went: nothing changed.
   const { trace } = await traceSources(() => { fs.readFileSync(at("docs/a.md"), "utf8"); fs.readdirSync(at("docs")); });
   fs.writeFileSync(at("docs/a.md"), fs.readFileSync(at("docs/a.md")));

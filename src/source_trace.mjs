@@ -139,6 +139,20 @@ function noteRepository(cwd) {
 /** The read that runs now used something its sources do not tell. */
 export function neverKeepThisAnswer() { for (const trace of open) trace.opaque = true; }
 
+/** Runs `read` (not a promise) outside the traces: its caller names what the answer depends on. */
+export function withoutTrace(read) {
+  const held = [...open];
+  open.clear();
+  try { return read(); } finally { for (const trace of held) open.add(trace); }
+}
+
+/** The answer depends on the names this folder holds, and on nothing else of it. */
+export function noteFolderNames(file) {
+  if (!open.size) return;
+  note("folder", file);
+  try { note("folder", file, "n" + listing(readdirSync(file))); } catch {}
+}
+
 /** The files that tell what Git answers for the repository of `cwd`, signed now. */
 export function repositorySources(cwd) {
   const trace = emptyTrace();
