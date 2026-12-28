@@ -928,6 +928,8 @@ test.describe(() => {
     await confirm(page, "Accept");
     await expect(results(page).filter({ hasText: "Accepted" })).toHaveCount(200, { timeout: 60_000 });
     await expect(sub(page)).toContainText("200 accepted · 5 not decided");
+    // The news of this decision comes back from the Hub a little later: it asks for nothing more.
+    await page.waitForTimeout(3000);
     expect(traffic, "the list is in the answer of the decision").toEqual(["POST"]);
   });
 

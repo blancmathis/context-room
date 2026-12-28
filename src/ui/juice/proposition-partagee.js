@@ -4,7 +4,7 @@
  * `open`: one branch. `openAll`: the proposal of a project, where each branch is a subject beside those of this device. Then the gestures of proposition.js that only a team has. */
 import { contextHubStatusLabel, contextRoomProposalBlockedState, contextRoomProposalOpenFailure, terminalAcceptanceResponseIsVerified, terminalRejectionResponseIsVerified } from '/assets/ui/shared-proposal.mjs';
 import { bytesOf, extensionOf, isOpaque, pictureType, textOf } from '/assets/ui/proposal-media.mjs';
-import { $, act, api, awayUntil, closeMenu, emit, esc, go, href, hub, isLocal, isTeam, nameOf, plural, projectAt, refreshHub, toast, tokenOf, waitsAt } from './socle.js';
+import { $, act, answered, api, awayUntil, closeMenu, emit, esc, go, href, hub, isLocal, isTeam, nameOf, plural, projectAt, refreshHub, toast, tokenOf, waitsAt } from './socle.js';
 import { hide } from './revue.js';
 import { button, card } from './passages.js';
 import { ofTeam, open as localSource } from './proposition-locale.js';
@@ -75,7 +75,14 @@ export function open(project, proposal, { repositoryId = '', head = '', room = n
       }
     })().finally(() => { opening = null; });
   }
-  const call = async (route, body) => { const { url, project: own } = await enter(); return api(url + 'api/shared-context/' + route, body ? { method: 'POST', room: own, body: { expectedProposalHead: head, ...body } } : { room: own }); };
+  const call = async (route, body) => {
+    const { url, project: own } = await enter(), path = '/api/shared-context/' + route, news = own + ' ' + path;
+    if (!body) return api(url + path.slice(1), { room: own });
+    // The answer brings the list: only when it fails is the news of this decision a reason to read it.
+    if (/^(?:review-files|unreview-file)$/.test(route)) answered.push(news);
+    try { return await api(url + path.slice(1), { method: 'POST', room: own, body: { expectedProposalHead: head, ...body } }); }
+    catch (error) { const at = answered.indexOf(news); if (at >= 0) answered.splice(at, 1); throw error; }
+  };
   const read = (route, query) => call(route + (query ? '?' + new URLSearchParams(query) : ''));
   /** The review where each file was read with these two texts. A decision is only about the texts that were on screen. */
   const readIn = new Map(), sign = got => [got.before?.hash, got.before?.mode, got.after?.hash, got.after?.mode].join(':');

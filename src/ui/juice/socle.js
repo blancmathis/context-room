@@ -715,17 +715,22 @@ export async function act(name, ...rest) {
 /** From now on, no answer to an older question is shared. */
 export let newsAt = 0;
 export function news() { newsAt = Date.now(); lists?.drop(); early.clear(); asking.clear(); }
-/** Something changed: read again what is on screen, at most every 2 seconds. */
-function refresh() {
+/** What this window has just changed, and has the answer of (« project path »): the news of it does not ask the screen again. */
+export const answered = [];
+let whole = false;
+/** Something changed: read again what is on screen, at most every 2 seconds. `own`: only the lists. */
+function refresh(own = false) {
+  whole ||= !own;
   if (refreshTimer) return;
   refreshTimer = setTimeout(() => {
     refreshTimer = 0; refreshedAt = Date.now();
     news();
+    const again = whole; whole = false;
     const at = () => projectAt(place().project), shown = at()?.tree.id;
     // The old list stays on screen until the new one is here.
     for (const [id, entry] of docs) if (id !== shown) entry.stale = true;
     // The Hub answers first: a folder that is gone is not read again.
-    void refreshHub().then(() => { const spot = at(); if (spot && !problemOf(spot.project, spot.tree)) { docs.get(spot.tree.id)?.load(); screen?.refresh?.(); } else if (['settings', 'agents'].includes(place().view)) screen?.refresh?.(); });
+    void refreshHub().then(() => { const spot = at(); if (spot && !problemOf(spot.project, spot.tree)) { docs.get(spot.tree.id)?.load(); if (again) screen?.refresh?.(); } else if (['settings', 'agents'].includes(place().view)) screen?.refresh?.(); });
   }, Math.max(150, refreshedAt + 2000 - Date.now()));
 }
 /** `slow`: the page has been open for more than a second. */
@@ -755,10 +760,11 @@ function connect() {
   });
   source.addEventListener('runtime', event => {
     const message = JSON.parse(event.data);
-    if (message.type === 'resync-required') { resynced = true; setCursor(message.cursor); refresh(); return; }
+    if (message.type === 'resync-required') { resynced = true; answered.length = 0; setCursor(message.cursor); refresh(); return; }
     if (message.cursor <= cursor) return;
     setCursor(message.cursor);
-    if (message.type === 'workspace-command') void readCommand().catch(() => {}); else refresh();
+    if (message.type === 'workspace-command') void readCommand().catch(() => {});
+    else { const own = answered.indexOf(message.data?.projectId + ' ' + message.data?.path); if (own >= 0) answered.splice(own, 1); refresh(own >= 0); }
   });
   source.onerror = () => {
     lost();
