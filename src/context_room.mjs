@@ -22836,6 +22836,8 @@ export function createMemoryServer({
   sharedReviewServerListen = listenContextRoomServer,
   sharedReviewDocQaTask = buildSharedReviewDocQaReport,
   freeReviewSpace = freeSpaceForReviews,
+  // Off until the owner of the Hub agrees: it deletes folders under ~/.context-room.
+  removeOldReviewRooms = process.env.CONTEXT_ROOM_REMOVE_OLD_REVIEWS === "1",
   deviceService = null,
   assistantOptions = {},
 } = {}) {
@@ -23114,6 +23116,7 @@ export function createMemoryServer({
   // A room that has to stay is not looked at again before the next start.
   const reviewRoomsKept = new Set();
   const removeReviewRooms = async () => {
+    if (!removeOldReviewRooms) return;
     for (const [id, at] of reviewsUsedAt) if (Date.now() - at > 7 * 24 * 60 * 60_000) reviewsUsedAt.delete(id);
     const open = () => [...reviewsUsedAt.keys()], ids = sharedReviewRoomsToRemove({ skip: [...reviewRoomsKept], open: open() }).slice(0, REVIEW_ROOMS_REMOVED_AT_ONCE);
     if (!ids.length || reviewsOpening) return;

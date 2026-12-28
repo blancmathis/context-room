@@ -20,7 +20,7 @@ const until = async (read, ms = 30_000) => { for (const end = Date.now() + ms; D
 const branch = (name) => "proposal/demo/" + name;
 
 /** A Hub with one team, these proposals, the project of the team and another one. `task` makes the reviews; `made` says which and when. */
-async function hubWith(t, names, { task = (options, make) => make(options), space = undefined } = {}) {
+async function hubWith(t, names, { task = (options, make) => make(options), space = undefined, remove = false } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "proposals-ahead-"))), keep = Object.fromEntries(["HOME", "CONTEXT_ROOM_HUB_HOME", "CONTEXT_ROOM_SHARED_HOME"].map((name) => [name, process.env[name]]));
   Object.assign(process.env, { HOME: base, CONTEXT_ROOM_HUB_HOME: path.join(base, "hub"), CONTEXT_ROOM_SHARED_HOME: path.join(base, "shared-home") });
   const project = (name) => { const root = path.join(base, name); put(root, "docs/README.md", "# " + name + "\n"); git(root, "init", "-q"); known(root); initializeContextRoomProject(root, { title: name, allowedPaths: ["docs/"], watchAllow: ["docs/"] }); git(root, "add", "."); git(root, "commit", "-qm", "Start"); return root; };
@@ -38,7 +38,7 @@ async function hubWith(t, names, { task = (options, make) => make(options), spac
   let snapshot; const read = () => { snapshot = contextHubUiState(host, { refreshShared: true, force: true }); writeContextHubSnapshot(snapshot, { generatedAt: new Date().toISOString() }); }; read();
   const made = [], make = ({ repository, proposal, expectedHead, prepared, observedBaseRevision, keepDecisions }) => materializeSharedRepositoryReview(repository, { proposal, expectedHead, prepared, observedBaseRevision, keepDecisions });
   const room = createMemoryServer({
-    root: host, ...(space ? { freeReviewSpace: space } : {}), contextHubSnapshotRefresh: async () => ({ ...snapshot, freshness: { ...snapshot.freshness, fresh: true } }),
+    root: host, removeOldReviewRooms: remove, ...(space ? { freeReviewSpace: space } : {}), contextHubSnapshotRefresh: async () => ({ ...snapshot, freshness: { ...snapshot.freshness, fresh: true } }),
     sharedReviewMaterializationTask: async (options) => { made.push({ name: options.proposal.split("/").pop(), prepared: Boolean(options.prepared), at: performance.now() }); return task(options, make, made); },
   });
   await new Promise((resolve) => room.server.listen(0, "127.0.0.1", resolve));
@@ -109,9 +109,15 @@ test("with little free space nothing is made ahead, and a click still opens its 
 });
 
 test("the Hub removes the folder of the version before, and keeps one folder for each proposal", async (t) => {
-  const hub = await hubWith(t, ["one"], { task: async ({ repository, proposal, expectedHead, prepared, observedBaseRevision }) => materializeSharedRepositoryReview(repository, { proposal, expectedHead, prepared, observedBaseRevision, keepDecisions: true, carry: (await import("../src/context_room.mjs")).carrySharedReviewDecisions }) });
+  const hub = await hubWith(t, ["one"], { remove: true, task: async ({ repository, proposal, expectedHead, prepared, observedBaseRevision }) => materializeSharedRepositoryReview(repository, { proposal, expectedHead, prepared, observedBaseRevision, keepDecisions: true, carry: (await import("../src/context_room.mjs")).carrySharedReviewDecisions }) });
   await hub.refresh(); assert.ok(await until(async () => hub.folders().length === 1)); const [first] = hub.folders();
   hub.publish("one", "Said again."); hub.read(); await hub.refresh();
   assert.ok(await until(() => hub.made.length === 2)); assert.ok(await until(() => { const now = hub.folders(); return now.length === 1 && now[0] !== first; }), JSON.stringify(hub.folders()));
   assert.equal((await hub.click("one")).status, 201);
+});
+
+test("without the owner's yes no folder of a review is removed", async (t) => {
+  const hub = await hubWith(t, ["one"], { task: async ({ repository, proposal, expectedHead, prepared, observedBaseRevision }) => materializeSharedRepositoryReview(repository, { proposal, expectedHead, prepared, observedBaseRevision, keepDecisions: true }) });
+  await hub.refresh(); assert.ok(await until(async () => hub.folders().length === 1)); hub.publish("one", "Said again."); hub.read(); await hub.refresh();
+  assert.ok(await until(() => hub.folders().length === 2)); await later(3_000); assert.equal(hub.folders().length, 2);
 });
