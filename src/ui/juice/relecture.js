@@ -122,7 +122,8 @@ async function readAsset(i) {
     changes: waits ? 1 : 0, plus: 0, minus: 0, checks: [], checking: false, signals: [], diff: null,
   };
 }
-async function read(i) {
+/** `first`: gets the text and its changes as soon as they are here. The place in the queue comes later, and nothing is decided before it. */
+async function read(i, first) {
   if (ASSET.test(i.path) || NOTEBOOK.test(i.path)) return readAsset(i);
   const q = '?path=' + encodeURIComponent(i.path), ask = path => api(path + q, { project: i.projectId }).catch(error => ({ error }));
   let text, base;
@@ -135,25 +136,29 @@ async function read(i) {
   if (text.dataUrl || typeof text.content !== 'string' && !away) return { other: true };
   const before = base.baseContent || '', after = away ? '' : text.content;
   if (!away && text.contentHash && base.currentHash && text.contentHash !== base.currentHash) return { error: unsteady() };
+  const blocks = buildExternalReviewBlocks(before, after), sum = summarizeExternalReviewBlocks(blocks);
+  const made = {
+    before, after, record: null, unsure: false, away, hash: base.currentHash || text.contentHash || '', kind: base.changeKind || 'unchanged', base: base.baselineHash || String(before.length), compared: base.available !== false,
+    locked: Boolean(text.readOnly || text.startupContext?.readOnly), startup: text.startupContext, changes: blocks.filter(b => b.kind === 'change').length, plus: sum.additions, minus: sum.deletions,
+    checks: base.documentChecks || [], checking: Boolean(base.documentChecksPending), signals: null, diff: null,
+  };
+  first?.({ ...made, waits: true });
   let record = null, unsure = false;
   try { record = (await listOf(i.projectId)).find(entry => entry.path === i.path) || null; } catch { unsure = true; }
   // The list was read last: a version that is younger than the text on screen is not the one it would decide.
   if (record?.currentHash && base.currentHash && record.currentHash !== base.currentHash) return { again: true };
-  const blocks = buildExternalReviewBlocks(before, after), sum = summarizeExternalReviewBlocks(blocks);
-  return {
-    before, after, record, unsure, away, hash: base.currentHash || text.contentHash || '', kind: base.changeKind || 'unchanged', base: base.baselineHash || String(before.length), compared: base.available !== false,
-    locked: Boolean(text.readOnly || text.startupContext?.readOnly), startup: text.startupContext, changes: blocks.filter(b => b.kind === 'change').length, plus: sum.additions, minus: sum.deletions,
-    checks: base.documentChecks || [], checking: Boolean(base.documentChecksPending), signals: null, diff: null,
-  };
+  return { ...made, record, unsure };
 }
 async function load() {
   const i = item, mine = ++turn;
   if (!i || reviewUrl(i.projectId, i.path) !== urlOf(i)) return;
-  let next = await read(i);
-  if (next.again) next = await read(i);
+  // Once it is decided, only the queue says what to show: nothing is drawn before it.
+  const first = part => { if (mine === turn && i === item && !busy && !decided(i.id) && flow.results[i.id] !== 'saving' && !flow.undone && (!data || data.error || data.waits && !same(data, part))) receive(part); };
+  let next = await read(i, first);
+  if (next.again) next = await read(i, first);
   if (mine !== turn || i !== item || busy) return;
   // The Hub does not answer for a moment: what is on screen stays.
-  if (next.error && data && !data.error && !next.error.status) return;
+  if (next.error && data && !data.error && !data.waits && !next.error.status) return;
   receive(next.again ? { error: unsteady() } : next);
   if (data.error || data.other) return;
   void checks(i, data);
@@ -192,7 +197,7 @@ function receive(next) {
     if (parts && (parts.hash !== next.hash || parts.base !== next.base) && !isDone(result)) delete flow.passages[id];
     if (isDone(result) && next.record && next.changes && next.hash !== flow.hashes[id]) {
       forget(id);
-    } else if (!isDone(result) && result !== 'saving' && !next.record && !next.changes && !next.unsure && !flow.undone) {
+    } else if (!isDone(result) && result !== 'saving' && !next.record && !next.changes && !next.unsure && !next.waits && !flow.undone) {
       // It left the queue: this decision had arrived, or another window took one.
       flow.results[id] = 'accepted'; flow.choice[id] ||= result === 'failed' ? 'accepted' : 'elsewhere';
       flow.failures = flow.failures.filter(f => f.itemId !== id);
@@ -205,7 +210,7 @@ function receive(next) {
     flow.seen[id] = next.hash;
     keep();
   }
-  if (!redo && same(data, next)) { next.checks = data.checking ? next.checks : data.checks; next.checking = false; next.signals = data.signals; next.diff = data.diff; data = next; drawBar(); return; }
+  if (!redo && same(data, next)) { const waited = data.waits; if (!waited) { next.checks = data.checking ? next.checks : data.checks; next.checking = false; } next.signals = data.signals; next.diff = data.diff; data = next; if (waited && isPage(item.path) && staged()) draw(); else { if (waited) drawChecks(); drawBar(); } return; }
   data = next;
   step = -1;
   draw();
@@ -219,7 +224,7 @@ const staged = () => isPage(item.path) && data.kind !== 'added' && /^[^ ?]/.test
 const clash = () => /U|AA|DD/.test(data?.record?.gitStatus || '');
 const rejectKind = () => !data.changes && !data.away || data.locked || clash() || !data.compared || staged() ? '' : data.kind === 'added' ? 'new' : 'diff';
 /** The text has been on screen for a moment: a second tap meant for the page before decides nothing here. */
-const ready = () => Boolean(item && data && !data.error && !data.other && !data.unsure && data.hash && !clash() && !busy && !tooling && !flying.has(item.id) && !decided(item.id) && flow.results[item.id] !== 'saving' && drawn === item.id + '\n' + data.hash && performance.now() - shownAt > 300 && (data.compared || !data.changes));
+const ready = () => Boolean(item && data && !data.error && !data.other && !data.unsure && !data.waits && data.hash && !clash() && !busy && !tooling && !flying.has(item.id) && !decided(item.id) && flow.results[item.id] !== 'saving' && drawn === item.id + '\n' + data.hash && performance.now() - shownAt > 300 && (data.compared || !data.changes));
 async function decide(verdict, block = '') {
   if (!ready() || verdict === 'reject' && !rejectKind()) return;
   if (data.asset) { if (verdict === 'reject' && data.kind === 'added') removeNew(item, data); else await decideFile(item, data, verdict); return; }
@@ -416,12 +421,14 @@ function status() {
   if (flow.changed === id) return { text: 'Changed since this review started. You decide on the version shown.' };
   return { text: flow.said || '' };
 }
+/** Why this very version waits: the queue says it, and before it the list of the Hub. For the words only, never for a decision. */
+const why = () => (data.record || data.waits && (hub.value?.items || []).find(one => one.type === 'local' && one.projectId === item.projectId)?.reviews?.find(r => r.path === item.path && r.currentHash === data.hash))?.reviewReason || '';
 function drawBar() {
   if (!box || !item) return;
   clearTimeout(shownTimer);
   if (data && !busy && performance.now() - shownAt <= 300) shownTimer = setTimeout(drawBar, 310 - (performance.now() - shownAt));
   const many = flow.items.length > 1, n = flow.items.indexOf(item), before = Math.max(0, flow.total - flow.items.length), total = before + flow.items.length, done = decided(item.id), able = ready(), kind = data && !data.error && !data.other ? rejectKind() : '', left = done ? [] : pending(), say = status(), off = able ? '' : ' disabled';
-  const known = data && !data.error && !data.other, words = !known ? '' : done ? '' : !data.changes ? data.away ? 'This file is removed' : data.record?.reviewReason === 'unverified-current' ? 'Not accepted yet' : data.asset ? 'No change' : noChange(data.before, data.after) : data.kind === 'added' && !versions?.dirty ? 'New file' : data.away ? 'This file is removed' : versions?.dirty ? 'Your correction' : data.asset ? 'This file changed' : isPage(item.path) ? sides?.words || '' : left.length ? plural(left.length, 'change') + ' left' : 'All changes decided';
+  const known = data && !data.error && !data.other, words = !known ? '' : done || data.waits && !data.changes && !data.away && !why() ? '' : !data.changes ? data.away ? 'This file is removed' : why() === 'unverified-current' ? 'Not accepted yet' : data.asset ? 'No change' : noChange(data.before, data.after) : data.kind === 'added' && !versions?.dirty ? 'New file' : data.away ? 'This file is removed' : versions?.dirty ? 'Your correction' : data.asset ? 'This file changed' : isPage(item.path) ? sides?.words || '' : left.length ? plural(left.length, 'change') + ' left' : 'All changes decided';
   const nav = many ? button('quiet-icon-btn', 'stop', '×', ' data-key="stop" aria-label="Stop this review" title="Stop this review. Your decisions are kept."') + button('quiet-icon-btn', 'prev', '‹', ' data-key="prev" aria-label="Previous file" title="Previous file (←)"' + (n ? '' : ' disabled')) : '';
   const where = many ? '<span class="review-pos">File ' + (before + n + 1) + ' of ' + total + '</span>' + button('quiet-icon-btn', 'next', '›', ' data-key="next" aria-label="Next file" title="Next file (→)"') : '';
   const html = known && isPage(item.path), some = html ? !done && sides?.total || 0 : left.length, nth = html ? sides?.at ?? -1 : step, steps = some && data.kind !== 'added' && !data.away;
@@ -497,7 +504,7 @@ function draw() {
 
 /** An HTML page shows as a page, in a closed frame. It can be decided once that frame is on screen. */
 async function drawPage() {
-  const i = item, d = data, key = [i.projectId, i.path, d.hash, d.base, d.before.length, d.changes].join('\n'), page = $('[data-part="page"]', box);
+  const i = item, d = data, key = [i.projectId, i.path, d.hash, d.base, d.before.length, d.changes, staged()].join('\n'), page = $('[data-part="page"]', box);
   if (d.away && decided(i.id)) { frame('<p class="doc-empty">' + (flow.choice[i.id] === 'rejected' ? 'This page is back in the folder. Its removal is rejected.' : 'This file is removed. Its removal is accepted.') + '</p>'); drawBar(); settle(true); return; }
   if (sides?.key === key) { drawChecks(); drawBar(); settle(true); return; }
   frame('<!--' + drawn.length + shownAt + '-->');
@@ -622,7 +629,10 @@ export function unmount() {
   turn++;
   if (flow) { flow.paused = true; flow.said = ''; keep(); }
   shut();
-  box = null; item = null; data = null; files.clear();
+  // The next visit opens at once, on a text that is read again before anything is decided. A decided file and the heavy ones are not kept.
+  for (const [id, was] of [...files].reverse()) if (was.asset || flow && (decided(id) || flow.results[id] === 'saving') || was.after.length > 500_000) files.delete(id); else was.waits = true;
+  for (const id of [...files.keys()].slice(0, -8)) files.delete(id);
+  box = null; item = null; data = null;
 }
 export function update() {
   const now = place();
