@@ -120,6 +120,31 @@ test("a list of the last visit never says that all is reviewed: these words wait
   }
 });
 
+test("Awaiting review on a list of the last visit: the counts are there, every gesture that decides looks and is inactive", async ({ page }) => {
+  await visit(page, hub.page(hub.atlas.id), "Atlas");
+  await page.goto(hub.list);
+  const rows = page.locator(".review-item-row"), looks = (at) => at.evaluateAll((list) => list.filter((one) => one.checkVisibility()).map((one) => [one.disabled, getComputedStyle(one).opacity].join()));
+  await expect(page.locator("[data-removal]").first()).toBeEnabled({ timeout: 30_000 });
+  await page.waitForTimeout(3500);
+  const n = await rows.count(), held = await gate(page, HUB), inactive = async (at) => { const all = await looks(at); expect(all.length).toBeGreaterThan(0); expect(new Set(all)).toEqual(new Set(["true,0.45"])); };
+  await page.reload();
+  await expect(rows).toHaveCount(n);
+  await expect(page.locator(".pending-count-pill").first()).toBeVisible();
+  await inactive(page.locator("[data-removal]"));
+  // Drawn again by hand, or in the bar of the choice: the same.
+  await page.locator('[data-act="options"]').first().click();
+  await inactive(page.locator("#reviewMenu button"));
+  await page.keyboard.press("Escape");
+  await page.locator("#selectBtn").click();
+  await rows.last().click();
+  await inactive(page.locator("[data-removal]"));
+  await expect(page.locator("#selectBar")).toContainText("1 selected");
+  await inactive(page.locator('#selectBar :is([data-act="accept"], [data-act="reject"], [data-act="snooze"])'));
+  held.open();
+  await expect(page.locator('#selectBar [data-act="accept"]')).toBeEnabled();
+  for (const at of ["[data-removal]", "#selectBar button"]) expect(new Set(await looks(page.locator(at)))).toEqual(new Set(["false,1"]));
+});
+
 test("two parts of the page that need the same list ask for it once", async ({ page }) => {
   const asked = [];
   // No news from the Hub here: a file that changes is a reason to ask again.

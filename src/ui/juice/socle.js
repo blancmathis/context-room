@@ -140,7 +140,7 @@ function hold() {
   const now = holding();
   if (!now && !held) return;
   held = now;
-  for (const button of $('#screen').querySelectorAll('button')) {
+  for (const button of $('#main').querySelectorAll('button')) {
     if (!decides(button)) continue;
     if (now && !button.disabled) { button.disabled = true; button.dataset.held = ''; }
     else if (!now && 'held' in button.dataset) { button.disabled = false; delete button.dataset.held; }
@@ -351,6 +351,7 @@ export function paint(box, html) {
   box.innerHTML = html;
   drawn.set(box, html);
   if (key) $('[data-key="' + CSS.escape(key) + '"]', box)?.focus({ preventScroll: true });
+  hold();
 }
 
 const DECIDES = /^(?:accept|reject|later|passage|next)$/;
@@ -381,6 +382,7 @@ export function openMenu(button, box) {
   menu = { button, box };
   box.classList.add('is-open');
   button.setAttribute('aria-expanded', 'true');
+  hold();
   seenIn(box)[0]?.focus({ preventScroll: true });
 }
 const seenIn = box => [...box.querySelectorAll('.menu-item')].filter(item => item.getClientRects().length);

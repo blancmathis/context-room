@@ -45,6 +45,8 @@ button { cursor: pointer; }
 .menu-popover.is-fixed { position: fixed; }
 .menu-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 6px; font-size: 13px; color: var(--ink-primary); text-align: left; transition: background 120ms ease; }
 .menu-item:hover { background: var(--bg-hover); }
+/* A button that decides, while the Hub has not confirmed the list on screen. */
+[data-held] { opacity: 0.45; cursor: default; }
 .menu-divider { height: 1px; background: var(--line-divider); margin: 5px 4px; }
 .menu-check { width: 14px; color: var(--ink-primary); font-size: 12px; text-align: right; }
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(12px); background: var(--bg-popover); color: var(--ink-white); border: 1px solid var(--line-panel); padding: 10px 16px; border-radius: var(--radius-btn); font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 180ms ease, transform 180ms ease; z-index: 120; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); width: max-content; max-width: min(640px, calc(100vw - 32px)); text-align: center; overflow-wrap: anywhere; }
