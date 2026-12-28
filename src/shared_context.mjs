@@ -9626,6 +9626,7 @@ function sharedReviewActivityIndex(repository, checkout, mainRevision, decisionI
     try {
       const review = readJson(path.join(authorityRoot, name));
       if (!review || safeRepository(review.repository) !== repository) continue;
+      if (review.prepared && !review.accepted && !fs.existsSync(openedReviewMark(review.authorityId))) continue;
       const proposal = safeBranchName(review.proposal, "proposal branch");
       const proposalHead = safeRevision(review.proposalHead, "reviewed proposal head");
       const receipt = review.accepted?.accepted ? review.accepted : null;
@@ -10544,19 +10545,28 @@ function heldSharedReviewState(safeRemote, { proposal, expectedHead, observedBas
 /** `observedBaseRevision`: the main the human sees. With it, a review of two commits that are here opens without the network.
  * Reading needs no more: accepting, rejecting and sending always ask the remote first, and refuse when a commit moved. */
 export function materializeSharedRepositoryReview(repository, options = {}) {
-  const { proposal, expectedHead = "", observedBaseRevision = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS, keepDecisions = false, carry = null } = options;
+  const { proposal, expectedHead = "", observedBaseRevision = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS, keepDecisions = false, carry = null, prepared = false } = options;
   const safeRemote = registeredRepositoryTransport(repository);
   authenticatedSharedGit(safeRemote, push, timeoutMs);
   return withSharedRepositoryCloneLock(safeRemote, () => {
     if (!push) {
       try {
         const held = heldSharedReviewState(safeRemote, { proposal, expectedHead, observedBaseRevision });
-        if (held) return materializeSharedReviewFromState(held, { proposal, expectedHead, keepDecisions, carry });
+        if (held) return materializeSharedReviewFromState(held, { proposal, expectedHead, keepDecisions, carry, prepared });
       } catch { /* a refusal is told from the remote, never from what this computer remembers */ }
     }
     const synced = syncSharedRepositoryStateUnderLock(safeRemote, { allowOffline: false, push, timeoutMs });
-    return materializeSharedReviewFromState(synced, { proposal, expectedHead, keepDecisions, carry });
+    return materializeSharedReviewFromState(synced, { proposal, expectedHead, keepDecisions, carry, prepared });
   });
+}
+
+const openedReviewMark = (authorityId) => path.join(sharedHome(), "review-authority", `${authorityId}.opened`);
+
+/** The human opens a review that the Hub had prepared: from now on it is in progress. Said once, in a file of its own: the
+ * authority of the review can be written by another process at the same time. */
+export function markSharedReviewOpened(review = {}) {
+  if (!review.prepared || !/^[a-f0-9-]{36}$/i.test(String(review.authorityId || ""))) return;
+  try { fs.writeFileSync(openedReviewMark(review.authorityId), "", { flag: "wx", mode: 0o600 }); } catch (error) { if (error?.code !== "EEXIST") throw error; }
 }
 
 /** When this computer last heard from the remote. */
@@ -10700,7 +10710,7 @@ export function sharedReviewProposedRevision(reviewRoot, { baseRevision, proposa
 }
 
 /** `carry`: gives the decisions of the room before to the new one, for the files whose two texts are the same, then calls `publish`. With `keep` false it gives none, and names the files that had one. */
-function materializeSharedReviewFromState(synced, { proposal, expectedHead = "", keepDecisions = false, carry = null } = {}) {
+function materializeSharedReviewFromState(synced, { proposal, expectedHead = "", keepDecisions = false, carry = null, prepared = false } = {}) {
   const match = listRemoteSharedProposals(synced, { requiredProposal: proposal }).find((item) => item.branch === proposal);
   if (!match) {
     const error = sharedContextError(
@@ -10793,6 +10803,8 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "",
       baseRevision: synced.revision,
       defaultBranch: synced.repositoryConfig.defaultBranch,
       createdAt: new Date().toISOString(),
+      // Made ahead by the Hub: nobody looked at it yet.
+      ...(prepared ? { prepared: true } : {}),
     };
     // `carrying`: a room that a stop left here is never opened, and the room before it still holds every decision.
     writeJson(authorityPath, keepDecisions ? { ...metadata, carrying: true } : metadata);

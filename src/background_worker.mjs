@@ -14,6 +14,7 @@ import {
   readFileDiff,
   readInteractiveHtmlFile,
   readPersistedSharedReviews,
+  readSharedReviewAhead,
   readReviewBaseFile,
   refreshReviewDocumentIndexes,
   withReviewDocumentChecks,
@@ -40,6 +41,7 @@ function runTask(task, root, payload = {}) {
   if (task === "project-agent-context") return buildProjectAgentContext(payload);
   if (task === "local-attention") return readLocalAttentionForRoots(payload.roots || []);
   if (task === "shared-reviews") return readPersistedSharedReviews();
+  if (task === "shared-review-ahead") return readSharedReviewAhead(payload.reviewRoot);
   if (task === "project-docs") return buildProjectDocsList(payload);
   if (task === "file-diff") return readFileDiff(root, payload.path || "", { readOnly: true });
   if (task === "interactive-html") return readInteractiveHtmlFile(root, payload.path);

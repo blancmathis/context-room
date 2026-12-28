@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { withFilesystemLock } from "../src/filesystem_lock.mjs";
-import { SHARED_REPOSITORY_CONFIG, acceptSharedReview, connectSharedContext, createSharedProposal, initializeSharedRepository, listSharedRepositoryProposals, materializeSharedRepositoryReview, openSharedRepositoryProposalWorkspace, publishSharedRepositoryProposal, rejectSharedRepositoryProposal, materializeSharedReview, proposeSharedProject, publishSharedProposal, readPreparedSharedProposalRevision, sharedRepositoryReadLockPaths } from "../src/shared_context.mjs";
+import { SHARED_REPOSITORY_CONFIG, acceptSharedReview, connectSharedContext, createSharedProposal, initializeSharedRepository, listSharedRepositoryProposals, materializeSharedRepositoryReview, openSharedRepositoryProposalWorkspace, publishSharedRepositoryProposal, rejectSharedRepositoryProposal, markSharedReviewOpened, materializeSharedReview, proposeSharedProject, publishSharedProposal, readPreparedSharedProposalRevision, sharedRepositoryReadLockPaths } from "../src/shared_context.mjs";
 import * as contextRoom from "../src/context_room.mjs";
 import { createMemoryServer, initializeContextRoomProject, readSharedReviewFile, readSharedReviewFiles, readSharedReviewResource, writeSharedProposalFileBatchDecision, writeDocReviewDecision, writeSharedProposalFileUnreview } from "../src/context_room.mjs";
 
@@ -726,6 +726,18 @@ test("a review of two commits that are here opens without the remote; any other 
     assert.throws(() => acceptSharedReview(opened.root, { message: "Accept" }), "putting it on main always asks the remote");
   } finally { fs.renameSync(away, room.remote); }
   assert.equal(acceptSharedReview(opened.root, { message: "Accept" }).accepted, true);
+});
+
+test("a review that the Hub prepares is in progress when a human opens it, not before", (t) => {
+  const room = fixture(t), status = () => listSharedRepositoryProposals(room.remote).proposals.find((item) => item.branch === room.branch).reviewStatus;
+  const project = path.join(room.base, "project"), proposal = createSharedProposal(project, { title: "Second", branch: "proposal/demo/second" });
+  git(proposal.root, "config", "user.email", "review@example.test"); git(proposal.root, "config", "user.name", "Review Test");
+  put(proposal.root, DOCS + "second.md", "# Second\n"); const head = publishSharedProposal(project, { proposal: proposal.branch }).head;
+  const second = () => listSharedRepositoryProposals(room.remote).proposals.find((item) => item.branch === proposal.branch).reviewStatus, before = second();
+  const ahead = materializeSharedRepositoryReview(room.remote, { proposal: proposal.branch, expectedHead: head, prepared: true });
+  assert.equal(second(), before, "nobody looked at it");
+  markSharedReviewOpened(ahead.metadata); markSharedReviewOpened(ahead.metadata);
+  assert.equal(second(), status(), "opened, as a review that the human asked for"); assert.notEqual(second(), before);
 });
 
 /** The Git commands of this process that `work` starts. */

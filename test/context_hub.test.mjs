@@ -403,7 +403,47 @@ test("Context Hub opaque repository IDs open the exact repository when branch an
   assert.equal(fs.existsSync(forgedRepository), false);
 });
 
-test("Context Hub keeps a persisted exact room preparing while its Hub snapshot is stale", async (t) => {
+test("Context Hub prepares its proposals one at a time, never while an agent writes, and lets the others open", async (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-hub-one-at-a-time-"));
+  withHubHome(t, path.join(base, "hub"));
+  withSharedHome(t, path.join(base, "shared-home"));
+  const shared = makeHubSharedFixture(base), root = makeProject(base, "Proposals in turn"), written = makeProject(base, "Agent at work");
+  for (const name of ["one", "two", "three"]) publishHubSharedProposal(root, shared, { branch: "proposal/demo/" + name, title: "Proposal " + name });
+  registerContextHubSharedRepository(shared.remote);
+  registerContextHubProject(root, { shared: { repository: shared.remote, projectId: "demo" } });
+  const other = registerContextHubProject(written);
+  const snapshot = contextHubUiState(root, { refreshShared: true, force: true });
+  assert.equal(snapshot.proposals.length, 3);
+  writeContextHubSnapshot(snapshot, { generatedAt: "2000-01-01T00:00:00.000Z" });
+  let now = 0, most = 0, writtenAt = 0, list = null; const started = [], states = [];
+  const room = createMemoryServer({
+    root,
+    contextHubSnapshotRefresh: async () => ({ ...snapshot, freshness: { ...snapshot.freshness, fresh: true } }),
+    sharedReviewMaterializationTask: async ({ repository, proposal, expectedHead, prepared }) => {
+      started.push(performance.now()); now += 1; most = Math.max(most, now); assert.equal(prepared, true);
+      try {
+        if (started.length === 1) {
+          states.push((await list()).proposals.map((item) => item.openReadiness.status).sort());
+          writeHubFile(written, "README.md", "# Agent at work\n\nA new line.\n"); writtenAt = performance.now();
+        }
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        return materializeSharedRepositoryReview(repository, { proposal, expectedHead, prepared });
+      } finally { now -= 1; }
+    },
+  });
+  await new Promise((resolve) => room.server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => { if (room.server.listening) await new Promise((resolve) => room.server.close(resolve)); await room.waitForShutdown(); });
+  const origin = `http://127.0.0.1:${room.server.address().port}`, headers = { "content-type": "application/json", "x-context-room-project": room.projectId, "x-context-room-owner-nonce": room.ownerMutationNonce };
+  list = async () => (await fetch(origin + "/api/context-hub", { headers })).json();
+  assert.equal((await fetch(origin + "/api/context-hub/project", { method: "POST", headers, body: JSON.stringify({ projectId: other.id }) })).status, 201);
+  await fetch(origin + "/api/context-hub/refresh", { method: "POST", headers, body: "{}" });
+  for (const limit = Date.now() + 30_000; started.length < 3 && Date.now() < limit;) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(started.length, 3); assert.equal(most, 1);
+  assert.ok(started[1] - writtenAt >= 1_900, `the second one waited for silence (${Math.round(started[1] - writtenAt)} ms)`);
+  assert.deepEqual(states, [["preparing", "ready", "ready"]], "only the one being made waits");
+});
+
+test("Context Hub opens a persisted exact room while its Hub snapshot is stale, and refreshes behind", async (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "context-hub-stale-persisted-room-"));
   withHubHome(t, path.join(base, "hub"));
   withSharedHome(t, path.join(base, "shared-home"));
@@ -451,7 +491,7 @@ test("Context Hub keeps a persisted exact room preparing while its Hub snapshot 
   assert.equal(refreshCalls, 1, "reading a stale Hub snapshot must schedule its refresh");
   const staleTarget = hub.proposals.find((item) => item.id === target.id);
   assert.ok(staleTarget);
-  assert.deepEqual(staleTarget.openReadiness, { status: "preparing" });
+  assert.deepEqual(staleTarget.openReadiness, { status: "ready" });
 });
 
 test("Context Hub reopens a fresh exact legacy proposal room through the prepared fast path", async (t) => {

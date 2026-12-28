@@ -99,6 +99,7 @@ import {
   ensureSharedProposal,
   openSharedProposalWorkspace,
   publishSharedProposal,
+  markSharedReviewOpened,
   readPreparedSharedProposalRevision,
   sharedRepositorySyncedAt,
   readSharedMainRevision,
@@ -10591,16 +10592,22 @@ const MAX_REVIEW_MANIFEST_BYTES = 16 * 1024 * 1024;
 const reviewManifests = new Map();
 let reviewManifestReads = 0;
 
+const reviewManifestKey = (root, review) => JSON.stringify([path.resolve(root), review.repository, review.authorityId, review.proposalHead, review.baseRevision,
+  review.proposalFiles, review.allowedPrefixes, review.alreadyOnMain, review.createsProject === true]);
+
 function readSharedReviewManifest(root, review) {
-  const key = JSON.stringify([path.resolve(root), review.repository, review.authorityId, review.proposalHead, review.baseRevision,
-    review.proposalFiles, review.allowedPrefixes, review.alreadyOnMain, review.createsProject === true]);
-  let kept = reviewManifests.get(key);
+  const key = reviewManifestKey(root, review);
+  const kept = reviewManifests.get(key);
   if (!kept) {
     reviewManifestReads += 1;
     const { changes, files, units } = deriveSharedReviewManifest(root, review, { changedOnly: true });
     const bytes = [...units.values()].reduce((sum, unit) => sum + 1_000 + [unit.base, unit.head, unit.fromBase, unit.fromHead].reduce((size, side) => size + (side?.bytes.length || 0), 0), 0);
-    kept = { manifest: { changes, files, units }, bytes };
+    return keepReviewManifest(key, { manifest: { changes, files, units }, bytes });
   }
+  return keepReviewManifest(key, kept);
+}
+
+function keepReviewManifest(key, kept) {
   reviewManifests.delete(key);
   reviewManifests.set(key, kept);
   let total = [...reviewManifests.values()].reduce((sum, item) => sum + item.bytes, 0);
@@ -10632,6 +10639,24 @@ function readSharedReviewIndexStates(root, manifest, resources, paths = manifest
     return read;
   };
   return gitIndexStatesForReviewPaths(root, paths, resources, { records });
+}
+
+/** Worker side: what the page of a review asks first. */
+export function readSharedReviewAhead(root) {
+  const review = readSharedReview(root), fingerprint = sharedReviewDocQaCacheFingerprint(root, review);
+  const report = buildSharedReviewDocQaReport(root, review), key = reviewManifestKey(root, review);
+  openReviewChangesRemain(root, review);
+  return { fingerprint, report, manifest: { key, ...reviewManifests.get(key), index: reviewIndexRecords.get(root), witness: reviewChangeWitnesses.get(root) } };
+}
+
+/** The answer of the worker. The bytes come back from it as plain arrays. */
+function keepSharedReviewManifest(root, { key, manifest, bytes, index, witness } = {}) {
+  if (!manifest || key !== reviewManifestKey(root, readSharedReview(root))) return;
+  for (const unit of manifest.units.values()) for (const side of [unit.base, unit.head, unit.fromBase, unit.fromHead]) if (side) side.bytes = Buffer.from(side.bytes.buffer, side.bytes.byteOffset, side.bytes.byteLength);
+  keepReviewManifest(key, { manifest, bytes });
+  // Their signatures say at each reading if they are still the ones of the disk.
+  if (index) reviewIndexRecords.set(root, index);
+  if (witness) reviewChangeWitnesses.set(root, witness);
 }
 
 /** Test seam: how many times a page made Git say what a proposal changes. */
@@ -17761,7 +17786,7 @@ function backgroundWorkerGroup(task, payload = {}) {
   if (task === "docs-navigation") return "navigation";
   if (["project-agent-context", "project-tools", "skill-switches"].includes(task)) return "agents";
   if (task === "local-attention") return "attention";
-  if (task === "shared-reviews") return "shared-reviews";
+  if (task === "shared-reviews" || task === "shared-review-ahead") return "shared-reviews";
   if (task === "project-docs") return "docs";
   if (task === "hosted-shared-repository") return hostedSharedBackgroundWorkerGroup(payload.repositoryId);
   if (DOCUMENT_CHECK_TASKS.has(task)) return "checks";
@@ -18085,6 +18110,7 @@ function runSharedReviewMaterializationProcessTask({
   push = null,
   keepDecisions = false,
   observedBaseRevision = "",
+  prepared = false,
 } = {}) {
   const moduleUrl = new URL("./shared_context.mjs", import.meta.url).href;
   const timeoutMs = DEFAULT_SHARED_DELIVERY_TIMEOUT_MS;
@@ -18097,7 +18123,7 @@ function runSharedReviewMaterializationProcessTask({
     }), "utf8")
     : Buffer.alloc(0);
   const script = `
-    const [moduleUrl, sourceRoot, repository, proposal, expectedHead, rawTimeoutMs, keepDecisions, observedBaseRevision] = process.argv.slice(1);
+    const [moduleUrl, sourceRoot, repository, proposal, expectedHead, rawTimeoutMs, keepDecisions, observedBaseRevision, prepared] = process.argv.slice(1);
     const chunks = [];
     try {
       const timeoutMs = Number(rawTimeoutMs);
@@ -18121,6 +18147,7 @@ function runSharedReviewMaterializationProcessTask({
         keepDecisions: keepDecisions === "keep",
         carry,
         observedBaseRevision,
+        prepared: prepared === "prepared",
         ...(push ? { push } : {}),
       };
       const value = repository
@@ -18153,6 +18180,7 @@ function runSharedReviewMaterializationProcessTask({
       String(timeoutMs),
       keepDecisions ? "keep" : "",
       String(observedBaseRevision || ""),
+      prepared ? "prepared" : "",
     ], {
       cwd: path.dirname(fileURLToPath(import.meta.url)),
       env: backgroundTaskEnvironment(),
@@ -19109,6 +19137,10 @@ function exactSharedReviewRoomKey({ repository = "", proposal = "", proposalHead
 
 /** The main a room was opened for. A room that kept its decisions was made on an older one. */
 const sharedReviewRoomMain = (opened) => String(opened?.mainRevision || opened?.metadata?.baseRevision || "");
+
+// Reviews made ahead by the Hub, and the silence it waits for in every project before each one.
+const MAX_REVIEWS_AHEAD = 12;
+const QUIET_BEFORE_REVIEWS_MS = 2_000;
 
 /** Another process holds the clone while it fetches: wait for it without holding the Hub. */
 async function whenSharedCloneIsFree(read) {
@@ -22747,6 +22779,10 @@ export function createMemoryServer({
   // The Hub answers while a worker reads its open reviews. What needs them waits for sharedReviewsRestored.
   let sharedReviewsRestored = null;
   let serverClosed = false;
+  let projectWrittenAt = 0;
+  // A review that a human opens goes before the ones to prepare.
+  let reviewsOpening = 0;
+  let reviewOpenedAt = 0;
   if (!remoteAccess && landOnHubHome && openSharedReviewAuthorities().length) {
     sharedReviewsRestored = Promise.resolve().then(() => runBackgroundTask("shared-reviews", root)).then(({ rooms, reports, unread }) => {
       for (const [reviewKey, opened] of rooms) {
@@ -22785,15 +22821,14 @@ export function createMemoryServer({
       let openReadiness;
       if (proposal.authorityViolation || proposal.hasConflict || !OPENABLE_SHARED_PROPOSAL_REVIEW_STATUSES.has(String(proposal.reviewStatus || ""))) {
         openReadiness = { status: "blocked", code: proposal.authorityViolation ? "shared_context_authority_violation" : proposal.hasConflict ? "shared-proposal-conflict" : "shared-proposal-terminal" };
-      } else if (snapshot.freshness?.fresh !== true) {
-        openReadiness = { status: "preparing" };
       } else if (key && exactSharedReviewRoom(sharedReviewRooms, binding)) {
         openReadiness = { status: "ready" };
       } else {
         const preparation = key ? sharedReviewPreparationStates.get(key) : null;
         openReadiness = preparation?.status === "blocked"
           ? { status: "blocked", code: preparation.code || "shared_context_review_preparation_failed" }
-          : { status: "preparing" };
+          // Only the one being made now waits. The others open from the refs of this computer, even when the list is old.
+          : { status: preparation?.status === "preparing" ? "preparing" : "ready" };
       }
       const projected = { ...proposal, openReadiness };
       readinessById.set(projected.id, projected);
@@ -22849,6 +22884,7 @@ export function createMemoryServer({
           expectedHead: binding.proposalHead,
           keepDecisions: !hostedSharedProvider,
           observedBaseRevision: binding.baseRevision,
+          prepared: true,
         });
         if (!sameContextHubRepository(result.metadata?.repository, binding.repository)
           || result.metadata?.proposal !== binding.proposal
@@ -22866,7 +22902,8 @@ export function createMemoryServer({
         const opened = { ...result, routeId, url: `/reviews/${encodeURIComponent(routeId)}/`, reused: true };
         sharedReviewRooms.set(reviewKey, opened);
         remoteReviewRoutes.set(routeId, opened);
-        cachedSharedReviewDocQaReport(opened);
+        if (sharedReviewDocQaTask === buildSharedReviewDocQaReport) await readReviewAhead(opened);
+        else cachedSharedReviewDocQaReport(opened);
         sharedReviewPreparationStates.set(reviewKey, { status: "ready" });
         runtimeEvents?.publish("proposal-readiness", {
           proposalId: String(proposal.id || ""),
@@ -22894,9 +22931,56 @@ export function createMemoryServer({
       if (sharedReviewOpenings.get(openingKey) === preparation) sharedReviewOpenings.delete(openingKey);
     }
   };
+  /** A review that the Hub prepared is in progress from the moment a human opens it. */
+  const openedByHuman = (open) => async (request) => {
+    reviewsOpening += 1;
+    try {
+      const opened = await open(request);
+      if (opened) markSharedReviewOpened(opened.metadata);
+      return opened;
+    } finally { reviewsOpening -= 1; reviewOpenedAt = Date.now(); }
+  };
+  // Made ahead one at a time, the last changed first, and never while an agent writes in a project: a click opens its own
+  // proposal without waiting for its turn. Each one is a folder on the disk: the others are made when they are opened.
+  const reviewsToPrepare = new Map();
+  const reviewsReadAhead = new Set();
+  let preparingReviews = false;
   const prepareContextHubSnapshot = (snapshot) => {
     if (remoteAccess || snapshot?.freshness?.fresh !== true) return;
-    for (const proposal of snapshot.proposals || []) void prepareSharedReview(snapshot, proposal);
+    reviewsToPrepare.clear();
+    const last = [...snapshot.proposals || []].sort((left, right) => String(right.updatedAt || "").localeCompare(String(left.updatedAt || ""))).slice(0, MAX_REVIEWS_AHEAD);
+    for (const proposal of last) reviewsToPrepare.set(proposal.id, [snapshot, proposal]);
+    if (!preparingReviews && reviewsToPrepare.size) void prepareReviewsInTurn();
+  };
+  const prepareReviewsInTurn = async () => {
+    preparingReviews = true;
+    try {
+      while (reviewsToPrepare.size && !serverClosed) {
+        const quietIn = (reviewsOpening ? Date.now() : Math.max(projectWrittenAt, reviewOpenedAt)) + QUIET_BEFORE_REVIEWS_MS - Date.now();
+        if (quietIn > 0) { await new Promise((resolve) => { setTimeout(resolve, quietIn).unref?.(); }); continue; }
+        const [id, [snapshot, proposal]] = reviewsToPrepare.entries().next().value;
+        reviewsToPrepare.delete(id);
+        const opened = await prepareSharedReview(snapshot, proposal);
+        if (opened && !serverClosed) await readReviewAhead(opened);
+      }
+    } finally { preparingReviews = false; }
+  };
+  // What the page asks first, read by a worker: Git needs 0.1 to 0.4 s for it, and the Hub answers the others meanwhile.
+  const readReviewAhead = async (opened) => {
+    if (sharedReviewDocQaTask !== buildSharedReviewDocQaReport) return;
+    try {
+      const reviewRoot = path.resolve(opened.reviewRoot), key = reviewManifestKey(reviewRoot, readSharedReview(reviewRoot));
+      // Once per version: one that had to leave the memory is read again when it is opened, not at every list.
+      if (reviewManifests.has(key) || reviewsReadAhead.has(key)) return;
+      if (reviewsReadAhead.size > 200) reviewsReadAhead.clear();
+      reviewsReadAhead.add(key);
+      const { manifest, fingerprint, report } = await runBackgroundTask("shared-review-ahead", root, { reviewRoot });
+      keepSharedReviewManifest(reviewRoot, manifest);
+      sharedReviewDocQaReports.set(reviewRoot, { fingerprint, report });
+    } catch { /* read when it is opened */ } finally {
+      // Its memory goes back between two reviews: the next one can be minutes away.
+      await closeBackgroundWorkerByKey(backgroundWorkerKey(root, "shared-reviews"), "Shared reviews read");
+    }
   };
   const remoteReplayStore = remoteAccess?.replayStore || (remoteAccess ? createReplayStore() : null);
   const requestScopedSharedPush = remoteAccess?.githubApp ? async (review) => {
@@ -23143,7 +23227,7 @@ export function createMemoryServer({
           source: "filesystem",
         });
         // Git's own files and installed packages are never reviewed.
-        if (resolvedRoot !== path.resolve(root) && !/(?:^|\/)(?:\.git|node_modules)\//.test(String(changedPath || ""))) followProjectWriteInHub();
+        if (resolvedRoot !== path.resolve(root) && !/(?:^|\/)(?:\.git|node_modules)\//.test(String(changedPath || ""))) { projectWrittenAt = Date.now(); followProjectWriteInHub(); }
       },
     }));
   };
@@ -23522,7 +23606,7 @@ export function createMemoryServer({
         },
         publicationPush: requestScopedSharedPush,
         anonymousSharedReadRepositoryIdentities,
-        startSharedReview: async ({ proposal, repository = "", expectedHead = "", observedBaseRevision = "", reuseOnly = false, projectRoot = requestRoot }) => {
+        startSharedReview: openedByHuman(async ({ proposal, repository = "", expectedHead = "", observedBaseRevision = "", reuseOnly = false, projectRoot = requestRoot }) => {
           if (sharedReviewsRestored) await sharedReviewsRestored;
           const sourceRoot = path.resolve(projectRoot || requestRoot);
           if (fs.existsSync(path.join(sourceRoot, SHARED_REVIEW_CONFIG))) {
@@ -23651,7 +23735,7 @@ export function createMemoryServer({
           } finally {
             if (sharedReviewOpenings.get(openingKey) === opening) sharedReviewOpenings.delete(openingKey);
           }
-        },
+        }),
         sharedReviewDocQaReport: cachedSharedReviewDocQaReport,
         startContextHubProject: async (requestedProjectId) => {
           const project = (await listContextHubProjectsAsync()).find((item) => item.id === requestedProjectId);
