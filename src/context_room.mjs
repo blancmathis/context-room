@@ -6993,85 +6993,92 @@ function gitIndexStateForReviewPath(root, relPath) {
   }
 }
 
-function gitIndexStatesForReviewPaths(root, relPaths, resources = null, { readContent = true } = {}) {
+/** What the index and HEAD of `root` say of these paths. */
+function readGitIndexRecords(root, repositoryRoot, normalizedPaths) {
+  const treePaths = new Map(normalizedPaths.map((relPath) => [gitTreePathForRootRelative(root, relPath), relPath]));
+  const pathspecs = [...treePaths.keys()].map(gitLiteralPathspec);
+  // This Git has no --pathspec-from-file for ls-files / ls-tree: split the paths so that
+  // one command line stays far under the OS argument limit (about 1 MiB on macOS).
+  const pathspecChunks = gitPathspecChunks(pathspecs);
+  const indexOutput = Buffer.concat(pathspecChunks.map((chunk) => execFileSync("git", ["ls-files", "--stage", "-z", "--", ...chunk], {
+    cwd: repositoryRoot,
+    encoding: null,
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: Math.max(1_000_000, chunk.length * 512),
+  })));
+  const indexByPath = new Map(normalizedPaths.map((relPath) => [relPath, []]));
+  for (const record of decodeGitUtf8(indexOutput, "git ls-files").split("\0").filter(Boolean)) {
+    const separator = record.indexOf("\t");
+    const match = /^(100644|100755) ([0-9a-f]{40,64}) ([0-3])$/.exec(separator >= 0 ? record.slice(0, separator) : "");
+    const relPath = treePaths.get(separator >= 0 ? record.slice(separator + 1) : "");
+    if (!match || !relPath) throw new Error("Git index returned an unexpected batch path entry");
+    indexByPath.get(relPath).push({ mode: match[1], oid: match[2], stage: Number(match[3]) });
+  }
+  const readHeadTree = (chunk) => {
+    let headOutput = Buffer.alloc(0);
+    try {
+      headOutput = execFileSync("git", ["ls-tree", "-z", "HEAD", "--", ...chunk], {
+        cwd: repositoryRoot,
+        encoding: null,
+        stdio: ["ignore", "pipe", "pipe"],
+        maxBuffer: Math.max(1_000_000, chunk.length * 512),
+      });
+    } catch (error) {
+      if (error?.status !== 128) throw error;
+      let headRef = "";
+      try {
+        headRef = execFileSync("git", ["symbolic-ref", "-q", "HEAD"], {
+          cwd: repositoryRoot,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+          maxBuffer: 1_000_000,
+        }).trim();
+      } catch {
+        throw error;
+      }
+      try {
+        execFileSync("git", ["show-ref", "--verify", "--quiet", headRef], {
+          cwd: repositoryRoot,
+          stdio: ["ignore", "ignore", "pipe"],
+          maxBuffer: 1_000_000,
+        });
+        throw error;
+      } catch (refError) {
+        if (refError === error || refError?.status !== 1) throw error;
+      }
+    }
+    return headOutput;
+  };
+  const headOutput = Buffer.concat(pathspecChunks.map(readHeadTree));
+  const headByPath = new Map();
+  for (const record of decodeGitUtf8(headOutput, "git ls-tree").split("\0").filter(Boolean)) {
+    const separator = record.indexOf("\t");
+    const match = /^(100644|100755) blob ([0-9a-f]{40,64})$/.exec(separator >= 0 ? record.slice(0, separator) : "");
+    const relPath = treePaths.get(separator >= 0 ? record.slice(separator + 1) : "");
+    if (!match || !relPath) throw new Error("Git tree returned an unexpected batch path entry");
+    headByPath.set(relPath, { mode: match[1], oid: match[2] });
+  }
+  let objectFormat = "sha1";
+  try {
+    objectFormat = execFileSync("git", ["rev-parse", "--show-object-format"], {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 1_000_000,
+    }).trim() || "sha1";
+  } catch {}
+  if (!new Set(["sha1", "sha256"]).has(objectFormat)) throw new Error("Git repository uses an unsupported object format");
+  return { indexByPath, headByPath, objectFormat };
+}
+
+/** `records`: reads the index another way, as a review room that nothing touched does. */
+function gitIndexStatesForReviewPaths(root, relPaths, resources = null, { readContent = true, records = readGitIndexRecords } = {}) {
   const repositoryRoot = gitTopLevelRoot(root);
   const normalizedPaths = [...new Set(relPaths.map((relPath) => normalizeRelPath(relPath)).filter(Boolean))];
   // No path at all: Git would read "every file".
   if (!repositoryRoot || !normalizedPaths.length) return new Map(normalizedPaths.map((relPath) => [relPath, null]));
-  const treePaths = new Map(normalizedPaths.map((relPath) => [gitTreePathForRootRelative(root, relPath), relPath]));
-  const pathspecs = [...treePaths.keys()].map(gitLiteralPathspec);
   try {
-    // This Git has no --pathspec-from-file for ls-files / ls-tree: split the paths so that
-    // one command line stays far under the OS argument limit (about 1 MiB on macOS).
-    const pathspecChunks = gitPathspecChunks(pathspecs);
-    const indexOutput = Buffer.concat(pathspecChunks.map((chunk) => execFileSync("git", ["ls-files", "--stage", "-z", "--", ...chunk], {
-      cwd: repositoryRoot,
-      encoding: null,
-      stdio: ["ignore", "pipe", "pipe"],
-      maxBuffer: Math.max(1_000_000, chunk.length * 512),
-    })));
-    const indexByPath = new Map(normalizedPaths.map((relPath) => [relPath, []]));
-    for (const record of decodeGitUtf8(indexOutput, "git ls-files").split("\0").filter(Boolean)) {
-      const separator = record.indexOf("\t");
-      const match = /^(100644|100755) ([0-9a-f]{40,64}) ([0-3])$/.exec(separator >= 0 ? record.slice(0, separator) : "");
-      const relPath = treePaths.get(separator >= 0 ? record.slice(separator + 1) : "");
-      if (!match || !relPath) throw new Error("Git index returned an unexpected batch path entry");
-      indexByPath.get(relPath).push({ mode: match[1], oid: match[2], stage: Number(match[3]) });
-    }
-    const readHeadTree = (chunk) => {
-      let headOutput = Buffer.alloc(0);
-      try {
-        headOutput = execFileSync("git", ["ls-tree", "-z", "HEAD", "--", ...chunk], {
-          cwd: repositoryRoot,
-          encoding: null,
-          stdio: ["ignore", "pipe", "pipe"],
-          maxBuffer: Math.max(1_000_000, chunk.length * 512),
-        });
-      } catch (error) {
-        if (error?.status !== 128) throw error;
-        let headRef = "";
-        try {
-          headRef = execFileSync("git", ["symbolic-ref", "-q", "HEAD"], {
-            cwd: repositoryRoot,
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "pipe"],
-            maxBuffer: 1_000_000,
-          }).trim();
-        } catch {
-          throw error;
-        }
-        try {
-          execFileSync("git", ["show-ref", "--verify", "--quiet", headRef], {
-            cwd: repositoryRoot,
-            stdio: ["ignore", "ignore", "pipe"],
-            maxBuffer: 1_000_000,
-          });
-          throw error;
-        } catch (refError) {
-          if (refError === error || refError?.status !== 1) throw error;
-        }
-      }
-      return headOutput;
-    };
-    const headOutput = Buffer.concat(pathspecChunks.map(readHeadTree));
-    const headByPath = new Map();
-    for (const record of decodeGitUtf8(headOutput, "git ls-tree").split("\0").filter(Boolean)) {
-      const separator = record.indexOf("\t");
-      const match = /^(100644|100755) blob ([0-9a-f]{40,64})$/.exec(separator >= 0 ? record.slice(0, separator) : "");
-      const relPath = treePaths.get(separator >= 0 ? record.slice(separator + 1) : "");
-      if (!match || !relPath) throw new Error("Git tree returned an unexpected batch path entry");
-      headByPath.set(relPath, { mode: match[1], oid: match[2] });
-    }
-    let objectFormat = "sha1";
-    try {
-      objectFormat = execFileSync("git", ["rev-parse", "--show-object-format"], {
-        cwd: repositoryRoot,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-        maxBuffer: 1_000_000,
-      }).trim() || "sha1";
-    } catch {}
-    if (!new Set(["sha1", "sha256"]).has(objectFormat)) throw new Error("Git repository uses an unsupported object format");
+    const { indexByPath, headByPath, objectFormat } = records(root, repositoryRoot, normalizedPaths);
     return new Map(normalizedPaths.map((relPath) => {
       const entries = indexByPath.get(relPath) || [];
       const head = headByPath.get(relPath) || null;
@@ -10507,9 +10514,10 @@ function gitReviewNameStatus(root, baseRevision, proposalHead) {
   return changes;
 }
 
-function gitReviewTreeDocumentIndex(root, revision, prefixes) {
+/** `only`: reads these documents and leaves the others. */
+function gitReviewTreeDocumentIndex(root, revision, prefixes, only = null) {
   const args = ["ls-tree", "-r", "-z", revision, "--", ...prefixes.map((prefix) => `:(literal)${exactSharedReviewPath(String(prefix).replace(/\/$/, ""))}`)];
-  const records = Buffer.from(execFileSync("git", args, { cwd: root, encoding: null, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 })).toString("utf8").split("\0").filter(Boolean);
+  const records = Buffer.from(execFileSync("git", args, { cwd: root, encoding: null, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 })).toString("utf8").split("\0").filter((record) => record && (!only || only.has(record.slice(record.indexOf("\t") + 1))));
   const byId = new Map();
   const paths = new Set();
   const descriptors = records.map((record) => {
@@ -10547,13 +10555,15 @@ function indexedGitReviewResource(root, revision, index, relPath) {
   return gitReviewResourceAtRevision(root, revision, filePath);
 }
 
-function deriveSharedReviewManifest(root, review) {
+/** `changedOnly`: for a page that shows the review. A decision also looks at the documents that the proposal does not change. */
+function deriveSharedReviewManifest(root, review, { changedOnly = false } = {}) {
   const direct = gitReviewNameStatus(root, review.baseRevision, review.proposalHead);
   const prefixes = review.allowedPrefixes || [];
-  const baseIndex = gitReviewTreeDocumentIndex(root, review.baseRevision, prefixes);
+  const only = changedOnly ? new Set(direct.flatMap((change) => [change.path, change.fromPath].filter(Boolean))) : null;
+  const baseIndex = gitReviewTreeDocumentIndex(root, review.baseRevision, prefixes, only);
   // The proposed version is the one of the review room. When main moved, it holds the changes of main too.
   const proposed = sharedReviewProposedRevision(root, review);
-  const headIndex = gitReviewTreeDocumentIndex(root, proposed, prefixes);
+  const headIndex = gitReviewTreeDocumentIndex(root, proposed, prefixes, only);
   // Only directly changed documents belong in review; dependencies remain navigable.
   const stored = [...new Set((review.proposalFiles || []).map(exactSharedReviewPath))];
   // A file that main holds already asks for no decision. Git proves it here again: a list that only lacks a file is refused.
@@ -10573,6 +10583,59 @@ function deriveSharedReviewManifest(root, review) {
   return { changes, files, units, baseIndex, headIndex };
 }
 
+// What a proposal changes depends on its commit and the one of main: a page asked Git for it again at each file (T-vitesse).
+// It is kept for the room that holds the decisions, under both commits. The decisions, the files of the room and its
+// index are never kept here: each request reads them. A decision derives everything again.
+const MAX_REVIEW_MANIFEST_BYTES = 16 * 1024 * 1024;
+const reviewManifests = new Map();
+let reviewManifestReads = 0;
+
+function readSharedReviewManifest(root, review) {
+  const key = JSON.stringify([path.resolve(root), review.repository, review.authorityId, review.proposalHead, review.baseRevision,
+    review.proposalFiles, review.allowedPrefixes, review.alreadyOnMain, review.createsProject === true]);
+  let kept = reviewManifests.get(key);
+  if (!kept) {
+    reviewManifestReads += 1;
+    const { changes, files, units } = deriveSharedReviewManifest(root, review, { changedOnly: true });
+    const bytes = [...units.values()].reduce((sum, unit) => sum + 1_000 + [unit.base, unit.head, unit.fromBase, unit.fromHead].reduce((size, side) => size + (side?.bytes.length || 0), 0), 0);
+    kept = { manifest: { changes, files, units }, bytes };
+  }
+  reviewManifests.delete(key);
+  reviewManifests.set(key, kept);
+  let total = [...reviewManifests.values()].reduce((sum, item) => sum + item.bytes, 0);
+  for (const [old, item] of reviewManifests) { if (total <= MAX_REVIEW_MANIFEST_BYTES) break; reviewManifests.delete(old); total -= item.bytes; }
+  return kept.manifest;
+}
+
+// The index of a review room moves when the human decides. Until then, its file and its HEAD are the same: Git is not asked again.
+const reviewIndexRecords = new Map();
+
+function reviewIndexSignature(root) {
+  try {
+    const folder = path.resolve(root, /^gitdir: (.+)$/m.exec(fs.readFileSync(path.join(root, ".git"), "utf8"))[1]);
+    const head = fs.readFileSync(path.join(folder, "HEAD"), "utf8").trim(), index = fs.lstatSync(path.join(folder, "index"), { bigint: true });
+    return /^[0-9a-f]{40,64}$/.test(head) ? [folder, head, index.dev, index.ino, index.size, index.mtimeNs, index.ctimeNs].join(":") : "";
+  } catch { return ""; }
+}
+
+/** The states of the index for a page that shows this review: a decision asks Git itself. */
+function readSharedReviewIndexStates(root, manifest, resources, paths = manifest.files) {
+  const records = (_root, repositoryRoot, wanted) => {
+    const signature = reviewIndexSignature(root), kept = reviewIndexRecords.get(root);
+    if (signature && kept?.signature === signature && wanted.every((filePath) => kept.records.indexByPath.has(filePath))) return kept.records;
+    const read = readGitIndexRecords(root, repositoryRoot, [...new Set([...manifest.files, ...wanted])]);
+    reviewIndexRecords.delete(root);
+    // It moved during the read: what was read serves this request only.
+    if (signature && signature === reviewIndexSignature(root)) reviewIndexRecords.set(root, { signature, records: read });
+    if (reviewIndexRecords.size > 32) reviewIndexRecords.delete(reviewIndexRecords.keys().next().value);
+    return read;
+  };
+  return gitIndexStatesForReviewPaths(root, paths, resources, { records });
+}
+
+/** Test seam: how many times a page made Git say what a proposal changes. */
+export const sharedReviewManifestReads = () => reviewManifestReads;
+
 export function readSharedDocumentAsset(root, rel) {
   if (!fs.existsSync(path.join(path.resolve(root), SHARED_REVIEW_CONFIG))) {
     throw sharedRequestError("No Shared review is open in this project.", 409, "shared_review_not_open");
@@ -10588,8 +10651,9 @@ export function readSharedDocumentAsset(root, rel) {
 
 /** The files of an open Shared review, with the exact human decision of each one. */
 export function readSharedReviewFiles(root) {
-  const review = readSharedReview(root), manifest = deriveSharedReviewManifest(root, review);
-  const read = sharedReviewFileList(root, review, manifest, readDocReviewState(root, { readOnly: true }));
+  const review = readSharedReview(root), manifest = readSharedReviewManifest(root, review);
+  const resources = readSharedReviewResources(root, manifest);
+  const read = sharedReviewFileList(root, review, manifest, readDocReviewState(root, { readOnly: true }), resources, readSharedReviewIndexStates(root, manifest, resources));
   // The answer of a partial send can be lost: the shared repository still says what went on main.
   return read.accepted || read.rejected ? read : { ...read, accepted: recoveredSharedPartialSend(root, review, sharedPartialGroups(read.files)) };
 }
@@ -10680,10 +10744,10 @@ function sharedReviewChangesRemain(manifest, resources) {
 
 /** One file of an open Shared review: accepted main, the proposal, and what the human kept. Reading it changes nothing. */
 export function readSharedReviewFile(root, rel) {
-  const review = readSharedReview(root), manifest = deriveSharedReviewManifest(root, review), unit = manifest.units.get(rel);
+  const review = readSharedReview(root), manifest = readSharedReviewManifest(root, review), unit = manifest.units.get(rel);
   if (!unit) throw sharedRequestError("This file is outside the exact proposal.", 404, "shared_context_review_path_invalid");
   const source = unit.base.state === "absent" && unit.status === "R" && unit.fromBase ? unit.fromBase : unit.base;
-  const { decision, changed, current } = sharedReviewFileState(root, review, unit, readDocReviewState(root, { readOnly: true })), masked = isMaskedAgentConfig(rel);
+  const { decision, changed, current } = sharedReviewFileState(root, review, unit, readDocReviewState(root, { readOnly: true }), { indexStates: (resources) => readSharedReviewIndexStates(root, manifest, resources, [rel]) }), masked = isMaskedAgentConfig(rel);
   const side = (resource) => (resource.state === "absent" ? null : { hash: resource.contentHash, mode: resource.mode || resource.resourceMode });
   const base64 = (resource) => (resource.state === "absent" ? null : masked ? Buffer.from(maskAgentConfigSecrets(rel, resource.bytes.toString("utf8"))).toString("base64") : resource.bytes.toString("base64"));
   return {
@@ -10729,7 +10793,7 @@ function sharedReviewFileState(root, review, unit, state, { resources = null, in
     // The old path of a renamed file goes with it. A copied file asks nothing of its source.
     if (unit.status === "R") from = resources?.get(unit.fromPath) || readSharedWorkspaceResource(root, unit.fromPath);
   } catch { return { entry, decision: "", changed: verified ? "after-decision" : "before-decision", current: null, from: null }; }
-  const indexState = indexStates ? indexStates.get(unit.path) : gitIndexStateForReviewPath(root, unit.path), found = { entry, decision: "", changed: "", current, from };
+  const indexState = typeof indexStates === "function" ? indexStates(new Map([[unit.path, current]])).get(unit.path) : indexStates ? indexStates.get(unit.path) : gitIndexStateForReviewPath(root, unit.path), found = { entry, decision: "", changed: "", current, from };
   if (!verified) {
     const proposed = workspaceResourceMatchesGit(current, unit.head) && (!from || workspaceResourceMatchesGit(from, unit.fromHead))
       && gitIndexStateMatchesReviewedResource(indexState, { contentHash: current.contentHash, resourceState: current.state, resourceMode: current.resourceMode });
@@ -14344,14 +14408,13 @@ export function buildDocQaReport(root = process.cwd(), options = {}) {
 
 function buildSharedReviewDocQaReport(reviewRoot, review = {}) {
   const resolvedRoot = path.resolve(reviewRoot);
-  const manifest = deriveSharedReviewManifest(resolvedRoot, review);
+  const manifest = readSharedReviewManifest(resolvedRoot, review);
   const state = readDocReviewState(resolvedRoot, { readOnly: true });
   const resources = new Map(manifest.files.map((filePath) => [
     filePath,
     readSharedWorkspaceResource(resolvedRoot, filePath),
   ]));
-  const gitIndexStates = gitIndexStatesForReviewPaths(resolvedRoot, manifest.files, resources);
-  return sharedReviewDocQaProjection(manifest, state, resources, gitIndexStates);
+  return sharedReviewDocQaProjection(manifest, state, resources, readSharedReviewIndexStates(resolvedRoot, manifest, resources));
 }
 
 function sharedReviewDocQaCacheFingerprint(reviewRoot, review = {}) {
@@ -18658,6 +18721,8 @@ export function buildContextRoomReportsWithShared(root, { sharedProfiles = null 
 
 // The answers of the project pages. An answer is given again only while everything it was read from is unchanged.
 const keptAnswers = createKeptAnswers({
+  // The proposals take the rest of the 96 MB.
+  maxBytes: 96 * 1024 * 1024 - MAX_REVIEW_MANIFEST_BYTES,
   events: (root) => watchedRootEvents.get(path.resolve(root)) ?? null,
   gitState: readGitStatusEntriesResultAsync,
 });

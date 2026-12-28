@@ -667,3 +667,36 @@ test("a new project is accepted, taken back and put on main as a whole", (t) => 
   assert.equal(acceptSharedReview(room.root, { message: "Accept" }).accepted, true);
   assert.equal(git(room.remote, "ls-tree", "-r", "--name-only", "main", "projects/orbit/").split("\n").length, room.files.length - 1);
 });
+
+test("a page of a proposal asks Git once what the proposal changes, and always reads the decisions, the files and the index", (t) => {
+  const room = fixture(t), before = contextRoom.sharedReviewManifestReads(), pricing = DOCS + "pricing.md", proposed = fs.readFileSync(path.join(room.root, pricing), "utf8");
+  readSharedReviewFiles(room.root); readSharedReviewFiles(room.root);
+  for (const name of ["pricing.md", "new.md", "old.md", "handbook.md"]) readSharedReviewFile(room.root, DOCS + name);
+  assert.equal(contextRoom.sharedReviewManifestReads() - before, 1);
+  put(room.root, pricing, "# Pricing\n\nSomething else.\n");
+  assert.equal(one(room, "pricing.md").changed, "before-decision", "a changed file is seen at once");
+  put(room.root, pricing, proposed);
+  assert.equal(one(room, "pricing.md").changed, undefined);
+  decide(room, "accept", [pricing]);
+  assert.equal(said(room)["pricing.md"], "accepted"); assert.equal(readSharedReviewFile(room.root, pricing).decision.status, "accepted");
+  // Only the index moves: the file on the disk is the accepted one.
+  put(room.root, pricing, "# Pricing\n\nStaged by another program.\n"); git(room.root, "add", "--", pricing); put(room.root, pricing, proposed);
+  assert.equal(one(room, "pricing.md").changed, "after-decision", "a changed index is seen at once");
+  assert.equal(readSharedReviewFile(room.root, pricing).decision, null);
+  assert.equal(contextRoom.sharedReviewManifestReads() - before, 1, "a decision asks for nothing again");
+});
+
+test("another version of the proposal, or another main, is never shown with the kept changes", (t) => {
+  const room = fixture(t, (root) => put(root, DOCS + "long.md", lines({ 5: " costs 12" })), (seed) => put(seed, DOCS + "long.md", lines())); readSharedReviewFiles(room.root);
+  const before = contextRoom.sharedReviewManifestReads();
+  teammate(room, DOCS + "long.md", lines({ 40: ". Taxes apart" }));
+  const moved = reopen(room, { keepDecisions: true });
+  assert.notEqual(moved.root, room.root);
+  assert.match(text(readSharedReviewFile(moved.root, DOCS + "long.md").beforeBase64), /Taxes apart/);
+  assert.match(text(readSharedReviewFile(moved.root, DOCS + "long.md").afterBase64), /costs 12[^]*Taxes apart/);
+  assert.equal(contextRoom.sharedReviewManifestReads() - before, 1);
+  const authority = path.join(process.env.CONTEXT_ROOM_SHARED_HOME, "review-authority", JSON.parse(fs.readFileSync(path.join(moved.root, ".context-room", "shared-review.json"), "utf8")).authorityId + ".json");
+  const stored = JSON.parse(fs.readFileSync(authority, "utf8"));
+  fs.writeFileSync(authority, JSON.stringify({ ...stored, proposalFiles: stored.proposalFiles.slice(1) }));
+  assert.throws(() => readSharedReviewFiles(moved.root), refused(409), "a list of files that lacks one is refused, kept or not");
+});
