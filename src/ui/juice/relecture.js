@@ -2,7 +2,7 @@
  * The rules (passages, recomposition, sending, decision) are those of the classic page: /assets/ui/review-core.mjs.
  * A decision always speaks of the exact version on screen; the server stays the only judge. */
 import { acceptKeepsDisk, buildExternalReviewBlocks, createReviewSaves, reviewDecision, reviewRiskSignals, settleReviewFlow, summarizeExternalReviewBlocks } from '/assets/ui/review-core.mjs';
-import { $, act, api, ASSET, classic, cue, docUrl, emit, esc, follow, go, gone, href, hub, isLocal, keyOf, nameOf, NOTEBOOK, notLoaded, paint, partLost, place, plural, problemOf, projectAt, refreshHub, reviewUrl, settle, sheet, talking, TALKS, toast, tools } from './socle.js';
+import { $, act, api, ASSET, classic, cue, docUrl, emit, esc, follow, go, gone, href, hub, isLocal, keyOf, nameOf, NOTEBOOK, notLoaded, paint, partLost, place, plural, problemOf, projectAt, refreshHub, reviewUrl, settle, sheet, talking, TALKS, toast, tools, titled } from './socle.js';
 import { hide, isDone, queue, series } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, replace, risks, stepIn, verdictOf, words } from './passages.js';
 import { about, dress, prose, reach } from './texte.js';
@@ -458,7 +458,7 @@ const frame = html => { shut(); paint($('[data-part="page"]', box), html); };
 function draw() {
   if (!box || !item) return;
   const old = classic({ project: item.projectId, view: 'file', file: item.path }), other = data?.other;
-  document.title = item.title + ' — Review — ' + item.projectTitle + ' — Context Room';
+  titled(item.title + ' — Review — ' + item.projectTitle + ' — Context Room');
   if (other) {
     data = { other: true }; drawn = '';
     frame(card('This file is reviewed in the classic page', 'This kind of file is not reviewed here yet. Nothing is decided on this screen.', link('btn-yellow', old, 'Open it there') + (flow.items.length > 1 ? button('btn-secondary', 'next', 'Next file ›') : ''), item.path));
@@ -474,7 +474,7 @@ function draw() {
   // The title is written once: the one of the text, when it starts with a title.
   const head = MARKDOWN.test(item.path) && prose(data.after || data.before).outline[0], title = head?.level === 1 && head.text.length < 200 ? head.text : item.title;
   // What is said after the decision names the file as the text on screen does.
-  if (title !== item.title && !item.title.includes(' · ')) { item.title = title; document.title = title + ' — Review — ' + item.projectTitle + ' — Context Room'; }
+  if (title !== item.title && !item.title.includes(' · ')) { item.title = title; titled(title + ' — Review — ' + item.projectTitle + ' — Context Room'); }
   const page = $('[data-part="page"]', box);
   let body;
   if (whole || !data.changes && !data.away) body = prose(data.after).html || '<p class="doc-empty">This document is empty.</p>';
@@ -548,7 +548,7 @@ function drawEnd() {
   const later = still.filter(i => results(i) === 'later').length, failures = still.filter(i => results(i) === 'failed').length, none = still.length - later - failures;
   const names = { later: 'Later', failed: 'Not saved', saving: 'Saving…' }, nameOf = i => names[results(i)] || (decided(i.id) ? { accepted: 'Accepted', rejected: 'Rejected', elsewhere: 'Already decided' }[flow.choice[i.id]] || 'Accepted' : flow.seen[i.id] ? 'Not decided' : 'Not reached');
   const open = still.length, more = since(), first = still[0], n = count(), total = Math.max(flow.total, n + open + more.length), home = flow.title || all[0]?.projectTitle || 'the project';
-  document.title = 'Review — ' + home + ' — Context Room';
+  titled('Review — ' + home + ' — Context Room');
   const sep = '<span class="breadcrumb-sep" aria-hidden="true">›</span>';
   const parts = [how('accepted') && how('accepted') + ' accepted', how('rejected') && how('rejected') + ' rejected', how('elsewhere') && how('elsewhere') + ' already decided', failures && failures + ' not saved', later && later + ' for later', none && none + (stopped ? ' not reached' : ' not decided')].filter(Boolean);
   frame('<div class="app-line"><nav class="breadcrumb" aria-label="Breadcrumb">' + link('breadcrumb-link', href(), 'Home') + sep + link('breadcrumb-link', href({ project: flow.tree }), esc(home)) + sep + '<span class="review-pos">Review</span></nav></div><div class="finished-wrap"><h1 class="finished-h1">' + (stopped ? 'Review stopped' : open ? plural(open, 'file') + ' left' : 'Review finished') + '</h1><p class="finished-sub">' + parts.join(' · ') + (open ? '<br>' + (open === 1 ? 'It stays' : 'They stay') + ' in Awaiting review until you decide.' : '') + (more.length ? '<br>' + plural(more.length, 'new change') + (more.length === 1 ? ' is' : ' are') + ' awaiting review.' : '') + '</p><div class="finished-list">'

@@ -11,6 +11,9 @@ const stored = {
   get(key, box = sessionStorage) { try { return box.getItem(key) || ''; } catch { return ''; } },
   set(key, value, box = sessionStorage) { try { box.setItem(key, value); } catch { /* private window */ } },
 };
+/** The window title; the same one is not written again. */
+export const titled = text => { if (document.title !== text) document.title = text; };
+
 /** Small per-tab memory (folds, sort): never project data. */
 export function remember(key, value) {
   if (value !== undefined) return stored.set('context-room:juice:' + key, JSON.stringify(value));

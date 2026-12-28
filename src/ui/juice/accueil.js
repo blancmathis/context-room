@@ -1,5 +1,5 @@
 /** Juice — start page: where you were, what waits for you, and on a phone the agents and the projects. */
-import { $, act, closeMenu, docsOf, docUrl, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, spaceOf, troubleOf, waitingIn, when } from './socle.js';
+import { $, act, closeMenu, docsOf, docUrl, esc, folderOf, href, hub, isLocal, nameOf, openGoto, openMenu, paint, plural, problemOf, projectAt, projects, refreshHub, remember, settle, spaceOf, troubleOf, waitingIn, when, titled } from './socle.js';
 import { agentUrl, agentsOf } from './barre.js';
 import { doubts, notesIn, queue, sinceVisit } from './revue.js';
 import { ALL_CLEAR, LOUPE, entry, incomplete, optionsMenu, pill, proposalBlock, unreachable, waitingCard } from './liste.js';
@@ -68,7 +68,7 @@ function notes() {
 
 export function update() {
   if (!box) return;
-  document.title = 'Context Room';
+  titled('Context Room');
   if (!hub.value) { paint(box, SEARCH + (hub.error ? unreachable() : waitingCard('Loading projects…'))); settle(Boolean(hub.error)); return; }
   if (!projects({ hidden: true }).length) {
     paint(box, '<div class="first-launch-wrap"><div class="first-launch-card"><h1 class="first-launch-title">Add your first project</h1><p class="first-launch-desc">Pick a folder that holds your docs. Context Room adds a small <code>.context-room</code> settings folder to it.</p><button type="button" class="primary-yellow-btn" data-act="create" data-key="create">Add a project…</button></div></div>');

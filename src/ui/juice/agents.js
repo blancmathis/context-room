@@ -2,7 +2,7 @@
  * skills, MCP servers, hooks, their cost in tokens and what to check. A skill opens as a small project: its files take the
  * place of the sidebar. The lists never show a command, an address or a key of a hook or of an MCP server: the text of a hook
  * is shown only when its file is opened. One folder of a project has its own page: what an agent has when it works there. */
-import { $, act as windowOf, api, began, closeMenu, copy, emit, esc, go, href, hub, isLocal, leaveSettings, notLoaded, openMenu, paint, partLost, place, plural, problemOf, projectAt, projects, refreshHub, remember, settle, sheet, toast } from './socle.js';
+import { $, act as windowOf, api, began, closeMenu, copy, emit, esc, go, href, hub, isLocal, leaveSettings, notLoaded, openMenu, paint, partLost, place, plural, problemOf, projectAt, projects, refreshHub, remember, settle, sheet, toast, titled } from './socle.js';
 import { agentsAgain } from './barre.js';
 import { queue } from './revue.js';
 
@@ -511,7 +511,7 @@ function stopWriting() { if (writing()) pen.leave(); if (body) body.hidden = fal
 function drawDoc(here) {
   // The list of projects comes first: until then, no file is asked.
   const doc = here.id || here.wrong ? subject(here) : { wait: true }, key = [here.id, here.level, here.skill, doc.where].join('\n'), head = $('[data-part="head"]', box);
-  document.title = (doc.title || here.skill || 'Agents') + ' — ' + here.title + ' — Context Room';
+  titled((doc.title || here.skill || 'Agents') + ' — ' + here.title + ' — Context Room');
   if (writing() && penKey !== key) stopWriting();
   if (!writing() && (here.wrong || doc.wait || doc.error || here.skill && !doc.item)) {
     paint(head, link('mobile-back-link is-shown', to({ section: 'skills' }, here), '← Agents') + (doc.wait && !here.wrong ? '<div class="loading-note" role="status">Reading agent files…</div>' : note(here.wrong || (doc.error ? 'The agent files could not be read. ' + doc.error.message : here.skill + ' is not here any more.'), here.lost ? button('btn-secondary', 'again', 'Try again') : '')));
@@ -569,12 +569,12 @@ export function update() {
   if (next === 'doc') { drawDoc(here); return; }
   if (next === 'folder') {
     const own = get('folder', here, here.file);
-    document.title = (here.file === '.' ? here.title : here.file) + ' — Agents — Context Room';
+    titled((here.file === '.' ? here.title : here.file) + ' — Agents — Context Room');
     paint($('[data-part="page"]', box), environment(here));
     settle(Boolean(here.wrong || own.value || own.error));
     return;
   }
-  document.title = 'Agents — ' + here.title + ' — Context Room';
+  titled('Agents — ' + here.title + ' — Context Room');
   paint($('[data-part="page"]', box), overview(here));
   const ready = Boolean(here.wrong || get('tools', here).value && get('levels', here).value || get('tools', here).error), key = here.project + '\n' + here.section, fresh = !history.state?.scroll;
   settle(ready);

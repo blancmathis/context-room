@@ -1,5 +1,5 @@
 /** Juice — every change that waits, across projects: read one, or select several and decide them together. */
-import { $, act, api, closeMenu, esc, hub, href, openMenu, paint, plural, problemOf, projects, refreshHub, remember, settle, toast, when } from './socle.js';
+import { $, act, api, closeMenu, esc, hub, href, openMenu, paint, plural, problemOf, projects, refreshHub, remember, settle, toast, when, titled } from './socle.js';
 import { doubts, queue, tick } from './revue.js';
 import { ALL_CLEAR, entry, incomplete, notice, optionsMenu, pill, proposalBlock, unreachable, waitingCard } from './liste.js';
 
@@ -104,7 +104,7 @@ async function openDraft(id, tree) {
 
 export function update() {
   if (!box) return;
-  document.title = 'Awaiting review — Context Room';
+  titled('Awaiting review — Context Room');
   const back = '<a class="back-link" id="backHome" href="' + esc(href()) + '">← Home</a>', top = menu => back + '<div class="queue-head"><h1 class="queue-title">Awaiting review</h1><div class="section-head-right">' + menu + '</div></div>';
   model = queue();
   if (!hub.value) { paint(page, top('') + '<p class="queue-sub">' + (hub.error ? 'Not available now' : 'Loading changes…') + '</p>' + (hub.error ? unreachable() : waitingCard('Loading projects…'))); drawBar(); settle(Boolean(hub.error)); return; }

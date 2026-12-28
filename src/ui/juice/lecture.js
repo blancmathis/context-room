@@ -1,7 +1,7 @@
 /** Juice — reading screen: one Markdown document, its outline, its context, find in page and the ⋯ menu.
  * Writing, Delete and Revert live in edition.js, loaded on the first use. The graph opens the classic page at the same file. Discuss is in parler.js: a Markdown, HTML or .txt file only, as on the server.
  * An HTML page, an image or a PDF fills this same screen: its surface is in page-html.js, loaded with the first one. Its text is not edited here, as in the classic page: it is only shown, and run on request. */
-import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, nameOf as labelOf, NOTEBOOK, notLoaded, openMenu, partLost, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, talking, TALKS, toast, when } from './socle.js';
+import { $, api, byFolder, classic, closeMenu, copy, docList, docsOf, docUrl, esc, fresh, go, href, hub, isLocal, menuOpen, nameOf as labelOf, NOTEBOOK, notLoaded, openMenu, partLost, paint, place, problemOf, projectAt, refreshHub, remember, reviewUrl, settle, sheet, talking, TALKS, toast, when, titled } from './socle.js';
 import { about, DIAGRAM, dress, editorLine, engine, IMAGE, isTwin, leaf, plainLine, plainLineAt, prose, reach } from './texte.js';
 import { queue } from './revue.js';
 
@@ -269,7 +269,7 @@ async function tap(event) {
 function drawEditing() {
   const outline = isMarkdown() ? engine.markdownOutline(pen.text()) : [], title = titleOf(outline), view = spot && page && list ? verdict() : { state: 'unknown', meta: kindOf(file) };
   said = { ...view, title, heads: sections(outline, title), before: null, after: null, locked: false, card: null };
-  document.title = title + ' — ' + (spot?.project.title || 'Project') + ' — Context Room';
+  titled(title + ' — ' + (spot?.project.title || 'Project') + ' — Context Room');
   paint(part('top'), '<div class="top-line">' + crumbs() + '<div class="top-controls">' + pen.controls() + '</div></div>');
   paint(part('head'), '<h1 class="doc-title">' + esc(title) + '</h1><div class="doc-meta">' + esc(view.meta) + '</div><div class="mobile-actions">' + pen.controls() + '</div>');
   paint(part('find'), ''); paint(part('foot'), '');
@@ -345,7 +345,7 @@ function draw() {
   if (!stop && isPage(file)) { drawPage(view, top); return; }
   if (stop) {
     said = null; stuck = stop !== LOADING;
-    document.title = title + ' — Context Room';
+    titled(title + ' — Context Room');
     paint(part('top'), '<div class="top-line">' + top + '</div>');
     paint(box, stop); paint(part('notes'), ''); paint(part('find'), ''); paint(part('foot'), ''); paint(body, '');
     body.hidden = true;
@@ -357,7 +357,7 @@ function draw() {
   title = titleOf(text.outline);
   const heads = sections(text.outline, title), locked = view.state === 'readonly', fixed = locked || Boolean(page.text.foreign || page.soon), [before, after] = neighbours();
   said = { ...view, title, heads, before, after, locked, fixed };
-  document.title = title + ' — ' + spot.project.title + ' — Context Room';
+  titled(title + ' — ' + spot.project.title + ' — Context Room');
   paint(part('top'), '<div class="top-line">' + top + '<div class="top-controls">' + (locked ? '' : talkAs('quiet-btn')) + moreAs('quiet-icon-btn') + '</div></div>');
   paint(box, '<h1 class="doc-title">' + esc(title) + '</h1><div class="doc-meta">' + esc(view.meta === 'Read only · Markdown' ? 'Read only' : view.meta) + '</div>'
     + (view.card ? '<div class="review-waiting-card"><div><div class="review-waiting-title">' + view.card.title + '</div><div class="review-waiting-sub">' + view.card.sub + '</div></div>' + link('btn-yellow', reviewUrl(id, file), 'Enter review') + '</div>' : '')
@@ -436,7 +436,7 @@ function drawPage(view, top) {
   if (asset) surface.show(page.text); else surface.show(view.content, view.card && view.state !== 'dependency' ? '' : page.text.contentHash, page.text);
   const title = titleOf(surface.heads()), heads = sections(surface.heads(), title);
   said = { ...view, title, heads, before, after, locked, asset, fixed: true };
-  document.title = title + ' — ' + spot.project.title + ' — Context Room';
+  titled(title + ' — ' + spot.project.title + ' — Context Room');
   paint(part('top'), '<div class="app-line">' + top + '<div class="app-controls">' + (surface.canRun() ? button('quiet-btn', 'run', 'Run JavaScript', ' data-key="run"') : '')
     + (asset ? '' : button('quiet-btn', 'headings', 'On this page', ' id="tocBtn" aria-haspopup="dialog" aria-expanded="false" data-key="headings"')) + (locked ? '' : talkAs('quiet-btn')) + moreAs('quiet-icon-btn') + '</div></div>');
   paint(part('head'), view.card ? '<div class="review-bar"><div class="review-bar-text"><strong>' + view.card.title + '</strong><span>' + view.card.sub + '</span></div>' + link('btn-yellow', reviewUrl(id, file), 'Enter review') + '</div>' : '');
