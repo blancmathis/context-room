@@ -1409,33 +1409,40 @@ export function buildContextInventory(targetInput, options = {}) {
     }
   }
 
+  // « What agents load » lists instructions, skills and hooks with their token cost: no review state, no document, no
+  // health check. `startupOnly` skips those readers, which cost most of the inventory (T-vitesse).
+  const startupOnly = options.startupOnly === true;
   if (target.root) {
     const settings = readers.readSettings(target.root);
-    const queueReport = readers.readReviewQueue(target.root) || { queue: [] };
+    const queueReport = (!startupOnly && readers.readReviewQueue(target.root)) || { queue: [] };
     const queue = reviewIndex(queueReport.queue || []);
-    const reviewState = readers.readReviewState(target.root) || { reviews: {} };
-    const globalLedger = readers.readGlobalReviewLedger(target.root) || { reviews: {} };
+    const reviewState = (!startupOnly && readers.readReviewState(target.root)) || { reviews: {} };
+    const globalLedger = (!startupOnly && readers.readGlobalReviewLedger(target.root)) || { reviews: {} };
     addLocalInstructions(inventory, target, coordinate, settings, queue, reviewState, globalLedger, readers);
     addLocalSkills(inventory, target, coordinate, settings, queue, reviewState, globalLedger, readers);
     addHooks(inventory, target, coordinate, settings, readers);
     addProviderConfigs(inventory, target, coordinate);
-    addMcpServers(inventory, target, coordinate, readers);
-    addAcceptedLocalDocuments(inventory, target, coordinate, readers, queue);
-    const doctor = readers.readDoctor(target.root) || { issues: [] };
-    inventory.healthIssues.push(...(doctor.issues || []));
+    if (!startupOnly) {
+      addMcpServers(inventory, target, coordinate, readers);
+      addAcceptedLocalDocuments(inventory, target, coordinate, readers, queue);
+      const doctor = readers.readDoctor(target.root) || { issues: [] };
+      inventory.healthIssues.push(...(doctor.issues || []));
+    }
   }
 
   if (sharedMain?.revision && sharedMain.repositoryConfig && sharedConnection?.projectId) {
-    addSharedDocuments(inventory, sharedMain, sharedConnection.projectId, coordinate, readers);
+    if (!startupOnly) addSharedDocuments(inventory, sharedMain, sharedConnection.projectId, coordinate, readers);
     if (target.root) {
       let instructionProjection = null;
-      try { instructionProjection = readers.readSharedInstructions(target.root, { refresh: false }); } catch {}
+      // A worker that may not take a Shared lock must say so: its answer would miss the Shared files without a word.
+      const unlessUnsupervised = (error) => { if (error?.code === "filesystem_lock_worker_unsupervised") throw error; };
+      try { instructionProjection = readers.readSharedInstructions(target.root, { refresh: false }); } catch (error) { unlessUnsupervised(error); }
       addSharedInstructions(inventory, instructionProjection, coordinate, sharedMain.revision, target);
       let projection = null;
-      try { projection = readers.readSharedSkills(target.root, { refresh: false, provider }); } catch {}
+      try { projection = readers.readSharedSkills(target.root, { refresh: false, provider }); } catch (error) { unlessUnsupervised(error); }
       addSharedSkills(inventory, projection, coordinate, sharedMain.revision, target);
       let proposals = [];
-      try { proposals = readers.listProposals(target.root, { allProjects: true, refresh: false }); } catch {}
+      if (!startupOnly) try { proposals = readers.listProposals(target.root, { allProjects: true, refresh: false }); } catch (error) { unlessUnsupervised(error); }
       addProposalMetadata(inventory, proposals, coordinate);
     }
   }

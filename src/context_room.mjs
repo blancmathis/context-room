@@ -105,6 +105,7 @@ import {
   readSharedNotebookTarget,
   matchesAcceptedSharedDocument,
   readAcceptedSharedMetadataProfiles,
+  sharedRepositoryReadLockPaths,
   readSharedRevisionDocuments,
   assertCurrentSharedReviewRoom,
   readSharedReview,
@@ -201,8 +202,11 @@ import {
   ownerReviewAuthorityLockPaths,
   ownerWatchRemovals,
   ownerReviewScopeSaveBase,
+  signWithAuthorityKey,
   witnessOwnerReviewScope,
 } from "./review_authority.mjs";
+import { createAnswerKeeper, createKeptAnswers } from "./kept_answers.mjs";
+import { neverKeepThisAnswer, repositorySources, sourceSignature } from "./source_trace.mjs";
 import { hasAgentConfigPlaceholder, isMaskedAgentConfig, maskAgentConfigPatch, maskAgentConfigSecrets, unmaskAgentConfigSecrets } from "./agent_config_mask.mjs";
 
 export { DOC_METADATA_KINDS, DOC_METADATA_STATUSES, parseDocMetadata } from "./doc_metadata.mjs";
@@ -590,10 +594,8 @@ const BACKGROUND_WATCH_IGNORED_PATHS = new Set([
   COLLAB_AGENT_ANNOTATIONS,
 ]);
 const gitTopLevelCache = new Map();
-const backgroundReportCache = new Map();
 const backgroundSharedProfilesCache = new Map();
 const documentGraphCache = new Map();
-const backgroundReportGenerations = new Map();
 const backgroundFileTaskCache = new Map();
 const backgroundFileTaskGenerations = new Map();
 const backgroundExplicitInvalidations = new Map();
@@ -17521,6 +17523,9 @@ function parseGitPorcelainV1Z(bytes, rootPrefix = "") {
 // that same run, no reuse after it ends) and hands the result to the synchronous readers it calls
 // (withGitStatusOffLoop). Everything else (CLI, writes, a read for given paths) still runs Git here (T-c1 L8).
 const gitStatusRuns = new Map();
+// How many changes the file watcher saw, per watched root. One counter for all: a root watched again never finds its old number.
+const watchedRootEvents = new Map();
+let watchedEventCount = 0;
 let gitStatusesReadOffLoop = null;
 
 function gitStatusArguments(paths = []) {
@@ -17528,6 +17533,13 @@ function gitStatusArguments(paths = []) {
   const normalizedPaths = paths.map(normalizeRelPath).filter(Boolean);
   if (normalizedPaths.length) args.push("--", ...normalizedPaths.map(gitLiteralPathspec));
   return args;
+}
+
+// What `git status` said, with the stamp of every file it names: the same digest means the same work files.
+function gitStatusDigest(root, statuses) {
+  const hash = createHash("sha1");
+  for (const [rel, entry] of statuses) hash.update(`${rel}\0${entry.status}\0${entry.oldPath || ""}\0${sourceSignature("content", path.resolve(root, rel))}\n`);
+  return hash.digest("base64");
 }
 
 function copyGitStatusResult(result) {
@@ -17539,15 +17551,23 @@ function readGitStatusEntriesResultAsync(root) {
   const running = gitStatusRuns.get(key);
   if (running) return running;
   const run = (async () => {
-    if (!gitTopLevelRoot(root)) return { statuses: new Map(), available: false };
-    const output = await new Promise((resolve, reject) => {
+    // Both noted before Git runs: a change that comes meanwhile shows later (T-vitesse).
+    const events = watchedRootEvents.get(key) ?? null;
+    const sources = repositorySources(root);
+    const status = () => new Promise((resolve, reject) => {
       execFile("git", gitStatusArguments(), {
         cwd: root,
         encoding: "buffer",
         maxBuffer: MAX_GIT_COMMAND_OUTPUT_BYTES,
       }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
     });
-    return { statuses: parseGitPorcelainV1Z(output, gitRepoPrefixForRoot(root)), available: true };
+    // The first time, after a start, both questions go to Git together: the page waits for the longer one only.
+    const early = gitTopLevelCache.has(key) ? null : status();
+    early?.catch(() => {});
+    if (!gitTopLevelRoot(root)) return { statuses: new Map(), available: false, events, sources, digest: "no repository" };
+    const output = await (early || status());
+    const statuses = parseGitPorcelainV1Z(output, gitRepoPrefixForRoot(root));
+    return { statuses, available: true, events, sources, digest: gitStatusDigest(root, statuses) };
   })().finally(() => {
     if (gitStatusRuns.get(key) === run) gitStatusRuns.delete(key);
   });
@@ -17675,8 +17695,9 @@ function backgroundWorkerGroup(task, payload = {}) {
   if (task === "reports") return "reports";
   if (task === "context-hub") return "hub";
   if (task === "docs-navigation") return "navigation";
-  if (task === "project-agent-context") return "agents";
+  if (["project-agent-context", "project-tools", "skill-switches"].includes(task)) return "agents";
   if (task === "local-attention") return "attention";
+  if (task === "shared-reviews") return "shared-reviews";
   if (task === "project-docs") return "docs";
   if (task === "hosted-shared-repository") return hostedSharedBackgroundWorkerGroup(payload.repositoryId);
   if (DOCUMENT_CHECK_TASKS.has(task)) return "checks";
@@ -17694,6 +17715,10 @@ function backgroundWorkerExecArgv() {
   return [];
 }
 
+// A worker supervises at most 32 locks: 8 Shared repositories (three locks each) beside its own. A project of
+// another repository still falls back to the Hub loop (filesystem_lock_worker_unsupervised).
+const MAX_SHARED_READ_LOCK_PATHS = 24;
+
 function ensureBackgroundWorker(root, group) {
   const rootKey = path.resolve(root);
   if (backgroundWorkerClosingRoots.has(rootKey)) {
@@ -17710,6 +17735,8 @@ function ensureBackgroundWorker(root, group) {
     docReviewEvidenceLockPath(root),
     ...ownerReviewAuthorityLockPaths(root, { trustedKinds: ["review-state"] }),
     ...ownerReviewAuthorityLockPaths(globalReviewLedgerRoot(root), { trustedKinds: ["review-ledger"] }),
+    // « What agents load », the checks and the documentation map of a project linked to Shared read its clone.
+    ...(["agents", "navigation", "reports", "shared-reviews"].includes(group) ? sharedRepositoryReadLockPaths().slice(0, MAX_SHARED_READ_LOCK_PATHS) : []),
   ]);
   const worker = new Worker(new URL("./background_worker.mjs", import.meta.url), {
     env: backgroundTaskEnvironment(),
@@ -17719,6 +17746,7 @@ function ensureBackgroundWorker(root, group) {
   const entry = {
     key,
     worker,
+    ready: false,
     filesystemLockOwner,
     pending: new Map(),
     filesystemLocksCleaned: false,
@@ -17748,10 +17776,11 @@ function ensureBackgroundWorker(root, group) {
     entry.pending.clear();
   };
   worker.on("message", (message = {}) => {
+    if (message.ready) { entry.ready = true; return; }
     const request = entry.pending.get(message.id);
     if (!request) return;
     entry.pending.delete(message.id);
-    if (message.ok) request.resolve(message.value);
+    if (message.ok) request.resolve(message.trace ? { value: message.value, trace: message.trace } : message.value);
     else {
       const envelope = message.error && typeof message.error === "object" ? message.error : { message: message.error };
       const error = new Error(String(envelope.message || "Background task failed"));
@@ -18193,7 +18222,8 @@ function runHostedSharedRepositoryProcessTask(root, payload = {}, { credential =
   });
 }
 
-function runBackgroundTask(task, root, payload = {}, secrets = {}) {
+// `traced`: the worker also answers with what the task read ({ value, trace }, source_trace.mjs).
+function runBackgroundTask(task, root, payload = {}, secrets = {}, { traced = null } = {}) {
   // Context Hub scans every registered project. A worker thread can only take
   // filesystem locks that were declared when that worker was created, so a
   // single supervised worker cannot safely cover an unbounded project list.
@@ -18203,7 +18233,30 @@ function runBackgroundTask(task, root, payload = {}, secrets = {}) {
   // Hosted repositories likewise use repository-specific clone and proposal
   // locks that cannot be declared on a long-lived worker ahead of time.
   if (task === "hosted-shared-repository") return runHostedSharedRepositoryProcessTask(root, payload, secrets);
-  const entry = ensureBackgroundWorker(root, backgroundWorkerGroup(task, payload));
+  const own = () => askBackgroundWorker(ensureBackgroundWorker(root, backgroundWorkerGroup(task, payload)), task, root, payload, traced);
+  const spare = spareFilesWorker(task, root);
+  if (!spare) return own();
+  // The Hub's worker holds only its own locks: a read that needs one of the project runs in the project's worker.
+  return askBackgroundWorker(spare, task, root, payload, traced).catch((error) => {
+    if (!lockUnsupervised(error)) throw error;
+    return own();
+  });
+}
+
+let spareFileReads = 0;
+const FILE_TASKS = ["file-diff", "review-base", "interactive-html"];
+
+// A worker needs 0.1 to 0.2 s to start. While the one of a project starts, the free one of the Hub reads its first file.
+function spareFilesWorker(task, root) {
+  if (!FILE_TASKS.includes(task) || backgroundWorkerPools.get(backgroundWorkerKey(root, "files"))?.ready) return null;
+  const hub = backgroundWorkerPools.get(backgroundWorkerKey(contextHubHostRoot(), "files"));
+  if (!hub?.ready || hub.pending.size) return null;
+  ensureBackgroundWorker(root, "files");
+  spareFileReads += 1;
+  return hub;
+}
+
+function askBackgroundWorker(entry, task, root, payload, traced) {
   const id = ++backgroundWorkerRequestId;
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -18223,7 +18276,7 @@ function runBackgroundTask(task, root, payload = {}, secrets = {}) {
       },
     };
     entry.pending.set(id, request);
-    if (["file-diff", "review-base", "interactive-html"].includes(task)) {
+    if (FILE_TASKS.includes(task)) {
       timer = setTimeout(() => {
         if (entry.pending.get(id) !== request) return;
         const error = sharedRequestError(
@@ -18237,7 +18290,7 @@ function runBackgroundTask(task, root, payload = {}, secrets = {}) {
       timer.unref?.();
     }
     try {
-      entry.worker.postMessage({ id, task, payload });
+      entry.worker.postMessage({ id, task, root: path.resolve(root), payload, traced });
     } catch (error) {
       if (entry.pending.get(id) === request) entry.pending.delete(id);
       request.reject(error);
@@ -18300,6 +18353,7 @@ function readBackgroundFileTask(task, root, payload = {}, { expectedRootIdentity
 // documentChecksPending and the page asks /api/docqa/document-checks, which waits for the same run.
 const DOCUMENT_CHECK_TASKS = new Set(["review-checks", "local-proposal-checks"]);
 const DOCUMENT_CHECKS_GRACE_MS = 0;
+const DOCUMENT_CHECKS_START_MS = 100;
 // A hung run must not freeze a project's checks: past the timeout the run says "unavailable" and the
 // checks worker is closed (the next run starts a new one). Per project and kind one run at a time; a
 // run still waiting when a newer file asks is dropped (the reviewer moved on). An idle worker is closed.
@@ -18330,7 +18384,9 @@ function documentChecksRun(root, { path: rel = "", proposal = "" } = {}) {
           documentChecksTestMs("CONTEXT_ROOM_TEST_DOCUMENT_CHECKS_TIMEOUT_MS", 20_000));
         timer.unref?.();
       });
-      Promise.race([Promise.resolve().then(() => runBackgroundTask(task, rootKey, { path: rel, proposal, generation })), timeout])
+      // Checks that need a new worker cannot be ready with the file: it starts after the file is sent, not before (T-vitesse).
+      const started = backgroundWorkerPools.has(backgroundWorkerKey(rootKey, "checks")) ? Promise.resolve() : new Promise((go) => setTimeout(go, DOCUMENT_CHECKS_START_MS));
+      Promise.race([started.then(() => runBackgroundTask(task, rootKey, { path: rel, proposal, generation })), timeout])
         .then((checks) => ({ documentChecks: Array.isArray(checks) ? checks : [] }), (error) => {
           if (error?.code === "document_checks_timeout") closeBackgroundWorkerByKey(backgroundWorkerKey(rootKey, "checks"), "Documentation checks timed out");
           return { documentChecksUnavailable: true, documentChecks: [{ type: "checks_unavailable", path: normalizeRelPath(rel), line: 1,
@@ -18387,12 +18443,6 @@ function invalidateBackgroundFileTasks(root) {
   }
 }
 
-function invalidateBackgroundReports(root) {
-  const key = path.resolve(root);
-  backgroundReportGenerations.set(key, (backgroundReportGenerations.get(key) || 0) + 1);
-  backgroundReportCache.delete(key);
-}
-
 function invalidateDocumentGraphCache(root) {
   const prefix = `${path.resolve(root)}\0`;
   for (const key of documentGraphCache.keys()) {
@@ -18406,7 +18456,7 @@ function invalidateBackgroundCaches(root, { explicit = false } = {}) {
     backgroundExplicitInvalidations.set(key, Date.now());
     reviewIndexGenerations.set(key, (reviewIndexGenerations.get(key) || 0) + 1);
   }
-  invalidateBackgroundReports(key);
+  // The answers of keptAnswers need nothing here: each one is checked against its sources whenever it is given.
   invalidateBackgroundFileTasks(key);
   contextHubProjectSummaryCache.delete(key);
   contextHubStateCache.delete(key);
@@ -18416,8 +18466,7 @@ function invalidateBackgroundCaches(root, { explicit = false } = {}) {
 function clearBackgroundCacheState(root) {
   const key = path.resolve(root);
   const prefix = `${key}\0`;
-  backgroundReportCache.delete(key);
-  backgroundReportGenerations.delete(key);
+  keptAnswers.forget(prefix);
   backgroundFileTaskGenerations.delete(key);
   backgroundExplicitInvalidations.delete(key);
   contextHubProjectSummaryCache.delete(key);
@@ -18499,7 +18548,9 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
     folderLeft = !present;
     return true;
   };
+  const seen = () => { if (watchedRootEvents.has(resolvedRoot)) watchedRootEvents.set(resolvedRoot, ++watchedEventCount); };
   const scheduleInvalidation = (watchRoot, fileName) => {
+    if (path.basename(String(fileName || "")) !== "index.lock") seen();
     if (Date.now() - startedAt < 250) return;
     const eventPath = fileName == null ? "" : normalizeRelPath(String(fileName));
     const watchedPath = eventPath ? path.resolve(watchRoot, eventPath) : "";
@@ -18541,7 +18592,9 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
       return false;
     }
   };
-  if (!addWatcher(resolvedRoot, { recursive: true })) addWatcher(resolvedRoot);
+  // Only a watcher of the whole tree can tell that nothing changed in it.
+  if (addWatcher(resolvedRoot, { recursive: true })) watchedRootEvents.set(resolvedRoot, ++watchedEventCount);
+  else addWatcher(resolvedRoot);
   // A watcher inside the folder misses its return on Linux: the parent folder names it when it leaves or comes back.
   const parent = path.dirname(resolvedRoot);
   if (parent !== resolvedRoot) {
@@ -18574,64 +18627,115 @@ function watchBackgroundInputs(root, { onInvalidate = null } = {}) {
   }
   return () => {
     clearTimeout(timer);
+    watchedRootEvents.delete(resolvedRoot);
     for (const watcher of watchers) watcher.close();
   };
 }
 
-// The reports worker may not take the Shared repository lock, so the accepted Shared
-// profiles are read here. Reading them verifies the whole snapshot, so a value is kept
-// as long as a report. This runs on the main thread: when a Shared sync holds the clone
-// lock, the last accepted profiles are reused rather than blocking every request.
+// The accepted Shared profiles of the reports. When a Shared sync holds the clone lock, the last accepted profiles are
+// reused rather than waiting for it; the reports made with them are not kept.
 const SHARED_PROFILES_BUSY_WAIT_MS = 250;
 
-function cachedAcceptedSharedProfiles(key, { force = false } = {}) {
-  const cached = backgroundSharedProfilesCache.get(key);
-  if (!force && cached && cached.expiresAt > Date.now()) return cached.value;
-  let value;
+function acceptedSharedProfiles(root) {
+  const cached = backgroundSharedProfilesCache.get(root);
   try {
-    value = readAcceptedSharedMetadataProfiles(key, cached ? { timeoutMs: SHARED_PROFILES_BUSY_WAIT_MS } : {});
-  } catch (error) {
-    if (!cached || error?.code !== "shared_repository_clone_busy") throw error;
-    backgroundSharedProfilesCache.set(key, { value: cached.value, expiresAt: Date.now() + 5_000 });
-    return cached.value;
-  }
-  backgroundSharedProfilesCache.set(key, { value, expiresAt: Date.now() + REPORT_CACHE_TTL_MS });
-  return value;
-}
-
-async function readBackgroundReports(root, { force = false, expectedRootIdentity = null } = {}) {
-  const key = path.resolve(root);
-  assertManagedProjectRootIdentity(key, expectedRootIdentity);
-  const now = Date.now();
-  const cached = backgroundReportCache.get(key);
-  if (!force && cached?.value && cached.expiresAt > now) {
-    assertManagedProjectRootIdentity(key, expectedRootIdentity);
-    return cached.value;
-  }
-  if (cached?.promise) {
-    return cached.promise.then((value) => {
-      assertManagedProjectRootIdentity(key, expectedRootIdentity);
-      return value;
-    });
-  }
-  const generation = backgroundReportGenerations.get(key) || 0;
-  // T-c1 L11: the reports worker gets the project's git status read off the loop, shared with the agents run.
-  const promise = Promise.resolve().then(() => {
-    const sharedProfiles = cachedAcceptedSharedProfiles(key, { force });
-    return readGitStatusEntriesResultAsync(key).catch(() => null)
-      .then((gitStatus) => runBackgroundTask("reports", key, { sharedProfiles, gitStatus }));
-  });
-  backgroundReportCache.set(key, { promise, value: cached?.value || null, expiresAt: cached?.expiresAt || 0 });
-  try {
-    const value = await promise;
-    assertManagedProjectRootIdentity(key, expectedRootIdentity);
-    if ((backgroundReportGenerations.get(key) || 0) !== generation) return readBackgroundReports(key, { force: true, expectedRootIdentity });
-    backgroundReportCache.set(key, { value, expiresAt: Date.now() + REPORT_CACHE_TTL_MS, promise: null });
+    const value = readAcceptedSharedMetadataProfiles(root, cached ? { timeoutMs: SHARED_PROFILES_BUSY_WAIT_MS } : {});
+    backgroundSharedProfilesCache.set(root, { value });
     return value;
   } catch (error) {
-    backgroundReportCache.delete(key);
-    throw error;
+    if (!cached || error?.code !== "shared_repository_clone_busy") throw error;
+    neverKeepThisAnswer();
+    return cached.value;
   }
+}
+
+// Worker side of readBackgroundReports: the reports, and what Shared adds to the project checks. Reading Shared
+// verifies its whole snapshot (up to 0.5 s): it is done here, not on the Hub loop (T-vitesse).
+export function buildContextRoomReportsWithShared(root, { sharedProfiles = null } = {}) {
+  const reports = buildContextRoomReports(root, { readOnly: true, sharedProfiles: sharedProfiles || acceptedSharedProfiles(root) });
+  return sharedProfiles ? reports : { ...reports, sharedStartup: sharedStartupDiagnostics(root) };
+}
+
+// The answers of the project pages. An answer is given again only while everything it was read from is unchanged.
+const keptAnswers = createKeptAnswers({
+  events: (root) => watchedRootEvents.get(path.resolve(root)) ?? null,
+  gitState: readGitStatusEntriesResultAsync,
+});
+
+// The code, the Node and the settings that make the answers: with another one, an answer on the disk is not read.
+function keptAnswersStamp() {
+  const folder = path.dirname(fileURLToPath(import.meta.url));
+  const hash = createHash("sha256").update(process.version);
+  for (const name of fs.readdirSync(folder).filter((item) => item.endsWith(".mjs")).sort()) hash.update(`\0${name}\0`).update(fs.readFileSync(path.join(folder, name)));
+  for (const name of Object.keys(process.env).filter((item) => /^(?:HOME|PATH|LANG|LC_|TZ|XDG_|GIT_|CODEX|CLAUDE|CONTEXT_ROOM_)/.test(item)).sort()) hash.update(`\0${name}=${process.env[name]}`);
+  return hash.digest("hex");
+}
+
+const lockUnsupervised = (error) => error?.code === "filesystem_lock_worker_unsupervised";
+
+// One traced read in a worker of `root`, for keptAnswers. `git`: it reads the project's `git status`, run once off the loop.
+async function tracedProjectRead(task, root, { workerRoot = root, payload = {}, git = false } = {}) {
+  const status = git ? await readGitStatusEntriesResultAsync(root).catch(() => null) : null;
+  const reading = runBackgroundTask(task, workerRoot, git ? { ...payload, gitStatus: status && { statuses: status.statuses, available: status.available } } : payload, {}, {
+    traced: status ? { root, gitSources: status.sources, opaque: !status.sources } : {},
+  });
+  if (!["project-docs", "local-attention"].includes(task)) closeWorkerWhenIdle(workerRoot, backgroundWorkerGroup(task));
+  const result = await reading;
+  return { ...result, worktrees: status ? [[root, { events: status.events, digest: status.digest }]] : [] };
+}
+
+// The copy on the disk follows the answers of a project at most this often; the end of the Hub writes the rest.
+const KEPT_ANSWERS_SAVE_MS = 10 * 60_000;
+
+// The workers of a project stop after a minute without work: each holds 40 to 60 MB.
+const PROJECT_WORKER_IDLE_MS = 60_000;
+
+function closeWorkerWhenIdle(root, group) {
+  const entry = backgroundWorkerPools.get(backgroundWorkerKey(path.resolve(root), group));
+  if (!entry) return;
+  clearTimeout(entry.idleTimer);
+  entry.idleTimer = setTimeout(() => {
+    if (backgroundWorkerPools.get(entry.key) !== entry) return;
+    if (entry.pending.size) closeWorkerWhenIdle(root, group);
+    else void closeBackgroundWorkerByKey(entry.key, "Project worker idle");
+  }, PROJECT_WORKER_IDLE_MS);
+  entry.idleTimer.unref?.();
+}
+
+/** Test seam: what the Hub read, and what it keeps. */
+export const keptAnswerStats = () => ({ ...keptAnswers.stats(), spareFileReads });
+
+// The start reads every project once: its workers stop as soon as their project is ready, unless a page uses it.
+function closeWarmWorkers(root) {
+  if (Date.now() - keptAnswers.visitedAt(path.resolve(root)) < PROJECT_WORKER_IDLE_MS) return;
+  for (const group of ["agents", "navigation", "reports"]) {
+    const entry = backgroundWorkerPools.get(backgroundWorkerKey(root, group));
+    if (entry && !entry.pending.size) void closeBackgroundWorkerByKey(entry.key, "Project worker idle");
+  }
+}
+
+const reportsAnswerKey = (root) => `${path.resolve(root)}\0reports`;
+
+async function readBackgroundReportsEntry(root, { force = false, expectedRootIdentity = null, ahead = false } = {}) {
+  const key = path.resolve(root);
+  assertManagedProjectRootIdentity(key, expectedRootIdentity);
+  const answer = await keptAnswers.entry(reportsAnswerKey(key), async () => {
+    try {
+      return await tracedProjectRead("reports", key, { git: true });
+    } catch (error) {
+      if (!lockUnsupervised(error)) throw error;
+      // More Shared repositories than a worker may lock: their part is read here, as before.
+      const gitStatus = await readGitStatusEntriesResultAsync(key).catch(() => null);
+      const value = await runBackgroundTask("reports", key, { sharedProfiles: readAcceptedSharedMetadataProfiles(key), gitStatus });
+      return { value: { ...value, sharedStartup: sharedStartupDiagnostics(key) } };
+    }
+  }, { fresh: force, ahead });
+  assertManagedProjectRootIdentity(key, expectedRootIdentity);
+  return answer;
+}
+
+async function readBackgroundReports(root, options) {
+  return (await readBackgroundReportsEntry(root, options)).value;
 }
 
 function sharedReviewAllowedPaths(repositoryConfig, projectId) {
@@ -18675,8 +18779,9 @@ function sharedContextUiState(root) {
   }
 }
 
-function withSharedSkillDiagnostics(root, reports = {}, { refresh = false } = {}) {
-  const sharedSkills = sharedSkillLocationsStatus(root, { refresh });
+// What the links to Shared add to the project checks.
+function sharedStartupDiagnostics(root) {
+  const sharedSkills = sharedSkillLocationsStatus(root, { refresh: false });
   const sharedInstructions = sharedSkills.connected ? sharedInstructionLocationsStatus(root, { refresh: false }) : { connected: false, links: [] };
   const sharedSkillIssues = sharedSkills.connected ? (sharedSkills.destinations || []).flatMap((destination) => {
     if (destination.status === "ready") return [];
@@ -18722,12 +18827,12 @@ function withSharedSkillDiagnostics(root, reports = {}, { refresh = false } = {}
       acknowledged: false,
     }];
   }) : [];
-  return {
-    ...reports,
-    doctor: { ...(reports.doctor || {}), issues: [...(reports.doctor?.issues || []), ...sharedSkillIssues, ...sharedInstructionIssues] },
-    sharedSkills,
-    sharedInstructions,
-  };
+  return { issues: [...sharedSkillIssues, ...sharedInstructionIssues], sharedSkills, sharedInstructions };
+}
+
+function withSharedStartup({ sharedStartup, ...reports }) {
+  const { issues, ...links } = sharedStartup;
+  return { ...reports, doctor: { ...(reports.doctor || {}), issues: [...(reports.doctor?.issues || []), ...issues] }, ...links };
 }
 
 export function contextHubRepositoryId(repository) {
@@ -18978,7 +19083,26 @@ function sharedReviewAuthorityFile(authorityId) {
   return path.join(sharedRoot, "review-authority", `${normalized}.json`);
 }
 
-function rehydratePersistedSharedReviewRooms(rooms, routes) {
+/**
+ * Worker side of the start of the Hub: the open proposal reviews, each with its list of files. Reading one runs Git ten
+ * times: 6 s for five reviews, when the Hub answered nobody (T-vitesse). `unread`: a review this worker may not lock.
+ */
+export function readPersistedSharedReviews() {
+  const rooms = new Map();
+  const unread = [];
+  rehydratePersistedSharedReviewRooms(rooms, new Map(), { onError: (name, error) => { if (lockUnsupervised(error)) unread.push(name); } });
+  const reports = [];
+  for (const opened of rooms.values()) {
+    try {
+      const fingerprint = sharedReviewDocQaCacheFingerprint(opened.reviewRoot, opened.metadata);
+      reports.push([opened.reviewRoot, { fingerprint, report: buildSharedReviewDocQaReport(opened.reviewRoot, opened.metadata) }]);
+    } catch {}
+  }
+  return { rooms: [...rooms], reports, unread };
+}
+
+// The proposal reviews that no human ended yet: [file name, what the file says].
+function openSharedReviewAuthorities() {
   const sharedRoot = process.env.CONTEXT_ROOM_SHARED_HOME
     ? path.resolve(process.env.CONTEXT_ROOM_SHARED_HOME)
     : path.join(process.env.HOME || os.homedir(), ".context-room", "shared");
@@ -18986,14 +19110,20 @@ function rehydratePersistedSharedReviewRooms(rooms, routes) {
   let names = [];
   try {
     names = fs.readdirSync(authorityDirectory).filter((name) => /^[a-f0-9-]{36}\.json$/i.test(name));
-  } catch {
-    return [];
-  }
-  const restored = [];
-  for (const name of names) {
+  } catch {}
+  return names.flatMap((name) => {
     try {
       const metadata = readJsonFile(path.join(authorityDirectory, name), null);
-      if (!metadata || metadata.accepted || metadata.rejected || metadata.supersededBy || metadata.carrying) continue;
+      return !metadata || metadata.accepted || metadata.rejected || metadata.supersededBy || metadata.carrying ? [] : [[name, metadata]];
+    } catch { return []; }
+  });
+}
+
+function rehydratePersistedSharedReviewRooms(rooms, routes, { only = null, onError = null } = {}) {
+  const restored = [];
+  for (const [name, metadata] of openSharedReviewAuthorities()) {
+    if (only && !only.includes(name)) continue;
+    try {
       const reviewRoot = path.resolve(String(metadata.reviewRoot || ""));
       const current = readSharedReview(reviewRoot);
       if (current.accepted
@@ -19020,7 +19150,7 @@ function rehydratePersistedSharedReviewRooms(rooms, routes) {
       rooms.set(reviewKey, opened);
       routes.set(routeId, opened);
       restored.push(opened);
-    } catch {}
+    } catch (error) { onError?.(name, error); }
   }
   return restored;
 }
@@ -19243,27 +19373,24 @@ function localAttentionRoots(state = {}) {
   return [...roots];
 }
 
-// One run per (Hub root, project roots, write generation): requests that wait
-// for the same read share it; a write request starts a new generation, so no
-// request reads a run that started before a write. No cache once a run ends.
-const localAttentionRuns = new Map();
-let localAttentionGeneration = 0;
 // Only the Hub server sends the review-queue read to a worker; a short-lived child process reads it inline.
 let localAttentionOffLoop = false;
-function bumpLocalAttentionGeneration() { localAttentionGeneration += 1; }
+
+// Kept like the other answers of a project (T-vitesse): the Hub page asks it for every project, each time it opens.
+function readKeptLocalAttention(hubRoot, root, options) {
+  const key = path.resolve(root);
+  return keptAnswers.get(`${key}\0attention`, async () => {
+    const { value, ...read } = await tracedProjectRead("local-attention", key, { workerRoot: hubRoot, payload: { roots: [root] } });
+    // An error is for this request only.
+    return value[root]?.error ? { value: value[root] } : { value: value[root], ...read };
+  }, options);
+}
 
 async function contextHubStateWithAttentionAsync(root, state = {}) {
   const roots = localAttentionRoots(state);
   if (!localAttentionOffLoop || !roots.length) return contextHubStateWithAttention(state);
-  const key = [path.resolve(root), localAttentionGeneration, ...roots].join("\0");
-  let run = localAttentionRuns.get(key);
-  if (!run) {
-    run = runBackgroundTask("local-attention", root, { roots })
-      .then((value) => new Map(Object.entries(value || {})), () => null)
-      .finally(() => { if (localAttentionRuns.get(key) === run) localAttentionRuns.delete(key); });
-    localAttentionRuns.set(key, run);
-  }
-  return contextHubStateWithAttention(state, await run);
+  const read = await Promise.all(roots.map((project) => readKeptLocalAttention(root, project, { ahead: true }).then((value) => [project, value], () => null)));
+  return contextHubStateWithAttention(state, new Map(read.filter(Boolean)));
 }
 
 function contextHubStateWithAttention(state = {}, localAttention = null) {
@@ -20001,56 +20128,110 @@ async function rereadIfStartupFilesMoved(read) {
 
 // « What agents load », per level: one effective context at the root, then one walk for the subfolders
 // and for PLAN.md / CONTEXT.md (no inventory per folder).
-async function contextHubProjectAgents(root, contextUrl) {
-  const context = await projectAgentContextOffLoop(root, contextUrl);
+async function contextHubProjectAgents(root, contextUrl, options = {}) {
+  const context = await projectAgentContextOffLoop(root, contextUrl, { ...options, levelsOnly: true });
   if (context.effectiveError) throw sharedRequestError(context.effectiveError.message, context.effectiveError.statusCode || 500, context.effectiveError.code || "context_effective_failed");
   return { provider: context.provider, instructionsOff: context.instructionsOff, levels: context.levels };
 }
 
-// « What agents load » and the project checks read the same inventory: the whole tree walked, the doctor, the
-// token cost (≈ 1–3 s on a big project). It runs in the project's "agents" worker, with the `git status` the Hub
-// already read, so the Hub loop never waits on it. Both routes asking at once share one run; nothing is kept after
-// it ends: the next request reads the disk again (T-c1 L11).
-const projectAgentContextRuns = new Map();
-// Roots whose read took the Shared clone lock once: they run on the loop at once, without a worker try first.
-// This keeps no result, only where the read can run.
-const projectAgentContextInlineRoots = new Set();
-
-function projectAgentContextOffLoop(root, contextUrl) {
+// « What agents load » and the project checks read the agent files in the project's "agents" worker, so the Hub loop
+// never waits on them (T-c1 L11). The checks add the review queue and the doctor: those are the reports, read once for
+// every agent and every page (T-vitesse).
+function projectAgentContextOffLoop(root, contextUrl, { levelsOnly = false, fresh = false, ahead = false } = {}) {
   const target = contextApiTarget(root, contextUrl);
   const refreshShared = contextUrl.searchParams.get("refresh") !== "0";
   const allowStale = contextUrl.searchParams.get("allowStale") === "1";
-  const key = [target.root, target.projectId, target.locationId, target.folder, target.provider, refreshShared, allowStale].join("\0");
-  const running = projectAgentContextRuns.get(key);
-  if (running) return running;
-  const run = (async () => {
-    let gitStatus = null;
-    try { gitStatus = await readGitStatusEntriesResultAsync(target.root); } catch {}
-    const { root: targetRoot, projectId, locationId, folder, provider, expectedRootIdentity } = target;
-    const payload = { target: { root: targetRoot, projectId, locationId, folder, provider, expectedRootIdentity }, gitStatus, refreshShared, allowStale };
-    // A project linked to Shared reads the Shared clone under its lock, which a worker does not hold: that read runs here.
-    const unsupervised = (error) => error?.code === "filesystem_lock_worker_unsupervised";
-    if (projectAgentContextInlineRoots.has(targetRoot)) return buildProjectAgentContext(payload);
+  const { root: targetRoot, projectId, locationId, folder, provider, expectedRootIdentity } = target;
+  const key = [targetRoot, "agents", projectId, locationId, folder, provider, refreshShared, allowStale, levelsOnly].join("\0");
+  return keptAnswers.get(key, async () => {
+    const reports = levelsOnly ? null : await readBackgroundReportsEntry(targetRoot, { expectedRootIdentity, ahead });
+    const payload = {
+      target: { root: targetRoot, projectId, locationId, folder, provider, expectedRootIdentity }, refreshShared, allowStale, levelsOnly,
+      reports: reports && { docqa: reports.value.docqa, doctor: reports.value.doctor },
+    };
     let result;
     try {
-      result = await runBackgroundTask("project-agent-context", targetRoot, payload);
+      result = await tracedProjectRead("project-agent-context", targetRoot, { payload });
     } catch (error) {
-      if (!unsupervised(error)) throw error;
-      result = { effectiveError: error };
+      if (!lockUnsupervised(error)) throw error;
     }
-    if (!unsupervised(result?.effectiveError)) return result;
-    projectAgentContextInlineRoots.add(targetRoot);
-    return buildProjectAgentContext(payload);
-  })().finally(() => {
-    if (projectAgentContextRuns.get(key) === run) projectAgentContextRuns.delete(key);
-  });
-  projectAgentContextRuns.set(key, run);
-  return run;
+    // More Shared repositories than a worker may lock: that read runs here.
+    if (!result || lockUnsupervised(result.value.effectiveError)) return { value: await buildProjectAgentContext(payload) };
+    // An error, and a read that syncs Shared first, are for this request only.
+    if (result.value.effectiveError || refreshShared) return { value: result.value };
+    return { ...result, parents: reports ? [reports.entry] : [] };
+  }, { fresh, ahead });
+}
+
+// The question « What agents load » and the checks ask about a whole project: the cached Shared revision, however old.
+function projectContextUrl(project, provider) {
+  return new URL(`http://context-room.invalid/?${new URLSearchParams({ projectId: project.id, provider: provider || "codex", folder: ".", refresh: "0", allowStale: "1" })}`);
+}
+
+/** Every answer the pages of one project wait for, one after the other. A failure is left for the page to tell. */
+async function prepareProjectAnswers(hubRoot, project, showHiddenFiles) {
+  const providers = ["codex", "claude-code"].map((provider) => projectContextUrl(project, provider));
+  const ahead = { ahead: true };
+  for (const read of [
+    () => readKeptLocalAttention(hubRoot, project.root, ahead),
+    ...providers.map((url) => () => contextHubProjectAgents(hubRoot, url, ahead)),
+    () => readProjectDocsList(hubRoot, project, showHiddenFiles, ahead),
+    () => readDocumentationNavigation(project.root, ahead),
+    () => readProjectTools(project.root, ahead),
+    () => readSkillSwitches(project.root, ahead),
+    ...providers.map((url) => () => projectAgentContextOffLoop(hubRoot, url, ahead)),
+  ]) {
+    try { await read(); } catch {}
+  }
+}
+
+// The other lists of the project pages, kept in the same way.
+export async function projectSkillAndMcpLevels(root) {
+  const { skillAndMcpLevels } = await import("./context_tools.mjs");
+  return skillAndMcpLevels(root, { skip: (name) => shouldSkipProjectDiscoveryDirectory(name) });
+}
+
+// `inline` answers when the worker may not take a Shared lock.
+async function tracedOrInline(task, root, options, inline) {
+  try { return await tracedProjectRead(task, root, options); } catch (error) {
+    if (!lockUnsupervised(error)) throw error;
+    return { value: await inline() };
+  }
+}
+
+function readProjectTools(root, options) {
+  const key = path.resolve(root);
+  return keptAnswers.get(`${key}\0tools`, () => tracedOrInline("project-tools", key, {}, () => projectSkillAndMcpLevels(key)), options);
+}
+
+function readSkillSwitches(root, options) {
+  const key = path.resolve(root);
+  return keptAnswers.get(`${key}\0switches`, () => tracedOrInline("skill-switches", key, {}, async () => (await import("./skill_switch.mjs")).skillSwitches(key)), options);
+}
+
+// A large scope takes seconds to walk; keep the HTTP loop free (A-bugs n° 3).
+function readDocumentationNavigation(root, options) {
+  const key = path.resolve(root);
+  return keptAnswers.get(`${key}\0navigation`, () => tracedOrInline("docs-navigation", key, { git: true }, async () => (
+    (await import("./documentation.mjs")).buildDocumentationNavigation(key, { readOnly: true })
+  )), options);
+}
+
+function readProjectDocsList(hubRoot, project, showHiddenFiles, options) {
+  const key = path.resolve(project.root);
+  return keptAnswers.get([key, "docs", showHiddenFiles, JSON.stringify(project.rootIdentity || null)].join("\0"), ({ onCancel }) => {
+    // The worker is shared. Skip queued reads and stop opening headings as
+    // soon as nobody waits for this project any more.
+    const cancelled = new Int32Array(new SharedArrayBuffer(4));
+    onCancel(() => Atomics.store(cancelled, 0, 1));
+    return tracedProjectRead("project-docs", key, { workerRoot: hubRoot, payload: { root: project.root, rootIdentity: project.rootIdentity, showHiddenFiles, cancelled } });
+  }, options);
 }
 
 // Worker side of projectAgentContextOffLoop. An error of the effective context is returned, not thrown: the checks
 // still show the rest; « What agents load » turns it back into the error it was.
-export async function buildProjectAgentContext({ target, gitStatus = null, refreshShared = false, allowStale = true } = {}) {
+// `levelsOnly`: the levels alone, without the review queue, the documents and the doctor that only the checks show.
+export async function buildProjectAgentContext({ target, gitStatus = null, refreshShared = false, allowStale = true, levelsOnly = false, reports = null } = {}) {
   const [{ buildContextInventory, claudeInstructionRuntime }, engine, { contextCost }, { subfolderAgentRows, groupAgentLevels }] = await Promise.all([
     import("./context_inventory.mjs"),
     import("./context_engine.mjs"),
@@ -20074,7 +20255,10 @@ export async function buildProjectAgentContext({ target, gitStatus = null, refre
     try {
       const inventory = buildContextInventory({
         root: target.root, projectId: target.projectId, locationId: target.locationId, folder: target.folder, provider: target.provider,
-      }, { provider: target.provider, folder: target.folder, refreshShared, allowStale });
+      }, { provider: target.provider, folder: target.folder, refreshShared, allowStale, startupOnly: levelsOnly, readers: reports ? {
+        readReviewQueue: (root) => buildAgentReviewQueue(root, { readOnly: true, report: reports.docqa }),
+        readDoctor: () => reports.doctor,
+      } : {} });
       const resolved = engine.resolveEffectiveContext(engine.buildContextGraph({ coordinate: inventory.coordinate, ...inventory }));
       effective = { ...resolved, cost: contextCost(resolved, { root: target.root }) };
     } catch (error) {
@@ -20093,7 +20277,9 @@ export async function buildProjectAgentContext({ target, gitStatus = null, refre
       managedOnly,
     });
     // « instructionsOff »: the panel offers to turn the agent instructions on (T-c1, P1-10).
-    return { provider: target.provider, enabled, effective, instructionsOff: !enabled.startupContext, levels: groupAgentLevels([{ folder: ".", effective }], { root: target.root, extra }) };
+    const levels = groupAgentLevels([{ folder: ".", effective }], { root: target.root, extra });
+    // The levels do not carry the whole graph (≈ 0.5 MB) across the thread for nothing.
+    return { provider: target.provider, enabled, ...(levelsOnly ? {} : { effective }), instructionsOff: !enabled.startupContext, levels };
   } finally {
     gitStatusesReadOffLoop = previous;
   }
@@ -20280,7 +20466,6 @@ function fastContextHubBaseState(root, navigation) {
 
 function markContextHubSnapshotStale({ openTimeOnly = false } = {}) {
   contextHubStateCache.clear();
-  bumpLocalAttentionGeneration();
   invalidateContextHubSnapshot({ preserveState: true, openTimeOnly });
 }
 
@@ -20288,7 +20473,6 @@ function markContextHubSnapshotStale({ openTimeOnly = false } = {}) {
 // invalidation waits for the registry lock without blocking the event loop.
 async function markContextHubSnapshotStaleAsync({ openTimeOnly = false } = {}) {
   contextHubStateCache.clear();
-  bumpLocalAttentionGeneration();
   await invalidateContextHubSnapshotAsync({ preserveState: true, openTimeOnly });
 }
 
@@ -22460,11 +22644,28 @@ export function createMemoryServer({
     sharedReviewDocQaReports.set(reviewRoot, { fingerprint, report });
     return report;
   };
-  if (!remoteAccess) {
-    for (const opened of rehydratePersistedSharedReviewRooms(sharedReviewRooms, remoteReviewRoutes)) {
+  const restoreSharedReviews = (options) => {
+    for (const opened of rehydratePersistedSharedReviewRooms(sharedReviewRooms, remoteReviewRoutes, options)) {
       try { cachedSharedReviewDocQaReport(opened); } catch {}
     }
-  }
+  };
+  // The Hub answers while a worker reads its open reviews. What needs them waits for sharedReviewsRestored.
+  let sharedReviewsRestored = null;
+  let serverClosed = false;
+  if (!remoteAccess && landOnHubHome && openSharedReviewAuthorities().length) {
+    sharedReviewsRestored = Promise.resolve().then(() => runBackgroundTask("shared-reviews", root)).then(({ rooms, reports, unread }) => {
+      for (const [reviewKey, opened] of rooms) {
+        if (sharedReviewRooms.has(reviewKey)) continue;
+        sharedReviewRooms.set(reviewKey, opened);
+        remoteReviewRoutes.set(opened.routeId, opened);
+      }
+      for (const [reviewRoot, report] of reports) if (!sharedReviewDocQaReports.has(reviewRoot)) sharedReviewDocQaReports.set(reviewRoot, report);
+      if (unread.length) restoreSharedReviews({ only: unread });
+    }).catch(() => { if (!serverClosed) restoreSharedReviews(); }).finally(() => {
+      sharedReviewsRestored = null;
+      void closeBackgroundWorkerByKey(backgroundWorkerKey(root, "shared-reviews"), "Shared reviews read");
+    });
+  } else if (!remoteAccess) restoreSharedReviews();
   const sharedProposalSnapshotBinding = (snapshot, proposal) => {
     const repository = String(proposal.repository || "");
     const repositoryState = (snapshot?.sharedRepositories || []).find((candidate) => (
@@ -22525,6 +22726,20 @@ export function createMemoryServer({
     sharedReviewPreparationStates.set(reviewKey, { status: "preparing" });
     const preparation = (async () => {
       try {
+        if (sharedReviewsRestored) {
+          await sharedReviewsRestored;
+          const restored = exactSharedReviewRoom(sharedReviewRooms, binding);
+          if (restored) {
+            sharedReviewPreparationStates.set(reviewKey, { status: "ready" });
+            runtimeEvents?.publish("proposal-readiness", {
+              proposalId: String(proposal.id || ""),
+              proposalHead: binding.proposalHead,
+              baseRevision: binding.baseRevision,
+              openReadiness: { status: "ready" },
+            });
+            return restored;
+          }
+        }
         const exact = readPreparedSharedProposalRevision(binding.repository, {
           proposal: binding.proposal,
           defaultBranch: binding.defaultBranch,
@@ -22769,6 +22984,9 @@ export function createMemoryServer({
   let hubWatchTimer = null;
   const watchHubProjects = (snapshot) => {
     if (remoteAccess) return;
+    const places = (snapshot?.projects || []).flatMap((project) => [project, ...project.worktrees || []]);
+    // A project that left the Hub leaves no copy of its answers.
+    if (hubAnswers && snapshot?.projects) keptAnswers.prune([root, ...places.map((place) => place?.root).filter(Boolean)].map((item) => path.resolve(item)));
     for (const project of snapshot?.projects || []) {
       for (const place of [project, ...project.worktrees || []]) {
         const placeRoot = place?.available !== false && place?.root ? path.resolve(place.root) : "";
@@ -22784,11 +23002,44 @@ export function createMemoryServer({
     };
     if (hubWatchQueue.length && !hubWatchTimer) { hubWatchTimer = setTimeout(next, 20); hubWatchTimer.unref?.(); }
   };
+  const hubAnswers = !remoteAccess && root === contextHubHostRoot() && (!process.env.NODE_TEST_CONTEXT || process.env.CONTEXT_ROOM_TEST_WARM_ANSWERS);
+  if (hubAnswers) keptAnswers.useDisk(path.join(contextHubHome(), "kept-answers"), keptAnswersStamp(), (bytes) => signWithAuthorityKey("kept-answers", bytes));
+  const saveKeptAnswers = () => { if (hubAnswers) keptAnswers.saveAll(); };
+  // A stop signal ends the process without closing the server.
+  if (hubAnswers) process.once("exit", saveKeptAnswers);
+  // T-vitesse: the answers of the project pages are made ahead, after the start and after each change.
+  const answerKeeper = remoteAccess ? null : createAnswerKeeper({
+    visitedAt: keptAnswers.visitedAt,
+    refresh: async (keptRoot) => {
+      const took = await keptAnswers.refresh(`${keptRoot}\0`);
+      keptAnswers.save(keptRoot, KEPT_ANSWERS_SAVE_MS);
+      return took;
+    },
+    warm: async (warmRoot) => {
+      const project = listContextHubProjects({ refreshGit: false, readOnly: true }).find((item) => item.available && path.resolve(item.root) === warmRoot);
+      if (!project) return;
+      watchRuntimeRoot(warmRoot);
+      await prepareProjectAnswers(root, project, readGlobalContextRoomPreferences(globalPreferencesPath).appearance.showHiddenFiles !== false);
+      keptAnswers.save(warmRoot);
+      closeWarmWorkers(warmRoot);
+    },
+  });
+  const warmHubProjects = () => {
+    const hidden = new Set(readContextHubAttention().hiddenProjects || []);
+    const isHidden = (project) => [project.id, project.logicalProjectId, `local:${project.id}`].some((key) => hidden.has(key));
+    const projects = listContextHubProjects({ refreshGit: false, readOnly: true }).filter((project) => project.available && project.mode !== "shared");
+    keptAnswers.prune([root, ...projects.map((project) => project.root)].map((item) => path.resolve(item)));
+    // The project opened last comes first; the hidden ones come last: an address can still open them.
+    answerKeeper.warm(projects
+      .sort((a, b) => isHidden(a) - isHidden(b) || String(b.lastOpenedAt || "").localeCompare(String(a.lastOpenedAt || "")))
+      .map((project) => path.resolve(project.root)));
+  };
   const watchRuntimeRoot = (watchRoot) => {
     const resolvedRoot = path.resolve(watchRoot);
     if (backgroundWatchStops.has(resolvedRoot)) return;
     backgroundWatchStops.set(resolvedRoot, watchBackgroundInputs(resolvedRoot, {
       onInvalidate: ({ path: changedPath }) => {
+        answerKeeper?.changed(resolvedRoot);
         runtimeEvents.publish("state-invalidated", {
           root: resolvedRoot,
           projectId: contextRoomProjectId(resolvedRoot),
@@ -22812,17 +23063,15 @@ export function createMemoryServer({
     const lastSelectedPath = normalizeRelPath(readCollaborationSessionState(root).selectedPath || "");
     if (lastSelectedPath) void readBackgroundFileTask("file-diff", root, { path: lastSelectedPath }).catch(() => {});
     watchRuntimeRoot(root);
+    if (hubAnswers) {
+      setTimeout(() => { try { warmHubProjects(); } catch {} }, 1_000).unref?.();
+    }
   }
   const requestHandler = async (req, res) => {
     req[HTTP_REQUEST_RESPONSE] = res;
     req[HTTP_REQUEST_HOSTED] = Boolean(remoteAccess);
     res[HTTP_RESPONSE_REQUEST] = req;
     res.setHeader("x-context-room-version", CONTEXT_ROOM_VERSION);
-    if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
-      // T-c1 L11: a write request never reads a shared review-queue run that started before it.
-      bumpLocalAttentionGeneration();
-      res.once("finish", bumpLocalAttentionGeneration);
-    }
     const buildRevision = contextRoomBuildRevision();
     if (buildRevision) res.setHeader("x-context-room-revision", buildRevision);
     let requestUrl;
@@ -22832,6 +23081,7 @@ export function createMemoryServer({
       sendJson(res, 400, { error: "The request URL is invalid.", code: "request_url_invalid" });
       return;
     }
+    if (requestUrl.pathname !== "/api/health") hubFollow.look();
     if (remoteAccess) {
       const rawPath = String(req.url || "/").split(/[?#]/, 1)[0] || "/";
       if (!rawPath.startsWith("/") || rawPath !== requestUrl.pathname || rawPath.includes("%") || rawPath.includes("\\")) {
@@ -22854,6 +23104,7 @@ export function createMemoryServer({
     }
     const reviewRouteMatch = /^\/reviews\/([^/]+)(\/.*)?$/.exec(requestUrl.pathname);
     if (reviewRouteMatch) {
+        if (sharedReviewsRestored) await sharedReviewsRestored;
         if (remoteAccess && !reviewRouteMatch[2]) {
           sendJson(res, 404, {
             error: "This operation is unavailable on hosted Context Room.",
@@ -23122,7 +23373,8 @@ export function createMemoryServer({
       serverBackgroundRoots.add(requestRoot);
       watchRuntimeRoot(requestRoot);
       res.setHeader("x-context-room-target-project", targetProject.id);
-      ensureBackgroundWorker(requestRoot, "files");
+      // Ready for the first file, but after the answers of the page: a worker that starts holds the loop 40 ms.
+      setTimeout(() => { if (!serverClosed) try { ensureBackgroundWorker(targetProject.root, "files"); } catch {} }, 250).unref?.();
     }
     try {
       assertManagedProjectRootIdentity(requestRoot, requestExpectedRootIdentity);
@@ -23160,7 +23412,8 @@ export function createMemoryServer({
         remoteAcceptanceRequired: Boolean(remoteAccess),
         acceptancePush: requestScopedSharedPush,
         rejectionPush: requestScopedSharedPush,
-        onSharedProposalRejected: (result = {}) => {
+        onSharedProposalRejected: async (result = {}) => {
+          if (sharedReviewsRestored) await sharedReviewsRestored;
           for (const [reviewKey, opened] of sharedReviewRooms) {
             const metadata = opened?.metadata || {};
             if (!sameContextHubRepository(metadata.repository, result.repository)
@@ -23174,6 +23427,7 @@ export function createMemoryServer({
         publicationPush: requestScopedSharedPush,
         anonymousSharedReadRepositoryIdentities,
         startSharedReview: async ({ proposal, repository = "", expectedHead = "", observedBaseRevision = "", reuseOnly = false, projectRoot = requestRoot }) => {
+          if (sharedReviewsRestored) await sharedReviewsRestored;
           const sourceRoot = path.resolve(projectRoot || requestRoot);
           if (fs.existsSync(path.join(sourceRoot, SHARED_REVIEW_CONFIG))) {
             throw sharedRequestError("This Context Room already represents an exact proposal review", 409, "shared_context_review_already_open");
@@ -23370,6 +23624,7 @@ export function createMemoryServer({
           });
         } else {
           invalidateBackgroundCaches(requestRoot, { explicit: true });
+          answerKeeper?.changed(path.resolve(requestRoot));
           runtimeEvents.publish("state-invalidated", {
             root: path.resolve(requestRoot),
             projectId: contextRoomProjectId(requestRoot),
@@ -23408,6 +23663,7 @@ export function createMemoryServer({
     if ("keepAliveTimeoutBuffer" in server) server.keepAliveTimeoutBuffer = 1_000;
   }
   server.once("close", () => {
+    serverClosed = true;
     cleanupTask?.kill();
     const pendingRefreshes = [...contextHubRefreshNotifications.values()];
     for (const syncRoot of contextHubProjectSyncs.keys()) killContextHubProjectSyncChildren(syncRoot);
@@ -23428,6 +23684,9 @@ export function createMemoryServer({
     contextHubRefreshNotifications.clear();
     contextHubLastNotifiedGenerations.clear();
     contextHubProjectSyncs.clear();
+    answerKeeper?.close();
+    saveKeptAnswers();
+    process.off("exit", saveKeptAnswers);
     for (const stopWatch of backgroundWatchStops.values()) stopWatch();
     backgroundWatchStops.clear();
     hubFollow.close();
@@ -24238,7 +24497,8 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       canRead: rel => canReviewDocumentAsset(root, rel),
       canWrite: rel => canEditLocalProposalPath(root, rel),
       actor: { kind: 'human', id: String(req.headers['x-context-room-notebook-client'] || 'desktop') },
-      ...(readSharedProjectConnection(root) ? {
+      // The list says nothing of Shared, and that question runs Git three times on the first request.
+      ...(url.pathname !== '/api/notebooks' && readSharedProjectConnection(root) ? {
         submitShared: (request, options) => submitNotebookShared(root, request, options),
         sharedTarget: rel => readSharedNotebookTarget(root, rel),
       } : {}),
@@ -25921,7 +26181,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     if (url.searchParams.get("fresh") !== "1") contextUrl.searchParams.set("refresh", "0");
     contextUrl.searchParams.set("allowStale", "1");
     // The effective context runs off the loop while the reports are read (T-c1 L11).
-    const agentContext = projectAgentContextOffLoop(root, contextUrl).then((value) => ({ value }), (error) => ({ error }));
+    const agentContext = projectAgentContextOffLoop(root, contextUrl, { fresh: url.searchParams.get("fresh") === "1" }).then((value) => ({ value }), (error) => ({ error }));
     let reports;
     try {
       reports = await rereadIfStartupFilesMoved(() => readBackgroundReports(project.root, {
@@ -25934,7 +26194,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       sendJson(res, 202, { refreshDeferred: { code: error.code, retryAfterMs: 1_000 } });
       return;
     }
-    const enriched = withSharedSkillDiagnostics(project.root, reports, { refresh: false });
+    const enriched = withSharedStartup(reports);
     const context = await agentContext;
     // Without the worker's answer, the switches are read here, as before (an identity error stays an error).
     const enabled = context.value?.enabled || (() => {
@@ -25987,11 +26247,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       // Only this read-only walk shares a worker across projects. The server owns its
       // lifetime. Every request names the exact registered root and its identity.
       const showHiddenFiles = readGlobalContextRoomPreferences(globalPreferencesPath).appearance.showHiddenFiles !== false;
-      // The worker is shared. Skip queued reads and stop opening headings as
-      // soon as this client has moved to another project.
-      const cancelled = new Int32Array(new SharedArrayBuffer(4));
-      res.once("close", () => Atomics.store(cancelled, 0, 1));
-      const files = await runBackgroundTask("project-docs", root, { root: project.root, rootIdentity: project.rootIdentity, showHiddenFiles, cancelled });
+      const files = await readProjectDocsList(root, project, showHiddenFiles, { onLeave: (leave) => res.once("close", leave) });
       if (res.destroyed) return;
       assertManagedProjectRootIdentity(project.root, project.rootIdentity);
       sendJson(res, 200, { files });
@@ -25999,17 +26255,10 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     }
     if (url.pathname.endsWith("/project-tools")) {
       // Skills and MCP servers of every provider, per level. Names and source files only: never a configuration value.
-      const { skillAndMcpLevels } = await import("./context_tools.mjs");
-      sendJson(res, 200, skillAndMcpLevels(project.root, { skip: (name) => shouldSkipProjectDiscoveryDirectory(name) }));
+      sendJson(res, 200, await readProjectTools(project.root));
       return;
     }
-    const contextUrl = new URL(url);
-    contextUrl.searchParams.delete("locationId");
-    contextUrl.searchParams.set("projectId", project.id);
-    contextUrl.searchParams.set("folder", ".");
-    contextUrl.searchParams.set("refresh", "0");
-    contextUrl.searchParams.set("allowStale", "1");
-    sendJson(res, 200, await rereadIfStartupFilesMoved(() => contextHubProjectAgents(root, contextUrl)));
+    sendJson(res, 200, await rereadIfStartupFilesMoved(() => contextHubProjectAgents(root, projectContextUrl(project, url.searchParams.get("provider")))));
     return;
   }
   if (["GET", "POST"].includes(req.method) && url.pathname === "/api/context-hub/project-settings") {
@@ -26725,7 +26974,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
             push: delivery.push,
             ...(delivery.push?.timeoutMs ? { timeoutMs: delivery.push.timeoutMs } : {}),
           });
-          onSharedProposalRejected?.(result);
+          await onSharedProposalRejected?.(result);
           const rejectionPrefix = hostedSharedProvider
             ? hostedSharedRepositoryRejectionPrefix(delivery.repository)
             : "";
@@ -27241,7 +27490,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
           ...(push?.timeoutMs ? { timeoutMs: push.timeoutMs } : {}),
         });
         const persistedReview = persistRejectedSharedReviewAuthority(root, review, rejectedResult);
-        onSharedProposalRejected?.(rejectedResult);
+        void onSharedProposalRejected?.(rejectedResult);
         return {
           result: rejectedResult,
           review: persistedReview,
@@ -27339,9 +27588,9 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     return;
   }
   if (url.pathname === "/api/startup-skills/switch" && (req.method === "GET" || req.method === "POST")) {
-    const [{ skillSwitches, switchSkill }, { keepPrivateCopy }] = await Promise.all([import("./skill_switch.mjs"), import("./agent_disk.mjs")]);
+    const [{ switchSkill }, { keepPrivateCopy }] = await Promise.all([import("./skill_switch.mjs"), import("./agent_disk.mjs")]);
     // Settings can hold keys: their copy never goes in a project, where it could be read or committed.
-    sendJson(res, 200, req.method === "GET" ? skillSwitches(root) : switchSkill(root, await readJsonBody(req), {
+    sendJson(res, 200, req.method === "GET" ? await readSkillSwitches(root) : switchSkill(root, await readJsonBody(req), {
       backup: (name, bytes) => keepPrivateCopy(path.join(contextHubHome(), "agent-settings-backups"), name, bytes),
     }));
     return;
@@ -27476,7 +27725,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   if (req.method === "GET" && url.pathname === "/api/reports") {
     const refresh = url.searchParams.get("fresh") === "1";
     try {
-      sendJson(res, 200, withSharedSkillDiagnostics(root, await readBackgroundReports(root, { force: refresh, expectedRootIdentity }), { refresh: false }));
+      sendJson(res, 200, withSharedStartup(await readBackgroundReports(root, { force: refresh, expectedRootIdentity })));
     } catch (error) {
       if (error?.code === "filesystem_lock_worker_unsupervised") {
         sendJson(res, 202, {
@@ -27496,18 +27745,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/docs/navigation") {
-    // A large scope takes seconds to walk; keep the HTTP loop free (A-bugs n° 3).
-    // A Shared-linked project needs its repository clone lock, which no worker owns:
-    // build that one here, as before.
-    let navigation;
-    try {
-      navigation = await runBackgroundTask("docs-navigation", root);
-    } catch (error) {
-      if (error?.code !== "filesystem_lock_worker_unsupervised") throw error;
-      const { buildDocumentationNavigation } = await import("./documentation.mjs");
-      navigation = buildDocumentationNavigation(root, { readOnly: true });
-    }
-    sendJson(res, 200, navigation);
+    sendJson(res, 200, await readDocumentationNavigation(root));
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/graph") {
@@ -27515,7 +27753,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/doctor") {
-    sendJson(res, 200, withSharedSkillDiagnostics(root, await readBackgroundReports(root, { expectedRootIdentity }), { refresh: false }).doctor);
+    sendJson(res, 200, withSharedStartup(await readBackgroundReports(root, { expectedRootIdentity })).doctor);
     return;
   }
   if (req.method === "POST" && url.pathname === "/api/doctor/ack") {
@@ -27896,7 +28134,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       });
       return;
     }
-    const cachedReports = backgroundReportCache.get(path.resolve(root))?.value || null;
+    const cachedReports = keptAnswers.peek(reportsAnswerKey(root));
     sendJson(res, 200, {
       ok: true,
       version: CONTEXT_ROOM_VERSION,
@@ -28933,12 +29171,12 @@ function sendHtml(res, body, { frameAncestorPorts = [], status = 200, method = "
 
 function compressedAssetVariants(body) {
   const raw = Buffer.isBuffer(body) ? body : Buffer.from(body);
+  // Made when a browser first asks for that one: together they cost the start of the Hub 0.17 s (T-vitesse).
+  let gzip = null, brotli = null;
   return {
     raw,
-    gzip: gzipSync(raw, { level: 9 }),
-    brotli: brotliCompressSync(raw, {
-      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 6 },
-    }),
+    get gzip() { return gzip ||= gzipSync(raw, { level: 9 }); },
+    get brotli() { return brotli ||= brotliCompressSync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 6 } }); },
   };
 }
 

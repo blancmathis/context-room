@@ -1,15 +1,19 @@
 import { parentPort, workerData } from "node:worker_threads";
 
+// First: it wraps node:fs of this thread, before the modules below read with it.
+import { traceSources } from "./source_trace.mjs";
 import {
-  buildContextRoomReports,
+  buildContextRoomReportsWithShared,
   buildProjectAgentContext,
   readLocalAttentionForRoots,
   withGitStatusRead,
   buildProjectDocsList,
   contextHubUiState,
   localProposalFileDocumentChecks,
+  projectSkillAndMcpLevels,
   readFileDiff,
   readInteractiveHtmlFile,
+  readPersistedSharedReviews,
   readReviewBaseFile,
   refreshReviewDocumentIndexes,
   withReviewDocumentChecks,
@@ -20,7 +24,7 @@ import { readLocalProposalFile } from "./local_proposals.mjs";
 const REVIEW_INDEX_REFRESH_MS = 30_000;
 
 function runTask(task, root, payload = {}) {
-  if (task === "reports") return withGitStatusRead(root, payload.gitStatus, () => buildContextRoomReports(root, { readOnly: true, sharedProfiles: payload.sharedProfiles }));
+  if (task === "reports") return withGitStatusRead(root, payload.gitStatus, () => buildContextRoomReportsWithShared(root, { sharedProfiles: payload.sharedProfiles }));
   if (task === "context-hub") return contextHubUiState(root, {
     refreshShared: payload.refreshShared !== false,
     refreshGit: payload.refreshGit === true,
@@ -29,10 +33,13 @@ function runTask(task, root, payload = {}) {
   if (task === "hosted-shared-repository") {
     throw new Error("Hosted Shared repository refresh requires the supervised process transport");
   }
-  if (task === "docs-navigation") return buildDocumentationNavigation(root, { readOnly: true });
+  if (task === "docs-navigation") return withGitStatusRead(root, payload.gitStatus, () => buildDocumentationNavigation(root, { readOnly: true }));
+  if (task === "project-tools") return projectSkillAndMcpLevels(root);
+  if (task === "skill-switches") return import("./skill_switch.mjs").then(({ skillSwitches }) => skillSwitches(root));
   // « What agents load » and the project checks (T-c1 L11): the payload names the project and brings its git status.
   if (task === "project-agent-context") return buildProjectAgentContext(payload);
   if (task === "local-attention") return readLocalAttentionForRoots(payload.roots || []);
+  if (task === "shared-reviews") return readPersistedSharedReviews();
   if (task === "project-docs") return buildProjectDocsList(payload);
   if (task === "file-diff") return readFileDiff(root, payload.path || "", { readOnly: true });
   if (task === "interactive-html") return readInteractiveHtmlFile(root, payload.path);
@@ -86,10 +93,19 @@ if (workerData?.persistent) {
   if (workerData.group === "checks") setInterval(() => { try { refreshReviewDocumentIndexes(); } catch {} }, REVIEW_INDEX_REFRESH_MS).unref();
   parentPort.on("message", (message = {}) => {
     const post = (result) => parentPort.postMessage({ id: message.id, ...result });
-    const result = taskResult(message.task, workerData.root, message.payload);
+    const run = () => taskResult(message.task, message.root || workerData.root, message.payload);
+    if (message.traced) {
+      traceSources(run, message.traced).then(({ value, trace }) => {
+        if (value.ok) trace.bytes = Buffer.byteLength(JSON.stringify(value.value) || "", "utf8");
+        post({ ...value, trace });
+      });
+      return;
+    }
+    const result = run();
     if (typeof result?.then === "function") result.then(post);
     else post(result);
   });
+  parentPort.postMessage({ ready: true });
 } else {
   const result = taskResult(workerData?.task, workerData?.root, workerData?.payload);
   Promise.resolve(result).then((settled) => parentPort.postMessage(settled));

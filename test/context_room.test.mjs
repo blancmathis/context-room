@@ -5675,6 +5675,9 @@ test("short-lived watched files cannot crash background invalidation", async () 
     const gitRoot = path.join(root, ".git");
     const ignoredLockPath = path.join(gitRoot, "index.lock");
     fs.mkdirSync(gitRoot, { recursive: true });
+    fs.mkdirSync(path.join(root, "docs"));
+    const source = path.join(root, "docs", "guide.md");
+    fs.writeFileSync(source, "# Guide\n");
     initializeContextRoomProject(root, { allowedPaths: ["docs/"], watchAllow: [] });
 
     ({ server } = createMemoryServer({ root }));
@@ -5688,8 +5691,8 @@ test("short-lived watched files cannot crash background invalidation", async () 
     const afterIgnoredLock = await (await fetch(baseUrl + "/api/reports")).json();
     assert.equal(afterIgnoredLock.generatedAt, initial.generatedAt);
 
-    const invalidationSignal = path.join(gitRoot, "context-room-invalidation-signal");
-    fs.writeFileSync(invalidationSignal, "");
+    // A file that the reports read: any other one, in .git for example, changes no answer.
+    fs.writeFileSync(source, "# Guide\n\nChanged.\n");
     let refreshed = initial;
     const deadline = Date.now() + 3_000;
     while (Date.now() < deadline && refreshed.generatedAt === initial.generatedAt) {

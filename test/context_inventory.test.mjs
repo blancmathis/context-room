@@ -7,6 +7,8 @@ import test from "node:test";
 
 import { buildContextGraph, impactContext, resolveEffectiveContext } from "../src/context_engine.mjs";
 import { buildContextInventory } from "../src/context_inventory.mjs";
+import { contextCost } from "../src/context_cost.mjs";
+import { groupAgentLevels } from "../src/context_levels.mjs";
 
 function fixtureReaders(root, state = {}) {
   return {
@@ -58,6 +60,51 @@ test("inventory keeps only verified current local documents effective", () => {
     assert.deepEqual(effective.documents.map((entry) => entry.resource.locator), ["docs/accepted.md"]);
     const blocked = effective.inactive.find((entry) => entry.resource.locator === "docs/pending.md");
     assert.equal(blocked?.application.status, "unverified", "unreviewed current documents remain visible but never enter effective documents");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("startupOnly reads no review state, no document and no health check, and gives the same levels (T-vitesse)", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "context-inventory-"));
+  try {
+    const agents = path.join(root, "AGENTS.md");
+    const hook = path.join(root, "hooks.json");
+    fs.writeFileSync(agents, "root rules");
+    fs.writeFileSync(hook, "{}");
+    const calls = [];
+    const base = fixtureReaders(root, {
+      instructions: [{ startupContext: { absolutePath: agents, displayPath: agents, source: "project" } }],
+      hooks: [{ startupHook: { absolutePath: hook, source: "custom", sourceLabel: "Custom", executable: false } }],
+      queue: [{ path: "AGENTS.md", reviewReason: "unverified-current", review: null }],
+      documents: [], documentContents: {}, issues: [{ type: "missing_link", severity: "high", message: "x" }],
+    });
+    const readers = Object.fromEntries(Object.entries(base).map(([name, read]) => [name, (...args) => { calls.push(name); return read(...args); }]));
+    const levels = (startupOnly) => {
+      calls.length = 0;
+      const effective = resolveEffectiveContext(buildContextGraph(buildContextInventory({ root, projectId: "project-a", locationId: "location-a" }, { provider: "codex", readers, startupOnly })));
+      return groupAgentLevels([{ folder: ".", effective: { ...effective, cost: contextCost(effective, { root }) } }], { root });
+    };
+    const full = levels(false);
+    assert.ok(calls.includes("readReviewQueue") && calls.includes("readDoctor"));
+    assert.deepEqual(levels(true), full);
+    const review = ["readReviewQueue", "readReviewState", "readGlobalReviewLedger", "listDocuments", "readDocument", "readDoctor", "listProposals", "readSharedDocuments"];
+    assert.deepEqual(calls.filter((name) => review.includes(name)), []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a Shared read refused to a worker is reported, never an answer without the Shared files (T-vitesse)", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "context-inventory-"));
+  try {
+    const refused = () => { throw Object.assign(new Error("not supervised"), { code: "filesystem_lock_worker_unsupervised" }); };
+    const shared = { connection: { repository: "git@example.test:x/y.git", projectId: "p" }, sharedStatus: { connected: true, revision: "a".repeat(40), repositoryConfig: { projectsPath: "projects" } } };
+    for (const reader of ["readSharedInstructions", "readSharedSkills"]) {
+      assert.throws(() => buildContextInventory({ root, projectId: "project-a", locationId: "location-a" }, {
+        provider: "codex", refreshShared: false, allowStale: true, startupOnly: true, readers: { ...fixtureReaders(root, shared), [reader]: refused },
+      }), { code: "filesystem_lock_worker_unsupervised" }, reader);
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
