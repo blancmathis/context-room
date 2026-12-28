@@ -310,6 +310,8 @@ const HTTP_REQUEST_FORCE_CLOSE = Symbol("context-room-http-force-close");
 const HTTP_REQUEST_BOUNDED_REJECT_DRAIN = Symbol("context-room-http-bounded-reject-drain");
 const HTTP_REQUEST_HOSTED = Symbol("context-room-http-hosted");
 const PROJECT_EXPLORER_MAX_FILES = 20000;
+// The first review scope of a project names at most this many documents of one folder.
+const DOCUMENTATION_SETUP_MAX_FILES = 5000;
 const PROJECT_EXPLORER_PAGE_SIZE = 250;
 const PROJECT_EXPLORER_MAX_PAGE_SIZE = 500;
 const MAX_BATCH_REVIEW_PATHS = 5000;
@@ -1226,7 +1228,8 @@ export function listExplorerFiles(root = process.cwd(), { externalRoots = [], sh
   for (const file of listMemoryFiles(root, { externalRoots, settings, readOnly })) {
     byPath.set(file.path, { ...file, readOnly: isReadOnlyMemoryPath(file.path, settings), explorerScope: "allowed" });
   }
-  for (const rel of walkProjectExplorerTextFiles(root, { showHiddenFiles })) {
+  const walked = walkProjectExplorerTextFiles(root, { showHiddenFiles });
+  for (const rel of walked) {
     if (byPath.has(rel)) continue;
     const abs = path.join(root, rel);
     if (!projectPathIsContained(root, abs)) continue;
@@ -1259,9 +1262,10 @@ export function listExplorerFiles(root = process.cwd(), { externalRoots = [], sh
       explorerScope: allowed && !sensitive ? "allowed" : "project",
     });
   }
-  return [...byPath.values()]
+  const files = [...byPath.values()]
     .filter((file) => showHiddenFiles || !isHiddenProjectPath(file.path))
     .sort((a, b) => categoryRank(a.category) - categoryRank(b.category) || a.path.localeCompare(b.path, "fr"));
+  return walked.truncated ? Object.assign(files, { truncated: true }) : files;
 }
 
 export function listExplorerDirectories(root = process.cwd(), { externalRoots = [], showHiddenFiles = true, readOnly = false } = {}) {
@@ -1406,11 +1410,14 @@ export function listProjectExplorerPage(root = process.cwd(), {
   const needle = String(query || "").trim().toLowerCase();
   let entries = [];
   let unlisted = [];
+  let truncated = false;
   let normalizedDirectory = normalizeRelPath(String(directory || "")).replace(/\/$/, "");
   if (needle) {
     normalizedDirectory = "";
     // The settings folder must not use up the walk's file cap.
-    entries = walkProjectExplorerTextFiles(root, { showHiddenFiles, skipConfig: true })
+    const walked = walkProjectExplorerTextFiles(root, { showHiddenFiles, skipConfig: true });
+    truncated = walked.truncated === true;
+    entries = walked
       .filter((relPath) => relPath.toLowerCase().includes(needle))
       .sort((left, right) => left.localeCompare(right, "en"));
   } else {
@@ -1473,6 +1480,8 @@ export function listProjectExplorerPage(root = process.cwd(), {
     total: entries.length,
     nextCursor,
     unlisted,
+    // The walk stopped at PROJECT_EXPLORER_MAX_FILES: other files can match too.
+    ...(truncated ? { truncated } : {}),
     revision,
   };
 }
@@ -8628,12 +8637,12 @@ function writeDocReviewDecisionUnderLock(root, relPath, {
   })) {
     throw reviewIndexMismatch(normalized, gitIndexState, { resourceState, resourceMode });
   }
-  const dependencyState = providedDependencyVersions == null
-    ? buildAcceptedDependencyState(root, listMemoryFiles(root), state)
-    : null;
   const metadata = providedDependencyVersions == null ? parseDocMetadata(file.content || "", normalized) : null;
+  // Only a document that names dependencies needs the accepted versions of the others: that reads every file of the project.
   const dependencyVersions = providedDependencyVersions == null
-    ? directDependencyVersions(metadata, dependencyState.byId)
+    ? metadata.dependsOn?.length
+      ? directDependencyVersions(metadata, buildAcceptedDependencyState(root, listMemoryFiles(root), state).byId)
+      : {}
     : stableStringMap(providedDependencyVersions);
   if (expectedDependencyVersions && JSON.stringify(expectedDependencyVersions) !== JSON.stringify(dependencyVersions)) {
     const error = new Error(`Document dependencies changed before the decision was saved: ${normalized}`);
@@ -14268,6 +14277,84 @@ function buildDocQaReportUnderLock(root = process.cwd(), options = {}) {
   return withCurrentReviewPersistBatch(root, () => buildDocQaReportUnderLockInBatch(root, options));
 }
 
+/** One project file as the review queue shows it, or null when nothing of it waits. */
+function gitReviewQueueItem(root, file, { settings, reviewState, globalReviewLedger, readOnly, gitHeadContents, acceptedDependencyIds, gitEntryOf }) {
+  const classification = classifyDocPath(file.path);
+  const gitEntry = gitEntryOf(file.path);
+  if (!isWatchedPath(file.path, settings)) return null;
+  if (resolveExternalPath(file.path)) return null;
+  const abs = resolveExternalPath(file.path) || path.join(root, file.path);
+  const content = typeof file.content === "string"
+    ? file.content
+    : file.exists && fs.existsSync(abs) && file.bytes <= MAX_FILE_BYTES ? fs.readFileSync(abs, "utf8") : "";
+  const gitStatus = meaningfulGitStatusForReview(root, file.path, gitEntry, content, reviewState.reviews, gitHeadContents, file.exists === false ? "absent" : "present");
+  const resourceState = file.exists === false ? "absent" : "present";
+  const resourceVersion = resourceVersionForReviewFile(root, file.path, file, reviewState.reviews[file.path] || null);
+  const review = currentReviewFor(root, reviewState.reviews, file.path, content, resourceState, resourceVersion, globalReviewLedger, { persist: !readOnly });
+  const metadata = parseDocMetadata(content, file.path);
+  const dependencyVersions = directDependencyVersions(metadata, acceptedDependencyIds);
+  const dependencyChanges = [];
+  if (review?.status === "verified" && review.current) return null;
+  const issues = computeDocIssues({ path: file.path, content, gitStatus, metadata });
+  const riskScore = riskScoreFor({ classification, issues, gitStatus });
+  const reviewReason = reviewReasonFor({ gitStatus, resourceState });
+  const reviewRequired = reviewReason === "unverified-current";
+  return { path: file.path, oldPath: gitEntry?.oldPath || null, inferredRename: Boolean(gitEntry?.inferredRename), label: file.label, summary: file.summary, updatedAt: file.updatedAt, classification, metadata, gitStatus, reviewReason, reviewRequired, issues, riskScore, review, resourceState, resourceVersion, resourceMode: currentReviewResourceMode(root, file.path, resourceState), currentHash: hashContent(content), dependencyVersions, dependencyChanges };
+}
+
+// More old versions than this to compare with one file: the whole queue compares them once for every file.
+const MAX_QUEUE_ITEM_RENAME_CANDIDATES = 50;
+
+/**
+ * The place of one project file in the review queue: `{ queue }` with the item that buildDocQaReport gives for it, or an
+ * empty queue when nothing of it waits. The other files are listed, not read.
+ * Null when only the whole queue can tell: a deletion, a rename, a dependency, a file outside the project, a Shared review.
+ */
+export function buildReviewQueueForFile(root, requestedPath) {
+  return withGitIndexStateScope(root, () => {
+    const filePath = normalizeRelPath(requestedPath);
+    if (!filePath || resolveExternalPath(filePath) || fs.existsSync(path.join(path.resolve(root), SHARED_REVIEW_CONFIG))) return null;
+    const settings = effectiveMemoryWebappSettings(root, { readOnly: true });
+    if (settings.integrations?.hermes || !isWatchedPath(filePath, settings)) return null;
+    const files = listMemoryFiles(root, { settings, readOnly: true, metadataOnly: true });
+    const listed = files.find((file) => file.path === filePath);
+    if (!listed?.exists) return null;
+    const abs = path.join(root, filePath);
+    const content = listed.bytes <= MAX_FILE_BYTES ? fs.readFileSync(abs, "utf8") : "";
+    if (parseDocMetadata(content, filePath).dependsOn?.length) return null;
+
+    const gitStatuses = readGitStatusEntries(root);
+    const reviewState = readDocReviewState(root, { readOnly: true });
+    const status = gitStatuses.get(filePath)?.status || "";
+    if (status.includes("D") || isUnmergedGitStatus(status)) return null;
+    // The same questions as inferGitRenames and inferReviewBaselineRenames: is this the new name of a file that is gone?
+    const extension = path.extname(filePath).toLowerCase();
+    const goneNames = (names) => names.filter((name) => path.extname(name).toLowerCase() === extension && isWatchedPath(name, settings));
+    const added = status === "??" || status.includes("A");
+    const deleted = added ? goneNames([...gitStatuses.values()].filter((entry) => entry.status.includes("D") && !entry.status.includes("R") && !isUnmergedGitStatus(entry.status)).map((entry) => entry.path)) : [];
+    const currentPaths = new Set(files.map((file) => file.path));
+    const reviewed = goneNames(Object.keys(reviewState.reviews || {}).filter((name) => normalizeRelPath(name) && !currentPaths.has(normalizeRelPath(name))));
+    if (deleted.length + reviewed.length > MAX_QUEUE_ITEM_RENAME_CANDIDATES) return null;
+    if (deleted.length || reviewed.length) {
+      const signature = renameSimilaritySignature(content);
+      const maybeRenamed = (oldPath, oldContent) => {
+        if (!oldContent) return false;
+        const old = renameSimilaritySignature(oldContent);
+        return old.hash === signature.hash || renameSimilarityLengthsCanMatch(old, signature) && renameSimilarityScoreFromSignatures(old, signature, oldPath, filePath) >= MIN_RENAME_SIMILARITY;
+      };
+      if (deleted.some((name) => maybeRenamed(name, readGitHeadFileContent(root, name)))) return null;
+      if (reviewed.some((name) => maybeRenamed(normalizeRelPath(name), readDocReviewBaseline(root, normalizeRelPath(name), reviewState.reviews[name])?.content))) return null;
+    }
+    const item = gitReviewQueueItem(root, {
+      ...listed, content, chars: content.length, summary: summarizeContent(maskAgentConfigSecrets(filePath, content)),
+    }, {
+      settings, reviewState, globalReviewLedger: readGlobalReviewLedger(root, { readOnly: true }), readOnly: true, gitHeadContents: null,
+      acceptedDependencyIds: new Map(), gitEntryOf: (name) => gitStatuses.get(name) || null,
+    });
+    return { queue: item ? [item] : [] };
+  });
+}
+
 function buildDocQaReportUnderLockInBatch(root, options) {
   const readOnly = options.readOnly === true;
   const gitStatuses = options.gitStatuses || readGitStatusEntries(root);
@@ -14319,29 +14406,10 @@ function buildDocQaReportUnderLockInBatch(root, options) {
   const { inferredRenames, renamedDeletedPaths } = inferGitRenames(root, gitStatuses, files, settings, gitHeadContents);
   const { inferredRenames: inferredBaselineRenames, renamedDeletedPaths: baselineRenamedDeletedPaths } = inferReviewBaselineRenames(root, reviewState, gitStatuses, files, settings);
   const allRenamedDeletedPaths = new Set([...renamedDeletedPaths, ...baselineRenamedDeletedPaths]);
-  const gitQueue = files.map((file) => {
-    const classification = classifyDocPath(file.path);
-    const gitEntry = inferredRenames.get(file.path) || inferredBaselineRenames.get(file.path) || gitStatuses.get(file.path) || null;
-    if (!isWatchedPath(file.path, settings)) return null;
-    if (resolveExternalPath(file.path)) return null;
-    const abs = resolveExternalPath(file.path) || path.join(root, file.path);
-    const content = typeof file.content === "string"
-      ? file.content
-      : file.exists && fs.existsSync(abs) && file.bytes <= MAX_FILE_BYTES ? fs.readFileSync(abs, "utf8") : "";
-    const gitStatus = meaningfulGitStatusForReview(root, file.path, gitEntry, content, reviewState.reviews, gitHeadContents, file.exists === false ? "absent" : "present");
-    const resourceState = file.exists === false ? "absent" : "present";
-    const resourceVersion = resourceVersionForReviewFile(root, file.path, file, reviewState.reviews[file.path] || null);
-    const review = currentReviewFor(root, reviewState.reviews, file.path, content, resourceState, resourceVersion, globalReviewLedger, { persist: !readOnly });
-    const metadata = parseDocMetadata(content, file.path);
-    const dependencyVersions = directDependencyVersions(metadata, acceptedDependencyState.byId);
-    const dependencyChanges = [];
-    if (review?.status === "verified" && review.current) return null;
-    const issues = computeDocIssues({ path: file.path, content, gitStatus, metadata });
-    const riskScore = riskScoreFor({ classification, issues, gitStatus });
-    const reviewReason = reviewReasonFor({ gitStatus, resourceState });
-    const reviewRequired = reviewReason === "unverified-current";
-    return { path: file.path, oldPath: gitEntry?.oldPath || null, inferredRename: Boolean(gitEntry?.inferredRename), label: file.label, summary: file.summary, updatedAt: file.updatedAt, classification, metadata, gitStatus, reviewReason, reviewRequired, issues, riskScore, review, resourceState, resourceVersion, resourceMode: currentReviewResourceMode(root, file.path, resourceState), currentHash: hashContent(content), dependencyVersions, dependencyChanges };
-  }).filter(Boolean
+  const gitQueue = files.map((file) => gitReviewQueueItem(root, file, {
+    settings, reviewState, globalReviewLedger, readOnly, gitHeadContents, acceptedDependencyIds: acceptedDependencyState.byId,
+    gitEntryOf: (filePath) => inferredRenames.get(filePath) || inferredBaselineRenames.get(filePath) || gitStatuses.get(filePath) || null,
+  })).filter(Boolean
   ).filter((item) => !(item.review?.status === "verified" && item.review.current && !(item.dependencyChanges || []).length));
   const deletedPage = buildDeletedReviewPage(root, {
     gitStatuses,
@@ -14469,6 +14537,9 @@ function sharedReviewDocQaCacheFingerprint(reviewRoot, review = {}) {
   return hashContent(evidence.join("\n"));
 }
 
+// Two texts that share less than this are two files, not one that got a new name.
+const MIN_RENAME_SIMILARITY = 0.72;
+
 function inferGitRenames(root, gitStatuses, files, settings, gitHeadContents = null) {
   const inferredRenames = new Map();
   const renamedDeletedPaths = new Set();
@@ -14533,7 +14604,7 @@ function inferGitRenames(root, gitStatuses, files, settings, gitHeadContents = n
         if (!best || score > best.score) best = { entry: candidate.entry, score };
       }
     }
-    if (!best || best.score < 0.72) continue;
+    if (!best || best.score < MIN_RENAME_SIMILARITY) continue;
     inferredRenames.set(entry.path, { ...entry, status: "R ", oldPath: best.entry.path, inferredRename: true });
     renamedDeletedPaths.add(best.entry.path);
   }
@@ -14613,7 +14684,7 @@ function inferReviewBaselineRenames(root, reviewState, gitStatuses, files, setti
         if (!best || score > best.score) best = { oldPath: candidate.oldPath, score };
       }
     }
-    if (!best || best.score < 0.72) continue;
+    if (!best || best.score < MIN_RENAME_SIMILARITY) continue;
     inferredRenames.set(file.path, { path: file.path, status: "R ", oldPath: best.oldPath, inferredRename: true, baselineRename: true });
     usedOldPaths.add(best.oldPath);
   }
@@ -15381,9 +15452,10 @@ export function inferProjectDocumentationSetup(root = process.cwd()) {
       const abs = path.join(projectRoot, relPath.replace(/\/$/, ""));
       return realPathIsWithinRoot(projectRoot, abs) && directoryContainsDocumentation(abs);
     });
-  const skillDocumentationFiles = skillRoots.flatMap((relPath) =>
+  const skillDocumentation = skillRoots.map((relPath) =>
     collectDocumentationFiles(path.join(projectRoot, relPath.replace(/\/$/, "")), projectRoot),
   );
+  const skillDocumentationFiles = skillDocumentation.flat();
   const discovered = discoverProjectDocumentationBoundaries(projectRoot);
   const documentationRoots = discovered.documentationRoots
     .filter((relPath) => !skillRoots.some((skillRoot) => pathMatchesSetting(relPath, skillRoot)));
@@ -15407,6 +15479,9 @@ export function inferProjectDocumentationSetup(root = process.cwd()) {
   const hubSections = inferredDocumentationHubSections(files, documentationDirectories, documentationRoots, agentInstructionPaths, skillDocumentationFiles, projectRoot);
 
   return {
+    // Some documents are left out of this scope: a folder that also holds other files names DOCUMENTATION_SETUP_MAX_FILES of
+    // them at most. A folder of documents alone is in the scope as a whole: nothing of it is left out.
+    truncated: discovered.truncated || skillDocumentation.some((files) => files.truncated === true),
     allowedPaths,
     watchAllow: [...allowedPaths],
     hubSections,
@@ -15603,6 +15678,7 @@ export function initializeContextRoomProject(root = process.cwd(), options = {})
     configPath,
     agentContextPath: agentContext.entryPath,
     documentationPaths: inferred.documentationFiles,
+    ...(inferred.truncated && !options.allowedPaths?.length ? { documentationLimit: DOCUMENTATION_SETUP_MAX_FILES } : {}),
     gitIgnoredDocumentation,
     discoverySkipped: configExists,
     fresh: !configExists,
@@ -15799,6 +15875,7 @@ function discoverProjectDocumentationBoundaries(root) {
   const documentationRoots = [];
   const documentationDirectories = [];
   const exactDocumentationFiles = [];
+  let truncated = false;
   const visit = (dir, depth = 0) => {
     if (depth > 4) return;
     let entries = [];
@@ -15820,7 +15897,10 @@ function discoverProjectDocumentationBoundaries(root) {
         const directoryPath = rel.replace(/\/$/, "") + "/";
         documentationDirectories.push(directoryPath);
         if (documentationOnly) documentationRoots.push(directoryPath);
-        else exactDocumentationFiles.push(...documentationFiles);
+        else {
+          exactDocumentationFiles.push(...documentationFiles);
+          truncated ||= documentationFiles.truncated === true;
+        }
         continue;
       }
       visit(abs, depth + 1);
@@ -15833,6 +15913,7 @@ function discoverProjectDocumentationBoundaries(root) {
     documentationRoots: uniqueSorted(documentationRoots),
     documentationDirectories: uniqueSorted(documentationDirectories),
     exactDocumentationFiles: uniqueSorted(exactDocumentationFiles),
+    truncated,
   };
 }
 
@@ -15899,7 +15980,7 @@ function discoverProjectAgentInstructionPaths(root) {
 }
 
 function collectDocumentationFiles(dir, root, results = [], { allowTargetDirectory = false } = {}) {
-  if (results.length >= 5000) return results;
+  if (results.truncated) return results;
   let entries = [];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -15907,13 +15988,15 @@ function collectDocumentationFiles(dir, root, results = [], { allowTargetDirecto
     return results;
   }
   for (const entry of entries) {
-    if (results.length >= 5000) break;
+    if (results.truncated) break;
     if (entry.isDirectory()) {
       if (shouldSkipProjectDiscoveryDirectory(entry.name, { allowTargetDirectory })) continue;
       collectDocumentationFiles(path.join(dir, entry.name), root, results, { allowTargetDirectory });
     } else if (entry.isFile() && isDocumentationFileName(entry.name)) {
       const relPath = normalizeRelPath(path.relative(root, path.join(dir, entry.name)));
-      if (isSafeDiscoveredDocumentationPath(relPath)) results.push(relPath);
+      if (!isSafeDiscoveredDocumentationPath(relPath)) continue;
+      if (results.length >= DOCUMENTATION_SETUP_MAX_FILES) results.truncated = true;
+      else results.push(relPath);
     }
   }
   return results;
@@ -18831,6 +18914,17 @@ function closeWarmWorkers(root) {
 }
 
 const reportsAnswerKey = (root) => `${path.resolve(root)}\0reports`;
+
+// Read at each request, never kept: the page compares it with the text that it has just read.
+async function readReviewQueueForFile(root, filePath, { expectedRootIdentity = null } = {}) {
+  const key = path.resolve(root);
+  assertManagedProjectRootIdentity(key, expectedRootIdentity);
+  const status = await readGitStatusEntriesResultAsync(key).catch(() => null);
+  if (!status) return null;
+  const answer = await runBackgroundTask("review-queue-file", key, { path: filePath, gitStatus: { statuses: status.statuses, available: status.available } }).catch(() => null);
+  assertManagedProjectRootIdentity(key, expectedRootIdentity);
+  return answer;
+}
 
 async function readBackgroundReportsEntry(root, { force = false, expectedRootIdentity = null, ahead = false } = {}) {
   const key = path.resolve(root);
@@ -25776,7 +25870,8 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
         resource: { path: added.projectRoot },
         data: { title: added.registered.title },
       });
-      sendJson(res, 201, { project: added.registered, projectRoot: added.projectRoot, alreadyRegistered: false, catalog: addedCatalog });
+      const { documentationLimit } = added.initialized || {};
+      sendJson(res, 201, { project: added.registered, projectRoot: added.projectRoot, alreadyRegistered: false, ...(documentationLimit ? { documentationLimit } : {}), catalog: addedCatalog });
       return;
     }
     let created;
@@ -26490,10 +26585,11 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       // Only this read-only walk shares a worker across projects. The server owns its
       // lifetime. Every request names the exact registered root and its identity.
       const showHiddenFiles = readGlobalContextRoomPreferences(globalPreferencesPath).appearance.showHiddenFiles !== false;
-      const files = await readProjectDocsList(root, project, showHiddenFiles, { onLeave: (leave) => res.once("close", leave) });
+      const { files, more } = await readProjectDocsList(root, project, showHiddenFiles, { onLeave: (leave) => res.once("close", leave) });
       if (res.destroyed) return;
       assertManagedProjectRootIdentity(project.root, project.rootIdentity);
-      sendJson(res, 200, { files });
+      // `more`: docs on the disk that this list does not hold, for the page to say so.
+      sendJson(res, 200, { files, ...(more ? { more } : {}) });
       return;
     }
     if (url.pathname.endsWith("/project-tools")) {
@@ -27805,8 +27901,10 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     if (startupContextOrder) externalRoots.push(startupContextExplorerPath(root, startupContextOrder));
     const appearance = readGlobalContextRoomPreferences(globalPreferencesPath).appearance;
     const showHiddenFiles = appearance.showHiddenFiles !== false;
+    const files = listExplorerFiles(root, { externalRoots, showHiddenFiles, readOnly: true });
     sendJson(res, 200, {
-      files: listExplorerFiles(root, { externalRoots, showHiddenFiles, readOnly: true }),
+      files,
+      ...(files.truncated ? { truncated: true } : {}),
       directories: listExplorerDirectories(root, { externalRoots, showHiddenFiles, readOnly: true }),
       root,
     });
@@ -27993,6 +28091,15 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/docqa") {
+    // `path`: the place of one file in the queue, without waiting for the whole queue when that file is enough to tell.
+    const only = url.searchParams.get("path");
+    const alone = only && await readReviewQueueForFile(root, only, { expectedRootIdentity });
+    if (alone) { sendJson(res, 200, alone); return; }
+    if (only) {
+      const { queue } = (await readBackgroundReports(root, { expectedRootIdentity })).docqa;
+      sendJson(res, 200, { queue: queue.filter((item) => item.path === normalizeRelPath(only)) });
+      return;
+    }
     sendJson(res, 200, (await readBackgroundReports(root, { expectedRootIdentity })).docqa);
     return;
   }
@@ -28661,8 +28768,9 @@ function walkTextFiles(dir, root, settings = defaultMemoryWebappSettings(), dire
 function walkProjectExplorerTextFiles(root, { showHiddenFiles = true, skipConfig = false } = {}) {
   const resolvedRoot = path.resolve(root);
   const results = [];
+  // One file past the limit: the list says that it is cut (`truncated`), and stops.
   const walk = (dir) => {
-    if (results.length >= PROJECT_EXPLORER_MAX_FILES) return;
+    if (results.truncated) return;
     if (!projectPathIsContained(resolvedRoot, dir)) return;
     let entries = [];
     try {
@@ -28671,7 +28779,7 @@ function walkProjectExplorerTextFiles(root, { showHiddenFiles = true, skipConfig
       return;
     }
     for (const entry of entries) {
-      if (results.length >= PROJECT_EXPLORER_MAX_FILES) return;
+      if (results.truncated) return;
       if (PROJECT_EXPLORER_SKIP_DIRS.has(entry.name)) continue;
       const abs = path.join(dir, entry.name);
       const rel = path.relative(resolvedRoot, abs).replaceAll(path.sep, "/");
@@ -28683,7 +28791,9 @@ function walkProjectExplorerTextFiles(root, { showHiddenFiles = true, skipConfig
       } else if (entry.isFile() && (isProjectTextFile(rel) || isProjectVisualAssetFile(rel) || isProjectNotebookFile(rel))) {
         try {
           const maxBytes = isProjectNotebookFile(rel) ? NOTEBOOK_LIMITS.bytes : isProjectVisualAssetFile(rel) ? MAX_VISUAL_ASSET_BYTES : MAX_FILE_BYTES;
-          if (fs.statSync(abs).size <= maxBytes) results.push(rel);
+          if (fs.statSync(abs).size > maxBytes) continue;
+          if (results.length >= PROJECT_EXPLORER_MAX_FILES) results.truncated = true;
+          else results.push(rel);
         } catch {}
       }
     }
@@ -28697,22 +28807,23 @@ function walkProjectExplorerTextFiles(root, { showHiddenFiles = true, skipConfig
 // Every doc of one project for « All docs » (see the /project-docs route).
 export async function buildProjectDocsList({ root, rootIdentity = null, showHiddenFiles = true, cancelled } = {}) {
   const stopped = () => cancelled && Atomics.load(cancelled, 0);
-  if (stopped()) return [];
+  const none = { files: [], more: null };
+  if (stopped()) return none;
   let titled = 0;
   const head = Buffer.alloc(2048);
   const { decodeHtmlEntities } = await import("./documentation.mjs");
   const settings = effectiveMemoryWebappSettings(root, { readOnly: true, expectedRootIdentity: rootIdentity });
   const watched = listMemoryFiles(root, { settings, readOnly: true, metadataOnly: true, expectedRootIdentity: rootIdentity })
     .filter((file) => file.exists && !file.path.startsWith("~") && !file.path.startsWith(".context-room/") && !resolveExternalPath(file.path));
-  if (stopped()) return [];
+  if (stopped()) return none;
   const known = new Set(watched.map((file) => file.path));
-  const unwatched = listUnwatchedProjectDocs(root, known, { showHiddenFiles });
+  const { docs: unwatched, more } = listUnwatchedProjectDocs(root, known, { showHiddenFiles });
   // T-c1 L10: a doc of the scope whose watch is off (an agent ran « watch set <path> --mode off ») is « Not watched »
   // here too, by the rule the tree uses. A change still waiting holds the doc in To review; the watch itself is off.
   const watchSettings = { ...settings, reviewHolds: [] };
   const files = [];
   for (const file of [...watched, ...unwatched]) {
-    if (stopped()) return [];
+    if (stopped()) return none;
     const off = file.watched === false || !isWatchedPath(file.path, watchSettings);
     const doc = { path: file.path, updatedAt: file.updatedAt || "", ...(off ? { watched: false } : {}) };
     const page = /\.html?$/i.test(file.path);
@@ -28729,15 +28840,18 @@ export async function buildProjectDocsList({ root, rootIdentity = null, showHidd
     }
     files.push(doc);
   }
-  return files;
+  return { files, more };
 }
 
 function listUnwatchedProjectDocs(root, known, { showHiddenFiles = true, limit = 2000 } = {}) {
   const resolvedRoot = path.resolve(root);
   const results = [];
+  // Past the limit the docs are counted, not listed: `more` is what the page must say. `atLeast`: the count stopped too.
+  let left = 0;
+  let atLeast = false;
   let visited = 0;
   const walk = (dir) => {
-    if (results.length >= limit || visited >= PROJECT_EXPLORER_MAX_FILES) return;
+    if (left >= PROJECT_EXPLORER_MAX_FILES || visited >= PROJECT_EXPLORER_MAX_FILES) { atLeast = true; return; }
     visited += 1;
     let entries = [];
     try {
@@ -28746,7 +28860,6 @@ function listUnwatchedProjectDocs(root, known, { showHiddenFiles = true, limit =
       return;
     }
     for (const entry of entries) {
-      if (results.length >= limit) return;
       if (PROJECT_EXPLORER_SKIP_DIRS.has(entry.name) || entry.name === CONFIG_DIR) continue;
       if (!showHiddenFiles && entry.name.startsWith(".")) continue;
       const abs = path.join(dir, entry.name);
@@ -28757,13 +28870,15 @@ function listUnwatchedProjectDocs(root, known, { showHiddenFiles = true, limit =
       } else if (entry.isFile() && /\.(md|mdx|markdown|txt|html?)$/i.test(entry.name) && !known.has(rel)) {
         try {
           const stats = fs.statSync(abs);
-          if (stats.size <= MAX_FILE_BYTES) results.push({ path: rel, updatedAt: stats.mtime.toISOString(), watched: false });
+          if (stats.size > MAX_FILE_BYTES) continue;
+          if (results.length >= limit) left += 1;
+          else results.push({ path: rel, updatedAt: stats.mtime.toISOString(), watched: false });
         } catch {}
       }
     }
   };
   walk(resolvedRoot);
-  return results;
+  return { docs: results, more: left || atLeast ? { count: left, ...(atLeast ? { atLeast } : {}) } : null };
 }
 
 function isHiddenProjectPath(relPath) {

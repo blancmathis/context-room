@@ -225,7 +225,7 @@ test("two parts of the page that need the same list ask for it once", async ({ p
 });
 
 test("the text of a review does not wait for the queue, and nothing is decided before the queue answers", async ({ page }) => {
-  const queue = await gate(page, "**/api/docqa"), accept = page.locator('[data-act="accept"]').filter({ visible: true }).first();
+  const queue = await gate(page, /\/api\/docqa(\?|$)/), accept = page.locator('[data-act="accept"]').filter({ visible: true }).first();
   const sent = []; page.on("request", (request) => { if (request.method() === "POST" && /save-reviewed|review-baseline|docqa\/review$/.test(new URL(request.url()).pathname)) sent.push(request.url()); });
   await page.goto(hub.read(hub.reviews.Maple.id, "docs/plan.md", "&review=1"));
   await expect(page.locator(".diff-passage")).toHaveCount(1);
@@ -337,6 +337,61 @@ test("nothing on screen moves when the answers of now replace the last known lis
     expect((await page.evaluate(() => window.moves)).slice(before), url).toEqual([]);
     await page.unrouteAll({ behavior: "ignoreErrors" });
   }
+});
+
+test("what a list leaves out is said: the documents that are not listed, and a count that is not finished", async ({ page }) => {
+  const id = hub.others.Kite.id;
+  let more = { count: 1002 }, counting = true;
+  await page.route(/project-docs\?/, async (route) => { if (!route.request().url().includes(id)) return route.continue(); const answer = await route.fetch(); await route.fulfill({ response: answer, json: { ...await answer.json(), more } }); });
+  await page.route(HUB, async (route) => {
+    const answer = await route.fetch(), body = await answer.json();
+    for (const p of body.projects) for (const one of [p, ...p.worktrees || []]) if (one.id === id) Object.assign(one, { trustOffered: false, localReviews: [], localReviewCount: counting ? null : 0 });
+    await route.fulfill({ response: answer, json: body });
+  });
+  await visit(page, hub.page(id), "Kite");
+  await expect(page.locator(".list-meta-bar")).toContainText("1002 more not listed");
+  const said = page.locator(".project-subtitle"), rows = Number((await said.innerText()).match(/\d+/)[0]) - 1002;
+  expect(rows).toBeGreaterThan(0);
+  await expect(said).toContainText("Checking…");
+  await expect(said).not.toContainText("Nothing to review");
+  counting = false; more = { count: 20000, atLeast: true };
+  await page.reload();
+  await expect(said).toContainText(rows + 20000 + "+ documents");
+  await expect(page.locator(".list-meta-bar")).toContainText("20000+ more not listed");
+  await expect(said).not.toContainText("Checking…", { timeout: 30_000 });
+  more = undefined;
+  await page.reload();
+  await expect(said).toContainText(rows + " document");
+  await expect(page.locator(".list-meta-bar")).not.toContainText("not listed");
+});
+
+test("Go to never says « No result » alone when some texts were not searched", async ({ page }) => {
+  let answer = { files: [], text: [], unread: 300 };
+  await page.route(/document-search\?.*query=/, (route) => route.fulfill({ json: answer }));
+  await visit(page, hub.page(hub.atlas.id), "Atlas");
+  await page.keyboard.press("ControlOrMeta+k");
+  const input = page.locator("#searchInput"), results = page.locator("#searchResults"), notes = results.locator(".is-note");
+  await input.fill("zzabsent");
+  await expect(results).toContainText("No result for “zzabsent”.");
+  await expect(notes).toHaveText("The text of 300 documents was not searched.");
+  answer = { files: [{ projectId: hub.atlas.id, projectTitle: "Atlas", path: "docs/zzone.md", title: "zzone" }], text: [], unread: 1 };
+  await input.fill("zzone");
+  await expect(results.locator(".search-result-item")).toHaveCount(1);
+  await expect(notes).toHaveText("The text of 1 document was not searched.");
+  answer = { files: [], text: [], building: true };
+  await page.clock.install();
+  await input.fill("zzlate");
+  await expect(async () => { await page.clock.runFor(2100); await expect(notes).toHaveText("Some projects are not read yet. Try again in a moment.", { timeout: 50 }); }).toPass({ timeout: 60_000 });
+  answer = { files: [], text: [], unread: 0 };
+  await input.fill("zznone");
+  await expect(async () => { await page.clock.runFor(200); await expect(results).toContainText("No result for “zznone”.", { timeout: 50 }); }).toPass();
+  await expect(notes).toHaveCount(0);
+});
+
+test("a list of files that is cut never gives the number of files of a skill as whole", async ({ page }) => {
+  await page.route(/\/api\/files(\?|$)/, async (route) => { const answer = await route.fetch(); await route.fulfill({ response: answer, json: { ...await answer.json(), truncated: true } }); });
+  await page.goto(hub.agents(hub.atlas.id, "&agent=claude-code&section=skills"));
+  await expect(page.locator(".row-files").first()).toHaveText(/^\d+\+ files$/);
 });
 
 test("@perf what is loaded in advance comes after the page is complete, and has its own limit", async ({ page }) => {

@@ -4,14 +4,14 @@ import { $, NOTEBOOK, api, docList, docUrl, esc, go, href, hub, onData, place, p
 
 const MOST = 6;
 let modal, input, results, back = null, backRoot = document, items = [], at = 0, moved = false;
-let found = { query: '', files: [], text: [] }, seq = 0, timer = 0, pending = false, enter = false, failed = false, notes;
+let found = { query: '', files: [], text: [], unread: 0, building: false }, seq = 0, timer = 0, pending = false, enter = false, failed = false, notes;
 
 export const isOpen = () => Boolean(modal?.classList.contains('is-open'));
 const folderOf = path => path.includes('/') ? folderLabel(path.slice(0, path.lastIndexOf('/'))) : '';
 const sub = (...parts) => parts.filter(Boolean).join(' · ');
 
-/** The server searches every project; an index that is not ready yet is asked again, a bounded number of times. */
-function search(query, tries = 0) {
+/** The server searches every project; an index that is not ready yet is asked again for about a minute, a server that does not answer 8 times. */
+function search(query, tries = 0, fails = 0) {
   clearTimeout(timer);
   const mine = ++seq;
   pending = Boolean(query);
@@ -21,16 +21,16 @@ function search(query, tries = 0) {
     try {
       const answer = await api('/api/context-hub/document-search?scope=all&limit=40&query=' + encodeURIComponent(query));
       if (mine !== seq) return;
-      found = { query, files: answer.files || [], text: answer.text || [] };
-      failed = false;
-      if (answer.building) again = Math.min(800, 100 * (tries + 1));
+      found = { query, files: answer.files || [], text: answer.text || [], unread: answer.unread || 0, building: Boolean(answer.building) };
+      failed = false; fails = 0;
+      if (answer.building && tries < 40) again = Math.min(2000, 100 * (tries + 1));
     } catch {
       if (mine !== seq) return;
       failed = true;
-      again = Math.min(60_000, 5500 * 2 ** tries);
+      again = fails < 8 && Math.min(60_000, 5500 * 2 ** fails++);
     }
-    if (again && tries < 8) timer = setTimeout(() => mine === seq && search(query, tries + 1), again);
-    pending = Boolean(again && tries < 8 && !failed);
+    if (again) timer = setTimeout(() => mine === seq && search(query, tries + 1, fails), again);
+    pending = Boolean(again && !failed);
     draw(true);
     if (enter && !pending) { enter = false; choose(); }
   }, tries ? 0 : 75);
@@ -80,7 +80,10 @@ function draw(keep = false) {
     return '<a class="search-result-item" role="option" tabindex="-1" id="hit-' + (items.length - 1) + '" href="' + esc(item.url) + '">' + (item.match ? '<span class="search-text-match"><span class="search-result-title">' + esc(item.title) + '</span><span class="search-result-text">' + esc(item.match) + '</span></span>' : '<span class="search-result-title">' + esc(item.title) + '</span>')
       + '<span class="search-result-sub">' + esc(item.sub) + '</span></a>';
   }).join('')).join('');
-  results.innerHTML = html || '<div class="search-empty" role="status">' + (!hub.value ? 'Reading your projects…' : pending ? 'Searching…' : failed ? 'The search did not answer. Trying again…' : query ? 'No result for “' + esc(query) + '”.' : 'No projects yet.') + '</div>';
+  // What was not read is never passed over in silence: the word can be there.
+  const { unread, building } = found.query === query && !pending && !failed ? found : {};
+  const note = [building ? 'Some projects are not read yet. Try again in a moment.' : '', unread ? 'The text of ' + unread + (unread === 1 ? ' document' : ' documents') + ' was not searched.' : ''].filter(Boolean).map(text => '<div class="search-empty is-note" role="status">' + text + '</div>').join('');
+  results.innerHTML = (html || '<div class="search-empty" role="status">' + (!hub.value ? 'Reading your projects…' : pending ? 'Searching…' : failed ? 'The search did not answer. Trying again…' : query ? 'No result for “' + esc(query) + '”.' : 'No projects yet.') + '</div>') + note;
   mark(Math.max(0, chosen ? items.findIndex(i => i.url === chosen) : 0));
 }
 function mark(next) {

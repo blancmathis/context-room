@@ -5373,7 +5373,7 @@ test("the Sillage page reads do not hold the Hub: « What agents load » and the
   const docsBody = await docs.json();
   assert.equal(docsBody.files.find((file) => file.path === "docs/guide.md")?.title, "Field guide");
   const { buildProjectDocsList } = await import("../src/context_room.mjs");
-  assert.deepEqual(docsBody.files.map((file) => file.path).sort(), (await buildProjectDocsList({ root: targetRoot })).map((file) => file.path).sort());
+  assert.deepEqual(docsBody.files.map((file) => file.path).sort(), (await buildProjectDocsList({ root: targetRoot })).files.map((file) => file.path).sort());
 
   // A fake git first in PATH: `git status` in the target takes 3 s and is logged; every other Git command runs at once.
   const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();

@@ -28,6 +28,8 @@ a { color: inherit; text-decoration: none; line-height: normal; }
 .search-result-text { font-size: 12px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .search-highlight { background: var(--highlight-bg); color: var(--highlight-ink); padding: 0 3px; border-radius: 3px; }
 .search-empty { padding: 36px 16px; text-align: center; font-size: 13px; color: var(--ink-muted); }
+.search-empty.is-note { padding: 8px 16px 12px; font-size: 12px; }
+.search-empty + .is-note { margin-top: -24px; }
 .search-footer { display: flex; align-items: center; gap: 14px; padding: 9px 16px; border-top: 1px solid var(--line-divider); font-size: 11px; color: var(--ink-muted); }
 .search-footer span { display: inline-flex; align-items: center; gap: 5px; }
 #searchModal .search-result-item { min-height: 36px; }

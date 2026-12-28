@@ -8,6 +8,7 @@ import {
   readLocalAttentionForRoots,
   withGitStatusRead,
   buildProjectDocsList,
+  buildReviewQueueForFile,
   contextHubUiState,
   localProposalFileDocumentChecks,
   projectSkillAndMcpLevels,
@@ -26,6 +27,7 @@ const REVIEW_INDEX_REFRESH_MS = 30_000;
 
 function runTask(task, root, payload = {}) {
   if (task === "reports") return withGitStatusRead(root, payload.gitStatus, () => buildContextRoomReportsWithShared(root, { sharedProfiles: payload.sharedProfiles }));
+  if (task === "review-queue-file") return withGitStatusRead(root, payload.gitStatus, () => buildReviewQueueForFile(root, payload.path || ""));
   if (task === "context-hub") return contextHubUiState(root, {
     refreshShared: payload.refreshShared !== false,
     refreshGit: payload.refreshGit === true,

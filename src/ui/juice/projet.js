@@ -84,13 +84,15 @@ function nothing() {
 
 // ---------- Top of the page ----------
 function header(docs) {
-  const { project, tree } = spot, id = tree.id, trees = project.worktrees || [], waiting = tree.localReviewCount;
+  const { project, tree } = spot, id = tree.id, trees = project.worktrees || [], waiting = tree.localReviewCount, more = docs?.more;
   const name = t => esc(t.branch || t.root?.split('/').pop() || t.id);
   const facts = [
-    '<span>' + [list ? plural(list.length, 'document') : '', project.shared || project.mode === 'shared' ? 'Shared' : 'Local'].filter(Boolean).join(' · ') + '</span>',
+    '<span>' + [list ? more?.atLeast ? list.length + more.count + '+ documents' : plural(list.length + (more?.count || 0), 'document') : '', project.shared || project.mode === 'shared' ? 'Shared' : 'Local'].filter(Boolean).join(' · ') + '</span>',
     trees.length > 1 ? '<span class="worktree-wrap"><button type="button" class="worktree-btn" id="worktreeBtn" data-act="worktrees" data-key="worktrees" aria-haspopup="menu" aria-expanded="false"><span>' + name(tree) + '</span>' + CHEVRON(10) + '</button><div class="menu-popover align-left" id="worktreeMenu" role="menu" aria-label="Worktrees">'
       + trees.map(t => '<a class="menu-item" role="menuitemradio" aria-checked="' + (t.id === id) + '" href="' + esc(href({ project: t.id })) + '"><span style="font-family:var(--font-mono);font-size:12px">' + name(t) + '</span><span class="menu-check">' + (t.id === id ? '✓' : '') + '</span></a>').join('') + '</div></span>' : '',
   ].filter(Boolean).join('<span>·</span>')
+    // An empty strip while the Hub still counts is not « nothing to review ».
+    + (docs && waiting === null && !tree.localReviewError ? '<span>·</span><span>Checking…</span>' : '')
     // Said only when the Hub has just said it: until then these words keep their place, and are not seen.
     + (list?.length && waiting === 0 && !assetsOf(id).length && !proposalsOf(project).length && !tree.trustOffered ? '<span>·</span><span>Nothing to review</span>'.replaceAll('<span', () => sure() ? '<span' : '<span style="visibility:hidden"') : '');
   const holds = isLocal(project, tree) && !problemOf(project, tree), item = (text, url) => link('menu-item" role="menuitem', url, text);
@@ -255,8 +257,8 @@ function drawList() {
   $('#findBtn', box)?.setAttribute('aria-expanded', String(finding));
   const hits = finding && words ? list.filter(d => d.title.toLowerCase().includes(words) || d.place.toLowerCase().includes(words)) : list;
   $('#findCount', box).textContent = finding && words ? hits.length + (hits.length === 1 ? ' match of ' : ' matches of ') + list.length : '';
-  const away = list.filter(d => !d.watched).length, choices = SORTS.filter(([id]) => id !== 'reading' || order);
-  let html = '<div class="list-meta-bar"><span>' + (away ? away + ' not watched' : '') + '</span><div class="sort-wrap"><button type="button" class="sort-btn" id="sortBtn" data-act="sort" data-key="sort" aria-haspopup="menu" aria-expanded="false"><span>' + SORTS.find(([id]) => id === by)[1] + '</span>' + CHEVRON(10) + '</button><div class="menu-popover align-right" id="sortMenu" role="menu" aria-label="Order">'
+  const away = list.filter(d => !d.watched).length, rest = docsOf(shown).more, choices = SORTS.filter(([id]) => id !== 'reading' || order);
+  let html = '<div class="list-meta-bar"><span>' + [away ? away + ' not watched' : '', rest ? rest.count ? rest.count + (rest.atLeast ? '+' : '') + ' more not listed' : 'Some folders not listed' : ''].filter(Boolean).join(' · ') + '</span><div class="sort-wrap"><button type="button" class="sort-btn" id="sortBtn" data-act="sort" data-key="sort" aria-haspopup="menu" aria-expanded="false"><span>' + SORTS.find(([id]) => id === by)[1] + '</span>' + CHEVRON(10) + '</button><div class="menu-popover align-right" id="sortMenu" role="menu" aria-label="Order">'
     + choices.map(([id, name]) => '<button type="button" class="menu-item" role="menuitemradio" aria-checked="' + (id === by) + '" data-sort="' + id + '"><span>' + name + '</span><span class="menu-check">' + (id === by ? '✓' : '') + '</span></button>').join('') + '</div></div></div>';
   if (!hits.length) html += card('No matches for “' + esc(query.trim()) + '”.');
   else if (by === 'folder' && !(finding && words)) {
