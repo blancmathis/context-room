@@ -49,7 +49,7 @@ test("@daily F2: a file an agent writes, then a folder it takes out of review, r
     // The folders of the Hub are watched one after the other, just after its first read.
     await page.waitForTimeout(1000);
     fs.writeFileSync(path.join(hub.trial.folder, "docs", "second.md"), "# Second\n");
-    await expect(page.getByRole("button", { name: "Old Trial docs/ second.md To review" })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("button", { name: "Old Trial Second Docs · docs/second.md To review" })).toBeVisible({ timeout: 10_000 });
     await expect(projects).toContainText(/Old Trial\s*Local\s*2 to review/);
     expect(await page.evaluate(() => window.sameLoad)).toBe(true);
   } finally {
