@@ -282,6 +282,7 @@ export function createAnswerKeeper({ refresh, warm, visitedAt = () => Date.now()
   const waiting = [];
   const changed = new Map();
   const known = new Set();
+  const warmed = new Set();
   let timer = null;
   let busy = false;
   const restUntil = new Map();
@@ -322,7 +323,8 @@ export function createAnswerKeeper({ refresh, warm, visitedAt = () => Date.now()
       else if (!changed.has(root)) changed.set(root, now + awayMs);
       plan();
     },
-    warm(roots) { for (const root of roots) if (!known.has(root)) { known.add(root); waiting.push(root); } plan(); },
+    // A project that changed before its turn is made ready all the same.
+    warm(roots) { for (const root of roots) if (!warmed.has(root)) { warmed.add(root); known.add(root); waiting.push(root); } plan(); },
     idle: () => !busy && !waiting.length && !changed.size,
     close() { closed = true; clearTimeout(timer); clearInterval(sweep); waiting.length = 0; changed.clear(); },
   };

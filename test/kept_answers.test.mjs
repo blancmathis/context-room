@@ -185,7 +185,10 @@ test("the keeper warms one project at a time, waits for a change to settle, and 
   const work = (name, took) => async (root) => { running += 1; assert.equal(running, 1); await settle(); running -= 1; log.push(name + " " + root); return took; };
   const keeper = createAnswerKeeper({ warm: work("warm", 0), refresh: work("refresh", 5), quietMs: 40, rests: 20 });
   t.after(() => keeper.close());
+  // It changes before the Hub comes to it: made ready all the same.
+  keeper.changed("/a");
   keeper.warm(["/a", "/b", "/a"]);
+  keeper.warm(["/b"]);
   keeper.changed("/a");
   keeper.changed("/a");
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
