@@ -223,10 +223,13 @@ test("a reload just after a decision, on a slow Hub: a decision the Hub has is n
   const queue = (route) => route.request().method() === "GET";
   let before = null, reads = 0, written;
   const arrived = new Promise((done) => { written = done; });
+  // What the Hub said before the decision: the version leaves first, and takes the file out of the queue.
+  await page.route("**/api/docqa/review-baseline", async (route) => { before ||= await (await page.request.get(hub.origin + "/api/docqa", { headers: { ...route.request().headers() } })).text(); return route.fallback(); });
   // The Hub writes the decision, and its answer never comes back.
-  await page.route("**/api/docqa/review", async (route) => { before = await (await page.request.get(hub.origin + "/api/docqa", { headers: { ...route.request().headers() } })).text(); await route.fetch(); written(); });
+  await page.route("**/api/docqa/review", async (route) => { await route.fetch(); written(); });
   await act(page, "accept").click();
   await arrived;
+  expect(JSON.parse(before).queue.map((entry) => entry.path)).toContain("docs/alpha.md");
   // The page that opens reads first what the Hub had before it.
   await page.route("**/api/docqa", async (route) => { if (queue(route) && !reads++) return route.fulfill({ contentType: "application/json", body: before }); return route.fallback(); });
   await page.reload();
