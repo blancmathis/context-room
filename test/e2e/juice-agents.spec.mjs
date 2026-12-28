@@ -110,6 +110,8 @@ test("something changes while the first answer is on its way: that answer is sho
   await page.waitForTimeout(500);
   const first = held.splice(0);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  // The change is a new question: it never takes an answer that was asked before it.
+  await expect.poll(() => held.length).toBeGreaterThan(0);
   await page.waitForTimeout(500);
   await Promise.all(first.map((route) => route.continue()));
   await expect(page.locator(".agents-page .tokens-line")).toContainText("tokens at the start of each session", { timeout: 30_000 });

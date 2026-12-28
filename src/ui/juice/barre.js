@@ -1,5 +1,5 @@
 /** Juice — left sidebar: every project at home, the documents of one project inside it. */
-import { $, act, api, byFolder, closeMenu, docList, docsOf, docUrl, emit, esc, foldSide, href, hub, isLocal, leaveSettings, onData, openGoto, openMenu, paint, place, plural, pressSide, problemOf, projectAt, projects, proposalsOf, remember, screenSide, shadow, troubleOf, waitingIn } from './socle.js';
+import { $, act, byFolder, closeMenu, docList, docsOf, docUrl, emit, esc, foldSide, href, hub, calm, isLocal, leaveSettings, onData, once, openGoto, openMenu, paint, place, plural, pressSide, problemOf, projectAt, projects, proposalsOf, remember, screenSide, shadow, troubleOf, waitingIn } from './socle.js';
 
 const CHEVRON = '<span class="tree-chevron" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3,4.5 6,7.5 9,4.5"/></svg></span>';
 const DOT = '<span class="pending-dot" role="img" aria-label="Pending review"></span>';
@@ -24,10 +24,12 @@ export function agentsOf(id) {
 export function agentsAgain(id) {
   const entry = agents.get(id), at = '?projectId=' + encodeURIComponent(id);
   if (!entry) return;
-  Promise.all([
-    ...['claude-code', 'codex'].map(provider => api('/api/context-hub/project-agents' + at + '&provider=' + provider).then(a => (a.levels || []).flatMap(l => (l.files || []).filter(f => f.kind === 'instruction').map(f => ({ ...f, level: l.level, provider }))))),
-    api('/api/context-hub/project-tools' + at),
-  ]).then(([claude, codex, tools]) => {
+  const note = (name, value) => { (entry.said ||= {})[name] = { value, at: Date.now() }; return value; };
+  // The inspection is slow on a large project and holds the Hub: outside the Agents screen, it comes after what the page needs.
+  void (place().view === 'agents' ? Promise.resolve() : calm(entry.files ? 4000 : 120)).then(() => Promise.all([
+    ...['claude-code', 'codex'].map(provider => once('/api/context-hub/project-agents' + at + '&provider=' + provider).then(a => (note(provider, a).levels || []).flatMap(l => (l.files || []).filter(f => f.kind === 'instruction').map(f => ({ ...f, level: l.level, provider }))))),
+    once('/api/context-hub/project-tools' + at).then(tools => note('tools', tools)),
+  ])).then(([claude, codex, tools]) => {
     const both = new Map();
     for (const f of [...claude, ...codex]) { const id = f.locator || f.path; both.set(id, both.has(id) ? { ...f, provider: '' } : f); }
     entry.files = [...both.values()];
@@ -35,6 +37,8 @@ export function agentsAgain(id) {
     emit();
   }).catch(() => { if (!entry.files) agents.delete(id); });
 }
+/** What the Hub said last here about one agent, or about the tools, and when: the Agents screen starts with it. */
+export const saidOf = (id, name) => agents.get(id)?.said?.[name] || null;
 /** Address of the Agents screen for one row of this list. */
 export const agentUrl = (id, next) => href({ project: id, view: 'agents', ...next });
 function agentRows(id, level, docs) {

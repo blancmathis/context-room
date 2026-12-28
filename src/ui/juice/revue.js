@@ -1,5 +1,5 @@
 /** Juice — what waits for review: one model, drawn by the start page and by the full list. */
-import { CLOSED, NOTEBOOK, api, awayUntil, emit, esc, folderOf, gone, hub, isAsset, joined, keyOf, nameOf, namesOf, plural, projects, remember, reviewUrl, spaceOf, tokenOf } from './socle.js';
+import { CLOSED, NOTEBOOK, awayUntil, docsOf, emit, esc, folderOf, gone, hub, isAsset, joined, keyOf, nameOf, namesOf, plural, projects, remember, reviewUrl, spaceOf, tokenOf } from './socle.js';
 
 /** The notebooks of a folder, once they are read. */
 let notes;
@@ -22,12 +22,13 @@ function pump() {
   while (reading < 2 && line.length) {
     const id = line.shift(), entry = titles.get(id);
     reading++;
-    api('/api/context-hub/project-docs?projectId=' + encodeURIComponent(id))
-      .then(answer => { entry.names = new Map((answer.files || []).map(file => [file.path, file.title])); emit(); })
-      .catch(() => { /* the file names stay */ })
+    // The same list as the project page: one request for both. When it cannot be read, the names stay.
+    const own = docsOf(id), read = !own.files ? own.first : own.load();
+    void read.then(() => { if (own.files) entry.names = namesIn(own.files); emit(); })
       .finally(() => { reading--; pump(); });
   }
 }
+const namesIn = files => files && new Map(files.map(file => [file.path, file.title]));
 function titlesOf(id, versions) {
   let entry = titles.get(id);
   if (!entry) titles.set(id, entry = { names: null, versions: '' });

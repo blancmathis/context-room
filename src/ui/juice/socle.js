@@ -74,7 +74,11 @@ function arrival(url) {
 // ---------- API ----------
 const wait = ms => new Promise(done => setTimeout(done, ms));
 let hubProject = '';
-export async function api(path, { method = 'GET', body, project = '', room = '', signal, keepalive, headers: more } = {}) {
+/** The questions on their way. What is slow and not needed to read the page waits for them (`max` ms at most): the Hub answers one after the other. */
+let underWay = 0;
+export async function calm(max) { const end = Date.now() + max; do await wait(40); while (underWay && Date.now() < end); }
+export async function api(path, options) { underWay++; try { return await ask(path, options); } finally { underWay--; } }
+async function ask(path, { method = 'GET', body, project = '', room = '', signal, keepalive, headers: more } = {}) {
   const read = method === 'GET';
   for (let tried = 1, busy = 1; ;) {
     const headers = { ...more };
@@ -100,6 +104,14 @@ export async function api(path, { method = 'GET', body, project = '', room = '',
     if (/^context_room_project_(changed|identity_required)$/.test(answer.code) && read && !room && tried < 3) { hubProject = ''; tried++; continue; }
     throw Object.assign(new Error(answer.error || answer.message || 'Context Room answered ' + response.status + '.'), { status: response.status, code: answer.code || '', details: answer });
   }
+}
+
+/** A read shared by all those who ask it at the same moment. After a change on this device a question is a new one. */
+export const asking = new Map();
+export function once(path, project = '') {
+  const key = project + ' ' + path;
+  if (!asking.has(key)) { const one = api(path, { project }).finally(() => { if (asking.get(key) === one) asking.delete(key); }); asking.set(key, one); }
+  return asking.get(key);
 }
 
 // ---------- Data shared by the sidebar, « Go to » and the screens ----------
@@ -137,7 +149,7 @@ export function docsOf(id) {
   if (!entry) {
     entry = { files: null, error: null };
     entry.load = single(async () => {
-      try { entry.files = (await api('/api/context-hub/project-docs?projectId=' + encodeURIComponent(id))).files || []; entry.error = null; }
+      try { entry.files = (await once('/api/context-hub/project-docs?projectId=' + encodeURIComponent(id))).files || []; entry.error = null; }
       catch (error) {
         entry.error = error;
         // The folder is not the one the Hub knows any more: only a younger answer of the Hub can say why.
@@ -146,7 +158,7 @@ export function docsOf(id) {
       emit();
     });
     docs.set(id, entry);
-    entry.load();
+    entry.first = entry.load();
   } else if (entry.stale) { entry.stale = false; entry.load(); }
   return entry;
 }
@@ -632,11 +644,15 @@ export async function act(name, ...rest) {
   try { [tools] = await Promise.all([import('./actions.js'), sheet('actions')]); } catch { notLoaded(); return; }
   return tools[name](...rest);
 }
+/** From now on, no answer to an older question is shared. */
+export let newsAt = 0;
+export function news() { newsAt = Date.now(); asking.clear(); }
 /** Something changed: read again what is on screen, at most every 2 seconds. */
 function refresh() {
   if (refreshTimer) return;
   refreshTimer = setTimeout(() => {
     refreshTimer = 0; refreshedAt = Date.now();
+    news();
     const at = () => projectAt(place().project), shown = at()?.tree.id;
     // The old list stays on screen until the new one is here.
     for (const [id, entry] of docs) if (id !== shown) entry.stale = true;

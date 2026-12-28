@@ -38,6 +38,17 @@ async function visit(page, url, title) {
   await expect.poll(async () => Object.keys(await stored(page)).join(), { timeout: 30_000 }).toMatch(/known:1:hub.*/);
 }
 
+test("two parts of the page that need the same list ask for it once", async ({ page }) => {
+  const asked = [];
+  // No news from the Hub here: a file that changes is a reason to ask again.
+  await page.route("**/api/runtime-events**", () => {});
+  page.on("request", (request) => { const url = new URL(request.url()); if (LISTS.test(url.pathname + "?") && url.searchParams.get("projectId") === hub.others.Forma.id) asked.push(url.pathname.split("-").pop() + (url.searchParams.get("provider") || "")); });
+  await page.goto(hub.agents(hub.others.Forma.id));
+  await expect.poll(() => new Set(asked).size, { timeout: 30_000 }).toBeGreaterThanOrEqual(3);
+  await page.waitForLoadState("networkidle");
+  expect(asked.filter((name, i) => name !== "docs" && asked.indexOf(name) !== i)).toEqual([]);
+});
+
 test("the text of a review does not wait for the queue, and nothing is decided before the queue answers", async ({ page }) => {
   const queue = await gate(page, "**/api/docqa"), accept = page.locator('[data-act="accept"]').filter({ visible: true }).first();
   const sent = []; page.on("request", (request) => { if (request.method() === "POST" && /save-reviewed|review-baseline|docqa\/review$/.test(new URL(request.url()).pathname)) sent.push(request.url()); });

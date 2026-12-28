@@ -2,8 +2,8 @@
  * skills, MCP servers, hooks, their cost in tokens and what to check. A skill opens as a small project: its files take the
  * place of the sidebar. The lists never show a command, an address or a key of a hook or of an MCP server: the text of a hook
  * is shown only when its file is opened. One folder of a project has its own page: what an agent has when it works there. */
-import { $, act as windowOf, api, began, closeMenu, copy, emit, esc, go, href, hub, isLocal, leaveSettings, notLoaded, openMenu, paint, partLost, place, plural, problemOf, projectAt, projects, refreshHub, remember, settle, sheet, toast, titled } from './socle.js';
-import { agentsAgain } from './barre.js';
+import { $, act as windowOf, api, began, closeMenu, copy, emit, esc, go, href, hub, isLocal, leaveSettings, news, newsAt, notLoaded, once, openMenu, paint, partLost, place, plural, problemOf, projectAt, projects, refreshHub, remember, settle, sheet, toast, titled } from './socle.js';
+import { agentsAgain, saidOf } from './barre.js';
 import { queue } from './revue.js';
 
 export const AGENTS = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
@@ -44,9 +44,9 @@ async function load(key, read) {
 }
 const q = here => '?projectId=' + enc(here.id);
 const READ = {
-  tools: here => [here.id + ' tools', () => api('/api/context-hub/project-tools' + q(here))],
+  tools: here => [here.id + ' tools', () => once('/api/context-hub/project-tools' + q(here))],
   switches: here => [here.id + ' switches', () => api('/api/startup-skills/switch', { project: here.id })],
-  levels: here => [here.id + ' ' + here.agent, () => api('/api/context-hub/project-agents' + q(here) + '&provider=' + here.agent)],
+  levels: here => [here.id + ' ' + here.agent, () => once('/api/context-hub/project-agents' + q(here) + '&provider=' + here.agent)],
   // Slow on a large project, and never needed to read the page: asked after the rest.
   health: here => [here.id + ' health', () => api('/api/context-hub/project-inspection' + q(here)).then(value => (value.effectiveContext?.healthIssues || []).filter(issue => isAgentFile(issue.path || '')))],
   // The hook files of the project that the Hub opens; their commands are left out.
@@ -56,9 +56,19 @@ const READ = {
   // The files of a global skill: no project lists them.
   beside: (here, where) => [here.id + ' beside ' + where, () => readHome({ type: 'agent-file', path: where }, here).then(value => value.files || [])],
 };
+/** On screen while the Hub answers: what the sidebar has just read. The switches never: they decide. */
+const BEFORE = {
+  tools: here => saidOf(here.id, 'tools'),
+  levels: here => saidOf(here.id, here.agent),
+};
 function get(name, here, where) {
   const [key, read] = READ[name](here, where), own = entry(key);
-  if (here.id && !own.asked) void load(key, read);
+  if (here.id && !own.asked) {
+    const before = own.value ? null : BEFORE[name]?.(here);
+    if (before) own.value = before.value;
+    // The answer that the sidebar has just had is not asked again; a change on the disk is told by an event.
+    if (before?.value && before.at > newsAt && Date.now() - before.at < 10_000) { own.asked = true; own.at = began(); } else void load(key, read);
+  }
   return own;
 }
 const isAgentFile = path => /(?:^|\/)(?:CLAUDE|AGENTS|SKILL)(?:\.[\w-]+)*\.md$/i.test(path) || /(?:^|\/)\.(?:claude|codex|agents|opencode)\//.test(path);
@@ -66,6 +76,7 @@ const isAgentFile = path => /(?:^|\/)(?:CLAUDE|AGENTS|SKILL)(?:\.[\w-]+)*\.md$/i
 export function refresh() {
   if (leaving) return;
   const here = spot();
+  news();
   if (writing()) void pen.check();
   for (const [key, own] of store) if (!key.startsWith(here.id + ' ') || !own.value && !own.running) store.delete(key); else if (own.value) own.asked = false; else own.late = true;
   shown = shown && '?';
