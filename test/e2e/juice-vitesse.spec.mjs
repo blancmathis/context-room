@@ -381,7 +381,7 @@ test("Go to never says « No result » alone when some texts were not searched",
   answer = { files: [], text: [], building: true };
   await page.clock.install();
   await input.fill("zzlate");
-  await expect(async () => { await page.clock.runFor(2100); await expect(notes).toHaveText("Some projects are not read yet. Try again in a moment.", { timeout: 50 }); }).toPass({ timeout: 60_000 });
+  await expect(async () => { await page.clock.runFor(2100); await expect(notes).toHaveText("Some projects are not read yet. Try again in a moment.", { timeout: 50 }); }).toPass({ timeout: 60_000, intervals: [50] });
   answer = { files: [], text: [], unread: 0 };
   await input.fill("zznone");
   await expect(async () => { await page.clock.runFor(200); await expect(results).toContainText("No result for “zznone”.", { timeout: 50 }); }).toPass();
