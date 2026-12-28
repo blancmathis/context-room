@@ -24249,7 +24249,8 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       canRead: rel => canReviewDocumentAsset(root, rel),
       canWrite: rel => canEditLocalProposalPath(root, rel),
       actor: { kind: 'human', id: String(req.headers['x-context-room-notebook-client'] || 'desktop') },
-      ...(readSharedProjectConnection(root) ? {
+      // The list says nothing of Shared, and that question runs Git three times on the first request.
+      ...(url.pathname !== '/api/notebooks' && readSharedProjectConnection(root) ? {
         submitShared: (request, options) => submitNotebookShared(root, request, options),
         sharedTarget: rel => readSharedNotebookTarget(root, rel),
       } : {}),
@@ -28944,12 +28945,12 @@ function sendHtml(res, body, { frameAncestorPorts = [], status = 200, method = "
 
 function compressedAssetVariants(body) {
   const raw = Buffer.isBuffer(body) ? body : Buffer.from(body);
+  // Made when a browser first asks for that one: together they cost the start of the Hub 0.17 s (T-vitesse).
+  let gzip = null, brotli = null;
   return {
     raw,
-    gzip: gzipSync(raw, { level: 9 }),
-    brotli: brotliCompressSync(raw, {
-      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 6 },
-    }),
+    get gzip() { return gzip ||= gzipSync(raw, { level: 9 }); },
+    get brotli() { return brotli ||= brotliCompressSync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 6 } }); },
   };
 }
 
