@@ -23081,6 +23081,7 @@ export function createMemoryServer({
       sendJson(res, 400, { error: "The request URL is invalid.", code: "request_url_invalid" });
       return;
     }
+    if (requestUrl.pathname !== "/api/health") hubFollow.look();
     if (remoteAccess) {
       const rawPath = String(req.url || "/").split(/[?#]/, 1)[0] || "/";
       if (!rawPath.startsWith("/") || rawPath !== requestUrl.pathname || rawPath.includes("%") || rawPath.includes("\\")) {
