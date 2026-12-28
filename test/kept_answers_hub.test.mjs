@@ -34,15 +34,16 @@ function setup(t) {
   return { base, hubRoot };
 }
 
-function project(base, name) {
+function project(base, name, { withGit = true, ignore = "" } = {}) {
   const root = path.join(base, name);
   fs.mkdirSync(path.join(root, "docs"), { recursive: true });
   fs.writeFileSync(path.join(root, DOC), "# First\n");
   fs.writeFileSync(path.join(root, "AGENTS.md"), "# Rules\n");
-  git(root, "init", "-q", "-b", "main");
+  if (ignore) fs.writeFileSync(path.join(root, ".gitignore"), ignore + "\n");
+  if (withGit) git(root, "init", "-q", "-b", "main");
   initializeContextRoomProject(root, { title: name, allowedPaths: ["docs/"], watchAllow: ["docs/"] });
-  git(root, "add", ".");
-  git(root, "commit", "-qm", "first");
+  if (withGit) git(root, "add", ".");
+  if (withGit) git(root, "commit", "-qm", "first");
   return registerContextHubProject(root);
 }
 
@@ -151,6 +152,27 @@ test("after a restart the pages read nothing; a file changed while the Hub was c
   room = await hub(t, hubRoot, { CONTEXT_ROOM_ANOTHER_SETTING: "1" });
   await room.page(a.id);
   assert.equal((await room.stats()).reads.agents, 4);
+});
+
+test("an accepted file made executable is to review at once and after a restart, with or without Git", async (t) => {
+  const { base, hubRoot } = setup(t);
+  const projects = [project(base, "tracked"), project(base, "ignored", { ignore: DOC }), project(base, "plain", { withGit: false })];
+  let room = await hub(t, hubRoot);
+  await room.ready(3);
+  const pending = () => Promise.all(projects.map(({ id }) => room.pending(id)));
+  for (const { id } of projects) {
+    const hash = (await room.get("/api/file?path=" + encodeURIComponent(DOC), id)).contentHash;
+    assert.equal((await room.decide(id, { expectedContentHash: hash })).status, 200);
+  }
+  assert.deepEqual(await pending(), [false, false, false], "accepted");
+  for (const { root } of projects) fs.chmodSync(path.join(root, DOC), 0o755);
+  assert.deepEqual(await pending(), [true, true, true], "no wait");
+  for (const { root } of projects) fs.chmodSync(path.join(root, DOC), 0o644);
+  assert.deepEqual(await pending(), [false, false, false], "the accepted rights again");
+  await room.stop();
+  for (const { root } of projects) fs.chmodSync(path.join(root, DOC), 0o755);
+  room = await hub(t, hubRoot);
+  assert.deepEqual(await pending(), [true, true, true], "after a restart");
 });
 
 test("the first file of a project is read by the free worker of the Hub while the project's own one starts", async (t) => {

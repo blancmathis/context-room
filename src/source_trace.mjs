@@ -54,16 +54,23 @@ export function sourceSignature(kind, file, now = 0n, seen = null) {
   const type = stats.isDirectory() ? "d" : stats.isFile() ? "f" : "o";
   if (kind === "presence") return link + type;
   if (type === "d" && kind !== "folder") return `${link}d:${stats.dev}:${stats.ino}:${stats.mode}`;
-  if (now && now - stats.ctimeNs < RACY_NS) return "~";
+  // No stamp can tell it: only its bytes and its rights will.
+  if (now && now - stats.ctimeNs < RACY_NS) return `${link}${type}:::${stats.mode}:~::`;
   return `${link}${type}:${stats.dev}:${stats.ino}:${stats.mode}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`;
 }
 
-/** True while a source says what it said. A new stamp on the same bytes or the same names is no change; it is noted. */
+// What the bytes do not tell: a link or not, a file or a folder, and the rights.
+const natureOf = (signature) => {
+  const parts = signature.split(":");
+  return parts.slice(0, -6).join(":") + ":" + parts.at(-4);
+};
+
+/** True while a source says what it said. A new stamp on the same bytes or the same names, with the same rights, is no change; it is noted. */
 export function sourceHolds(source, seen = null) {
   const [kind, file, signature, digest] = source;
   const current = sourceSignature(kind, file, 0n, seen);
   if (current === signature) return true;
-  if (!digest || current === "-") return false;
+  if (!digest || current === "-" || natureOf(current) !== natureOf(signature)) return false;
   try {
     const now = digest[0] === "c" ? digestOf(readFileSync(file)) : listing(readdirSync(file, { withFileTypes: digest[0] === "t" }));
     if (digest.slice(1) !== now || sourceSignature(kind, file) !== current) return false;

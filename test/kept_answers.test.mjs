@@ -52,6 +52,16 @@ test("a read is traced to every file, missing file, folder and link it looked at
   assert.ok(holds(names.trace));
   fs.writeFileSync(at("docs/c.md"), "");
   assert.ok(!holds(names.trace));
+  // The same bytes with other rights: a change, for a file read just after it was written too.
+  for (const wait of [settle, () => {}]) {
+    fs.chmodSync(at("docs/c.md"), 0o644);
+    await wait();
+    const { trace } = await traceSources(() => fs.readFileSync(at("docs/c.md"), "utf8"));
+    fs.writeFileSync(at("docs/c.md"), "");
+    assert.ok(holds(trace));
+    fs.chmodSync(at("docs/c.md"), 0o755);
+    assert.ok(!holds(trace), "made executable");
+  }
   await settle();
   // Written again with the same bytes, or a folder where a file came and went: nothing changed.
   const { trace } = await traceSources(() => { fs.readFileSync(at("docs/a.md"), "utf8"); fs.readdirSync(at("docs")); });
