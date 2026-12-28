@@ -100,6 +100,7 @@ import {
   openSharedProposalWorkspace,
   publishSharedProposal,
   readPreparedSharedProposalRevision,
+  sharedRepositorySyncedAt,
   readSharedMainRevision,
   readSharedProjectConnection,
   readSharedNotebookTarget,
@@ -18083,6 +18084,7 @@ function runSharedReviewMaterializationProcessTask({
   expectedHead = "",
   push = null,
   keepDecisions = false,
+  observedBaseRevision = "",
 } = {}) {
   const moduleUrl = new URL("./shared_context.mjs", import.meta.url).href;
   const timeoutMs = DEFAULT_SHARED_DELIVERY_TIMEOUT_MS;
@@ -18095,7 +18097,7 @@ function runSharedReviewMaterializationProcessTask({
     }), "utf8")
     : Buffer.alloc(0);
   const script = `
-    const [moduleUrl, sourceRoot, repository, proposal, expectedHead, rawTimeoutMs, keepDecisions] = process.argv.slice(1);
+    const [moduleUrl, sourceRoot, repository, proposal, expectedHead, rawTimeoutMs, keepDecisions, observedBaseRevision] = process.argv.slice(1);
     const chunks = [];
     try {
       const timeoutMs = Number(rawTimeoutMs);
@@ -18118,6 +18120,7 @@ function runSharedReviewMaterializationProcessTask({
         timeoutMs,
         keepDecisions: keepDecisions === "keep",
         carry,
+        observedBaseRevision,
         ...(push ? { push } : {}),
       };
       const value = repository
@@ -18149,6 +18152,7 @@ function runSharedReviewMaterializationProcessTask({
       String(expectedHead || ""),
       String(timeoutMs),
       keepDecisions ? "keep" : "",
+      String(observedBaseRevision || ""),
     ], {
       cwd: path.dirname(fileURLToPath(import.meta.url)),
       env: backgroundTaskEnvironment(),
@@ -19105,6 +19109,14 @@ function exactSharedReviewRoomKey({ repository = "", proposal = "", proposalHead
 
 /** The main a room was opened for. A room that kept its decisions was made on an older one. */
 const sharedReviewRoomMain = (opened) => String(opened?.mainRevision || opened?.metadata?.baseRevision || "");
+
+/** Another process holds the clone while it fetches: wait for it without holding the Hub. */
+async function whenSharedCloneIsFree(read) {
+  for (const limit = Date.now() + DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS; ;) {
+    try { return read({ timeoutMs: 1 }); } catch (error) { if (error?.code !== "shared_repository_clone_busy" || Date.now() > limit) throw error; }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
 
 function exactSharedReviewRoom(rooms, binding = {}) {
   const key = exactSharedReviewRoomKey(binding);
@@ -21820,6 +21832,22 @@ function localReviewRelativeUrl(url) {
   return reviewUrl.pathname.replace(/\/+$/, "") + reviewUrl.search;
 }
 
+// A review that is not sent has changes as long as one that Git named is still the same file under the same index.
+const reviewChangeWitnesses = new Map();
+
+function openReviewChangesRemain(root, review) {
+  const seen = (filePath) => { try { const file = fs.lstatSync(path.join(root, filePath), { bigint: true }); return [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].join(":"); } catch (error) { return String(error?.code); } };
+  const index = reviewIndexSignature(root), kept = reviewChangeWitnesses.get(root);
+  if (!review.accepted && !review.rejected && index && kept?.index === index && kept.seen === seen(kept.path)) return true;
+  reviewChangeWitnesses.delete(root);
+  const before = new Map((review.proposalFiles || []).slice(0, 50).map((filePath) => [filePath, seen(filePath)]));
+  const changed = [...readGitStatusEntries(root).keys()].filter((filePath) => filePath !== ".context-room" && !filePath.startsWith(".context-room/"));
+  const witness = changed.find((filePath) => before.has(filePath));
+  if (index && witness) reviewChangeWitnesses.set(root, { index, path: witness, seen: before.get(witness) });
+  if (reviewChangeWitnesses.size > 32) reviewChangeWitnesses.delete(reviewChangeWitnesses.keys().next().value);
+  return changed.length > 0;
+}
+
 function localReviewOpened(opened, { docqa: preparedDocQa = null } = {}) {
   const reviewRoot = path.resolve(opened.reviewRoot);
   const review = readSharedReview(reviewRoot);
@@ -21831,7 +21859,7 @@ function localReviewOpened(opened, { docqa: preparedDocQa = null } = {}) {
     accepted: review.accepted || null,
     rejected: review.rejected || null,
     reviewStatus: review.rejected ? "rejected" : review.accepted ? "accepted" : "in_review",
-    acceptedChangesRemain: acceptedGitChangesRemain(reviewRoot),
+    acceptedChangesRemain: openReviewChangesRemain(reviewRoot, review),
   };
   const files = (review.proposalFiles || []).map((filePath) => {
     const absolute = path.join(reviewRoot, ...exactSharedReviewPath(filePath).split("/"));
@@ -22820,6 +22848,7 @@ export function createMemoryServer({
           proposal: binding.proposal,
           expectedHead: binding.proposalHead,
           keepDecisions: !hostedSharedProvider,
+          observedBaseRevision: binding.baseRevision,
         });
         if (!sameContextHubRepository(result.metadata?.repository, binding.repository)
           || result.metadata?.proposal !== binding.proposal
@@ -23553,6 +23582,7 @@ export function createMemoryServer({
                 expectedHead: reviewHead,
                 push,
                 keepDecisions: !hostedSharedProvider,
+                observedBaseRevision,
               });
             } catch (error) {
               if (hostedSharedProvider && error?.code === "shared-proposal-stale") {
@@ -26568,7 +26598,14 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     let observedBaseRevision = /^[a-f0-9]{40}$/.test(snapshotBaseRevision)
       ? snapshotBaseRevision
       : "";
+    // Local: the page reads what this computer holds, and the list asks the remote behind it when it is old.
+    const answerOpened = (payload) => {
+      if (hostedSharedProvider) { sendJson(res, 201, payload); return; }
+      sendJson(res, 201, { ...payload, sharedSyncedAt: sharedRepositorySyncedAt(repository) });
+      void Promise.resolve().then(() => scheduleContextHubSnapshotRefresh?.(contextHubRoot, { refreshShared: true, force: false })).catch(() => {});
+    };
     let target = null;
+    let refsAreTheOnesShown = false;
     try {
       target = hostedSharedProvider
         ? hostedSharedProvider.findProposal(repositoryId, proposalSelector, { expectedHead, mutation: true, aliases: false })
@@ -26618,16 +26655,18 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
             const payload = localReviewOpened(warmRoom, { docqa });
             openingTiming.payload += performance.now() - payloadStartedAt;
             res.setHeader("server-timing", serverTimingHeader(openingTiming));
-            sendJson(res, 201, payload);
+            answerOpened(payload);
             return;
           }
+          refsAreTheOnesShown = true;
         }
       } catch {}
     }
-    if (target && !hostedSharedProvider) {
+    // The list was made from these very commits: a review to prepare checks them again in its own process.
+    if (target && !hostedSharedProvider && !refsAreTheOnesShown) {
       const cachedRefStartedAt = performance.now();
       try {
-        const cached = listSharedRepositoryProposals(repository, { allowOffline: true, refresh: false, includeTerminal: true });
+        const cached = await whenSharedCloneIsFree((limit) => listSharedRepositoryProposals(repository, { allowOffline: true, refresh: false, includeTerminal: true, ...limit }));
         const cachedProposals = (cached.proposals || []).map((proposal) => ({
           ...proposal,
           id: `proposal:${repositoryId}:${proposal.branch}`,
@@ -26650,7 +26689,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
         openingTiming["exact-ref"] += performance.now() - cachedRefStartedAt;
       }
     }
-    if (target && !hostedSharedProvider && observedBaseRevision) {
+    if (target && !hostedSharedProvider && !refsAreTheOnesShown && observedBaseRevision) {
       assertSharedProposalReviewOpenable(target);
       // A snapshot TTL never authorizes warm reuse. The exact proposal and main
       // revision above come from the current local origin refs, so a fetch
@@ -26681,7 +26720,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
         const payload = localReviewOpened(warmRoom, { docqa });
         openingTiming.payload += performance.now() - payloadStartedAt;
         res.setHeader("server-timing", serverTimingHeader(openingTiming));
-        sendJson(res, 201, payload);
+        answerOpened(payload);
         return;
       }
     }
@@ -26763,7 +26802,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       const payload = hostedReviewOpened(result, hostedSharedProvider, repositoryId);
       openingTiming.payload += performance.now() - payloadStartedAt;
       res.setHeader("server-timing", serverTimingHeader(openingTiming));
-      sendJson(res, 201, payload);
+      answerOpened(payload);
     } else {
       const docQaStartedAt = performance.now();
       const docqa = sharedReviewDocQaReport ? sharedReviewDocQaReport(result) : null;
@@ -26772,7 +26811,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       const payload = localReviewOpened(result, { docqa });
       openingTiming.payload += performance.now() - payloadStartedAt;
       res.setHeader("server-timing", serverTimingHeader(openingTiming));
-      sendJson(res, 201, payload);
+      answerOpened(payload);
     }
     return;
   }

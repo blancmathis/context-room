@@ -5,7 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { SHARED_REPOSITORY_CONFIG, acceptSharedReview, connectSharedContext, createSharedProposal, initializeSharedRepository, listSharedRepositoryProposals, materializeSharedRepositoryReview, openSharedRepositoryProposalWorkspace, publishSharedRepositoryProposal, rejectSharedRepositoryProposal, materializeSharedReview, proposeSharedProject, publishSharedProposal } from "../src/shared_context.mjs";
+import { withFilesystemLock } from "../src/filesystem_lock.mjs";
+import { SHARED_REPOSITORY_CONFIG, acceptSharedReview, connectSharedContext, createSharedProposal, initializeSharedRepository, listSharedRepositoryProposals, materializeSharedRepositoryReview, openSharedRepositoryProposalWorkspace, publishSharedRepositoryProposal, rejectSharedRepositoryProposal, materializeSharedReview, proposeSharedProject, publishSharedProposal, readPreparedSharedProposalRevision, sharedRepositoryReadLockPaths } from "../src/shared_context.mjs";
 import * as contextRoom from "../src/context_room.mjs";
 import { createMemoryServer, initializeContextRoomProject, readSharedReviewFile, readSharedReviewFiles, readSharedReviewResource, writeSharedProposalFileBatchDecision, writeDocReviewDecision, writeSharedProposalFileUnreview } from "../src/context_room.mjs";
 
@@ -701,6 +702,32 @@ test("another version of the proposal, or another main, is never shown with the 
   assert.throws(() => readSharedReviewFiles(moved.root), refused(409), "a list of files that lacks one is refused, kept or not");
 });
 
+test("the refs of a proposal are read while another process holds the clone", (t) => {
+  const room = fixture(t), module = new URL("../src/shared_context.mjs", import.meta.url).href;
+  const [clone] = sharedRepositoryReadLockPaths(); assert.ok(clone);
+  // As a fetch does, for as long as the network lasts.
+  const answered = withFilesystemLock(clone, () => String(execFileSync(process.execPath, ["--input-type=module", "-e", `import { readPreparedSharedProposalRevision as read } from ${JSON.stringify(module)}; process.stdout.write(read(${JSON.stringify(room.remote)}, { proposal: ${JSON.stringify(room.branch)}, defaultBranch: "main", timeoutMs: 500 }).proposalHead);`], { stdio: ["ignore", "pipe", "ignore"] })), { timeoutMs: 1_000, staleMs: 60_000 });
+  assert.equal(answered, room.head);
+});
+
+test("a review of two commits that are here opens without the remote; any other commit asks it", (t) => {
+  const room = fixture(t), away = room.remote + ".away", open = (more) => reopen(room, { expectedHead: room.head, ...more });
+  teammate(room, DOCS + "other.md", "# Other\n"); const main = git(room.seed, "rev-parse", "HEAD"); let opened = null;
+  assert.equal(open({ observedBaseRevision: main }).baseRevision, main, "a main that is not here yet is fetched");
+  fs.renameSync(room.remote, away);
+  try {
+    opened = open({ observedBaseRevision: main });
+    assert.equal(opened.baseRevision, main);
+    assert.match(text(readSharedReviewFile(opened.root, DOCS + "pricing.md").afterBase64), /costs 12/);
+    assert.throws(() => open({}), "without the main that the human sees, the remote decides");
+    assert.throws(() => open({ observedBaseRevision: "a".repeat(40) }), "another main is never opened from here");
+    assert.throws(() => open({ observedBaseRevision: main, expectedHead: "b".repeat(40) }), "nor another proposal");
+    decide(opened, "accept", readSharedReviewFiles(opened.root).files.map((file) => file.path));
+    assert.throws(() => acceptSharedReview(opened.root, { message: "Accept" }), "putting it on main always asks the remote");
+  } finally { fs.renameSync(away, room.remote); }
+  assert.equal(acceptSharedReview(opened.root, { message: "Accept" }).accepted, true);
+});
+
 /** The Git commands of this process that `work` starts. */
 function gitStarts(work) {
   const trace = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "git-starts-")), "trace.json"), before = process.env.GIT_TRACE2_EVENT;
@@ -717,4 +744,14 @@ test("a proposal of many files is checked with as many Git commands as a small o
   assert.ok(more - few < 40, `${more - few} Git commands more for 40 files more`);
   assert.throws(() => many(3, (root) => put(root, DOCS + "bad.md", Buffer.from([35, 32, 255, 254, 10]))), /UTF-8 text files: projects\/demo\/docs\/bad\.md/);
   assert.throws(() => many(3, (root) => put(root, DOCS + "huge.md", "x".repeat(8 * 1024 * 1024))), /too large/);
+});
+
+test("the refs of a proposal are the ones of Git, packed or not, and ask for no Git", (t) => {
+  const room = fixture(t), read = (proposal = room.branch, defaultBranch = "main") => readPreparedSharedProposalRevision(room.remote, { proposal, defaultBranch });
+  const main = git(room.seed, "rev-parse", "HEAD"), expected = { base: main, head: room.head, status: "active" }, seen = (value) => ({ base: value.baseRevision, head: value.proposalHead, status: value.proposalState.status });
+  assert.deepEqual(seen(read()), expected); assert.deepEqual(seen(read(room.branch, "")), expected);
+  git(room.remote, "pack-refs", "--all"); assert.deepEqual(seen(read()), expected);
+  teammate(room, DOCS + "other.md", "# Other\n"); assert.equal(read().baseRevision, git(room.seed, "rev-parse", "HEAD"), "a ref that moved after it was packed");
+  assert.equal(gitStarts(() => read()), 0);
+  assert.equal(read("proposal/demo/none").proposalHead, "");
 });

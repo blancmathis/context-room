@@ -2612,84 +2612,94 @@ export function readSharedMainRevision(repository, options = {}) {
   return main;
 }
 
+/** Refs as Git keeps them on the disk: a file each, else the packed list, read in that order as Git does. Starting Git for
+ * them took 30 to 60 ms of the Hub at each opening. Another way to keep them, or anything odd, is left to Git. */
+function readGitRefs(root, names) {
+  const inGit = path.join(root, ".git"), folder = fs.existsSync(inGit) ? inGit : root;
+  let packed = null;
+  const read = (name, depth = 0) => {
+    let value = "";
+    try { value = fs.readFileSync(path.join(folder, ...name.split("/")), "utf8").trim(); } catch (error) { if (!["ENOENT", "ENOTDIR", "EISDIR"].includes(error?.code)) throw error; }
+    if (value.startsWith("ref: ") && depth < 5) return { revision: read(value.slice(5).trim(), depth + 1).revision, symref: value.slice(5).trim() };
+    if (!value) {
+      if (!packed) {
+        packed = new Map();
+        try { for (const line of fs.readFileSync(path.join(folder, "packed-refs"), "utf8").split("\n")) { const match = /^([a-f0-9]{40,64}) (\S+)$/.exec(line); if (match) packed.set(match[2], match[1]); } } catch (error) { if (error?.code !== "ENOENT") throw error; }
+      }
+      value = packed.get(name) || "";
+    }
+    if (value && !/^[a-f0-9]{40,64}$/.test(value)) throw new Error("Unknown ref");
+    return { revision: value, symref: "" };
+  };
+  try {
+    if (!fs.lstatSync(folder).isDirectory() || !fs.existsSync(path.join(folder, "HEAD")) || fs.existsSync(path.join(folder, "reftable"))) throw new Error("Unknown ref storage");
+    return new Map(names.map((name) => [name, read(name)]));
+  } catch {
+    return new Map(names.map((name) => [name, { revision: tryGit(root, ["rev-parse", "--verify", "--quiet", `${name}^{commit}`]), symref: tryGit(root, ["symbolic-ref", "--quiet", name]) }]));
+  }
+}
+
+/** The refs of one proposal, as this computer holds them now. Without the lock of the clone: a fetch holds it as long as the
+ * network lasts, and the Hub answered nobody meanwhile (T-vitesse). The caller compares each ref with the one it expects:
+ * a fetch that moves one of them makes them differ, and nothing is opened from here. */
 export function readPreparedSharedProposalRevision(repository, {
   proposal,
   defaultBranch = "",
-  timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS,
 } = {}) {
   const transport = registeredRepositoryTransport(repository);
   const branch = safeBranchName(proposal, "proposal branch");
   const mainRef = defaultBranch
     ? `refs/remotes/origin/${safeBranchName(defaultBranch, "default branch")}`
     : "refs/remotes/origin/HEAD";
-  return withSharedRepositoryCloneLock(transport, () => {
-    const repositoryIdentity = sharedRepositoryIdentity(transport);
-    if (repositoryIdentity.startsWith("local:")) {
-      const remoteRoot = repositoryIdentity.slice("local:".length);
-      const stateBranch = proposalStateBranch(branch);
-      const proposalRef = `refs/heads/${branch}`;
-      const stateRef = `refs/heads/${stateBranch}`;
-      const localMainRef = defaultBranch ? `refs/heads/${safeBranchName(defaultBranch, "default branch")}` : "HEAD";
-      const baseRevision = tryGit(remoteRoot, ["rev-parse", `${localMainRef}^{commit}`]);
-      const output = tryGit(remoteRoot, [
-        "for-each-ref",
-        "--format=%(refname)%09%(objectname)",
-        proposalRef,
-        stateRef,
-      ]);
-      const revisions = new Map(output.split("\n").filter(Boolean).map((line) => {
-        const [ref, revision] = line.split("\t");
-        return [ref, revision];
-      }));
-      const proposalHead = revisions.get(proposalRef) || "";
-      const stateHead = revisions.get(stateRef) || "";
-      return {
-        repository: transport,
-        baseRevision,
-        defaultRef: localMainRef,
-        proposal: branch,
-        proposalHead,
-        proposalState: stateHead === proposalHead && proposalHead
-          ? { status: "active", head: stateHead }
-          : stateHead
-            ? { status: "terminal", head: stateHead }
-            : { status: "missing", head: "" },
-      };
-    }
-    const checkout = repositoryCheckout(transport);
-    assertRepositoryCheckoutNoFollow(transport, checkout);
-    assertRepositoryIdentityClaim(repositoryCacheRoot(transport), transport);
+  const repositoryIdentity = sharedRepositoryIdentity(transport);
+  if (repositoryIdentity.startsWith("local:")) {
+    const remoteRoot = repositoryIdentity.slice("local:".length);
     const stateBranch = proposalStateBranch(branch);
-    const refs = [
-      mainRef,
-      `refs/remotes/origin/${branch}`,
-      `refs/remotes/origin/${stateBranch}`,
-    ];
-    const output = tryGit(checkout, [
-      "for-each-ref",
-      "--format=%(refname)%09%(objectname)%09%(symref)",
-      ...refs,
-    ]);
-    const revisions = new Map(output.split("\n").filter(Boolean).map((line) => {
-      const [ref, revision, symref = ""] = line.split("\t");
-      return [ref, { revision, symref }];
-    }));
-    const defaultRef = revisions.get(mainRef);
-    const proposalHead = revisions.get(`refs/remotes/origin/${branch}`)?.revision || "";
-    const stateHead = revisions.get(`refs/remotes/origin/${stateBranch}`)?.revision || "";
+    const proposalRef = `refs/heads/${branch}`;
+    const stateRef = `refs/heads/${stateBranch}`;
+    const localMainRef = defaultBranch ? `refs/heads/${safeBranchName(defaultBranch, "default branch")}` : "HEAD";
+    const revisions = readGitRefs(remoteRoot, [localMainRef, proposalRef, stateRef]);
+    const baseRevision = revisions.get(localMainRef).revision;
+    const proposalHead = revisions.get(proposalRef).revision;
+    const stateHead = revisions.get(stateRef).revision;
     return {
       repository: transport,
-      baseRevision: defaultRef?.revision || "",
-      defaultRef: defaultRef?.symref || "",
+      baseRevision,
+      defaultRef: localMainRef,
       proposal: branch,
       proposalHead,
       proposalState: stateHead === proposalHead && proposalHead
         ? { status: "active", head: stateHead }
         : stateHead
-          ? remoteProposalState(checkout, branch, proposalHead)
+          ? { status: "terminal", head: stateHead }
           : { status: "missing", head: "" },
     };
-  }, timeoutMs);
+  }
+  const checkout = repositoryCheckout(transport);
+  assertRepositoryCheckoutNoFollow(transport, checkout);
+  assertRepositoryIdentityClaim(repositoryCacheRoot(transport), transport);
+  const stateBranch = proposalStateBranch(branch);
+  const refs = [
+    mainRef,
+    `refs/remotes/origin/${branch}`,
+    `refs/remotes/origin/${stateBranch}`,
+  ];
+  const revisions = readGitRefs(checkout, refs);
+  const defaultRef = revisions.get(mainRef);
+  const proposalHead = revisions.get(`refs/remotes/origin/${branch}`)?.revision || "";
+  const stateHead = revisions.get(`refs/remotes/origin/${stateBranch}`)?.revision || "";
+  return {
+    repository: transport,
+    baseRevision: defaultRef?.revision || "",
+    defaultRef: defaultRef?.symref || "",
+    proposal: branch,
+    proposalHead,
+    proposalState: stateHead === proposalHead && proposalHead
+      ? { status: "active", head: stateHead }
+      : stateHead
+        ? remoteProposalState(checkout, branch, proposalHead)
+        : { status: "missing", head: "" },
+  };
 }
 
 export function diffSharedMainRevisions(repository, {
@@ -10522,15 +10532,35 @@ export function materializeSharedReview(root, options = {}) {
   });
 }
 
+/** The shared state this computer holds already, when its main and this proposal are the two commits the human asks for. */
+function heldSharedReviewState(safeRemote, { proposal, expectedHead, observedBaseRevision }) {
+  if (!expectedHead || !observedBaseRevision) return null;
+  const held = tryGit(repositoryCheckout(safeRemote), ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${safeBranchName(proposal, "proposal branch")}^{commit}`]);
+  if (held !== expectedHead) return null;
+  const synced = cachedSharedRepositoryStateUnderLock(safeRemote);
+  return synced.revision === observedBaseRevision ? synced : null;
+}
+
+/** `observedBaseRevision`: the main the human sees. With it, a review of two commits that are here opens without the network.
+ * Reading needs no more: accepting, rejecting and sending always ask the remote first, and refuse when a commit moved. */
 export function materializeSharedRepositoryReview(repository, options = {}) {
-  const { proposal, expectedHead = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS, keepDecisions = false, carry = null } = options;
+  const { proposal, expectedHead = "", observedBaseRevision = "", push = null, timeoutMs = DEFAULT_SHARED_GIT_NETWORK_TIMEOUT_MS, keepDecisions = false, carry = null } = options;
   const safeRemote = registeredRepositoryTransport(repository);
   authenticatedSharedGit(safeRemote, push, timeoutMs);
   return withSharedRepositoryCloneLock(safeRemote, () => {
+    if (!push) {
+      try {
+        const held = heldSharedReviewState(safeRemote, { proposal, expectedHead, observedBaseRevision });
+        if (held) return materializeSharedReviewFromState(held, { proposal, expectedHead, keepDecisions, carry });
+      } catch { /* a refusal is told from the remote, never from what this computer remembers */ }
+    }
     const synced = syncSharedRepositoryStateUnderLock(safeRemote, { allowOffline: false, push, timeoutMs });
     return materializeSharedReviewFromState(synced, { proposal, expectedHead, keepDecisions, carry });
   });
 }
+
+/** When this computer last heard from the remote. */
+export const sharedRepositorySyncedAt = (repository) => String(readJson(sharedStatePath(registeredRepositoryTransport(repository)), {}).syncedAt || "");
 
 /** The whole configuration, not only the fields that end a proposal: a room is kept only under the rules it was made with. */
 function sharedRepositoryConfigIsUnchanged(checkout, review, currentConfig) {

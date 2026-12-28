@@ -532,6 +532,19 @@ test("Context Hub reopens a fresh exact legacy proposal room through the prepare
   assert.equal(materializationCalls, 0);
   t.diagnostic(`fresh exact legacy proposal reopened in ${Math.round(elapsedMs)}ms`);
   assert.ok(elapsedMs < 300, `fresh exact legacy proposal reopening took ${Math.round(elapsedMs)}ms`);
+
+  // The second time, Git is not asked what still differs in the review; what is on the disk is.
+  const trace = path.join(base, "trace.json"), readme = path.join(opened.reviewRoot, "projects/demo/docs/README.md"), proposed = fs.readFileSync(readme);
+  const again = async () => (await fetch(origin + "/api/context-hub/review", { method: "POST", headers, body: JSON.stringify({ repositoryId: target.repositoryId, proposal: target.id, expectedHead: published.head }) })).json();
+  const asked = () => fs.existsSync(trace) ? fs.readFileSync(trace, "utf8").split("\n").filter((line) => line.includes('"event":"def_repo"') && line.includes(path.basename(opened.reviewRoot))).length : 0;
+  assert.equal(opened.sharedContext.acceptedChangesRemain, true);
+  process.env.GIT_TRACE2_EVENT = trace; t.after(() => { delete process.env.GIT_TRACE2_EVENT; });
+  assert.equal((await again()).sharedContext.acceptedChangesRemain, true);
+  assert.equal(asked(), 0);
+  hubGit(opened.reviewRoot, ["checkout", "--", "projects/demo/docs/README.md"]);
+  assert.equal((await again()).sharedContext.acceptedChangesRemain, false);
+  fs.writeFileSync(readme, proposed);
+  assert.equal((await again()).sharedContext.acceptedChangesRemain, true);
 });
 
 test("Context Hub refreshes a transient catalogue gap before declaring an exact proposal missing", async (t) => {
