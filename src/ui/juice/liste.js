@@ -57,7 +57,7 @@ function write() {
     let sizes = {};
     try { sizes = { ...JSON.parse(localStorage.getItem(KNOWN)) }; } catch { /* damaged: counted again from here */ }
     // A project that is hidden, or that is not in the Hub any more, leaves nothing here.
-    const here = new Set(['', spaceOf()?.id, ...projects().flatMap(p => [p.id, keyOf(p), ...(p.worktrees || []).map(tree => tree.id)])]), left = name => name && name !== 'hub' && !here.has(name.split(' ')[1]);
+    const here = new Set(['', spaceOf()?.id, ...projects().flatMap(p => [p.id, keyOf(p), ...(p.worktrees || []).map(tree => tree.id)])]), left = name => name && !['hub', 'of'].includes(name) && !here.has(name.split(' ')[1]);
     if (sure()) for (const key of Object.keys(localStorage)) if (key.startsWith(KNOWN) && key !== KNOWN && (left(key.slice(KNOWN.length)) || !known(key.slice(KNOWN.length)))) { localStorage.removeItem(key); delete sizes[key.slice(KNOWN.length)]; }
     for (const [name, value] of learned) {
       if (left(name)) continue;

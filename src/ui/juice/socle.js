@@ -32,6 +32,8 @@ export function known(name) {
   } catch { /* storage refused */ }
   return null;
 }
+/** The lists of another Hub, seen before at this address: nothing of them stays. */
+function forget() { try { for (const key of Object.keys(localStorage)) if (key.startsWith(KNOWN)) localStorage.removeItem(key); } catch { /* storage refused */ } }
 /** Written when nothing else happens: the page never waits for it. */
 export function learn(name, value) { if (HERE) { learned.set(name, value); lists?.keep(); } }
 /** Small per-tab memory (folds, sort): never project data. */
@@ -169,10 +171,12 @@ let unread = 0, unreadTimer = 0;
 export const refreshHub = single(async () => {
   let counting = false;
   try {
-    const value = await api('/api/context-hub');
+    const value = await api('/api/context-hub'), other = hub.known && hubProject && known('of') !== hubProject;
     counting = value.projects.some(p => p.available && p.localReviewCount === null);
     hub.short = counting && unread < 10 && (hub.known || hub.short) ? await listing().then(module => module.fill(value, hub.value), () => false) : false;
+    if (other) { forget(); reloadWhenFree(); }
     hub.value = value; hub.known = false; hub.error = null;
+    if (hubProject) learn('of', hubProject);
     learn('hub', value);
   } catch (error) {
     hub.error = error;

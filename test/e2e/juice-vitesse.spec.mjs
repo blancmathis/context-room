@@ -187,6 +187,28 @@ test("a project that is hidden or removed leaves no kept list", async ({ page })
   expect(await kept("hub")).toBe(1);
 });
 
+test("another Hub answers at the same address: the lists of the first one are erased, and the page is drawn again", async ({ page }) => {
+  await visit(page, hub.page(hub.atlas.id), "Atlas");
+  await expect.poll(async () => Object.keys(await stored(page)).some((key) => key.endsWith("docs " + hub.atlas.id)), { timeout: 30_000 }).toBe(true);
+  await page.goto(hub.page(""));
+  await page.waitForTimeout(2500);
+  // The other Hub: its own number on every answer, and one project.
+  await page.route(/\/api\//, async (route) => { const headers = await route.request().allHeaders(); delete headers["x-context-room-project"]; await route.fallback({ headers }); });
+  const says = await hubSays(page, (body) => { body.projects = body.projects.filter((p) => p.id === hub.others.Kite.id); body.items = []; return { headers: { "content-type": "application/json", "x-context-room-project": "another-hub" } }; }), open = says.hold();
+  await page.route((url) => url.pathname === "/api/settings", (route) => route.abort());
+  let loads = 0; page.on("load", () => { loads++; });
+  await page.reload();
+  await expect(page.locator("#sidebar")).toContainText("Atlas");
+  open();
+  await expect(page.locator("#sidebar")).not.toContainText("Atlas");
+  await expect(page.locator("#sidebar")).toContainText("Kite");
+  await expect.poll(() => loads).toBe(2);
+  await page.waitForTimeout(3000);
+  expect(loads).toBe(2);
+  expect(Object.entries(await stored(page)).flat().join("\n")).not.toContain("Atlas");
+  problems = [];
+});
+
 test("two parts of the page that need the same list ask for it once", async ({ page }) => {
   const asked = [];
   // No news from the Hub here: a file that changes is a reason to ask again.
