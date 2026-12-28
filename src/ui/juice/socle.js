@@ -18,10 +18,20 @@ export const titled = text => { if (document.title !== text) document.title = te
 // Names and states only, never the text of a document, and only on the computer itself: not on a linked device.
 export const HERE = /^(?:127\.0\.0\.1|localhost)$/.test(location.hostname) && !globalThis.ContextRoomNativeOwner && !$('meta[name="context-room-browser-device"]')?.content;
 export const KNOWN = 'context-room:known:1:', learned = new Map();
+/** Written before each list: one that is damaged, or that another version of this page wrote, is not the same any more. */
+export function sumOf(text) { let sum = 0; for (let i = 0; i < text.length; i++) sum = Math.imul(sum ^ text.charCodeAt(i), 16777619); return (sum >>> 0).toString(36).padStart(8, '.'); }
 /** liste.js, once the page is complete: it writes these lists, and reads the next ones in advance. */
 let lists = null;
 const listing = () => import('./liste.js').then(module => lists = module);
-export function known(name) { if (!HERE) return null; try { return JSON.parse(localStorage.getItem(KNOWN + name) || 'null'); } catch { return null; } }
+export function known(name) {
+  if (!HERE) return null;
+  try {
+    const kept = localStorage.getItem(KNOWN + name), text = kept?.slice(8);
+    if (kept && sumOf(text) === kept.slice(0, 8)) return JSON.parse(text);
+    if (kept) localStorage.removeItem(KNOWN + name);
+  } catch { /* storage refused */ }
+  return null;
+}
 /** Written when nothing else happens: the page never waits for it. */
 export function learn(name, value) { if (HERE) { learned.set(name, value); lists?.keep(); } }
 /** Small per-tab memory (folds, sort): never project data. */

@@ -159,6 +159,22 @@ test("a list of the last visit that is not confirmed after a second is said to b
   await expect(line).toBeHidden();
 });
 
+test("a kept list that is damaged, or that has another form, is dropped: the page is never empty", async ({ page }) => {
+  await visit(page, hub.page(hub.atlas.id), "Atlas");
+  const keys = async () => Object.keys(await stored(page)).filter((key) => /:(hub|docs .*|order .*|agents .*|notes .*|pins .*)$/.test(key));
+  await expect.poll(async () => (await keys()).length, { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
+  for (const junk of ['{"x":1}', "[null]", '{"projects":[null],"items":[null]}', "{broken", "5"]) {
+    const names = await keys();
+    // Written once the page is gone: it writes its own lists when it leaves.
+    await page.goto(hub.origin + "/assets/ui/juice/commun.css");
+    await page.evaluate(([list, text]) => { for (const key of list) localStorage.setItem(key, text); localStorage.setItem("context-room:known:1:", text); }, [names, junk]);
+    await page.goto(hub.page(hub.atlas.id));
+    await expect(page.locator(".doc-row").first()).toBeVisible();
+    await expect(page.locator("#sidebar")).toContainText("Atlas");
+    await expect.poll(async () => { const now = await stored(page); return !Object.values(now).includes(junk) && Object.keys(now).some((key) => /:docs /.test(key)); }, { timeout: 30_000 }).toBe(true);
+  }
+});
+
 test("two parts of the page that need the same list ask for it once", async ({ page }) => {
   const asked = [];
   // No news from the Hub here: a file that changes is a reason to ask again.
