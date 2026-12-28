@@ -193,7 +193,11 @@ test("another Hub answers at the same address: the lists of the first one are er
   await page.goto(hub.page(""));
   await page.waitForTimeout(2500);
   // The other Hub: its own number on every answer, and one project.
-  await page.route(/\/api\//, async (route) => { const headers = await route.request().allHeaders(); delete headers["x-context-room-project"]; await route.fallback({ headers }); });
+  await page.route(/\/api\/(?!runtime-events)/, async (route) => {
+    const headers = await route.request().allHeaders(); delete headers["x-context-room-project"];
+    const answer = await route.fetch({ headers }).catch(() => null);
+    await (answer ? route.fulfill({ response: answer, headers: { ...answer.headers(), "x-context-room-project": "another-hub" } }) : route.abort()).catch(() => {});
+  });
   const says = await hubSays(page, (body) => { body.projects = body.projects.filter((p) => p.id === hub.others.Kite.id); body.items = []; return { headers: { "content-type": "application/json", "x-context-room-project": "another-hub" } }; }), open = says.hold();
   await page.route((url) => url.pathname === "/api/settings", (route) => route.abort());
   let loads = 0; page.on("load", () => { loads++; });
