@@ -726,22 +726,24 @@ test("text typed at once goes under the title, never in front of it", async ({ p
 
 test("@perf writing comes on demand, and stays small", async ({ page }, info) => {
   test.skip(info.project.name !== "chromium-desktop", "measured once");
-  const files = new Map(), one = doc(hub.others.Tide, "Welcome");
-  page.on("response", async (response) => {
+  const files = new Map(), weighing = [], one = doc(hub.others.Tide, "Welcome");
+  page.on("response", (response) => {
     const { pathname } = new URL(response.url());
     if (/\/ui\/app\.(mjs|css)$/.test(pathname)) files.set(pathname, Infinity);
-    if (/\.(css|m?js)$/.test(pathname)) files.set(pathname, zlib.brotliCompressSync(await response.body()).length);
+    if (/\.(css|m?js)$/.test(pathname)) weighing.push(response.body().then((body) => files.set(pathname, zlib.brotliCompressSync(body).length)));
   });
   // Once the page is complete it loads the code of the other screens in advance, « Go to » first: that has its own limit (juice-vitesse).
   // It never begins here, so that everything that comes after the click is counted, and nothing else.
   await page.route("**/juice/goto.js*", () => {});
   await read(page, one);
   await page.waitForTimeout(500);
+  await Promise.all(weighing);
   const reading = new Set(files.keys());
   expect([...reading].filter((name) => /edition|doc-editor|doc-save/.test(name))).toEqual([]);
   await page.locator('[data-act="edit"]').filter({ visible: true }).click();
   await expect(editor(page)).toBeFocused();
   await page.waitForTimeout(500);
+  await Promise.all(weighing); // a file still being read is counted too
   // The click sound comes with the first button pressed on any screen: it is not part of writing.
   const added = [...files].filter(([name]) => !reading.has(name) && name !== "/assets/ui/sounds.mjs"), sum = (kind) => added.filter(([name]) => kind.test(name)).reduce((all, [, size]) => all + size, 0);
   console.log("juice writing sizes (brotli)", JSON.stringify(added));
