@@ -53,6 +53,7 @@ async function hubWith(t, names, { task = (options, make) => make(options), spac
   for (const { id } of opened) assert.equal((await post("/api/context-hub/project", { projectId: id })).status, 201);
   return {
     made, team, other, publish, read, refresh: () => post("/api/context-hub/refresh", {}),
+    page: (part) => fetch(origin + "/api/context-hub/" + part + "?projectId=" + encodeURIComponent(opened[0].id), { headers }).then(async (answer) => { await answer.text(); return answer; }),
     folders: () => { const all = []; const walk = (folder, deep) => { for (const name of fs.existsSync(folder) ? fs.readdirSync(folder) : []) { const full = path.join(folder, name); if (path.basename(folder) === "reviews") all.push(name); else if (deep && fs.statSync(full).isDirectory()) walk(full, deep - 1); } }; walk(process.env.CONTEXT_ROOM_SHARED_HOME, 2); return all; },
     state: async (name) => (await (await fetch(origin + "/api/context-hub", { headers })).json()).proposals.find((item) => item.branch === branch(name))?.openReadiness?.status,
     click: async (name) => { const item = snapshot.proposals.find((one) => one.branch === branch(name)), at = performance.now(), answer = await post("/api/context-hub/review", { repositoryId: contextHubRepositoryId(remote), proposal: item.id, expectedHead: item.head }); return { status: answer.status, ms: performance.now() - at, body: await answer.json() }; },
@@ -88,6 +89,16 @@ test("an agent that writes without a stop delays the reviews of its own project 
   clearInterval(timer); timer = writes(hub.team); await later(1_200); hub.publish("one", "Said again."); await later(1_200);
   const from = performance.now(); hub.read(); await hub.refresh(); assert.ok(await until(() => hub.made.length === 3, 25_000), "made at last while the agent still writes");
   assert.ok(hub.made[2].at - from > 4_000, "it waited first (" + Math.round(hub.made[2].at - from) + " ms)");
+});
+
+test("a project page that reads its agents and tools goes before the reviews made ahead, but never for ever", async (t) => {
+  const hub = await hubWith(t, ["one"]); let reading = true, answers = 0; t.after(() => { reading = false; });
+  await hub.refresh(); assert.ok(await until(async () => await hub.state("one") === "ready")); const first = hub.made.length;
+  const page = (async () => { while (reading) { assert.equal((await hub.page("project-tools")).status, 200); answers += 1; await later(300); } })();
+  // The write of the new version is more than two seconds old: only the page can delay it.
+  hub.publish("one", "Said again."); await later(3_000); assert.ok(answers > 0);
+  const from = performance.now(); hub.read(); await hub.refresh(); assert.ok(await until(() => hub.made.length > first, 25_000), "made at last while the page still asks"); reading = false; await page;
+  assert.ok(hub.made[first].at - from > 4_000, "it waited first (" + Math.round(hub.made[first].at - from) + " ms)");
 });
 
 test("with little free space nothing is made ahead, and a click still opens its proposal", async (t) => {

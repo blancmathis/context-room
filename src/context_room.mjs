@@ -22910,6 +22910,9 @@ export function createMemoryServer({
   // A review that a human opens goes before the ones to prepare.
   let reviewsOpening = 0;
   let reviewOpenedAt = 0;
+  // The agents and the tools of a project need the lock of the clone: a preparation that takes it first holds the page.
+  let projectPagesReading = 0;
+  let projectPageReadAt = 0;
   if (!remoteAccess && landOnHubHome && openSharedReviewAuthorities().length) {
     sharedReviewsRestored = Promise.resolve().then(() => runBackgroundTask("shared-reviews", root)).then(({ rooms, reports, unread }) => {
       for (const [reviewKey, opened] of rooms) {
@@ -23089,7 +23092,8 @@ export function createMemoryServer({
   };
   const reviewReadyIn = (item) => {
     const now = Date.now(), human = (reviewsOpening ? now : reviewOpenedAt) + QUIET_BEFORE_REVIEWS_MS - now;
-    return Math.max(human, Math.min(lastWriteOfProposalProject(item) + QUIET_BEFORE_REVIEWS_MS, item.since + LONGEST_WAIT_BEFORE_REVIEWS_MS) - now);
+    const busy = Math.max(lastWriteOfProposalProject(item), projectPagesReading ? now : projectPageReadAt);
+    return Math.max(human, Math.min(busy + QUIET_BEFORE_REVIEWS_MS, item.since + LONGEST_WAIT_BEFORE_REVIEWS_MS) - now);
   };
   const prepareReviewsInTurn = async () => {
     preparingReviews = true;
@@ -23433,6 +23437,10 @@ export function createMemoryServer({
         sendJson(res, response.status, response.payload);
         return;
       }
+    }
+    if (req.method === "GET" && ["/api/context-hub/project-agents", "/api/context-hub/project-tools"].includes(requestUrl.pathname)) {
+      projectPagesReading += 1;
+      res.once("close", () => { projectPagesReading -= 1; projectPageReadAt = Date.now(); });
     }
     const reviewRouteMatch = /^\/reviews\/([^/]+)(\/.*)?$/.exec(requestUrl.pathname);
     if (reviewRouteMatch) {
