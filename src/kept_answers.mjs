@@ -243,9 +243,11 @@ export function createKeptAnswers({ events, gitState, maxBytes = MAX_KEPT_BYTES 
     /** Writes the answers of `root` that changed, at most once per `everyMs`. */
     save(root, everyMs = 0) { if (Date.now() - (disk?.savedAt.get(root) || 0) >= everyMs) save(root); },
     saveAll() { for (const root of [...disk?.dirty || []]) save(root); },
-    /** Removes the copies of the projects that are not in `roots` any more. */
+    /** Removes the copies of the projects that are not in `roots` any more, and what is kept of one that just left. */
     prune(roots) {
       if (!disk) return;
+      for (const root of disk.roots || []) if (!roots.includes(root)) { disk.dirty.delete(root); for (const key of [...entries.keys()]) if (rootOf(key) === root) drop(key); }
+      disk.roots = roots;
       const known = new Set(roots.map((root) => path.basename(fileOf(root))));
       let names = [];
       try { names = fs.readdirSync(disk.folder); } catch {}

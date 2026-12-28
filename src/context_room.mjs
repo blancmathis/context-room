@@ -22984,6 +22984,9 @@ export function createMemoryServer({
   let hubWatchTimer = null;
   const watchHubProjects = (snapshot) => {
     if (remoteAccess) return;
+    const places = (snapshot?.projects || []).flatMap((project) => [project, ...project.worktrees || []]);
+    // A project that left the Hub leaves no copy of its answers.
+    if (hubAnswers && snapshot?.projects) keptAnswers.prune([root, ...places.map((place) => place?.root).filter(Boolean)].map((item) => path.resolve(item)));
     for (const project of snapshot?.projects || []) {
       for (const place of [project, ...project.worktrees || []]) {
         const placeRoot = place?.available !== false && place?.root ? path.resolve(place.root) : "";

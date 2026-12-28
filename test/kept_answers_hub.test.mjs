@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, fork } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
@@ -7,7 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { contextHubHostRoot, registerContextHubProject } from "../src/context_hub.mjs";
+import { contextHubHostRoot, registerContextHubProject, setContextHubProjectsHidden, unregisterContextHubProject } from "../src/context_hub.mjs";
 import { initializeContextRoomProject } from "../src/context_room.mjs";
 import { connectSharedContext, createSharedProposal, initializeSharedRepository, materializeSharedReview, publishSharedProposal } from "../src/shared_context.mjs";
 
@@ -189,6 +190,23 @@ test("an accepted file made executable is to review at once and after a restart,
   for (const { root } of projects) fs.chmodSync(path.join(root, DOC), 0o755);
   room = await hub(t, hubRoot);
   assert.deepEqual(await pending(), [true, true, true], "after a restart");
+});
+
+test("a project that leaves the Hub leaves no copy of its answers, and a hidden one keeps its own", async (t) => {
+  const { base, hubRoot } = setup(t);
+  const a = project(base, "a"), b = project(base, "b"), c = project(base, "c");
+  setContextHubProjectsHidden([c.id], true);
+  const room = await hub(t, hubRoot);
+  await room.ready(3);
+  const copies = () => [a, b, c].map(({ root }) => fs.existsSync(path.join(process.env.CONTEXT_ROOM_HUB_HOME, "kept-answers", createHash("sha256").update(root).digest("hex").slice(0, 32) + ".answers")));
+  const until = async (wanted) => { for (let tries = 0; String(copies()) !== String(wanted); tries += 1) { assert.ok(tries < 100, String(copies())); await new Promise((resolve) => setTimeout(resolve, 200)); } };
+  await until([true, true, true]);
+  unregisterContextHubProject(b.root);
+  // The Hub reads its list again after any change.
+  fs.writeFileSync(path.join(a.root, DOC), "# Second\n");
+  await until([true, false, true]);
+  await room.stop();
+  assert.deepEqual(copies(), [true, false, true], "not written again at the end");
 });
 
 test("the first file of a project is read by the free worker of the Hub while the project's own one starts", async (t) => {
