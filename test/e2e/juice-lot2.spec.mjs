@@ -450,6 +450,8 @@ test("both screens are readable in both colours", async ({ page }, info) => {
     if (screen === "select") await page.locator("#selectBtn").click();
     else if (screen === "window") { await row(page, "Data model").click(); await page.getByRole("button", { name: "Accept 1" }).click(); }
     else await screen(page);
+    // The change of colour is a transition of 150 ms: the colours are read once it is over.
+    await page.waitForTimeout(300);
     const { violations } = await new AxeBuilder({ page }).exclude({ fromShadowDom: [".cr-side", ".is-dimmed"] }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
     // The approved dark drawing writes dates and counts in #666666: 3:1 on its background, not 4.5:1. Nothing may go lower.
     const approved = (id, node) => id === "color-contrast" && colorScheme === "dark" && node.any[0]?.data?.fgColor === "#666666" && node.any[0].data.contrastRatio >= 3;
