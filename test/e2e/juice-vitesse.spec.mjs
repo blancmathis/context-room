@@ -225,7 +225,7 @@ test("two parts of the page that need the same list ask for it once", async ({ p
 });
 
 test("the text of a review does not wait for the queue, and nothing is decided before the queue answers", async ({ page }) => {
-  const queue = await gate(page, "**/api/docqa"), accept = page.locator('[data-act="accept"]').filter({ visible: true }).first();
+  const queue = await gate(page, /\/api\/docqa(\?|$)/), accept = page.locator('[data-act="accept"]').filter({ visible: true }).first();
   const sent = []; page.on("request", (request) => { if (request.method() === "POST" && /save-reviewed|review-baseline|docqa\/review$/.test(new URL(request.url()).pathname)) sent.push(request.url()); });
   await page.goto(hub.read(hub.reviews.Maple.id, "docs/plan.md", "&review=1"));
   await expect(page.locator(".diff-passage")).toHaveCount(1);

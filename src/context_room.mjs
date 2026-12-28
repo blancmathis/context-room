@@ -14186,6 +14186,84 @@ function buildDocQaReportUnderLock(root = process.cwd(), options = {}) {
   return withCurrentReviewPersistBatch(root, () => buildDocQaReportUnderLockInBatch(root, options));
 }
 
+/** One project file as the review queue shows it, or null when nothing of it waits. */
+function gitReviewQueueItem(root, file, { settings, reviewState, globalReviewLedger, readOnly, gitHeadContents, acceptedDependencyIds, gitEntryOf }) {
+  const classification = classifyDocPath(file.path);
+  const gitEntry = gitEntryOf(file.path);
+  if (!isWatchedPath(file.path, settings)) return null;
+  if (resolveExternalPath(file.path)) return null;
+  const abs = resolveExternalPath(file.path) || path.join(root, file.path);
+  const content = typeof file.content === "string"
+    ? file.content
+    : file.exists && fs.existsSync(abs) && file.bytes <= MAX_FILE_BYTES ? fs.readFileSync(abs, "utf8") : "";
+  const gitStatus = meaningfulGitStatusForReview(root, file.path, gitEntry, content, reviewState.reviews, gitHeadContents, file.exists === false ? "absent" : "present");
+  const resourceState = file.exists === false ? "absent" : "present";
+  const resourceVersion = resourceVersionForReviewFile(root, file.path, file, reviewState.reviews[file.path] || null);
+  const review = currentReviewFor(root, reviewState.reviews, file.path, content, resourceState, resourceVersion, globalReviewLedger, { persist: !readOnly });
+  const metadata = parseDocMetadata(content, file.path);
+  const dependencyVersions = directDependencyVersions(metadata, acceptedDependencyIds);
+  const dependencyChanges = [];
+  if (review?.status === "verified" && review.current) return null;
+  const issues = computeDocIssues({ path: file.path, content, gitStatus, metadata });
+  const riskScore = riskScoreFor({ classification, issues, gitStatus });
+  const reviewReason = reviewReasonFor({ gitStatus, resourceState });
+  const reviewRequired = reviewReason === "unverified-current";
+  return { path: file.path, oldPath: gitEntry?.oldPath || null, inferredRename: Boolean(gitEntry?.inferredRename), label: file.label, summary: file.summary, updatedAt: file.updatedAt, classification, metadata, gitStatus, reviewReason, reviewRequired, issues, riskScore, review, resourceState, resourceVersion, resourceMode: currentReviewResourceMode(root, file.path, resourceState), currentHash: hashContent(content), dependencyVersions, dependencyChanges };
+}
+
+// More old versions than this to compare with one file: the whole queue compares them once for every file.
+const MAX_QUEUE_ITEM_RENAME_CANDIDATES = 50;
+
+/**
+ * The place of one project file in the review queue: `{ queue }` with the item that buildDocQaReport gives for it, or an
+ * empty queue when nothing of it waits. The other files are listed, not read.
+ * Null when only the whole queue can tell: a deletion, a rename, a dependency, a file outside the project, a Shared review.
+ */
+export function buildReviewQueueForFile(root, requestedPath) {
+  return withGitIndexStateScope(root, () => {
+    const filePath = normalizeRelPath(requestedPath);
+    if (!filePath || resolveExternalPath(filePath) || fs.existsSync(path.join(path.resolve(root), SHARED_REVIEW_CONFIG))) return null;
+    const settings = effectiveMemoryWebappSettings(root, { readOnly: true });
+    if (settings.integrations?.hermes || !isWatchedPath(filePath, settings)) return null;
+    const files = listMemoryFiles(root, { settings, readOnly: true, metadataOnly: true });
+    const listed = files.find((file) => file.path === filePath);
+    if (!listed?.exists) return null;
+    const abs = path.join(root, filePath);
+    const content = listed.bytes <= MAX_FILE_BYTES ? fs.readFileSync(abs, "utf8") : "";
+    if (parseDocMetadata(content, filePath).dependsOn?.length) return null;
+
+    const gitStatuses = readGitStatusEntries(root);
+    const reviewState = readDocReviewState(root, { readOnly: true });
+    const status = gitStatuses.get(filePath)?.status || "";
+    if (status.includes("D") || isUnmergedGitStatus(status)) return null;
+    // The same questions as inferGitRenames and inferReviewBaselineRenames: is this the new name of a file that is gone?
+    const extension = path.extname(filePath).toLowerCase();
+    const goneNames = (names) => names.filter((name) => path.extname(name).toLowerCase() === extension && isWatchedPath(name, settings));
+    const added = status === "??" || status.includes("A");
+    const deleted = added ? goneNames([...gitStatuses.values()].filter((entry) => entry.status.includes("D") && !entry.status.includes("R") && !isUnmergedGitStatus(entry.status)).map((entry) => entry.path)) : [];
+    const currentPaths = new Set(files.map((file) => file.path));
+    const reviewed = goneNames(Object.keys(reviewState.reviews || {}).filter((name) => normalizeRelPath(name) && !currentPaths.has(normalizeRelPath(name))));
+    if (deleted.length + reviewed.length > MAX_QUEUE_ITEM_RENAME_CANDIDATES) return null;
+    if (deleted.length || reviewed.length) {
+      const signature = renameSimilaritySignature(content);
+      const maybeRenamed = (oldPath, oldContent) => {
+        if (!oldContent) return false;
+        const old = renameSimilaritySignature(oldContent);
+        return old.hash === signature.hash || renameSimilarityLengthsCanMatch(old, signature) && renameSimilarityScoreFromSignatures(old, signature, oldPath, filePath) >= MIN_RENAME_SIMILARITY;
+      };
+      if (deleted.some((name) => maybeRenamed(name, readGitHeadFileContent(root, name)))) return null;
+      if (reviewed.some((name) => maybeRenamed(normalizeRelPath(name), readDocReviewBaseline(root, normalizeRelPath(name), reviewState.reviews[name])?.content))) return null;
+    }
+    const item = gitReviewQueueItem(root, {
+      ...listed, content, chars: content.length, summary: summarizeContent(maskAgentConfigSecrets(filePath, content)),
+    }, {
+      settings, reviewState, globalReviewLedger: readGlobalReviewLedger(root, { readOnly: true }), readOnly: true, gitHeadContents: null,
+      acceptedDependencyIds: new Map(), gitEntryOf: (name) => gitStatuses.get(name) || null,
+    });
+    return { queue: item ? [item] : [] };
+  });
+}
+
 function buildDocQaReportUnderLockInBatch(root, options) {
   const readOnly = options.readOnly === true;
   const gitStatuses = options.gitStatuses || readGitStatusEntries(root);
@@ -14237,29 +14315,10 @@ function buildDocQaReportUnderLockInBatch(root, options) {
   const { inferredRenames, renamedDeletedPaths } = inferGitRenames(root, gitStatuses, files, settings, gitHeadContents);
   const { inferredRenames: inferredBaselineRenames, renamedDeletedPaths: baselineRenamedDeletedPaths } = inferReviewBaselineRenames(root, reviewState, gitStatuses, files, settings);
   const allRenamedDeletedPaths = new Set([...renamedDeletedPaths, ...baselineRenamedDeletedPaths]);
-  const gitQueue = files.map((file) => {
-    const classification = classifyDocPath(file.path);
-    const gitEntry = inferredRenames.get(file.path) || inferredBaselineRenames.get(file.path) || gitStatuses.get(file.path) || null;
-    if (!isWatchedPath(file.path, settings)) return null;
-    if (resolveExternalPath(file.path)) return null;
-    const abs = resolveExternalPath(file.path) || path.join(root, file.path);
-    const content = typeof file.content === "string"
-      ? file.content
-      : file.exists && fs.existsSync(abs) && file.bytes <= MAX_FILE_BYTES ? fs.readFileSync(abs, "utf8") : "";
-    const gitStatus = meaningfulGitStatusForReview(root, file.path, gitEntry, content, reviewState.reviews, gitHeadContents, file.exists === false ? "absent" : "present");
-    const resourceState = file.exists === false ? "absent" : "present";
-    const resourceVersion = resourceVersionForReviewFile(root, file.path, file, reviewState.reviews[file.path] || null);
-    const review = currentReviewFor(root, reviewState.reviews, file.path, content, resourceState, resourceVersion, globalReviewLedger, { persist: !readOnly });
-    const metadata = parseDocMetadata(content, file.path);
-    const dependencyVersions = directDependencyVersions(metadata, acceptedDependencyState.byId);
-    const dependencyChanges = [];
-    if (review?.status === "verified" && review.current) return null;
-    const issues = computeDocIssues({ path: file.path, content, gitStatus, metadata });
-    const riskScore = riskScoreFor({ classification, issues, gitStatus });
-    const reviewReason = reviewReasonFor({ gitStatus, resourceState });
-    const reviewRequired = reviewReason === "unverified-current";
-    return { path: file.path, oldPath: gitEntry?.oldPath || null, inferredRename: Boolean(gitEntry?.inferredRename), label: file.label, summary: file.summary, updatedAt: file.updatedAt, classification, metadata, gitStatus, reviewReason, reviewRequired, issues, riskScore, review, resourceState, resourceVersion, resourceMode: currentReviewResourceMode(root, file.path, resourceState), currentHash: hashContent(content), dependencyVersions, dependencyChanges };
-  }).filter(Boolean
+  const gitQueue = files.map((file) => gitReviewQueueItem(root, file, {
+    settings, reviewState, globalReviewLedger, readOnly, gitHeadContents, acceptedDependencyIds: acceptedDependencyState.byId,
+    gitEntryOf: (filePath) => inferredRenames.get(filePath) || inferredBaselineRenames.get(filePath) || gitStatuses.get(filePath) || null,
+  })).filter(Boolean
   ).filter((item) => !(item.review?.status === "verified" && item.review.current && !(item.dependencyChanges || []).length));
   const deletedPage = buildDeletedReviewPage(root, {
     gitStatuses,
@@ -14388,6 +14447,9 @@ function sharedReviewDocQaCacheFingerprint(reviewRoot, review = {}) {
   return hashContent(evidence.join("\n"));
 }
 
+// Two texts that share less than this are two files, not one that got a new name.
+const MIN_RENAME_SIMILARITY = 0.72;
+
 function inferGitRenames(root, gitStatuses, files, settings, gitHeadContents = null) {
   const inferredRenames = new Map();
   const renamedDeletedPaths = new Set();
@@ -14452,7 +14514,7 @@ function inferGitRenames(root, gitStatuses, files, settings, gitHeadContents = n
         if (!best || score > best.score) best = { entry: candidate.entry, score };
       }
     }
-    if (!best || best.score < 0.72) continue;
+    if (!best || best.score < MIN_RENAME_SIMILARITY) continue;
     inferredRenames.set(entry.path, { ...entry, status: "R ", oldPath: best.entry.path, inferredRename: true });
     renamedDeletedPaths.add(best.entry.path);
   }
@@ -14532,7 +14594,7 @@ function inferReviewBaselineRenames(root, reviewState, gitStatuses, files, setti
         if (!best || score > best.score) best = { oldPath: candidate.oldPath, score };
       }
     }
-    if (!best || best.score < 0.72) continue;
+    if (!best || best.score < MIN_RENAME_SIMILARITY) continue;
     inferredRenames.set(file.path, { path: file.path, status: "R ", oldPath: best.oldPath, inferredRename: true, baselineRename: true });
     usedOldPaths.add(best.oldPath);
   }
@@ -18736,6 +18798,17 @@ function closeWarmWorkers(root) {
 }
 
 const reportsAnswerKey = (root) => `${path.resolve(root)}\0reports`;
+
+// Read at each request, never kept: the page compares it with the text that it has just read.
+async function readReviewQueueForFile(root, filePath, { expectedRootIdentity = null } = {}) {
+  const key = path.resolve(root);
+  assertManagedProjectRootIdentity(key, expectedRootIdentity);
+  const status = await readGitStatusEntriesResultAsync(key).catch(() => null);
+  if (!status) return null;
+  const answer = await runBackgroundTask("review-queue-file", key, { path: filePath, gitStatus: { statuses: status.statuses, available: status.available } }).catch(() => null);
+  assertManagedProjectRootIdentity(key, expectedRootIdentity);
+  return answer;
+}
 
 async function readBackgroundReportsEntry(root, { force = false, expectedRootIdentity = null, ahead = false } = {}) {
   const key = path.resolve(root);
@@ -27766,6 +27839,15 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/docqa") {
+    // `path`: the place of one file in the queue, without waiting for the whole queue when that file is enough to tell.
+    const only = url.searchParams.get("path");
+    const alone = only && await readReviewQueueForFile(root, only, { expectedRootIdentity });
+    if (alone) { sendJson(res, 200, alone); return; }
+    if (only) {
+      const { queue } = (await readBackgroundReports(root, { expectedRootIdentity })).docqa;
+      sendJson(res, 200, { queue: queue.filter((item) => item.path === normalizeRelPath(only)) });
+      return;
+    }
     sendJson(res, 200, (await readBackgroundReports(root, { expectedRootIdentity })).docqa);
     return;
   }

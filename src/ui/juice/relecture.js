@@ -99,14 +99,15 @@ if (flow) flow.stale = false;
 void saves.reconcile().catch(() => {});
 
 // ---------- Reading one file: the text, its accepted version and its place in the queue speak of the same bytes ----------
-const lists = new Map();
-/** The review list of a project, at most one question at a time. */
-function listOf(project) {
-  let asked = lists.get(project);
+const places = new Map();
+/** The place of a file in the review list, asked for this file alone, at most one question at a time. */
+function placeOf({ projectId: project, path }) {
+  const key = project + '\n' + path;
+  let asked = places.get(key);
   if (!asked) {
-    asked = api('/api/docqa', { project }).then(answer => answer.queue || []);
-    lists.set(project, asked);
-    asked.catch(() => {}).finally(() => { if (lists.get(project) === asked) lists.delete(project); });
+    asked = api('/api/docqa?path=' + encodeURIComponent(path), { project }).then(answer => (answer.queue || []).find(entry => entry.path === path) || null);
+    places.set(key, asked);
+    asked.catch(() => {}).finally(() => { if (places.get(key) === asked) places.delete(key); });
   }
   return asked;
 }
@@ -144,7 +145,7 @@ async function read(i, first) {
   };
   first?.({ ...made, waits: true });
   let record = null, unsure = false;
-  try { record = (await listOf(i.projectId)).find(entry => entry.path === i.path) || null; } catch { unsure = true; }
+  try { record = await placeOf(i); } catch { unsure = true; }
   // The list was read last: a version that is younger than the text on screen is not the one it would decide.
   if (record?.currentHash && base.currentHash && record.currentHash !== base.currentHash) return { again: true };
   return { ...made, record, unsure };
