@@ -99,15 +99,15 @@ if (flow) flow.stale = false;
 void saves.reconcile().catch(() => {});
 
 // ---------- Reading one file: the text, its accepted version and its place in the queue speak of the same bytes ----------
-const places = new Map();
+const asking = new Map();
 /** The place of a file in the review list, asked for this file alone, at most one question at a time. */
 function placeOf({ projectId: project, path }) {
   const key = project + '\n' + path;
-  let asked = places.get(key);
+  let asked = asking.get(key);
   if (!asked) {
     asked = api('/api/docqa?path=' + encodeURIComponent(path), { project }).then(answer => (answer.queue || []).find(entry => entry.path === path) || null);
-    places.set(key, asked);
-    asked.catch(() => {}).finally(() => { if (places.get(key) === asked) places.delete(key); });
+    asking.set(key, asked);
+    asked.catch(() => {}).finally(() => { if (asking.get(key) === asked) asking.delete(key); });
   }
   return asked;
 }
