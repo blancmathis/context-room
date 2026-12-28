@@ -828,6 +828,40 @@ const cold = (root) => JSON.parse(String(execFileSync(process.execPath, ["--inpu
   const R = await import(${JSON.stringify(MODULE)}); const root = ${JSON.stringify(root)};
   const list = R.readSharedReviewFiles(root); process.stdout.write(JSON.stringify({ list, each: list.files.map((f) => R.readSharedReviewFile(root, f.path)) }));`], { maxBuffer: 1e8, stdio: ["ignore", "pipe", "inherit"] })));
 const warm = (root) => { const list = readSharedReviewFiles(root); return JSON.parse(JSON.stringify({ list, each: list.files.map((f) => readSharedReviewFile(root, f.path)) })); };
+test("40 changes in any order: a process that kept its answers says the same as a new one", (t) => {
+  let seed = 7; const rnd = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  let room = fixture(t, (root) => { put(root, DOCS + "long.md", lines({ 5: " costs 12" })); }, (s) => put(s, DOCS + "long.md", lines()));
+  const F = ["pricing.md", "new.md", "page.html", "old.md", "handbook.md", "long.md"], log = [];
+  const quiet = (name, f) => { try { f(); log.push(name); } catch (e) { log.push(name + " refused " + (e.code || e.message).slice(0, 60)); } };
+  for (let i = 0; i < 40; i++) {
+    const f = F[rnd(F.length)], p = path.join(room.root, DOCS + f);
+    [ () => quiet("accept " + f, () => decide(room, "accept", [DOCS + f])),
+      () => quiet("reject " + f, () => decide(room, "reject", [DOCS + f])),
+      () => quiet("unreview " + f, () => unreview(room, DOCS + f)),
+      () => quiet("write " + f, () => fs.writeFileSync(p, "# Other " + i + "\n")),
+      () => quiet("stage " + f, () => git(room.root, "add", "-A", "--", DOCS + f)),
+      () => quiet("chmod " + f, () => fs.chmodSync(p, 0o755)),
+      () => quiet("restore " + f, () => unreview(room, DOCS + f, { restore: true })),
+      () => quiet("remove " + f, () => fs.rmSync(p, { force: true })),
+      () => quiet("correct " + f, () => decide(room, "accept", [DOCS + "pricing.md"], { correction: Buffer.from("# Pricing\n\nMine " + i + ".\n").toString("base64") })),
+      () => quiet("main+reopen", () => { teammate(room, DOCS + (i % 2 ? "elsewhere-" + i + ".md" : "long.md"), i % 2 ? "# E\n" : lines({ 40: ". More " + i })); room = reopen(room, { keepDecisions: true }); }),
+      () => quiet("same size, same mtime " + f, () => { const s = fs.statSync(p), b = fs.readFileSync(p); b[b.length - 2] ^= 1; fs.writeFileSync(p, b); fs.utimesSync(p, s.atime, s.mtime); }),
+    ][rnd(11)]();
+    let w, c; try { w = warm(room.root); } catch (e) { w = "throws " + e.code; } try { c = cold(room.root); } catch (e) { c = "throws"; }
+    if (typeof c === "string") assert.equal(typeof w, "string", log.join(" | ")); else assert.deepEqual(w, c, log.join(" | "));
+  }
+});
+
+/** The Git commands of this process that `work` starts. */
+function gitStarts(work) {
+  const trace = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "git-starts-")), "trace.json"), before = process.env.GIT_TRACE2_EVENT;
+  process.env.GIT_TRACE2_EVENT = trace;
+  try { work(); } finally { if (before === undefined) delete process.env.GIT_TRACE2_EVENT; else process.env.GIT_TRACE2_EVENT = before; }
+  const starts = fs.existsSync(trace) ? fs.readFileSync(trace, "utf8").split("\n").filter((line) => line.includes('"event":"start"')).length : 0;
+  fs.rmSync(path.dirname(trace), { recursive: true, force: true });
+  return starts;
+}
+
 test("a proposal of many files is checked with as many Git commands as a small one, and each file is still checked", (t) => {
   const many = (count, extra = () => {}) => fixture(t, (root) => { for (let index = 0; index < count; index += 1) put(root, DOCS + "many-" + index + ".md", "# " + index + "\n\nÉcrit.\n"); extra(root); });
   const few = gitStarts(() => many(2)), more = gitStarts(() => many(42));
