@@ -41,7 +41,7 @@ const SPLIT_FILES = { [SHARED_CONTEXT_TEST]: 4, "test/context_hub.test.mjs": 2, 
 const JOB_SECONDS = {
   "test/context_hub.test.mjs": 110, "test/context_room.test.mjs": 95, [SHARED_CONTEXT_TEST]: 250,
   "test/shared_partial_send.test.mjs": 240,
-  "test/cli_contract_regressions.test.mjs": 52, "test/revision_integrity.test.mjs": 49, "test/cli_args.test.mjs": 28,
+  "test/cli_contract_regressions.test.mjs": 52, "test/revision_integrity.test.mjs": 49, "test/file_open_and_accept_speed.test.mjs": 45, "test/cli_args.test.mjs": 28,
   "test/trust_current.test.mjs": 19, "test/context_hub_lock_wait.test.mjs": 15, "test/documentation_workflow.test.mjs": 14,
   "test/notebook_shared.test.mjs": 13, "test/bin_context_room_shared_cli.test.mjs": 13, "test/lisiere_migration.test.mjs": 10,
   "test/lisiere_cutover.test.mjs": 10, "test/hub_durable_identity.test.mjs": 9, "test/shared_terminal_cas.test.mjs": 8,

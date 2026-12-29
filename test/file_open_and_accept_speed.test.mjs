@@ -23,6 +23,14 @@ import { contextHubHostRoot, registerContextHubProject } from "../src/context_hu
 import { reviewVersionChecks } from "../src/doc_tidy.mjs";
 import { gitConfigSignature } from "../src/git_config_signature.mjs";
 import { reviewAuthorityStateDigest } from "../src/review_authority.mjs";
+import {
+  connectSharedContext,
+  createSharedProposal,
+  initializeSharedRepository,
+  listSharedRepositoryProposals,
+  publishSharedProposal,
+  rejectSharedRepositoryProposal,
+} from "../src/shared_context.mjs";
 import { sourceHolds, sourceSignature } from "../src/source_trace.mjs";
 import { buildExternalReviewBlocks, reviewRiskSignals } from "../src/ui/review-core.mjs";
 
@@ -48,6 +56,17 @@ function makeSandbox(t, label) {
     else process.env.CONTEXT_ROOM_SHARED_HOME = prevShared;
     if (prevGitGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL;
     else process.env.GIT_CONFIG_GLOBAL = prevGitGlobal;
+    const chmodTree = (dir) => {
+      try { fs.chmodSync(dir, 0o700); } catch {}
+      let entries = [];
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const entry of entries) {
+        const next = path.join(dir, entry.name);
+        if (entry.isDirectory()) chmodTree(next);
+        else try { fs.chmodSync(next, 0o600); } catch {}
+      }
+    };
+    chmodTree(base);
     fs.rmSync(base, { recursive: true, force: true });
   });
   return base;
@@ -443,4 +462,110 @@ test("large document checks, diff trimming, and risk guards preserve exact diagn
   assert.match(riskText, /NEW_TOKEN/, "detects newly added env var");
   assert.match(riskText, /200B|zero.width/i, "detects newly added invisible char");
   assert.doesNotMatch(riskText, /old\.example/, "ignores pre-existing URL");
+});
+
+test("Shared connect, large-proposal publish, and multi-proposal listing batch Git work and invalidate cache on main/rejection updates", (t) => {
+  const base = makeSandbox(t, "shared-scale");
+  const prevHome = process.env.HOME;
+  const fakeHome = path.join(base, "home");
+  fs.mkdirSync(fakeHome, { recursive: true });
+  process.env.HOME = fakeHome;
+  process.env.CONTEXT_ROOM_SHARED_HOME = path.join(fakeHome, ".context-room", "shared");
+  process.env.CONTEXT_ROOM_HUB_HOME = path.join(fakeHome, ".context-room", "hub");
+  t.after(() => {
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
+  });
+  const remote = path.join(base, "remote.git");
+  const seed = path.join(base, "seed");
+  const project = path.join(base, "project");
+  fs.mkdirSync(project, { recursive: true });
+  execFileSync("git", ["init", "--bare", "--initial-branch=main", remote], { cwd: base, stdio: "ignore" });
+  execFileSync("git", ["clone", remote, seed], { cwd: base, stdio: "ignore" });
+  execFileSync("git", ["config", "user.name", "Test"], { cwd: seed });
+  execFileSync("git", ["config", "user.email", "test@example.invalid"], { cwd: seed });
+  initializeSharedRepository(seed, { name: "Scale Shared" });
+  fs.writeFileSync(path.join(seed, "projects.json"), JSON.stringify({ version: 1, projects: [{ id: "demo", title: "Demo" }] }, null, 2) + "\n", "utf8");
+  for (let i = 0; i < 80; i += 1) {
+    const abs = path.join(seed, `projects/demo/docs/doc-${String(i).padStart(3, "0")}.md`);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, `# Doc ${i}\n\nInitial shared content ${i}.\n`, "utf8");
+  }
+  execFileSync("git", ["add", "."], { cwd: seed, env: { ...process.env, ...GIT_ENV } });
+  execFileSync("git", ["commit", "-qm", "Initialize 80 shared docs"], { cwd: seed, env: { ...process.env, ...GIT_ENV } });
+  execFileSync("git", ["push", "-q", "origin", "main"], { cwd: seed, env: { ...process.env, ...GIT_ENV } });
+  initializeContextRoomProject(project, { title: "Demo", allowedPaths: ["docs/"], watchAllow: [] });
+
+  const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const gitLog = path.join(base, "git-shared.log");
+  const binDir = path.join(base, "bin");
+  fs.mkdirSync(binDir);
+  fs.writeFileSync(
+    path.join(binDir, "git"),
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${gitLog}'\nexec '${realGit}' "$@"\n`,
+    { mode: 0o755 },
+  );
+  const prevPath = process.env.PATH;
+  const runLogged = (fn) => {
+    fs.writeFileSync(gitLog, "", "utf8");
+    process.env.PATH = `${binDir}${path.delimiter}${prevPath || ""}`;
+    try {
+      return { result: fn(), calls: fs.readFileSync(gitLog, "utf8").trim().split("\n").filter(Boolean) };
+    } finally {
+      process.env.PATH = prevPath;
+    }
+  };
+  t.after(() => { process.env.PATH = prevPath; });
+
+  // 1. Connecting an 80-doc Shared project must batch blob reads (no per-file cat-file blob).
+  const connected = runLogged(() => connectSharedContext(project, { repository: remote, projectId: "demo" }));
+  assert.equal(connected.calls.some((line) => /\bcat-file blob\b/.test(line)), false, "connect must not spawn cat-file blob per file");
+  assert.equal(connected.calls.some((line) => /\bcat-file --batch\b/.test(line)), true, "connect uses cat-file --batch");
+  const snapshotDoc79 = path.join(connected.result.current, "projects/demo/docs/doc-079.md");
+  assert.equal(fs.readFileSync(snapshotDoc79, "utf8"), "# Doc 79\n\nInitial shared content 79.\n");
+
+  // 2. Publish 8 proposals including one touching 70 files (>64 prefix threshold in gitTreeEntries).
+  const branches = [];
+  for (let p = 0; p < 8; p += 1) {
+    const created = createSharedProposal(project, { title: `Proposal ${p}`, branch: `proposal/demo/scale-${p}` });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: created.root });
+    execFileSync("git", ["config", "user.email", "test@example.invalid"], { cwd: created.root });
+    if (p === 0) {
+      for (let i = 0; i < 70; i += 1) {
+        fs.writeFileSync(path.join(created.root, `projects/demo/docs/doc-${String(i).padStart(3, "0")}.md`), `# Doc ${i}\n\nUpdated in large proposal.\n`, "utf8");
+      }
+    } else {
+      fs.writeFileSync(path.join(created.root, `projects/demo/docs/doc-${String(70 + p).padStart(3, "0")}.md`), `# Doc ${70 + p}\n\nUpdated in proposal ${p}.\n`, "utf8");
+    }
+    publishSharedProposal(project, { proposal: created.branch });
+    branches.push(created.branch);
+  }
+
+  // 3. Cold list batches diff-tree --stdin and projects.json without per-proposal git diff/show; warm list reuses analysis cache.
+  const firstList = runLogged(() => listSharedRepositoryProposals(remote, { allowOffline: true }));
+  assert.equal(firstList.result.proposals.length, 8);
+  assert.equal(firstList.result.proposals.find((item) => item.branch === branches[0])?.fileCount, 70);
+  assert.equal(firstList.calls.some((line) => /\bdiff-tree --stdin\b/.test(line)), true, "first list batches diff-tree --stdin");
+  assert.equal(firstList.calls.some((line) => /\bdiff --name-status\b/.test(line)), false, "main-anchored proposals avoid per-proposal git diff");
+
+  const warmList = runLogged(() => listSharedRepositoryProposals(remote, { allowOffline: true }));
+  assert.equal(warmList.result.proposals.length, 8);
+  assert.equal(warmList.calls.some((line) => /\bdiff-tree --stdin\b/.test(line)), false, "warm repeat list hits remoteProposalGitAnalysisCache");
+  assert.equal(warmList.calls.some((line) => /\bdiff --name-status\b/.test(line)), false);
+
+  // 4. Advancing main immediately invalidates the analysis cache and reports mainAdvancedBy === 1.
+  fs.writeFileSync(path.join(seed, "projects/demo/docs/doc-079.md"), "# Doc 79\n\nAdvanced on main.\n", "utf8");
+  execFileSync("git", ["add", "projects/demo/docs/doc-079.md"], { cwd: seed, env: { ...process.env, ...GIT_ENV } });
+  execFileSync("git", ["commit", "-qm", "Advance main"], { cwd: seed, env: { ...process.env, ...GIT_ENV } });
+  execFileSync("git", ["push", "-q", "origin", "main"], { cwd: seed, env: { ...process.env, ...GIT_ENV } });
+  const afterMain = listSharedRepositoryProposals(remote, { allowOffline: false }).proposals;
+  assert.equal(afterMain.length, 8);
+  assert.equal(afterMain.every((item) => item.mainAdvancedBy === 1), true);
+
+  // 5. Rejecting one proposal immediately removes it from the active queue.
+  const target = afterMain.find((item) => item.branch === branches[7]);
+  rejectSharedRepositoryProposal(remote, { proposal: target.branch, expectedHead: target.head });
+  const afterReject = listSharedRepositoryProposals(remote, { allowOffline: false }).proposals;
+  assert.equal(afterReject.length, 7);
+  assert.equal(afterReject.some((item) => item.branch === branches[7]), false);
 });

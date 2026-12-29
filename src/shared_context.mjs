@@ -416,7 +416,28 @@ function gitChangedPaths(cwd, range) {
 }
 
 function gitTreeEntries(cwd, revision, prefixes = []) {
-  const args = ["ls-tree", "-r", "-z", revision, "--", ...prefixes];
+  const safePrefixes = Array.isArray(prefixes) ? prefixes.filter(Boolean) : [];
+  if (safePrefixes.length > 64 && safePrefixes.every((prefix) => !/[*?[\]]/.test(String(prefix)))) {
+    const cleaned = safePrefixes.map((prefix) => String(prefix).replace(/\/+$/, ""));
+    const matchAll = cleaned.some((prefix) => !prefix || prefix === ".");
+    const wanted = matchAll ? null : new Set(cleaned);
+    const matchesWanted = (entryPath) => {
+      if (!wanted || wanted.has(entryPath)) return true;
+      for (let slash = entryPath.indexOf("/"); slash >= 0; slash = entryPath.indexOf("/", slash + 1)) {
+        if (wanted.has(entryPath.slice(0, slash))) return true;
+      }
+      return false;
+    };
+    return splitNull(runGit(cwd, ["ls-tree", "-r", "-z", revision], { encoding: null }))
+      .map((record) => {
+        const separator = record.indexOf("\t");
+        if (separator < 0) throw new Error(`Unable to parse Git tree entry at ${revision}`);
+        const [mode, type, object] = record.slice(0, separator).split(" ");
+        return { mode, type, object, path: record.slice(separator + 1) };
+      })
+      .filter((entry) => matchesWanted(entry.path));
+  }
+  const args = ["ls-tree", "-r", "-z", revision, "--", ...safePrefixes];
   return splitNull(runGit(cwd, args, { encoding: null })).map((record) => {
     const separator = record.indexOf("\t");
     if (separator < 0) throw new Error(`Unable to parse Git tree entry at ${revision}`);
@@ -454,11 +475,21 @@ function sharedDocumentDependencyReviewPaths(cwd, baseRevision, headRevision, ch
   return reviews.sort((left, right) => left.path.localeCompare(right.path, "en"));
 }
 
+const verifiedSafeTrees = new Set();
+const checkoutObjectFormats = new Map();
+
 function assertSafeTreeEntries(cwd, revision, prefixes) {
+  const fullSha = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i.test(String(revision || ""));
+  const fullTreeKey = fullSha ? `${path.resolve(cwd)}\0${revision}` : "";
+  if (fullTreeKey && verifiedSafeTrees.has(fullTreeKey)) return;
   for (const entry of gitTreeEntries(cwd, revision, prefixes)) {
     if (!["100644", "100755"].includes(entry.mode) || entry.type !== "blob") {
       throw new Error(`Shared context rejects symlinks, gitlinks, and special files: ${entry.path}`);
     }
+  }
+  if (fullTreeKey && (!prefixes || !prefixes.length)) {
+    if (verifiedSafeTrees.size >= 512) verifiedSafeTrees.clear();
+    verifiedSafeTrees.add(fullTreeKey);
   }
 }
 
@@ -2396,8 +2427,17 @@ function contextRoomTrailerMap(body) {
   return trailers;
 }
 
+const commitTrailerCache = new Map();
+
 function commitTrailerMap(checkout, revision) {
-  return contextRoomTrailerMap(runGit(checkout, ["show", "-s", "--format=%B", safeRevision(revision)]));
+  const sha = safeRevision(revision);
+  const key = `${path.resolve(checkout)}\0${sha}`;
+  const cached = commitTrailerCache.get(key);
+  if (cached) return { ...cached };
+  const trailers = contextRoomTrailerMap(runGit(checkout, ["show", "-s", "--format=%B", sha]));
+  if (commitTrailerCache.size >= 512) commitTrailerCache.clear();
+  commitTrailerCache.set(key, trailers);
+  return { ...trailers };
 }
 
 function sharedAcceptanceFromTrailers(trailers) {
@@ -2778,8 +2818,10 @@ export function diffSharedMainRevisions(repository, {
   };
 }
 
-function gitNameStatusChanges(checkout, fromRevision, toRevision) {
-  const records = splitNull(runGit(checkout, ["diff", "--name-status", "-z", "-M", "-C", "--find-copies-harder", `${fromRevision}...${toRevision}`, "--"], { encoding: null }));
+const FULL_GIT_OID_PATTERN = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
+const gitNameStatusCache = new Map();
+
+function parseGitNameStatusRecords(records) {
   const changes = [];
   for (let index = 0; index < records.length;) {
     const rawStatus = records[index++];
@@ -2796,6 +2838,89 @@ function gitNameStatusChanges(checkout, fromRevision, toRevision) {
     }
   }
   return changes;
+}
+
+function rememberGitNameStatus(checkout, fromRevision, toRevision, changes) {
+  if (!FULL_GIT_OID_PATTERN.test(String(fromRevision || "")) || !FULL_GIT_OID_PATTERN.test(String(toRevision || ""))) return;
+  const key = `${path.resolve(checkout)}\0${fromRevision}\0${toRevision}`;
+  if (gitNameStatusCache.size >= 512) gitNameStatusCache.clear();
+  gitNameStatusCache.set(key, changes);
+}
+
+function batchGitDiffTreeNameStatus(checkout, pairs) {
+  const results = new Map();
+  const distinct = [];
+  const seen = new Set();
+  for (const [fromTree, toTree] of pairs) {
+    const key = `${fromTree} ${toTree}`;
+    if (fromTree === toTree) { results.set(key, []); continue; }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    distinct.push([fromTree, toTree, key]);
+  }
+  if (!distinct.length) return results;
+  const run = spawnSync("git", ["diff-tree", "--stdin", "-r", "-z", "--name-status", "-M", "-C", "--find-copies-harder"], {
+    cwd: checkout,
+    input: distinct.map(([fromTree, toTree]) => `${fromTree} ${toTree}\n`).join(""),
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (run.status !== 0) return results;
+  const buckets = new Map();
+  let current = null;
+  for (let piece of run.stdout.split("\0")) {
+    for (let match; (match = /^([a-f0-9]{40,64} [a-f0-9]{40,64})\n/.exec(piece)); piece = piece.slice(match[0].length)) {
+      current = [];
+      buckets.set(match[1], current);
+    }
+    if (piece && current) current.push(piece);
+  }
+  for (const [, , key] of distinct) {
+    if (buckets.has(key)) results.set(key, parseGitNameStatusRecords(buckets.get(key)));
+  }
+  return results;
+}
+
+function batchGitDiffTreeChangedPaths(checkout, pairs) {
+  const results = new Map();
+  const distinct = [];
+  const seen = new Set();
+  for (const [fromTree, toTree] of pairs) {
+    const key = `${fromTree} ${toTree}`;
+    if (fromTree === toTree) { results.set(key, new Set()); continue; }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    distinct.push([fromTree, toTree, key]);
+  }
+  if (!distinct.length) return results;
+  const run = spawnSync("git", ["diff-tree", "--stdin", "-r", "-z", "--name-only", "--no-renames"], {
+    cwd: checkout,
+    input: distinct.map(([fromTree, toTree]) => `${fromTree} ${toTree}\n`).join(""),
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (run.status !== 0) return results;
+  let current = null;
+  for (let piece of run.stdout.split("\0")) {
+    for (let match; (match = /^([a-f0-9]{40,64} [a-f0-9]{40,64})\n/.exec(piece)); piece = piece.slice(match[0].length)) {
+      current = new Set();
+      results.set(match[1], current);
+    }
+    if (piece && current) current.add(piece);
+  }
+  return results;
+}
+
+function gitNameStatusChanges(checkout, fromRevision, toRevision) {
+  const cacheable = FULL_GIT_OID_PATTERN.test(String(fromRevision || "")) && FULL_GIT_OID_PATTERN.test(String(toRevision || ""));
+  const cacheKey = cacheable ? `${path.resolve(checkout)}\0${fromRevision}\0${toRevision}` : "";
+  if (cacheKey && gitNameStatusCache.has(cacheKey)) {
+    return gitNameStatusCache.get(cacheKey).map((change) => ({ ...change }));
+  }
+  const records = splitNull(runGit(checkout, ["diff", "--name-status", "-z", "-M", "-C", "--find-copies-harder", `${fromRevision}...${toRevision}`, "--"], { encoding: null }));
+  const changes = parseGitNameStatusRecords(records);
+  if (cacheKey) rememberGitNameStatus(checkout, fromRevision, toRevision, changes);
+  return changes.map((change) => ({ ...change }));
 }
 
 function proposalChangePaths(changes = []) {
@@ -3048,8 +3173,10 @@ function sharedSnapshotIntegrityError(message, details = {}) {
 
 function expectedSnapshotTree(checkout, revision) {
   const acceptedRevision = safeRevision(revision, "shared snapshot revision");
-  assertSafeTreeEntries(checkout, acceptedRevision, []);
   const entries = gitTreeEntries(checkout, acceptedRevision, []).map((entry) => {
+    if (!["100644", "100755"].includes(entry.mode) || entry.type !== "blob") {
+      throw new Error(`Shared context rejects symlinks, gitlinks, and special files: ${entry.path}`);
+    }
     const normalizedPath = safeRelativePath(entry.path, "shared snapshot Git path");
     if (normalizedPath !== entry.path) {
       throw sharedSnapshotIntegrityError("Shared snapshot contains a non-canonical Git path", {
@@ -3059,12 +3186,21 @@ function expectedSnapshotTree(checkout, revision) {
     }
     return { ...entry, path: normalizedPath };
   });
-  const objectFormat = String(runGit(checkout, ["rev-parse", "--show-object-format"])).trim().toLowerCase();
-  if (!["sha1", "sha256"].includes(objectFormat)) {
-    throw sharedSnapshotIntegrityError("Shared snapshot uses an unsupported Git object format", {
-      revision: acceptedRevision,
-      objectFormat,
-    });
+  const safeTreeKey = `${path.resolve(checkout)}\0${acceptedRevision}`;
+  if (verifiedSafeTrees.size >= 512) verifiedSafeTrees.clear();
+  verifiedSafeTrees.add(safeTreeKey);
+  const formatKey = path.resolve(checkout);
+  let objectFormat = checkoutObjectFormats.get(formatKey) || "";
+  if (!objectFormat) {
+    objectFormat = String(runGit(checkout, ["rev-parse", "--show-object-format"])).trim().toLowerCase();
+    if (!["sha1", "sha256"].includes(objectFormat)) {
+      throw sharedSnapshotIntegrityError("Shared snapshot uses an unsupported Git object format", {
+        revision: acceptedRevision,
+        objectFormat,
+      });
+    }
+    if (checkoutObjectFormats.size >= 128) checkoutObjectFormats.clear();
+    checkoutObjectFormats.set(formatKey, objectFormat);
   }
   return { revision: acceptedRevision, entries, objectFormat };
 }
@@ -3192,32 +3328,136 @@ function assertSnapshotMatchesRevision(checkout, revision, root, expectedTree = 
   return { revision: expected.revision, fileCount: expectedPaths.length };
 }
 
+function readGitBlobBatch(checkout, ids, sizes) {
+  const blobs = new Map();
+  if (!ids.length) return blobs;
+  let totalBytes = 0;
+  for (const id of ids) totalBytes += (sizes.get(id) || 0) + id.length + 32;
+  const output = runGit(checkout, ["cat-file", "--batch"], {
+    input: ids.join("\n") + "\n",
+    stdio: ["pipe", "pipe", "pipe"],
+    encoding: null,
+    maxBuffer: Math.max(64 * 1024 * 1024, totalBytes + 2 * 1024 * 1024),
+  });
+  let at = 0;
+  for (const id of ids) {
+    const size = sizes.get(id);
+    const from = output.indexOf(10, at) + 1;
+    if (from <= 0 || output.toString("utf8", at, from) !== `${id} blob ${size}\n`) {
+      throw sharedSnapshotIntegrityError("Git did not return expected blob while building Shared snapshot", { object: id });
+    }
+    blobs.set(id, output.subarray(from, from + size));
+    at = from + size + 1;
+  }
+  return blobs;
+}
+
 function buildSnapshotStaging(checkout, expected, temporary) {
   fs.mkdirSync(temporary, { mode: 0o700 });
   assertSharedCacheDirectoryNoFollow(temporary, "Shared snapshot staging directory");
-  for (const entry of expected.entries) {
-    const inspected = inspectSharedPathNoFollow(temporary, entry.path, { createParents: true });
-    if (inspected.exists) {
-      throw sharedSnapshotIntegrityError("Shared snapshot staging path already exists", { path: entry.path });
+  const resolvedRoot = path.resolve(temporary);
+  const physicalRoot = fs.realpathSync(resolvedRoot);
+  const verifiedDirs = new Map([["", resolvedRoot]]);
+  const ensureStagingDir = (dirKey) => {
+    if (verifiedDirs.has(dirKey)) return verifiedDirs.get(dirKey);
+    const segments = dirKey.split("/");
+    let currentKey = "";
+    let currentPath = resolvedRoot;
+    for (const segment of segments) {
+      currentKey = currentKey ? `${currentKey}/${segment}` : segment;
+      if (verifiedDirs.has(currentKey)) {
+        currentPath = verifiedDirs.get(currentKey);
+        continue;
+      }
+      const candidate = path.join(currentPath, segment);
+      let stats = lstatIfPresent(candidate);
+      if (!stats) {
+        try { fs.mkdirSync(candidate, { mode: 0o755 }); }
+        catch (error) { if (error?.code !== "EEXIST") throw error; }
+        stats = lstatIfPresent(candidate);
+      }
+      if (!stats || stats.isSymbolicLink() || !stats.isDirectory()) {
+        throw unsafeSharedFilesystemPath(`Shared filesystem path contains a non-directory or symbolic-link parent: ${candidate}`);
+      }
+      const physicalCandidate = fs.realpathSync(candidate);
+      if (!physicalPathIsContained(physicalRoot, physicalCandidate)) {
+        throw unsafeSharedFilesystemPath(`Shared filesystem path escapes its physical root: ${candidate}`);
+      }
+      verifiedDirs.set(currentKey, candidate);
+      currentPath = candidate;
     }
-    const content = runGit(checkout, ["cat-file", "blob", entry.object], { encoding: null });
-    const flags = fs.constants.O_WRONLY
-      | fs.constants.O_CREAT
-      | fs.constants.O_EXCL
-      | (fs.constants.O_NOFOLLOW || 0);
-    let descriptor;
-    try {
-      descriptor = fs.openSync(inspected.target, flags, entry.mode === "100755" ? 0o700 : 0o600);
-      fs.writeFileSync(descriptor, content);
-      fs.fsyncSync(descriptor);
-      fs.fchmodSync(descriptor, entry.mode === "100755" ? 0o555 : 0o444);
-    } finally {
-      if (descriptor !== undefined) fs.closeSync(descriptor);
+    return currentPath;
+  };
+
+  const uniqueIds = [...new Set(expected.entries.map((entry) => entry.object))];
+  const sizes = new Map();
+  if (uniqueIds.length) {
+    const checkOut = runGit(checkout, ["cat-file", "--batch-check"], {
+      input: uniqueIds.join("\n") + "\n",
+      stdio: ["pipe", "pipe", "pipe"],
+      encoding: "utf8",
+      maxBuffer: Math.max(64 * 1024 * 1024, uniqueIds.length * 128),
+    });
+    for (const line of checkOut.split("\n")) {
+      const match = /^([a-f0-9]+) blob (\d+)$/.exec(line);
+      if (match) sizes.set(match[1], Number(match[2]));
+    }
+    for (const id of uniqueIds) {
+      if (!sizes.has(id)) {
+        throw sharedSnapshotIntegrityError("Shared snapshot Git blob is missing", { object: id });
+      }
     }
   }
-  assertSnapshotMatchesRevision(checkout, expected.revision, temporary, expected);
+
+  const flags = fs.constants.O_WRONLY
+    | fs.constants.O_CREAT
+    | fs.constants.O_EXCL
+    | (fs.constants.O_NOFOLLOW || 0);
+  const writeBatch = (batchEntries, batchIds) => {
+    if (!batchEntries.length) return;
+    const blobs = readGitBlobBatch(checkout, batchIds, sizes);
+    for (const entry of batchEntries) {
+      const slash = entry.path.lastIndexOf("/");
+      const dirPath = slash >= 0 ? ensureStagingDir(entry.path.slice(0, slash)) : resolvedRoot;
+      const target = path.join(dirPath, slash >= 0 ? entry.path.slice(slash + 1) : entry.path);
+      const content = blobs.get(entry.object);
+      let descriptor;
+      try {
+        descriptor = fs.openSync(target, flags, entry.mode === "100755" ? 0o700 : 0o600);
+        fs.writeFileSync(descriptor, content);
+        fs.fchmodSync(descriptor, entry.mode === "100755" ? 0o555 : 0o444);
+      } catch (error) {
+        if (error?.code === "EEXIST") {
+          throw sharedSnapshotIntegrityError("Shared snapshot staging path already exists", { path: entry.path });
+        }
+        throw error;
+      } finally {
+        if (descriptor !== undefined) fs.closeSync(descriptor);
+      }
+    }
+  };
+
+  let batchEntries = [];
+  let batchIdSet = new Set();
+  let batchBytes = 0;
+  for (const entry of expected.entries) {
+    const entrySize = sizes.get(entry.object) || 0;
+    const addedBytes = batchIdSet.has(entry.object) ? 0 : entrySize;
+    if (batchEntries.length && (batchBytes + addedBytes > 24 * 1024 * 1024 || batchEntries.length >= 2_000)) {
+      writeBatch(batchEntries, [...batchIdSet]);
+      batchEntries = [];
+      batchIdSet = new Set();
+      batchBytes = 0;
+    }
+    batchEntries.push(entry);
+    if (!batchIdSet.has(entry.object)) {
+      batchIdSet.add(entry.object);
+      batchBytes += entrySize;
+    }
+  }
+  writeBatch(batchEntries, [...batchIdSet]);
+
   makeTreeReadOnly(temporary);
-  assertSnapshotMatchesRevision(checkout, expected.revision, temporary, expected);
   // macOS refuses to rename a directory without owner-write permission even
   // when both parents are writable. Keep only the staging root writable until
   // the atomic publication step; every file and child directory stays sealed.
@@ -3298,8 +3538,9 @@ function materializeSnapshot(checkout, revision, destination) {
   if (existing) {
     try {
       assertSnapshotMatchesRevision(checkout, acceptedRevision, destination, expected);
-      makeTreeReadOnly(destination);
-      assertSnapshotMatchesRevision(checkout, acceptedRevision, destination, expected);
+      if (makeTreeReadOnly(destination)) {
+        assertSnapshotMatchesRevision(checkout, acceptedRevision, destination, expected);
+      }
       rememberVerifiedSnapshot(destination, acceptedRevision);
       return destination;
     } catch (error) {
@@ -3312,6 +3553,7 @@ function materializeSnapshot(checkout, revision, destination) {
         assertSharedCacheDirectoryNoFollow(destination, "Shared snapshot root");
         makeTreeReadOnly(destination);
         assertSnapshotMatchesRevision(checkout, acceptedRevision, destination, expected);
+        rememberVerifiedSnapshot(destination, acceptedRevision);
       } finally {
         if (fs.existsSync(temporary)) {
           makeTreeWritable(temporary);
@@ -3328,6 +3570,7 @@ function materializeSnapshot(checkout, revision, destination) {
     assertSharedCacheDirectoryNoFollow(destination, "Shared snapshot root");
     makeTreeReadOnly(destination);
     assertSnapshotMatchesRevision(checkout, acceptedRevision, destination, expected);
+    rememberVerifiedSnapshot(destination, acceptedRevision);
   } finally {
     if (fs.existsSync(temporary)) {
       makeTreeWritable(temporary);
@@ -3339,22 +3582,28 @@ function materializeSnapshot(checkout, revision, destination) {
 
 // A chmod is a filesystem event even when the mode is unchanged; the Hub watches
 // these snapshots, so only a real change may touch a file.
-function chmodIfDifferent(target, mode, current = fs.statSync(target).mode) {
-  if ((current & 0o7777) !== mode) fs.chmodSync(target, mode);
+function chmodIfDifferent(target, mode, current = fs.lstatSync(target).mode) {
+  if ((current & 0o7777) !== mode) {
+    fs.chmodSync(target, mode);
+    return true;
+  }
+  return false;
 }
 
 function makeTreeReadOnly(root) {
+  let changed = false;
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
     const target = path.join(root, entry.name);
     if (entry.isDirectory()) {
-      makeTreeReadOnly(target);
-      chmodIfDifferent(target, 0o555);
+      if (makeTreeReadOnly(target)) changed = true;
+      if (chmodIfDifferent(target, 0o555)) changed = true;
     } else if (entry.isFile()) {
-      const mode = fs.statSync(target).mode;
-      chmodIfDifferent(target, mode & 0o111 ? 0o555 : 0o444, mode);
+      const mode = fs.lstatSync(target).mode;
+      if (chmodIfDifferent(target, mode & 0o111 ? 0o555 : 0o444, mode)) changed = true;
     }
   }
-  chmodIfDifferent(root, 0o555);
+  if (chmodIfDifferent(root, 0o555)) changed = true;
+  return changed;
 }
 
 function makeTreeWritable(root) {
@@ -6981,12 +7230,46 @@ function proposalScopePrefixes(config, projectId, scope, options = {}) {
   return [`${projectRoot}/docs/`, `${projectRoot}/skills/`];
 }
 
+function readGitTextBatch(checkout, specs) {
+  const results = new Map();
+  const distinct = [...new Set((specs || []).filter(Boolean))];
+  if (!distinct.length) return results;
+  const run = spawnSync("git", ["cat-file", "--batch"], {
+    cwd: checkout,
+    input: distinct.join("\n") + "\n",
+    encoding: null,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (run.status !== 0) return results;
+  const output = run.stdout;
+  let at = 0;
+  for (const spec of distinct) {
+    const nl = output.indexOf(10, at);
+    if (nl < 0) break;
+    const header = output.toString("utf8", at, nl);
+    at = nl + 1;
+    const match = /^[a-f0-9]{40,64} blob (\d+)$/.exec(header);
+    if (match) {
+      const size = Number(match[1]);
+      results.set(spec, output.toString("utf8", at, at + size));
+      at += size + 1;
+    } else if (header.endsWith(" missing")) {
+      results.set(spec, "");
+    } else {
+      break;
+    }
+  }
+  return results;
+}
+
 function sharedProjectCatalogText(config, options = {}, { accepted = false } = {}) {
   const cwd = options.root || options.checkout || "";
   if (!cwd) return "";
   if (accepted) {
+    if (typeof options.acceptedCatalogText === "string") return options.acceptedCatalogText;
     return String(tryGit(cwd, ["show", `refs/remotes/origin/${config.defaultBranch}:${config.projectsFile}`]) || "");
   }
+  if (typeof options.proposedCatalogText === "string") return options.proposedCatalogText;
   if (options.root) {
     try { return fs.readFileSync(path.join(options.root, config.projectsFile), "utf8"); } catch { return ""; }
   }
@@ -7437,7 +7720,8 @@ function publishSharedProposalWithNotice(synced, options) {
   if (!others?.length) return withAlsoPending(published, others);
   let own = published.files;
   try { own = changedPathNames(gitNameStatusChanges(published.root, published.baseRevision, published.head)); } catch {}
-  return withAlsoPending(published, others.filter((item) => own.includes(item.path)));
+  const ownSet = new Set(own);
+  return withAlsoPending(published, others.filter((item) => ownSet.has(item.path)));
 }
 
 export function createSharedProposal(root, options = {}) {
@@ -7515,12 +7799,14 @@ function proposalTerminalMarkerCommit(checkout, {
   }), "terminal proposal marker");
 }
 
-function remoteProposalState(checkout, proposal, currentProposalHead = "") {
+function remoteProposalState(checkout, proposal, currentProposalHead = "", prefetchedRemoteHeads = null) {
   const branch = safeBranchName(proposal, "proposal branch");
   const currentHead = currentProposalHead ? safeRevision(currentProposalHead, "current proposal head") : "";
   const stateBranch = proposalStateBranch(branch);
   const stateRef = `refs/heads/${stateBranch}`;
-  const stateHead = remoteBranchRevision(checkout, stateBranch);
+  const stateHead = prefetchedRemoteHeads
+    ? (prefetchedRemoteHeads.get(stateBranch) || "")
+    : remoteBranchRevision(checkout, stateBranch);
   if (!stateHead) return { status: "missing", branch: stateBranch, ref: stateRef, head: "" };
   if (currentHead && stateHead === currentHead) {
     return { status: "active", branch: stateBranch, ref: stateRef, head: stateHead, proposalHead: stateHead };
@@ -8312,9 +8598,20 @@ function assertSharedProposalPolicyNoFollow(synced, entry, identity, extraPaths 
     ...(identity.allowedPrefixes || []).map((prefix) => prefix.replace(/\/$/, "")),
     ...extraPaths,
   ].map((candidate) => safeRelativePath(candidate, "shared proposal policy path"));
-  const roots = [...new Set(candidates)]
-    .sort((left, right) => left.length - right.length || left.localeCompare(right, "en"))
-    .filter((candidate, index, values) => !values.slice(0, index).some((parent) => candidate.startsWith(parent + "/")));
+  const sorted = [...new Set(candidates)]
+    .sort((left, right) => left.length - right.length || left.localeCompare(right, "en"));
+  const roots = [];
+  const rootSet = new Set();
+  for (const candidate of sorted) {
+    let covered = false;
+    for (let slash = candidate.indexOf("/"); slash >= 0; slash = candidate.indexOf("/", slash + 1)) {
+      if (rootSet.has(candidate.slice(0, slash))) { covered = true; break; }
+    }
+    if (!covered) {
+      roots.push(candidate);
+      rootSet.add(candidate);
+    }
+  }
   for (const candidate of roots) assertSharedTreeNoFollow(entry.root, candidate);
 }
 
@@ -9645,21 +9942,30 @@ function sharedReviewActivityIndex(repository, checkout, mainRevision, decisionI
       );
       // A partial send is recorded under the name of its slice.
       const slice = receipt?.partial ? receipt.slice : null;
-      let exactTreeVerified = false;
-      if (acceptedCommit && receiptMatches && !slice && fs.existsSync(review.reviewRoot || "")) {
-        try {
-          const reviewed = reviewedAcceptanceState(review.reviewRoot, review, review, review.proposalFiles || []);
-          exactTreeVerified = Boolean(
-            reviewed.acceptedPatch.length
-            && commitMatchesExactReviewedResult(checkout, acceptedCommit, reviewed.acceptedPatch, reviewed.policyPaths),
-          );
-        } catch {}
-      }
       const signedDecisionMatches = Boolean(
         signedDecision
         && signedDecision.decision === "accepted"
         && signedDecision.acceptedCommit === acceptedCommit,
       );
+      let merged = false;
+      if (
+        acceptedCommit
+        && receiptMatches
+        && gitIsAncestor(checkout, acceptedCommit, mainRevision)
+        && commitHasExactProposalAcceptance(checkout, acceptedCommit, slice?.proposal || proposal, slice?.proposalHead || proposalHead)
+      ) {
+        if (signedDecisionMatches) {
+          merged = true;
+        } else if (!slice && fs.existsSync(review.reviewRoot || "")) {
+          try {
+            const reviewed = reviewedAcceptanceState(review.reviewRoot, review, review, review.proposalFiles || []);
+            merged = Boolean(
+              reviewed.acceptedPatch.length
+              && commitMatchesExactReviewedResult(checkout, acceptedCommit, reviewed.acceptedPatch, reviewed.policyPaths),
+            );
+          } catch {}
+        }
+      }
       const accepted = acceptedCommit ? {
         accepted: true,
         acceptedAt: review.acceptedAt || null,
@@ -9669,10 +9975,7 @@ function sharedReviewActivityIndex(repository, checkout, mainRevision, decisionI
           ? safeBranchName(receipt.acceptanceBranch, "acceptance branch")
           : "",
         pullRequestUrl: String(receipt.pullRequestUrl || ""),
-        merged: receiptMatches
-          && gitIsAncestor(checkout, acceptedCommit, mainRevision)
-          && commitHasExactProposalAcceptance(checkout, acceptedCommit, slice?.proposal || proposal, slice?.proposalHead || proposalHead)
-          && (signedDecisionMatches || exactTreeVerified),
+        merged,
         ...(receipt.partial ? { partial: receipt.partial } : {}),
       } : null;
       const activity = {
@@ -9690,23 +9993,30 @@ function sharedReviewActivityIndex(repository, checkout, mainRevision, decisionI
   return index;
 }
 
+const mainAcceptanceCandidateCache = new Map();
+
 function sharedRemoteAcceptanceIndex(synced, checkout) {
   const prefix = `refs/remotes/origin/${synced.repositoryConfig.acceptancePrefix}`;
-  const output = tryGit(checkout, ["for-each-ref", "--format=%(refname:strip=3)%09%(objectname)%09%(committerdate:iso8601)", prefix]);
+  const output = tryGit(checkout, [
+    "for-each-ref",
+    "--format=%(refname:strip=3)%1f%(objectname)%1f%(committerdate:iso8601)%1f%(trailers:key=Context-Room-Proposal,valueonly)%1f%(trailers:key=Context-Room-Proposal-Head,valueonly)%1f%(trailers:key=Context-Room-Session,valueonly)%1e",
+    prefix,
+  ]);
   const index = new Map();
-  for (const line of output.split("\n").filter(Boolean)) {
-    const [acceptanceBranch, commitValue, acceptedAt] = line.split("\t");
+  for (const record of output.split("\x1e")) {
+    const trimmed = record.replace(/^\n+/, "");
+    if (!trimmed) continue;
+    const fields = trimmed.split("\x1f");
+    if (fields.length < 6) continue;
+    const [acceptanceBranch, commitValue, acceptedAt] = fields;
+    const proposalRaw = fields[3].trim();
+    const proposalHeadRaw = fields[4].trim();
+    const sessionRaw = fields[5].trim();
     try {
       const commit = safeRevision(commitValue, "accepted commit");
-      const metadata = String(runGit(checkout, [
-        "log",
-        "-1",
-        "--format=%(trailers:key=Context-Room-Proposal,valueonly)%x00%(trailers:key=Context-Room-Proposal-Head,valueonly)%x00%(trailers:key=Context-Room-Session,valueonly)",
-        commit,
-      ])).split("\0").map((value) => value.trim());
-      if (!metadata[0] || !metadata[1]) continue;
-      const proposal = safeBranchName(metadata[0], "proposal branch");
-      const proposalHead = safeRevision(metadata[1], "proposal head");
+      if (!proposalRaw || !proposalHeadRaw) continue;
+      const proposal = safeBranchName(proposalRaw, "proposal branch");
+      const proposalHead = safeRevision(proposalHeadRaw, "proposal head");
       const item = {
         accepted: true,
         acceptedAt,
@@ -9715,7 +10025,7 @@ function sharedRemoteAcceptanceIndex(synced, checkout) {
         pullRequestUrl: githubPullRequestUrl(synced.connection.repository, synced.repositoryConfig.defaultBranch, acceptanceBranch),
         merged: gitIsAncestor(checkout, commit, synced.revision),
         proposalHead,
-        sessionId: safeSessionId(metadata[2]),
+        sessionId: safeSessionId(sessionRaw),
       };
       const previous = index.get(proposal);
       if (!previous || String(item.acceptedAt).localeCompare(String(previous.acceptedAt)) > 0) index.set(proposal, item);
@@ -9725,9 +10035,12 @@ function sharedRemoteAcceptanceIndex(synced, checkout) {
 }
 
 function sharedMainAcceptanceCandidateIndexes(synced, checkout) {
+  const acceptedMainRevision = safeRevision(synced.revision, "shared main revision");
+  const cacheKey = `${path.resolve(checkout)}\0${acceptedMainRevision}`;
+  const cached = mainAcceptanceCandidateCache.get(cacheKey);
+  if (cached) return cached;
   const latestByProposal = new Map();
   const exactByProposalHead = new Map();
-  const acceptedMainRevision = safeRevision(synced.revision, "shared main revision");
   // NUL-framed fields keep multiline trailer blocks deterministic while Git reads the first-parent history once.
   const fields = String(runGit(checkout, [
     "log",
@@ -9756,7 +10069,10 @@ function sharedMainAcceptanceCandidateIndexes(synced, checkout) {
       if (!exactByProposalHead.has(exactKey)) exactByProposalHead.set(exactKey, accepted);
     } catch {}
   }
-  return { latestByProposal, exactByProposalHead };
+  const result = { latestByProposal, exactByProposalHead };
+  if (mainAcceptanceCandidateCache.size >= 128) mainAcceptanceCandidateCache.clear();
+  mainAcceptanceCandidateCache.set(cacheKey, result);
+  return result;
 }
 
 function sharedMainAcceptanceCandidates(synced, checkout) {
@@ -9845,9 +10161,11 @@ function expectedRejectionBranch(config, proposal, proposalHead) {
   return safeBranchName(`${config.rejectionPrefix}${suffix}-${proposalHead.slice(0, 12)}`, "rejection branch");
 }
 
-function proposalRejectionEvidence(synced, checkout, proposal, proposalHead, decisionIndex) {
+function proposalRejectionEvidence(synced, checkout, proposal, proposalHead, decisionIndex, prefetchedRemoteHeads = null) {
   const expectedArchive = expectedRejectionBranch(synced.repositoryConfig, proposal, proposalHead);
-  const archiveHead = remoteBranchRevision(checkout, expectedArchive);
+  const archiveHead = prefetchedRemoteHeads
+    ? (prefetchedRemoteHeads.get(expectedArchive) || "")
+    : remoteBranchRevision(checkout, expectedArchive);
   const decision = decisionIndex.decisions.get(`${proposal}\0${proposalHead}`) || null;
   const archiveMatches = archiveHead === proposalHead;
   const receiptMatches = decision?.decision === "rejected" && decision.archiveRef === expectedArchive;
@@ -10180,6 +10498,7 @@ function reconcileProposalObservations(
   decisionIndex,
   mainAcceptanceCandidatesByHead = new Map(),
   mainAcceptanceByHead = new Map(),
+  prefetchedRemoteHeads = null,
 ) {
   if (!synced.online) return current;
   const repository = synced.connection.repository;
@@ -10190,7 +10509,7 @@ function reconcileProposalObservations(
 
   for (const item of current) {
     currentBranches.add(item.branch);
-    const rejection = proposalRejectionEvidence(synced, checkout, item.branch, item.head, decisionIndex);
+    const rejection = proposalRejectionEvidence(synced, checkout, item.branch, item.head, decisionIndex, prefetchedRemoteHeads);
     const exactKey = `${item.branch}\0${item.head}`;
     const acceptanceCandidate = mainAcceptanceCandidatesByHead.get(exactKey) || null;
     const verifiedAcceptance = mainAcceptanceByHead.get(exactKey) || null;
@@ -10247,7 +10566,7 @@ function reconcileProposalObservations(
     const acceptanceCandidate = mainAcceptanceCandidatesByHead.get(exactKey) || null;
     const accepted = mainAcceptanceByHead.get(exactKey)
       || (remoteAcceptance.get(previous.branch)?.proposalHead === previous.head ? remoteAcceptance.get(previous.branch) : null);
-    const rejection = proposalRejectionEvidence(synced, checkout, previous.branch, previous.head, decisionIndex);
+    const rejection = proposalRejectionEvidence(synced, checkout, previous.branch, previous.head, decisionIndex, prefetchedRemoteHeads);
     if (rejection.verified && acceptanceCandidate) {
       observations.proposals[previous.branch] = {
         ...previous,
@@ -10344,24 +10663,91 @@ function countWaitingFiles(checkout, mainRevision, merged) {
   }
 }
 
+const remoteProposalGitAnalysisCache = new Map();
+
+function readRemoteHeadsMap(checkout, prefixes) {
+  const heads = new Map();
+  const output = tryGit(checkout, ["for-each-ref", "--format=%(refname:strip=3)%09%(objectname)", ...prefixes]);
+  for (const line of output.split("\n")) {
+    if (!line) continue;
+    const tab = line.indexOf("\t");
+    if (tab <= 0) continue;
+    heads.set(line.slice(0, tab), line.slice(tab + 1).trim());
+  }
+  return heads;
+}
+
 function listRemoteSharedProposals(synced, { allProjects = true, requiredProposal = "", includeTerminal = false } = {}) {
   const checkout = repositoryCheckout(synced.connection.repository);
+  const resolvedCheckout = path.resolve(checkout);
   const decisionIndex = ownerProposalDecisionIndex(synced.connection.repository);
   const reviewActivity = sharedReviewActivityIndex(synced.connection.repository, checkout, synced.revision, decisionIndex);
   const remoteAcceptance = sharedRemoteAcceptanceIndex(synced, checkout);
   const mainAcceptanceCandidates = sharedMainAcceptanceCandidateIndexes(synced, checkout);
   const mainAcceptanceByHead = sharedMainAcceptanceExactIndex(mainAcceptanceCandidates, reviewActivity, decisionIndex);
   const prefix = `refs/remotes/origin/${synced.repositoryConfig.proposalPrefix}`;
-  const output = tryGit(checkout, ["for-each-ref", "--format=%(refname:strip=3)%09%(objectname)%09%(committerdate:iso8601-strict)%09%(authorname)%09%(authoremail)%09%(subject)", prefix]);
-  const merged = [];
-  const current = output.split("\n").filter(Boolean).flatMap((line) => {
-    const [branch, head, updatedAt, authorName, authorEmail, subject] = line.split("\t");
+  const prefetchedRemoteHeads = readRemoteHeadsMap(checkout, [
+    `refs/remotes/origin/${synced.repositoryConfig.defaultBranch}`,
+    `refs/remotes/origin/${SHARED_PROPOSAL_STATE_PREFIX}`,
+    `refs/remotes/origin/${synced.repositoryConfig.rejectionPrefix}`,
+  ]);
+  const defaultBranchHead = prefetchedRemoteHeads.get(synced.repositoryConfig.defaultBranch) || "";
+  const output = tryGit(checkout, [
+    "for-each-ref",
+    "--format=%(refname:strip=3)%1f%(objectname)%1f%(parent)%1f%(tree)%1f%(committerdate:iso8601-strict)%1f%(authorname)%1f%(authoremail)%1f%(subject)%1f%(trailers:key=Context-Room-Title,valueonly)%1f%(trailers:key=Context-Room-Description-Base64,valueonly)%1f%(trailers:key=Context-Room-Session,valueonly)%1f%(trailers:key=Context-Room-Base,valueonly)%1f%(trailers:key=Context-Room-Source-Remote,valueonly)%1f%(trailers:key=Context-Room-Source-Branch,valueonly)%1f%(trailers:key=Context-Room-Source-Commit,valueonly)%1f%(trailers:key=Context-Room-Semantic-Review,valueonly)%1e",
+    prefix,
+  ]);
+  const catalogKey = JSON.stringify([synced.repositoryConfig, synced.catalog.projects || []]);
+
+  const parsedRefs = [];
+  for (const rawRecord of output.split("\x1e")) {
+    const cleaned = rawRecord.replace(/^\n+/, "");
+    if (!cleaned) continue;
+    const fields = cleaned.split("\x1f");
+    if (fields.length < 16) continue;
+    const [branch, head, parentsRaw, tree, updatedAt, authorName, authorEmail, subject] = fields;
+    const metadata = fields.slice(8, 16).map((value) => value.trim());
+    parsedRefs.push({ branch, head, parents: parentsRaw.trim().split(/\s+/).filter(Boolean), tree: tree.trim(), updatedAt, authorName, authorEmail, subject, metadata });
+  }
+
+  // First pass: check cache and prefetch projects.json blobs for uncached proposals in one batch.
+  const prechecked = parsedRefs.map((ref) => {
     try {
-      const proposalHead = safeRevision(head, "proposal head");
-      const identity = proposalIdentity(synced.repositoryConfig, branch, { checkout, revision: proposalHead, catalog: synced.catalog });
-      const remoteState = remoteProposalState(checkout, branch, proposalHead);
+      const proposalHead = safeRevision(ref.head, "proposal head");
+      const stateBranch = proposalStateBranch(safeBranchName(ref.branch, "proposal branch"));
+      const stateHead = prefetchedRemoteHeads.get(stateBranch) || "";
+      const analysisKey = `${resolvedCheckout}\0${synced.revision}\0${defaultBranchHead}\0${ref.branch}\0${proposalHead}\0${stateHead}\0${catalogKey}`;
+      const cached = remoteProposalGitAnalysisCache.get(analysisKey) || null;
+      return { ref, proposalHead, analysisKey, cached, error: null };
+    } catch (error) {
+      return { ref, proposalHead: "", analysisKey: "", cached: null, error };
+    }
+  });
+  const uncachedForCatalog = prechecked.filter((entry) => !entry.error && !entry.cached);
+  const acceptedCatalogSpec = `refs/remotes/origin/${synced.repositoryConfig.defaultBranch}:${synced.repositoryConfig.projectsFile}`;
+  const batchedCatalogTexts = uncachedForCatalog.length
+    ? readGitTextBatch(checkout, [
+      acceptedCatalogSpec,
+      ...uncachedForCatalog.map((entry) => `${entry.proposalHead}:${synced.repositoryConfig.projectsFile}`),
+    ])
+    : new Map();
+  const acceptedCatalogText = batchedCatalogTexts.has(acceptedCatalogSpec) ? batchedCatalogTexts.get(acceptedCatalogSpec) : undefined;
+
+  const prepared = prechecked.map((entry) => {
+    if (entry.error || entry.cached) return entry;
+    const { ref, proposalHead, analysisKey } = entry;
+    try {
+      const proposedSpec = `${proposalHead}:${synced.repositoryConfig.projectsFile}`;
+      const identity = proposalIdentity(synced.repositoryConfig, ref.branch, {
+        checkout,
+        revision: proposalHead,
+        catalog: synced.catalog,
+        ...(acceptedCatalogText === undefined ? {} : { acceptedCatalogText }),
+        ...(batchedCatalogTexts.has(proposedSpec) ? { proposedCatalogText: batchedCatalogTexts.get(proposedSpec) } : {}),
+      });
+      const remoteState = remoteProposalState(checkout, ref.branch, proposalHead, prefetchedRemoteHeads);
       let sessionId = "";
-      let title = subject;
+      let title = ref.subject;
       let description = "";
       let baseRevision = "";
       let baseAnchorsProposal = false;
@@ -10370,39 +10756,176 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
       let sourceCommit = "";
       let semanticReviewRequired = false;
       try {
-        const metadata = String(runGit(checkout, [
-          "log",
-          "-1",
-          "--format=%(trailers:key=Context-Room-Title,valueonly)%x00%(trailers:key=Context-Room-Description-Base64,valueonly)%x00%(trailers:key=Context-Room-Session,valueonly)%x00%(trailers:key=Context-Room-Base,valueonly)%x00%(trailers:key=Context-Room-Source-Remote,valueonly)%x00%(trailers:key=Context-Room-Source-Branch,valueonly)%x00%(trailers:key=Context-Room-Source-Commit,valueonly)%x00%(trailers:key=Context-Room-Semantic-Review,valueonly)",
-          proposalHead,
-        ])).split("\0").map((value) => value.trim());
-        title = proposalTitle(metadata[0] || subject);
-        description = decodeProposalDescription(metadata[1]);
-        sessionId = safeSessionId(metadata[2]);
-        if (metadata[3]) {
+        title = proposalTitle(ref.metadata[0] || ref.subject);
+        description = decodeProposalDescription(ref.metadata[1]);
+        sessionId = safeSessionId(ref.metadata[2]);
+        if (ref.metadata[3]) {
           try {
-            const candidateBase = safeRevision(metadata[3], "proposal base");
-            if (gitObjectExists(checkout, `${candidateBase}^{commit}`)
-              && gitIsAncestor(checkout, candidateBase, proposalHead)) {
+            const candidateBase = safeRevision(ref.metadata[3], "proposal base");
+            const isDirectParent = ref.parents.includes(candidateBase);
+            if (isDirectParent || (
+              (candidateBase === synced.revision || gitObjectExists(checkout, `${candidateBase}^{commit}`))
+              && gitIsAncestor(checkout, candidateBase, proposalHead)
+            )) {
               baseRevision = candidateBase;
               baseAnchorsProposal = true;
             }
           } catch {}
         }
-        sourceRemote = String(metadata[4] || "");
-        sourceBranch = String(metadata[5] || "");
-        sourceCommit = metadata[6] ? safeRevision(metadata[6], "source commit") : "";
-        semanticReviewRequired = metadata[7] === "required";
+        sourceRemote = String(ref.metadata[4] || "");
+        sourceBranch = String(ref.metadata[5] || "");
+        sourceCommit = ref.metadata[6] ? safeRevision(ref.metadata[6], "source commit") : "";
+        semanticReviewRequired = ref.metadata[7] === "required";
       } catch {}
-      const proposalChanges = gitNameStatusChanges(checkout, synced.revision, proposalHead);
-      const originalProposalChanges = baseAnchorsProposal
-        ? gitNameStatusChanges(checkout, baseRevision, proposalHead)
-        : proposalChanges;
-      const scopePaths = proposalChangePaths(proposalChanges);
-      const originalScopePaths = proposalChangePaths(originalProposalChanges);
-      assertPathsInProposalScope([...new Set([...scopePaths, ...originalScopePaths])], identity);
-      assertProjectCreationProposalBundle(originalProposalChanges.map((change) => change.path), identity);
-      const files = [...new Set(proposalChanges.map((change) => change.path))];
+      return {
+        ref,
+        proposalHead,
+        analysisKey,
+        cached: null,
+        identity,
+        remoteState,
+        title,
+        description,
+        sessionId,
+        baseRevision,
+        baseAnchorsProposal,
+        sourceRemote,
+        sourceBranch,
+        sourceCommit,
+        semanticReviewRequired,
+        error: null,
+      };
+    } catch (error) {
+      return { ref, error };
+    }
+  });
+
+  const uncached = prepared.filter((entry) => !entry.error && !entry.cached);
+  let mainTree = "";
+  let batchedNameStatus = new Map();
+  let batchedChangedPaths = new Map();
+  if (uncached.length) {
+    mainTree = tryGit(checkout, ["rev-parse", `${synced.revision}^{tree}`]);
+    if (mainTree) {
+      const directPairs = uncached
+        .filter((entry) => entry.baseAnchorsProposal && entry.baseRevision === synced.revision && entry.ref.tree)
+        .map((entry) => [mainTree, entry.ref.tree]);
+      if (directPairs.length) batchedNameStatus = batchGitDiffTreeNameStatus(checkout, directPairs);
+      const integrationPairs = uncached
+        .filter((entry) => entry.ref.tree)
+        .map((entry) => [mainTree, entry.ref.tree]);
+      if (integrationPairs.length) batchedChangedPaths = batchGitDiffTreeChangedPaths(checkout, integrationPairs);
+    }
+  }
+
+  const merged = [];
+  const current = prepared.flatMap((entry) => {
+    const { branch, updatedAt, authorName, authorEmail } = entry.ref;
+    try {
+      if (entry.error) throw entry.error;
+      let analysis = entry.cached;
+      if (!analysis) {
+        const {
+          proposalHead,
+          identity,
+          remoteState,
+          title,
+          description,
+          sessionId,
+          baseRevision,
+          baseAnchorsProposal,
+          sourceRemote,
+          sourceBranch,
+          sourceCommit,
+          semanticReviewRequired,
+        } = entry;
+        const treePairKey = mainTree && entry.ref.tree ? `${mainTree} ${entry.ref.tree}` : "";
+        let proposalChanges;
+        if (baseAnchorsProposal && baseRevision === synced.revision && treePairKey && batchedNameStatus.has(treePairKey)) {
+          proposalChanges = batchedNameStatus.get(treePairKey).map((change) => ({ ...change }));
+          rememberGitNameStatus(checkout, synced.revision, proposalHead, proposalChanges);
+        } else {
+          proposalChanges = gitNameStatusChanges(checkout, synced.revision, proposalHead);
+        }
+        const originalProposalChanges = baseAnchorsProposal && baseRevision !== synced.revision
+          ? gitNameStatusChanges(checkout, baseRevision, proposalHead)
+          : proposalChanges;
+        const scopePaths = proposalChangePaths(proposalChanges);
+        const originalScopePaths = baseRevision === synced.revision && baseAnchorsProposal
+          ? scopePaths
+          : proposalChangePaths(originalProposalChanges);
+        assertPathsInProposalScope([...new Set([...scopePaths, ...originalScopePaths])], identity);
+        assertProjectCreationProposalBundle(originalProposalChanges.map((change) => change.path), identity);
+        const files = [...new Set(proposalChanges.map((change) => change.path))];
+        let mainAdvancedBy = 0;
+        const baseAnchorsMain = baseAnchorsProposal && (baseRevision === synced.revision || gitIsAncestor(checkout, baseRevision, synced.revision));
+        if (baseAnchorsMain && baseRevision !== synced.revision) {
+          mainAdvancedBy = Number(tryGit(checkout, ["rev-list", "--count", `${baseRevision}..${synced.revision}`])) || 0;
+        }
+        // Missing, malformed, forged, or unrelated base trailers must not turn
+        // conflict detection off. When the declared ancestry cannot prove the
+        // relation to both heads, merge-tree is the fail-closed source of truth.
+        const conflictCheckRequired = !baseAnchorsMain || mainAdvancedBy > 0;
+        const { conflict, tree } = conflictCheckRequired ? proposalMerge(checkout, synced.revision, proposalHead) : { conflict: false, tree: "" };
+        let integratedOnMain;
+        if (treePairKey && batchedChangedPaths.has(treePairKey)) {
+          const differ = batchedChangedPaths.get(treePairKey);
+          integratedOnMain = originalScopePaths.length > 0 && originalScopePaths.every((filePath) => !differ.has(filePath));
+        } else {
+          integratedOnMain = proposalChangesAreIntegrated(
+            checkout,
+            synced.revision,
+            proposalHead,
+            originalProposalChanges,
+          );
+        }
+        analysis = {
+          identity,
+          remoteState,
+          title,
+          description,
+          sessionId,
+          baseRevision,
+          sourceRemote,
+          sourceBranch,
+          sourceCommit,
+          semanticReviewRequired,
+          proposalChanges,
+          originalScopePaths,
+          files,
+          mainAdvancedBy,
+          conflictCheckRequired,
+          conflict,
+          tree,
+          integratedOnMain,
+        };
+        if (conflict !== null && remoteState.status !== "invalid") {
+          if (remoteProposalGitAnalysisCache.size >= 1_000) remoteProposalGitAnalysisCache.clear();
+          remoteProposalGitAnalysisCache.set(entry.analysisKey, analysis);
+        }
+      }
+
+      const {
+        identity,
+        remoteState,
+        title,
+        description,
+        sessionId,
+        baseRevision,
+        sourceRemote,
+        sourceBranch,
+        sourceCommit,
+        semanticReviewRequired,
+        proposalChanges,
+        originalScopePaths,
+        files,
+        mainAdvancedBy,
+        conflictCheckRequired,
+        conflict,
+        tree,
+        integratedOnMain,
+      } = analysis;
+      const proposalHead = entry.proposalHead;
       const activities = reviewActivity.get(branch) || [];
       const currentActivity = activities.find((activity) => activity.proposalHead === proposalHead) || null;
       const latestActivity = activities[0] || null;
@@ -10424,22 +10947,6 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
               : latestActivity && latestActivity.accepted?.partial?.head !== proposalHead
                 ? "updated"
                 : "ready";
-      let mainAdvancedBy = 0;
-      const baseAnchorsMain = baseAnchorsProposal && gitIsAncestor(checkout, baseRevision, synced.revision);
-      if (baseAnchorsMain && baseRevision !== synced.revision) {
-        mainAdvancedBy = Number(tryGit(checkout, ["rev-list", "--count", `${baseRevision}..${synced.revision}`])) || 0;
-      }
-      // Missing, malformed, forged, or unrelated base trailers must not turn
-      // conflict detection off. When the declared ancestry cannot prove the
-      // relation to both heads, merge-tree is the fail-closed source of truth.
-      const conflictCheckRequired = !baseAnchorsMain || mainAdvancedBy > 0;
-      const { conflict, tree } = conflictCheckRequired ? proposalMerge(checkout, synced.revision, proposalHead) : { conflict: false, tree: "" };
-      const integratedOnMain = proposalChangesAreIntegrated(
-        checkout,
-        synced.revision,
-        proposalHead,
-        originalProposalChanges,
-      );
       const item = {
         ...identity,
         repository: synced.connection.repository,
@@ -10457,7 +10964,7 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
         sourceCommit,
         semanticReviewRequired,
         integratedOnMain,
-        files,
+        files: [...files],
         fileCount: files.length,
         reviewStatus,
         reviewActivity: currentActivity || latestActivity,
@@ -10489,7 +10996,7 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
         && !remoteProposalStateIsTerminal(remoteState)
         && integratedOnMain
       ) {
-        return [proposalExternalMergeRecovery(item, synced.revision, proposalChangePaths(originalProposalChanges))];
+        return [proposalExternalMergeRecovery(item, synced.revision, originalScopePaths)];
       }
       if (conflict === null) return [proposalConflictCheckRecovery(item)];
       if (tree && !conflict && !accepted && identity.createsProject !== true) merged.push({ item, tree, changes: proposalChanges });
@@ -10508,6 +11015,7 @@ function listRemoteSharedProposals(synced, { allProjects = true, requiredProposa
     decisionIndex,
     mainAcceptanceCandidates.exactByProposalHead,
     mainAcceptanceByHead,
+    prefetchedRemoteHeads,
   );
   return reconciled
     .filter((item) => requiredProposal || includeTerminal || sharedProposalBelongsInActiveQueue(item))
@@ -10870,9 +11378,17 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "",
   assertSafeTreeEntries(checkout, match.head, policyPaths);
   assertReviewableChangedPaths(checkout, synced.revision, match.head, scopePaths);
   const proposed = sharedProposalTree(checkout, synced.revision, match.head);
+  const scopePathSet = new Set(scopePaths);
   // Main can have moved a file of the proposal: its change would go to a path that nobody proposed.
-  if (!proposed || splitNull(runGit(checkout, ["diff", "--name-only", "--no-renames", "-z", synced.revision, proposed, "--"], { encoding: null })).some((filePath) => !scopePaths.includes(filePath))) throw conflict();
-  const twin = scopePaths.map((filePath) => [filePath, scopePaths.find((other) => other !== filePath && other.toLowerCase() === filePath.toLowerCase())]).find(([, other]) => other);
+  if (!proposed || splitNull(runGit(checkout, ["diff", "--name-only", "--no-renames", "-z", synced.revision, proposed, "--"], { encoding: null })).some((filePath) => !scopePathSet.has(filePath))) throw conflict();
+  let twin = null;
+  const lowerPaths = new Map();
+  for (const filePath of scopePaths) {
+    const lowered = filePath.toLowerCase();
+    const other = lowerPaths.get(lowered);
+    if (other && other !== filePath) { twin = [other, filePath]; break; }
+    lowerPaths.set(lowered, filePath);
+  }
   if (twin && tryGit(checkout, ["config", "--bool", "core.ignorecase"]) === "true") {
     const error = sharedContextError("shared-proposal-case-only-rename", `Two names of this proposal differ only by the case of their letters: ${twin.join(" and ")}. The disk of this computer cannot hold both. Ask the agent to give the file another name.`, { proposal: match.branch, files: twin });
     error.statusCode = 409;
@@ -10880,7 +11396,8 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "",
   }
   const dependencyReviews = [];
   const alreadyOnMain = sharedChangesAlreadyOnMain(checkout, { baseRevision: synced.revision, proposalHead: match.head, createsProject: match.createsProject === true }, proposalChanges);
-  const reviewChanges = proposalChanges.filter((change) => !alreadyOnMain.includes(change));
+  const alreadyOnMainSet = new Set(alreadyOnMain);
+  const reviewChanges = proposalChanges.filter((change) => !alreadyOnMainSet.has(change));
   const proposalReviewFiles = [...new Set(reviewChanges.map((change) => change.path))];
   const source = keepDecisions && carry ? sharedReviewCarrySource(synced, checkout, match) : null;
   const authorityId = randomUUID(), authorityPath = sharedReviewAuthorityPath(authorityId);
@@ -10949,7 +11466,7 @@ function materializeSharedReviewFromState(synced, { proposal, expectedHead = "",
       } else publish();
       if (readJson(authorityPath)?.carrying) throw new Error("The decisions of the review before this one were not carried to the end");
     }
-    return { reviewRoot, metadata, mainRevision: synced.revision, repositoryConfig: synced.repositoryConfig };
+    return { reviewRoot: metadata.reviewRoot, metadata, mainRevision: synced.revision, repositoryConfig: synced.repositoryConfig };
   } catch (error) {
     // The room before is current again first. While one of them still names this room, this room stays there, unfinished: its decisions still count.
     try { older?.undo(); } catch { throw error; }
@@ -11211,10 +11728,27 @@ export function acceptedProposalCommitMessage(review, message, actor = null, pro
   let dependencyProof = "";
   try {
     const reviewState = providedReviewState || trustedSharedReviewState(review.reviewRoot);
-    const documents = (review.proposalFiles || []).flatMap((filePath) => {
+    const eligible = (review.proposalFiles || []).flatMap((filePath) => {
       const item = reviewState?.reviews?.[filePath];
       if (item?.status !== "verified" || item.resourceState !== "present" || !item.contentHash || !item.resourceMode) return [];
-      const blob = tryGit(review.reviewRoot, ["hash-object", "--", filePath]);
+      return [{ filePath, item }];
+    });
+    const blobs = new Map();
+    for (let index = 0; index < eligible.length; index += 200) {
+      const chunk = eligible.slice(index, index + 200);
+      const output = tryGit(review.reviewRoot, ["hash-object", "--", ...chunk.map((entry) => entry.filePath)]);
+      const lines = output ? output.split("\n").filter(Boolean) : [];
+      if (lines.length === chunk.length) {
+        for (let offset = 0; offset < chunk.length; offset += 1) blobs.set(chunk[offset].filePath, lines[offset]);
+      } else {
+        for (const entry of chunk) {
+          const blob = tryGit(review.reviewRoot, ["hash-object", "--", entry.filePath]);
+          if (blob) blobs.set(entry.filePath, blob);
+        }
+      }
+    }
+    const documents = eligible.flatMap(({ filePath, item }) => {
+      const blob = blobs.get(filePath);
       if (!blob) return [];
       return [{
         path: filePath,
