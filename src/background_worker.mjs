@@ -5,6 +5,7 @@ import { traceSources } from "./source_trace.mjs";
 import {
   buildContextRoomReportsWithShared,
   buildProjectAgentContext,
+  buildProjectDocumentRelationsBaseForRoot,
   readLocalAttentionForRoots,
   withGitStatusRead,
   buildProjectDocsList,
@@ -37,6 +38,7 @@ function runTask(task, root, payload = {}) {
     throw new Error("Hosted Shared repository refresh requires the supervised process transport");
   }
   if (task === "docs-navigation") return withGitStatusRead(root, payload.gitStatus, () => buildDocumentationNavigation(root, { readOnly: true }));
+  if (task === "project-doc-relations") return buildProjectDocumentRelationsBaseForRoot(payload);
   if (task === "project-tools") return projectSkillAndMcpLevels(root);
   if (task === "skill-switches") return import("./skill_switch.mjs").then(({ skillSwitches }) => skillSwitches(root));
   // « What agents load » and the project checks (T-c1 L11): the payload names the project and brings its git status.

@@ -54,9 +54,11 @@ import { inspectDocumentMetadata, loadMetadataProfiles } from "./document_metada
 import { runtimeDocumentationReferenceKind } from "./context_diagnostics.mjs";
 import {
   buildGlobalDocumentRelationsGraph,
+  buildProjectDocumentRelationsBase,
   buildProjectDocumentRelationsGraph,
   layoutDocumentRelationsGraph,
   releaseDocumentRelationsGraphLayout,
+  sliceProjectDocumentRelationsGraph,
   warmDocumentRelationsGraphLayout,
 } from "./document_graph.mjs";
 import { parseSimpleYaml, stringifyYaml } from "./yaml_utils.mjs";
@@ -17868,7 +17870,7 @@ function hostedSharedBackgroundWorkerGroup(repositoryId) {
 function backgroundWorkerGroup(task, payload = {}) {
   if (task === "reports") return "reports";
   if (task === "context-hub") return "hub";
-  if (task === "docs-navigation") return "navigation";
+  if (task === "docs-navigation" || task === "project-doc-relations") return "navigation";
   if (["project-agent-context", "project-tools", "skill-switches"].includes(task)) return "agents";
   if (task === "local-attention") return "attention";
   if (task === "shared-reviews" || task === "shared-review-ahead") return "shared-reviews";
@@ -24248,6 +24250,93 @@ async function readCachedDocumentGraph(cacheKey, build, { refresh = false } = {}
   }
 }
 
+export async function buildProjectDocumentRelationsBaseForRoot({ target, title = "", gitStatus = null, reports = null } = {}) {
+  const [{ buildContextInventory }, { buildContextGraph }] = await Promise.all([
+    import("./context_inventory.mjs"),
+    import("./context_engine.mjs"),
+  ]);
+  const previous = gitStatusesReadOffLoop;
+  gitStatusesReadOffLoop = new Map(previous || []);
+  if (gitStatus?.statuses instanceof Map) {
+    gitStatusesReadOffLoop.set(path.resolve(target.root), gitStatus);
+    try { gitStatusesReadOffLoop.set(fs.realpathSync(target.root), gitStatus); } catch {}
+  }
+  try {
+    const queue = reports?.docqa?.queue || [];
+    const pendingPaths = reports?.docqa?.pendingPaths || queue.map((item) => item.path);
+    const inventory = buildContextInventory({
+      root: target.root,
+      projectId: target.projectId,
+      locationId: target.locationId,
+      folder: target.folder || ".",
+      provider: target.provider || "codex",
+    }, {
+      provider: target.provider || "codex",
+      folder: target.folder || ".",
+      refreshShared: false,
+      allowStale: true,
+      readers: {
+        readDoctor: () => ({ issues: [] }),
+        listDocuments: () => [],
+        readSharedDocuments: () => [],
+        listProposals: () => [],
+        readReviewQueue: () => ({ queue }),
+      },
+    });
+    const contextGraph = buildContextGraph({ coordinate: inventory.coordinate, ...inventory });
+    const documentationGraph = documentationGraphForRelations(target.root);
+    const baseGraph = buildProjectDocumentRelationsBase({
+      root: target.root,
+      projectId: target.projectId,
+      locationId: target.locationId,
+      title: title || path.basename(target.root),
+      includeUnresolved: false,
+      includeProposals: false,
+      documentationGraph,
+      contextGraph,
+      pendingPaths,
+      proposals: [],
+    });
+    const docNodes = documentationGraph.nodes.map((node) => ({
+      path: node.path,
+      id: node.metadata?.id || "",
+      identities: node.metadata?.identities || [],
+      truthState: node.metadata?.truthState || "unclassified",
+      contract: node.metadata?.contract || "legacy",
+    }));
+    return { docNodes, baseGraph };
+  } finally {
+    gitStatusesReadOffLoop = previous;
+  }
+}
+
+function readProjectDocumentRelationsBase(target, { title = "", fresh = false, ahead = false } = {}) {
+  const targetRoot = path.resolve(target.root);
+  const resolvedTitle = title || target.selected?.title || path.basename(targetRoot);
+  const folder = target.folder || ".";
+  const provider = target.provider || "codex";
+  const key = [targetRoot, "doc-relations", target.projectId, target.locationId, folder, provider, resolvedTitle].join("\0");
+  return keptAnswers.get(key, async () => {
+    const reports = await readBackgroundReportsEntry(targetRoot, { expectedRootIdentity: target.expectedRootIdentity, force: fresh, ahead });
+    const payload = {
+      target: { root: targetRoot, projectId: target.projectId, locationId: target.locationId, folder, provider },
+      title: resolvedTitle,
+      reports: { docqa: reports.value.docqa },
+    };
+    let result;
+    try {
+      result = await tracedProjectRead("project-doc-relations", targetRoot, { git: true, payload });
+    } catch (error) {
+      if (!lockUnsupervised(error)) throw error;
+    }
+    if (!result) {
+      const gitStatus = await readGitStatusEntriesResultAsync(targetRoot).catch(() => null);
+      return { value: await buildProjectDocumentRelationsBaseForRoot({ ...payload, gitStatus }) };
+    }
+    return { ...result, parents: reports.entry ? [reports.entry] : [] };
+  }, { fresh, ahead });
+}
+
 export async function documentGraphApiResult(root, url, { background = true } = {}) {
   const scope = ["global", "project", "local"].includes(url.searchParams.get("scope")) ? url.searchParams.get("scope") : "global";
   const layers = documentGraphListParam(url, "layer", ["accepted"]);
@@ -24355,6 +24444,21 @@ export async function documentGraphApiResult(root, url, { background = true } = 
     }, { refresh });
   }
   const target = contextApiTarget(root, url);
+  // Common local project & local-neighborhood graphs share one source-traced
+  // project relations base in keptAnswers, so opening different files slices
+  // in memory instead of spawning a new Node process and re-reading the repo.
+  if (!layers.includes("proposal") && !includeUnresolved) {
+    const relData = await readProjectDocumentRelationsBase(target, { fresh: refresh });
+    const graph = sliceProjectDocumentRelationsGraph(relData.baseGraph, {
+      scope,
+      centerPath: String(url.searchParams.get("path") || target.folder || "").trim(),
+      depth: Number(url.searchParams.get("depth") || 1),
+      layers,
+      types,
+      relations,
+    });
+    return layout ? layoutDocumentRelationsGraph(graph) : graph;
+  }
   const cacheKey = `${path.resolve(target.root)}\0${queryKey}`;
   return readCachedDocumentGraph(cacheKey, async () => {
     // Graph construction takes repository-specific locks. A process keeps
@@ -24403,15 +24507,14 @@ export async function documentGraphApiResult(root, url, { background = true } = 
   }, { refresh });
 }
 
-export function resolveDocumentReference(root = process.cwd(), selector = "", { anchor = "" } = {}) {
+function resolveDocumentReferenceFromNodes(root, docNodes, selector = "", { anchor = "" } = {}) {
   const requested = String(selector || "").trim();
   const parsed = parseContextRoomUri(requested);
   const documentId = parsed?.id || (/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/.test(requested) ? requested : "");
   const requestedAnchor = parsed?.anchor || String(anchor || "").trim();
-  const graph = documentationGraphForRelations(root);
   const candidates = documentId
-    ? graph.nodes.filter((node) => node.metadata?.id === documentId || (node.metadata?.identities || []).some((identity) => identity.value === documentId))
-    : graph.nodes.filter((node) => normalizeRelPath(node.path) === normalizeRelPath(requested));
+    ? docNodes.filter((node) => node.id === documentId || (node.identities || []).some((identity) => identity.value === documentId))
+    : docNodes.filter((node) => normalizeRelPath(node.path) === normalizeRelPath(requested));
   if (!candidates.length && !documentId) {
     const normalizedPath = normalizeRelPath(requested);
     const projectRoot = path.resolve(root);
@@ -24433,26 +24536,88 @@ export function resolveDocumentReference(root = process.cwd(), selector = "", { 
   if (candidates.length > 1) throw sharedRequestError(`Document reference is ambiguous: ${requested}`, 409, "ambiguous", {
     selector: requested,
     documentId,
-    candidates: candidates.map((node) => ({ path: node.path, truthState: node.metadata?.truthState || "unclassified" })),
+    candidates: candidates.map((node) => ({ path: node.path, truthState: node.truthState || "unclassified" })),
   });
   const node = candidates[0];
   const providerNative = /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/i.test(node.path) || /(?:^|\/)SKILL\.md$/i.test(node.path);
   return {
     schemaVersion: "context-room.document-resolution/1",
     selector: requested,
-    documentId: node.metadata?.id || "",
+    documentId: node.id || "",
     path: node.path,
     anchor: requestedAnchor,
-    truthState: node.metadata?.truthState || "unclassified",
-    contract: providerNative ? "provider-native" : (node.metadata?.contract || "legacy"),
+    truthState: node.truthState || "unclassified",
+    contract: providerNative ? "provider-native" : (node.contract || "legacy"),
   };
+}
+
+export function resolveDocumentReference(root = process.cwd(), selector = "", { anchor = "" } = {}) {
+  const requested = String(selector || "").trim();
+  const parsed = parseContextRoomUri(requested);
+  const documentId = parsed?.id || (/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/.test(requested) ? requested : "");
+  const requestedAnchor = parsed?.anchor || String(anchor || "").trim();
+  // A plain relative path inside the project needs only that file's metadata, not the entire documentation graph.
+  if (!documentId && requested) {
+    const normalizedPath = normalizeRelPath(requested);
+    if (normalizedPath && !resolveExternalPath(normalizedPath)) {
+      const projectRoot = path.resolve(root);
+      const absolutePath = path.resolve(projectRoot, normalizedPath);
+      const relative = path.relative(projectRoot, absolutePath);
+      if (!relative.startsWith("..") && !path.isAbsolute(relative) && fs.existsSync(absolutePath) && fs.statSync(absolutePath).isFile()) {
+        const providerNative = /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/i.test(normalizedPath) || /(?:^|\/)SKILL\.md$/i.test(normalizedPath);
+        const settings = effectiveMemoryWebappSettings(root, { readOnly: true });
+        const contained = !settings.projectOnly || projectPathIsContained(root, absolutePath);
+        const sidecarPattern = /\.meta\.(?:ya?ml|json)$/i;
+        const graphExtension = /\.(?:md|mdx|html?|jsonc?|ya?ml|mmd|mermaid|puml|plantuml|dot|gv|drawio|png|jpe?g|gif|webp|avif|svg)$/i.test(normalizedPath);
+        const inGraph = contained && !sidecarPattern.test(normalizedPath) && isAllowedMemoryPath(normalizedPath, settings) && graphExtension;
+        if (inGraph) {
+          const textual = !/\.(?:png|jpe?g|gif|webp|avif|svg)$/i.test(normalizedPath);
+          const stats = fs.statSync(absolutePath);
+          const content = textual && stats.size <= MAX_FILE_BYTES ? fs.readFileSync(absolutePath, "utf8") : "";
+          const metadata = effectiveDocumentationMetadataForPath(parseDocMetadata(content, normalizedPath), normalizedPath);
+          return {
+            schemaVersion: "context-room.document-resolution/1",
+            selector: requested,
+            documentId: metadata.id || "",
+            path: normalizedPath,
+            anchor: requestedAnchor,
+            truthState: metadata.truthState || "unclassified",
+            contract: providerNative ? "provider-native" : (metadata.contract || "legacy"),
+          };
+        }
+        return {
+          schemaVersion: "context-room.document-resolution/1",
+          selector: requested,
+          documentId: "",
+          path: normalizedPath,
+          anchor: requestedAnchor,
+          truthState: parseDocMetadata("", normalizedPath).truthState,
+          contract: providerNative ? "provider-native" : "unprofiled",
+        };
+      }
+    }
+  }
+  const graph = documentationGraphForRelations(root);
+  const docNodes = graph.nodes.map((node) => ({
+    path: node.path,
+    id: node.metadata?.id || "",
+    identities: node.metadata?.identities || [],
+    truthState: node.metadata?.truthState || "unclassified",
+    contract: node.metadata?.contract || "legacy",
+  }));
+  return resolveDocumentReferenceFromNodes(root, docNodes, selector, { anchor });
 }
 
 async function documentInspectionApiResult(root, url) {
   const target = contextApiTarget(root, url);
   const selector = String(url.searchParams.get("selector") || url.searchParams.get("path") || "").trim();
   if (!selector) throw sharedRequestError("selector is required", 400, "document_selector_required");
-  const resolved = resolveDocumentReference(target.root, selector);
+  const fresh = url.searchParams.get("refresh") === "1";
+  const [relData, reportsEntry] = await Promise.all([
+    readProjectDocumentRelationsBase(target, { fresh }),
+    readBackgroundReportsEntry(target.root, { expectedRootIdentity: target.expectedRootIdentity, force: fresh }),
+  ]);
+  const resolved = resolveDocumentReferenceFromNodes(target.root, relData.docNodes, selector);
   const absolutePath = resolveExternalPath(resolved.path) || path.resolve(target.root, resolved.path);
   if (!projectPathIsContained(target.root, absolutePath)) {
     throw sharedRequestError("Document is outside the selected project", 403, "document_outside_project");
@@ -24472,16 +24637,17 @@ async function documentInspectionApiResult(root, url) {
   const textual = !/\.(?:png|jpe?g|gif|webp|avif|svg|pdf)$/i.test(canonicalPath);
   const content = textual && stats.size <= MAX_FILE_BYTES ? fs.readFileSync(canonicalPath, "utf8") : "";
   const inspection = inspectDocumentMetadata({ content, relPath: resolved.path, root: target.root, absolutePath: canonicalPath });
-  const graphUrl = new URL(url);
-  graphUrl.searchParams.set("scope", "local");
-  graphUrl.searchParams.set("path", resolved.path);
-  graphUrl.searchParams.set("depth", "1");
-  graphUrl.searchParams.set("layout", "0");
-  graphUrl.searchParams.set("layers", "accepted,unverified,target");
-  const graph = await documentGraphApiResult(root, graphUrl);
+  const graph = sliceProjectDocumentRelationsGraph(relData.baseGraph, {
+    scope: "local",
+    centerPath: resolved.path,
+    depth: 1,
+    layers: documentGraphListParam(url, "layer", ["accepted"]),
+    types: documentGraphListParam(url, "type"),
+    relations: documentGraphListParam(url, "relation"),
+  });
   const center = graph.nodes.find((node) => node.path === normalizeRelPath(resolved.path)) || null;
   const connected = center ? graph.edges.filter((edge) => edge.from === center.id || edge.to === center.id) : [];
-  const review = (buildDocQaReport(target.root, { readOnly: true }).queue || []).find((item) => normalizeRelPath(item.path) === normalizeRelPath(resolved.path)) || null;
+  const review = (reportsEntry.value.docqa?.queue || []).find((item) => normalizeRelPath(item.path) === normalizeRelPath(resolved.path)) || null;
   return {
     schemaVersion: "context-room.document-inspection/1",
     target: { projectId: target.projectId, locationId: target.locationId, path: resolved.path },
@@ -24610,7 +24776,8 @@ async function resolveDocumentReferenceForApi(root, target, selector, { anchor =
       if (pending) return pending;
     }
   }
-  return resolveDocumentReference(target.root, selector, { anchor });
+  const relData = await readProjectDocumentRelationsBase(target);
+  return resolveDocumentReferenceFromNodes(target.root, relData.docNodes, selector, { anchor });
 }
 
 async function proposalContextImpactForApi({

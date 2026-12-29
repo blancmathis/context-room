@@ -227,6 +227,18 @@ function contextResourceNode(resource = {}) {
 function localSubgraph(nodes, edges, centerPath, depth) {
   const center = nodes.find((node) => node.path === unixPath(centerPath));
   if (!center) return { nodes: [], edges: [], centerId: "" };
+  if (depth === 1) {
+    const visible = new Set([center.id]);
+    for (const edge of edges) {
+      if (edge.from === center.id) visible.add(edge.to);
+      else if (edge.to === center.id) visible.add(edge.from);
+    }
+    return {
+      nodes: nodes.filter((node) => visible.has(node.id)),
+      edges: edges.filter((edge) => visible.has(edge.from) && visible.has(edge.to)),
+      centerId: center.id,
+    };
+  }
   const adjacency = new Map();
   for (const edge of edges) {
     if (!adjacency.has(edge.from)) adjacency.set(edge.from, new Set());
@@ -273,26 +285,18 @@ function truncateGraph(nodes, edges, centerId = "") {
   return { nodes: limitedNodes, edges: limitedEdges, truncated: true };
 }
 
-export function buildProjectDocumentRelationsGraph({
+export function buildProjectDocumentRelationsBase({
   root = "",
   projectId = "",
   locationId = "",
   title = "",
-  scope = "project",
-  centerPath = "",
-  depth = 1,
-  layers = ["accepted"],
-  types = [],
-  relations = [],
   includeUnresolved = false,
+  includeProposals = false,
   documentationGraph = {},
   contextGraph = null,
   pendingPaths = [],
   proposals = [],
 } = {}) {
-  const selectedLayers = normalizeLayers(layers);
-  const selectedTypes = normalizeFilters(types);
-  const selectedRelations = normalizeFilters(relations);
   const pending = new Set(pendingPaths.map(unixPath));
   const nodes = [];
   const edges = [];
@@ -402,7 +406,7 @@ export function buildProjectDocumentRelationsGraph({
       if (from && to) edges.push(relationEdge(from.id, to.id, relation.type === "managed-link" ? "managed-link" : "shared-origin", relation.evidence || {}));
     }
   }
-  if (selectedLayers.includes("proposal")) {
+  if (includeProposals) {
     for (const proposal of proposals || []) {
       const proposalNode = addNode({ id: `proposal:${proposal.id || proposal.branch}`, kind: "proposal", path: proposal.branch || "", label: proposal.title || proposal.branch || "Proposal", summary: proposal.description || "Pending shared proposal", truthState: "proposal", source: "shared-proposal", managed: true, missing: false, backlinks: 0, outgoing: 0 });
       for (const changedPath of proposal.files || []) {
@@ -416,10 +420,33 @@ export function buildProjectDocumentRelationsGraph({
     const existing = deduplicatedEdges.get(edge.id);
     if (!existing || (!existing.evidence?.profileId && edge.evidence?.profileId)) deduplicatedEdges.set(edge.id, edge);
   }
+  return {
+    root,
+    projectId,
+    locationId,
+    title,
+    freshness: contextGraph?.freshness || { state: "local", generatedAt: documentationGraph.generatedAt || new Date().toISOString() },
+    nodes,
+    edges: [...deduplicatedEdges.values()],
+  };
+}
+
+export function sliceProjectDocumentRelationsGraph(base = {}, {
+  scope = "project",
+  centerPath = "",
+  depth = 1,
+  layers = ["accepted"],
+  types = [],
+  relations = [],
+} = {}) {
+  const { root = "", projectId = "", locationId = "", title = "", freshness = { state: "local" }, nodes = [], edges = [] } = base;
+  const selectedLayers = normalizeLayers(layers);
+  const selectedTypes = normalizeFilters(types);
+  const selectedRelations = normalizeFilters(relations);
   let visibleNodes = nodes.filter((node) => selectedLayers.includes(node.truthState));
   if (selectedTypes.length) visibleNodes = visibleNodes.filter((node) => selectedTypes.includes(node.kind));
   const visibleIds = new Set(visibleNodes.map((node) => node.id));
-  let visibleEdges = [...deduplicatedEdges.values()].filter((edge) => visibleIds.has(edge.from) && visibleIds.has(edge.to));
+  let visibleEdges = edges.filter((edge) => visibleIds.has(edge.from) && visibleIds.has(edge.to));
   if (selectedRelations.length) visibleEdges = visibleEdges.filter((edge) => selectedRelations.includes(edge.type));
   let centerId = "";
   if (scope === "local") {
@@ -429,12 +456,13 @@ export function buildProjectDocumentRelationsGraph({
     centerId = local.centerId;
   }
   const limited = truncateGraph(visibleNodes, visibleEdges, centerId);
-  visibleNodes = countConnections(limited.nodes, limited.edges);
+  // Clone sliced nodes so countConnections never mutates a cached base graph.
+  visibleNodes = countConnections(limited.nodes.map((node) => ({ ...node, backlinks: 0, outgoing: 0 })), limited.edges);
   visibleEdges = limited.edges;
   return {
     schemaVersion: DOCUMENT_GRAPH_SCHEMA_VERSION,
     target: { scope, projectId, locationId, root, path: unixPath(centerPath), depth: Math.min(3, Math.max(1, Number(depth) || 1)) },
-    freshness: contextGraph?.freshness || { state: "local", generatedAt: documentationGraph.generatedAt || new Date().toISOString() },
+    freshness,
     layers: selectedLayers,
     nodes: visibleNodes,
     edges: visibleEdges,
@@ -443,6 +471,12 @@ export function buildProjectDocumentRelationsGraph({
     truncation: { truncated: limited.truncated, nodeLimit: GRAPH_NODE_LIMIT, edgeLimit: GRAPH_EDGE_LIMIT },
     centerId,
   };
+}
+
+export function buildProjectDocumentRelationsGraph(options = {}) {
+  const selectedLayers = normalizeLayers(options.layers);
+  const base = buildProjectDocumentRelationsBase({ ...options, includeProposals: selectedLayers.includes("proposal") });
+  return sliceProjectDocumentRelationsGraph(base, options);
 }
 
 export function buildGlobalDocumentRelationsGraph({ projects = [], projectOrder = [] } = {}) {
