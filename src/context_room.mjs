@@ -6391,11 +6391,10 @@ export function readFileDiff(root, relPath, { readOnly = false } = {}) {
   const normalized = normalizeRelPath(relPath);
   let headRevision = null;
   if (!resolveExternalPath(normalized)) {
-    const repositoryRoot = gitTopLevelRoot(root);
-    if (!repositoryRoot) {
+    if (!gitTopLevelRoot(root)) {
       return withFileDiffRevision(root, normalized, readFileDiffSnapshot(root, normalized, "HEAD", { readOnly }), { readOnly });
     }
-    headRevision = fastGitHeadOid(repositoryRoot) || gitHeadAt(root);
+    headRevision = fastGitHeadOid(gitTopLevelRoot(root)) || gitHeadAt(root);
   }
   return withFileDiffRevision(root, normalized, { ...readFileDiffSnapshot(root, normalized, headRevision || "HEAD", { readOnly }), headRevision }, { readOnly });
 }
