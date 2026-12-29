@@ -606,6 +606,8 @@ const backgroundSharedProfilesCache = new Map();
 const documentGraphCache = new Map();
 const backgroundFileTaskCache = new Map();
 const backgroundFileTaskGenerations = new Map();
+const backgroundFileTaskPathGenerations = new Map();
+const HTTP_INVALIDATED_REVIEW_PATH = Symbol("contextRoomInvalidatedReviewPath");
 const backgroundExplicitInvalidations = new Map();
 const backgroundWorkerPools = new Map();
 const backgroundWorkerClosingRoots = new Map();
@@ -7938,9 +7940,22 @@ function withDocReviewEvidenceLock(root, operation, { expectedRootIdentity = nul
   }, {
     timeoutMs: DOCQA_REVIEW_LOCK_TIMEOUT_MS,
     staleMs: DOCQA_REVIEW_LOCK_STALE_MS,
+    durableRecord: false,
     busyMessage: "Documentation review evidence is busy in another process",
     busyCode: "docqa_review_busy",
   });
+}
+
+function fsyncReviewControlDirectory(directory) {
+  let directoryDescriptor = null;
+  try {
+    directoryDescriptor = fs.openSync(directory, fs.constants.O_RDONLY);
+    fs.fsyncSync(directoryDescriptor);
+  } catch (error) {
+    if (!["EINVAL", "ENOTSUP", "EBADF"].includes(error?.code)) throw error;
+  } finally {
+    if (directoryDescriptor != null) fs.closeSync(directoryDescriptor);
+  }
 }
 
 function assertDocReviewEvidenceLockHeld(root = process.cwd()) {
@@ -7951,7 +7966,7 @@ function assertDocReviewEvidenceLockHeld(root = process.cwd()) {
   return active;
 }
 
-function atomicWriteReviewControlFile(root, relPath, content) {
+function atomicWriteReviewControlFile(root, relPath, content, { syncDirectory = true } = {}) {
   assertDocReviewEvidenceLockHeld(root);
   const normalized = normalizeRelPath(relPath);
   const bytes = Buffer.byteLength(content, "utf8");
@@ -8010,15 +8025,7 @@ function atomicWriteReviewControlFile(root, relPath, content) {
     assertDocReviewEvidenceLockHeld(root);
     fs.renameSync(temporary, absolute);
     assertDocReviewEvidenceLockHeld(root);
-    let directoryDescriptor = null;
-    try {
-      directoryDescriptor = fs.openSync(directory, fs.constants.O_RDONLY);
-      fs.fsyncSync(directoryDescriptor);
-    } catch (error) {
-      if (!["EINVAL", "ENOTSUP", "EBADF"].includes(error?.code)) throw error;
-    } finally {
-      if (directoryDescriptor != null) fs.closeSync(directoryDescriptor);
-    }
+    if (syncDirectory !== false) fsyncReviewControlDirectory(directory);
   } catch (error) {
     operationError = error;
     throw error;
@@ -8067,13 +8074,13 @@ export function readDocReviewState(root = process.cwd(), { readOnly = false } = 
   };
 }
 
-function writeDocReviewState(root, state) {
+function writeDocReviewState(root, state, { syncDirectory = true } = {}) {
   assertDocReviewEvidenceLockHeld(root);
   const statePath = path.join(root, DOCQA_REVIEW_STATE);
   assertManagedProjectPath(root, statePath, DOCQA_REVIEW_STATE);
   const normalized = { version: 2, reviews: state.reviews || {} };
   return withDocReviewControlRollback(root, [statePath], "context-room-review-state-rollback", () => {
-    atomicWriteReviewControlFile(root, DOCQA_REVIEW_STATE, JSON.stringify(normalized, null, 2) + "\n");
+    atomicWriteReviewControlFile(root, DOCQA_REVIEW_STATE, JSON.stringify(normalized, null, 2) + "\n", { syncDirectory });
     assertDocReviewEvidenceLockHeld(root);
     authorizeOwnerTrustedState(root, "review-state", normalized, { actor: "context-room-review-write" });
   });
@@ -8295,12 +8302,12 @@ function applyGlobalReviewDecision(ledger, root, relPath, file, decision) {
   return { entry, changed: true };
 }
 
-function writeGlobalReviewDecisionUnderLock(root, relPath, file, decision) {
+function writeGlobalReviewDecisionUnderLock(root, relPath, file, decision, { ledger = null, withChangeStatus = false } = {}) {
   assertDocReviewEvidenceLockHeld(root);
-  const ledger = readGlobalReviewLedger(root);
-  const result = applyGlobalReviewDecision(ledger, root, relPath, file, decision);
-  if (result.changed) writeGlobalReviewLedger(root, ledger);
-  return result.entry;
+  const resolvedLedger = ledger || readGlobalReviewLedger(root);
+  const result = applyGlobalReviewDecision(resolvedLedger, root, relPath, file, decision);
+  if (result.changed) writeGlobalReviewLedger(root, resolvedLedger);
+  return withChangeStatus ? result : result.entry;
 }
 
 function buildAcceptedDependencyState(root, files = listMemoryFiles(root), reviewState = readDocReviewState(root), {
@@ -8552,7 +8559,9 @@ function writeDocReviewBaselineUnderLock(root, relPath, { note = "", expectedCon
   const resourceState = resourceStateForReviewFile(file);
   const resourceMode = resourceModeForReviewFile(root, normalized, file);
   // The decision that follows is refused in this case: the accepted base must not move alone, or the change is no longer shown.
-  const indexState = gitIndexStateForReviewPath(root, normalized);
+  const indexState = gitIndexStateForReviewPath(root, normalized, {
+    knownBytes: file.exists !== false ? Buffer.from(file.content || "", "utf8") : null,
+  });
   if (!gitIndexStateMatchesReviewedResource(indexState, { contentHash: hashContent(file.content), resourceState, resourceMode })) {
     throw reviewIndexMismatch(normalized, indexState, { resourceState, resourceMode });
   }
@@ -8714,7 +8723,9 @@ function writeDocReviewDecisionUnderLock(root, relPath, {
   }
   const gitIndexState = batchControl?.gitIndexStates?.has(normalized)
     ? batchControl.gitIndexStates.get(normalized)
-    : gitIndexStateForReviewPath(root, normalized);
+    : gitIndexStateForReviewPath(root, normalized, {
+        knownBytes: file.exists !== false ? Buffer.from(file.content || "", "utf8") : null,
+      });
   const gitIndexVersion = gitIndexState?.version || null;
   if (status === "verified" && !gitIndexStateMatchesReviewedResource(gitIndexState, {
     contentHash: currentContentHash,
@@ -8737,11 +8748,24 @@ function writeDocReviewDecisionUnderLock(root, relPath, {
     error.details = { path: normalized, expectedDependencyVersions, currentDependencyVersions: dependencyVersions };
     throw error;
   }
+  const reusableBaseline = !batchControl && status === "verified"
+    && existing?.baselinePath === reviewBaselinePathFor(normalized)
+    && !existing.baselineBundleKey
+    && existing.baselineHash === currentContentHash
+    && existing.baselineAt
+    && readDocReviewBaseline(root, normalized, existing)
+    ? {
+        baselinePath: existing.baselinePath,
+        baselineHash: existing.baselineHash,
+        baselineReviewHash: existing.baselineReviewHash || reviewContentHash(file.content),
+        baselineAt: existing.baselineAt,
+      }
+    : null;
   const controlFiles = [
     path.join(path.resolve(root), DOCQA_REVIEW_STATE),
     globalReviewLedgerPath(root),
   ];
-  if (status !== "unverified") controlFiles.push(path.join(path.resolve(root), reviewBaselinePathFor(normalized)));
+  if (status !== "unverified" && !reusableBaseline) controlFiles.push(path.join(path.resolve(root), reviewBaselinePathFor(normalized)));
   const applyDecision = () => {
     if (status === "unverified") {
       delete state.reviews[normalized];
@@ -8754,9 +8778,10 @@ function writeDocReviewDecisionUnderLock(root, relPath, {
       }
       return { path: normalized, status: "unverified", note: "", reviewedAt: new Date().toISOString(), contentHash: hashContent(file.content), reviewHash: reviewContentHash(file.content), resourceState, resourceMode, resourceVersion, gitIndexVersion };
     }
-    const receiptBefore = batchControl ? null : captureDocReviewReceiptBefore(root, normalized, existing, state);
+    const ledger = batchControl ? null : readGlobalReviewLedger(root);
+    const receiptBefore = batchControl ? null : captureDocReviewReceiptBefore(root, normalized, existing, state, ledger);
     // The base of this gesture is already written: Undo goes back to what was there before it.
-    const earlier = receiptBefore?.trusted && status === "verified" && REVIEW_UNDO_SOURCES.has(receiptSource) ? readReviewBeforeUnderLock(root, normalized, existing, currentContentHash) : null;
+    const earlier = receiptBefore?.trusted && status === "verified" && REVIEW_UNDO_SOURCES.has(receiptSource) ? readReviewBeforeUnderLock(root, normalized, existing, currentContentHash, ledger) : null;
     // A closing page can send the decision ahead of the base: right after the write, the evidence of the write counts too.
     if (earlier && (earlier.step === "base" || Date.now() - Date.parse(existing.baselineAt) < 120_000)) Object.assign(receiptBefore, earlier.before);
     let acceptedVersion = existing?.status === "verified" ? existing : existing?.acceptedVersion;
@@ -8767,7 +8792,7 @@ function writeDocReviewDecisionUnderLock(root, relPath, {
         acceptedVersion = { ...acceptedVersion, ...preserved };
       } else acceptedVersion = null;
     }
-    const baseline = batchControl?.baselines?.get(normalized) || writeDocReviewBaselineFile(root, normalized, file.content);
+    const baseline = batchControl?.baselines?.get(normalized) || reusableBaseline || writeDocReviewBaselineFile(root, normalized, file.content);
     const decision = {
       status,
       ...(status !== "verified" && acceptedVersion ? { acceptedVersion } : {}),
@@ -8788,12 +8813,17 @@ function writeDocReviewDecisionUnderLock(root, relPath, {
       ...(structuralReceipt ? { structuralReceipt } : {}),
     };
     state.reviews[normalized] = decision;
+    let ledgerEntry = null;
     if (batchControl) {
       const ledgerResult = applyGlobalReviewDecision(batchControl.ledger, root, normalized, file, decision);
       batchControl.ledgerChanged ||= ledgerResult.changed;
+      ledgerEntry = ledgerResult.entry;
     } else {
-      writeDocReviewState(root, state);
-      writeGlobalReviewDecisionUnderLock(root, normalized, file, decision);
+      const sameControlDir = path.dirname(path.join(path.resolve(root), DOCQA_REVIEW_STATE)) === path.dirname(globalReviewLedgerPath(root));
+      writeDocReviewState(root, state, { syncDirectory: !sameControlDir });
+      const ledgerResult = writeGlobalReviewDecisionUnderLock(root, normalized, file, decision, { ledger, withChangeStatus: true });
+      if (sameControlDir && !ledgerResult.changed) fsyncReviewControlDirectory(path.dirname(path.join(path.resolve(root), DOCQA_REVIEW_STATE)));
+      ledgerEntry = ledgerResult.entry;
     }
     if (!receiptBefore) return { path: normalized, ...decision };
     const ineligible = docReviewUndoIneligibility(root, normalized, { status, source: receiptSource, before: receiptBefore });
@@ -8806,7 +8836,7 @@ function writeDocReviewDecisionUnderLock(root, relPath, {
       target: { projectRoot: safeRealPath(path.resolve(root)), rootIdentity: managedProjectRootIdentity(root), path: normalized, ledgerKey: receiptBefore.ledgerKey },
       revision: { resourceState, resourceMode, resourceVersion, contentHash: decision.contentHash, gitIndexVersion, dependencyVersions },
       before: { entry: receiptBefore.entry, ledger: receiptBefore.ledger, baseline: { path: receiptBefore.baseline.path, exists: receiptBefore.baseline.exists, hash: receiptBefore.baseline.hash } },
-      after: { entry: decision, ledger: readGlobalReviewLedger(root).reviews[receiptBefore.ledgerKey] ?? null },
+      after: { entry: decision, ledger: ledgerEntry ?? null },
       undo: { eligible: !ineligible, reason: ineligible },
       ...(receiptBefore.baseline.bytes && !ineligible ? { blob: { hash: receiptBefore.baseline.hash, bytes: receiptBefore.baseline.bytes } } : {}),
     });
@@ -9835,8 +9865,8 @@ function pendingDocReviewJournalState(root, filePath, kind) {
   return reviewControlStateFromSnapshot(pending.snapshot);
 }
 
-function captureDocReviewReceiptBefore(root, relPath, existing, state) {
-  const ledger = readGlobalReviewLedger(root);
+function captureDocReviewReceiptBefore(root, relPath, existing, state, ledgerOverride = null) {
+  const ledger = ledgerOverride || readGlobalReviewLedger(root);
   const ledgerKey = globalReviewKeyFor(root, relPath);
   const baselinePath = reviewBaselinePathFor(relPath);
   let baseline = { path: baselinePath, exists: false, hash: null, bytes: null };
@@ -9879,7 +9909,8 @@ function keepReviewBeforeUnderLock(root, relPath, step, written, before) {
   const store = docReviewReceiptStore(root);
   const name = reviewBeforeName(root, relPath);
   const { bytes = null, ...baseline } = before.baseline;
-  if (bytes) store.writeBytes(`${name}.bin`, bytes);
+  // Both files share store.base; the JSON record fsyncs the directory immediately after and is required before reading .bin.
+  if (bytes) store.writeBytes(`${name}.bin`, bytes, { syncDirectory: false });
   store.writeJson(`${name}.json`, store.sign({
     version: 1,
     step,
@@ -9892,7 +9923,7 @@ function keepReviewBeforeUnderLock(root, relPath, step, written, before) {
   }));
 }
 
-function readReviewBeforeUnderLock(root, relPath, entry, contentHash) {
+function readReviewBeforeUnderLock(root, relPath, entry, contentHash, ledgerOverride = null) {
   assertDocReviewEvidenceLockHeld(root);
   if (!entry?.baselineAt || entry.baselineHash !== contentHash) return null;
   try {
@@ -9902,7 +9933,7 @@ function readReviewBeforeUnderLock(root, relPath, entry, contentHash) {
     if (record?.version !== 1 || !store.verify(record) || record.projectRoot !== safeRealPath(path.resolve(root)) || record.path !== relPath) return null;
     if (record.contentHash !== contentHash || record.baselineAt !== entry.baselineAt || record.baselinePath !== entry.baselinePath) return null;
     const before = record.before;
-    const ledger = readGlobalReviewLedger(root).reviews[before.ledgerKey] ?? null;
+    const ledger = (ledgerOverride || readGlobalReviewLedger(root)).reviews[before.ledgerKey] ?? null;
     if (before.ledgerKey !== globalReviewKeyFor(root, relPath)) return null;
     if (ledger?.contentHash !== contentHash && JSON.stringify(ledger) !== JSON.stringify(before.ledger ?? null)) return null;
     if (before.baseline.exists && !before.baseline.unavailable) {
@@ -9932,10 +9963,11 @@ function commitDocReviewReceiptUnderLock(root, receipt) {
   const index = readDocReviewReceiptIndex(store);
   const committedAt = new Date().toISOString();
   const record = { version: 1, ...receipt, transactionId: active.reviewJournal?.id || null, committedAt };
-  if (receipt.blob) store.writeBytes(`b-${receipt.blob.hash}.bin`, receipt.blob.bytes);
+  // Blob, receipt, and index share store.base; index.json is the commit point and fsyncs store.base.
+  if (receipt.blob) store.writeBytes(`b-${receipt.blob.hash}.bin`, receipt.blob.bytes, { syncDirectory: false });
   delete record.blob;
   if (receipt.blob) record.before = { ...record.before, baseline: { ...record.before.baseline, blob: `b-${receipt.blob.hash}.bin` } };
-  store.writeJson(`r-${record.id}.json`, store.sign(record));
+  store.writeJson(`r-${record.id}.json`, store.sign(record), { syncDirectory: false });
   const summary = {
     id: record.id,
     transactionId: record.transactionId,
@@ -18685,12 +18717,26 @@ function backgroundFileTaskKey(task, root, payload = {}) {
   return `${path.resolve(root)}\0${task}\0${normalizeRelPath(payload.path || "")}`;
 }
 
+function backgroundFileTaskPathKey(root, relPath) {
+  const normalized = normalizeRelPath(relPath || "");
+  return normalized ? `${path.resolve(root)}\0${normalized}` : "";
+}
+
 async function runStableBackgroundFileTask(task, root, payload = {}) {
+  const rootKey = path.resolve(root);
+  const pathKey = backgroundFileTaskPathKey(rootKey, payload.path);
+  const htmlKey = task === "interactive-html" ? `${rootKey}\0*html` : "";
   const deadline = Date.now() + BACKGROUND_FILE_STABILITY_TIMEOUT_MS;
   while (true) {
-    const generation = backgroundFileTaskGenerations.get(root) || 0;
-    const value = await runBackgroundTask(task, root, payload);
-    if ((backgroundFileTaskGenerations.get(root) || 0) === generation) return value;
+    const generation = backgroundFileTaskGenerations.get(rootKey) || 0;
+    const pathGeneration = pathKey ? (backgroundFileTaskPathGenerations.get(pathKey) || 0) : 0;
+    const htmlGeneration = htmlKey ? (backgroundFileTaskPathGenerations.get(htmlKey) || 0) : 0;
+    const value = await runBackgroundTask(task, rootKey, payload);
+    if ((backgroundFileTaskGenerations.get(rootKey) || 0) === generation
+      && (!pathKey || (backgroundFileTaskPathGenerations.get(pathKey) || 0) === pathGeneration)
+      && (!htmlKey || (backgroundFileTaskPathGenerations.get(htmlKey) || 0) === htmlGeneration)) {
+      return value;
+    }
     if (Date.now() >= deadline) break;
   }
   const error = sharedRequestError(
@@ -18839,8 +18885,24 @@ async function documentChecksWithinGrace(run) {
   return ready || { documentChecks: [], documentChecksPending: true };
 }
 
-function invalidateBackgroundFileTasks(root) {
+function invalidateBackgroundFileTasks(root, { onlyPath = "" } = {}) {
   const rootKey = path.resolve(root);
+  const normalized = normalizeRelPath(onlyPath || "");
+  if (normalized) {
+    const pathKey = `${rootKey}\0${normalized}`;
+    const htmlKey = `${rootKey}\0*html`;
+    backgroundFileTaskPathGenerations.set(pathKey, (backgroundFileTaskPathGenerations.get(pathKey) || 0) + 1);
+    backgroundFileTaskPathGenerations.set(htmlKey, (backgroundFileTaskPathGenerations.get(htmlKey) || 0) + 1);
+    const rootPrefix = `${rootKey}\0`;
+    const htmlPrefix = `${rootKey}\0interactive-html\0`;
+    const pathSuffix = `\0${normalized}`;
+    for (const key of backgroundFileTaskCache.keys()) {
+      if (key.startsWith(rootPrefix) && (key.endsWith(pathSuffix) || key.startsWith(htmlPrefix))) {
+        backgroundFileTaskCache.delete(key);
+      }
+    }
+    return;
+  }
   const prefix = `${rootKey}\0`;
   backgroundFileTaskGenerations.set(rootKey, (backgroundFileTaskGenerations.get(rootKey) || 0) + 1);
   for (const key of backgroundFileTaskCache.keys()) {
@@ -18855,14 +18917,14 @@ function invalidateDocumentGraphCache(root) {
   }
 }
 
-function invalidateBackgroundCaches(root, { explicit = false } = {}) {
+function invalidateBackgroundCaches(root, { explicit = false, onlyPath = "" } = {}) {
   const key = path.resolve(root);
   if (explicit) {
     backgroundExplicitInvalidations.set(key, Date.now());
     reviewIndexGenerations.set(key, (reviewIndexGenerations.get(key) || 0) + 1);
   }
   // The answers of keptAnswers need nothing here: each one is checked against its sources whenever it is given.
-  invalidateBackgroundFileTasks(key);
+  invalidateBackgroundFileTasks(key, { onlyPath });
   contextHubProjectSummaryCache.delete(key);
   contextHubStateCache.delete(key);
   invalidateDocumentGraphCache(key);
@@ -18873,6 +18935,9 @@ function clearBackgroundCacheState(root) {
   const prefix = `${key}\0`;
   keptAnswers.forget(prefix);
   backgroundFileTaskGenerations.delete(key);
+  for (const pathKey of backgroundFileTaskPathGenerations.keys()) {
+    if (pathKey.startsWith(prefix)) backgroundFileTaskPathGenerations.delete(pathKey);
+  }
   backgroundExplicitInvalidations.delete(key);
   contextHubProjectSummaryCache.delete(key);
   contextHubStateCache.delete(key);
@@ -24186,7 +24251,7 @@ export function createMemoryServer({
             source: "mutation",
           });
         } else {
-          invalidateBackgroundCaches(requestRoot, { explicit: true });
+          invalidateBackgroundCaches(requestRoot, { explicit: true, onlyPath: req[HTTP_INVALIDATED_REVIEW_PATH] || "" });
           answerKeeper?.changed(path.resolve(requestRoot));
           runtimeEvents.publish("state-invalidated", {
             root: path.resolve(requestRoot),
@@ -28641,6 +28706,9 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       receiptSource: "file-review",
       requestId: typeof body.requestId === "string" && body.requestId ? body.requestId.slice(0, 100) : null,
     });
+    if (decision?.status === "verified" && decision?.resourceState === "present" && decision?.path) {
+      req[HTTP_INVALIDATED_REVIEW_PATH] = decision.path;
+    }
     sendJson(res, 200, { ...decision, proposalFinalization: null });
     return;
   }
@@ -28757,7 +28825,11 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const body = await readJsonBody(req);
     // The base is the version the reviewer saw: without its hash, a newer agent write could become it.
     if (typeof body.expectedContentHash !== "string" || !body.expectedContentHash) throw sharedRequestError("expectedContentHash is required: the version you reviewed", 400, "review_revision_required");
-    sendJson(res, 200, writeDocReviewBaseline(root, body.path, { note: body.note, expectedContentHash: body.expectedContentHash, expectedRootIdentity }));
+    const saved = writeDocReviewBaseline(root, body.path, { note: body.note, expectedContentHash: body.expectedContentHash, expectedRootIdentity });
+    if (saved?.resourceState === "present" && saved?.path) {
+      req[HTTP_INVALIDATED_REVIEW_PATH] = saved.path;
+    }
+    sendJson(res, 200, saved);
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/file") {

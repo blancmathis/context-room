@@ -671,7 +671,7 @@ function fsyncAuthorityDirectory(directory) {
   }
 }
 
-function writePrivateFileAtomic(filePath, bytes) {
+function writePrivateFileAtomic(filePath, bytes, { syncDirectory = true } = {}) {
   const directory = path.dirname(filePath);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const temporary = path.join(directory, `.${path.basename(filePath)}.${process.pid}.${randomUUID()}.tmp`);
@@ -688,8 +688,7 @@ function writePrivateFileAtomic(filePath, bytes) {
     fs.closeSync(handle);
     handle = undefined;
     fs.renameSync(temporary, filePath);
-    fs.chmodSync(filePath, 0o600);
-    fsyncAuthorityDirectory(directory);
+    if (syncDirectory !== false) fsyncAuthorityDirectory(directory);
   } finally {
     if (handle !== undefined) {
       try { fs.closeSync(handle); } catch {}
@@ -816,6 +815,7 @@ function signedStateLockOptions() {
   return {
     timeoutMs: PROPOSAL_DECISION_LOCK_TIMEOUT_MS,
     staleMs: PROPOSAL_DECISION_LOCK_STALE_MS,
+    durableRecord: false,
     busyMessage: "Review authority is busy in another process",
     busyCode: "review_authority_busy",
   };
@@ -860,8 +860,8 @@ function readSignedStateTransaction(paths, key) {
 function removeSignedStateTransaction(paths) {
   const journalPath = signedStateTransactionPath(paths);
   try {
+    // Recovery sees primary and backup already matching nextBytesHash and idempotently unlinks any surviving journal.
     fs.unlinkSync(journalPath);
-    fsyncAuthorityDirectory(path.dirname(journalPath));
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
   }
@@ -981,7 +981,8 @@ function writeSignedStateUnderLock(paths, payload, { validateState = () => true 
     signature: authoritySignature(key, transactionPayload),
   };
   writePrivateFileAtomic(signedStateTransactionPath(paths), signedStateBytes(transaction));
-  writePrivateFileAtomic(paths.backup, bytes);
+  // Backup and state share paths.base; state fsyncs the directory immediately after and transaction covers crashes in between.
+  writePrivateFileAtomic(paths.backup, bytes, { syncDirectory: false });
   writePrivateFileAtomic(paths.state, bytes);
   removeSignedStateTransaction(paths);
   return state;
@@ -1355,11 +1356,11 @@ export function createReviewReceiptStore(domainKey, options = {}) {
         throw error;
       }
     },
-    writeJson(name, record) {
-      writePrivateFileAtomic(safeName(name), signedStateBytes(record));
+    writeJson(name, record, options) {
+      writePrivateFileAtomic(safeName(name), signedStateBytes(record), options);
     },
-    writeBytes(name, bytes) {
-      writePrivateFileAtomic(safeName(name), Buffer.from(bytes));
+    writeBytes(name, bytes, options) {
+      writePrivateFileAtomic(safeName(name), Buffer.from(bytes), options);
     },
     exists(name) {
       return fs.existsSync(safeName(name));
