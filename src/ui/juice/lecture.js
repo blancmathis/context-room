@@ -135,7 +135,7 @@ async function load() {
   const asset = ASSET.test(file);
   // Both answers must be about the same bytes: a file saved between the two is read again.
   for (let tries = 0; tries < 3; tries++) {
-    const base = asset ? { available: false } : ask('/api/file/review-base' + q);
+    const base = asset ? { available: false } : ask('/api/file/review-base' + q + '&checks=0');
     text = ask('/api/file' + q);
     if (!tries && !page) void ahead(mine, text);
     [text, review] = await Promise.all([text, base]);

@@ -40,6 +40,7 @@ import { appendContextRoomEvent, appendContextRoomEvents } from "./event_journal
 import { documentsLinkingTo, planDocumentMove, suggestNotebookDestination } from "./doc_move.mjs";
 import { documentationDrift } from "./doc_drift.mjs";
 import { gitConfigSignature } from "./git_config_signature.mjs";
+import { stableGitAnswer } from "./git_answers.mjs";
 import { createHubFollow } from "./hub_follow.mjs";
 import { claudeCodeUsage } from "./agent_usage.mjs";
 import { beginLocalProposal, listLocalProposals, listSetAsideLocalProposalFiles, currentLocalProposals, setAsideLocalProposalFiles, restoreLocalProposalFile, submitLocalProposal, decideLocalProposalFile, rebaseLocalProposalFile, readLocalProposalFile, readLocalProposalResource, readLocalProposalDraft, writeLocalProposalDraft, readLocalProposalBlockMap, inspectLocalProposal } from "./local_proposals.mjs";
@@ -6332,6 +6333,7 @@ function readFileDiffSnapshot(root, relPath, headRevision = "HEAD", { readOnly =
   try {
     const statusEntry = readTargetReviewGitStatusEntry(root, normalized, { readOnly });
     const status = statusEntry?.status || "";
+    if (!statusEntry) return { path: normalized, oldPath: null, changed: false, additions: 0, deletions: 0, patch: "", available: true };
     if (status === "??" && !statusEntry?.oldPath) return buildNewFileDiff(root, normalized, abs);
     if (statusEntry?.baselineRename && statusEntry.oldPath) return buildReviewBaselineRenameDiff(root, statusEntry.oldPath, normalized, { readOnly });
     if (statusEntry?.inferredRename && statusEntry.oldPath) return buildInferredRenameDiff(root, statusEntry.oldPath, normalized, { readOnly });
@@ -6353,15 +6355,18 @@ function readFileDiffSnapshot(root, relPath, headRevision = "HEAD", { readOnly =
 function withFileDiffRevision(root, normalized, diff, { readOnly = false } = {}) {
   const current = readMemoryFile(root, normalized, { readOnly });
   let mode = null;
+  let knownBytes = null;
   let currentByteHash = createHash("sha256").update(Buffer.from(current.content || "", "utf8")).digest("hex");
   try {
     const abs = resolveMemoryPath(root, normalized, { readOnly });
     if (fs.existsSync(abs)) {
       mode = fs.statSync(abs).mode & 0o777;
-      currentByteHash = readDeletionFileSnapshot(abs, normalized).contentHash;
+      const snapshot = readDeletionFileSnapshot(abs, normalized);
+      currentByteHash = snapshot.contentHash;
+      knownBytes = snapshot.bytes;
     }
   } catch {}
-  const gitIndexVersion = resolveExternalPath(normalized) ? null : gitIndexStateForReviewPath(root, normalized)?.version || null;
+  const gitIndexVersion = resolveExternalPath(normalized) ? null : gitIndexStateForReviewPath(root, normalized, { knownBytes })?.version || null;
   const revision = hashContent(JSON.stringify({
     path: normalized,
     exists: current.exists,
@@ -6383,10 +6388,11 @@ export function readFileDiff(root, relPath, { readOnly = false } = {}) {
   const normalized = normalizeRelPath(relPath);
   let headRevision = null;
   if (!resolveExternalPath(normalized)) {
-    if (!gitTopLevelRoot(root)) {
+    const repositoryRoot = gitTopLevelRoot(root);
+    if (!repositoryRoot) {
       return withFileDiffRevision(root, normalized, readFileDiffSnapshot(root, normalized, "HEAD", { readOnly }), { readOnly });
     }
-    headRevision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    headRevision = fastGitHeadOid(repositoryRoot) || gitHeadAt(root);
   }
   return withFileDiffRevision(root, normalized, { ...readFileDiffSnapshot(root, normalized, headRevision || "HEAD", { readOnly }), headRevision }, { readOnly });
 }
@@ -6567,11 +6573,20 @@ function readReviewGitStatusEntry(root, normalized, providedGitEntries = null, {
   if (direct && direct.status !== "??" && !direct.status.includes("A")) return direct;
   if (!direct) return null;
   const settings = readMemoryWebappSettings(root);
-  const files = listMemoryFiles(root, { readOnly });
+  const extension = path.extname(normalized).toLowerCase();
+  const hasGitDeleted = [...gitEntries.values()].some((entry) => entry.status.includes("D") && !entry.status.includes("R") && !isUnmergedGitStatus(entry.status) && path.extname(entry.path).toLowerCase() === extension && isWatchedPath(entry.path, settings));
   const reviewState = readDocReviewState(root, { readOnly });
-  const gitRename = inferGitRenames(root, gitEntries, files, settings).inferredRenames.get(normalized) || null;
+  const hasMissingReviewed = Object.keys(reviewState.reviews || {}).some((oldPath) => {
+    const clean = normalizeRelPath(oldPath);
+    if (!clean || path.extname(clean).toLowerCase() !== extension || !isWatchedPath(clean, settings)) return false;
+    const abs = resolveExternalPath(clean) || path.join(root, clean);
+    return !fs.existsSync(abs) || !isAllowedMemoryPath(clean, settings);
+  });
+  if (!hasGitDeleted && !hasMissingReviewed) return direct;
+  const files = listMemoryFiles(root, { readOnly, metadataOnly: true });
+  const gitRename = hasGitDeleted ? inferGitRenames(root, gitEntries, files, settings).inferredRenames.get(normalized) || null : null;
   if (gitRename) return gitRename;
-  return inferReviewBaselineRenames(root, reviewState, gitEntries, files, settings).inferredRenames.get(normalized) || direct;
+  return hasMissingReviewed ? inferReviewBaselineRenames(root, reviewState, gitEntries, files, settings).inferredRenames.get(normalized) || direct : direct;
 }
 
 function enrichTargetReviewGitStatusEntry(root, normalized, directEntry, { readOnly = false } = {}) {
@@ -6596,6 +6611,14 @@ function readTargetReviewGitStatusEntry(root, normalized, { readOnly = false } =
 function readStartupContextReviewFile(root, relPath, settings = readMemoryWebappSettings(root)) {
   const normalized = normalizeRelPath(relPath);
   if (!normalized) return null;
+  const config = normalizeStartupContextSettings(settings.startupContext);
+  if (!config.enabled) return null;
+  const baseName = path.posix.basename(normalized);
+  const possibleNames = new Set([
+    ...(config.fileNames || []),
+    ...(config.globalPaths || []).map((item) => path.posix.basename(normalizeRelPath(item))),
+  ]);
+  if (!possibleNames.has(baseName)) return null;
   for (const file of listStartupContextFiles(root, settings)) {
     if (!isExternalStartupContextReviewFile(root, file)) continue;
     const key = normalizeRelPath(file.startupContext.displayPath || file.startupContext.explorerPath || "");
@@ -6626,8 +6649,17 @@ function readStartupContextReviewFile(root, relPath, settings = readMemoryWebapp
 
 function readStartupSkillReviewFile(root, relPath, settings = readMemoryWebappSettings(root)) {
   const normalized = normalizeRelPath(relPath);
-  if (!normalized) return null;
+  if (!normalized || !normalized.toLowerCase().endsWith(".md")) return null;
+  const config = normalizeStartupSkillSettings(settings.startupSkills);
+  if (!config.enabled) return null;
+  const folderNames = (config.folderNames || []).map((name) => normalizeRelPath(name).replace(/\/$/, "")).filter(Boolean);
+  if (!folderNames.some((name) => normalized.startsWith(name + "/") || normalized.includes("/" + name + "/"))) return null;
   for (const folder of listStartupSkillFolders(root, settings)) {
+    const prefixes = [
+      normalizeRelPath(folder.displayPath || ""),
+      normalizeRelPath(memoryPathForAbsolutePath(root, folder.absolutePath) || ""),
+    ].filter(Boolean);
+    if (prefixes.length && !prefixes.some((prefix) => normalized.startsWith(prefix + "/"))) continue;
     for (const skillName of folder.skills || []) {
       const file = readStartupSkillFile(root, folder.order, skillName, settings);
       const key = normalizeRelPath(file.path || file.startupContext?.displayPath || "");
@@ -6905,6 +6937,29 @@ function rollbackRevertTransaction(root, {
   }
 }
 
+const GIT_FULL_OID_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+// Reads HEAD directly from a standard .git directory when the branch ref is a loose file.
+// Falls back to null (caller runs `git`) for linked worktrees, packed-refs, reftable, or unborn HEAD.
+function fastGitHeadOid(repositoryRoot) {
+  try {
+    const dotGit = path.join(repositoryRoot, ".git");
+    const stats = fs.lstatSync(dotGit);
+    if (!stats.isDirectory() || fs.existsSync(path.join(dotGit, "reftable"))) return null;
+    const headRaw = fs.readFileSync(path.join(dotGit, "HEAD"), "utf8").trim();
+    if (GIT_FULL_OID_PATTERN.test(headRaw)) return headRaw;
+    if (!headRaw.startsWith("ref: ")) return null;
+    const refName = headRaw.slice(5).trim();
+    if (!refName.startsWith("refs/") || refName.includes("..") || refName.includes("\\") || /[\0\r\n]/.test(refName)) return null;
+    const refPath = path.join(dotGit, refName);
+    if (!fs.lstatSync(refPath).isFile()) return null;
+    const oid = fs.readFileSync(refPath, "utf8").trim();
+    return GIT_FULL_OID_PATTERN.test(oid) ? oid : null;
+  } catch {
+    return null;
+  }
+}
+
 function gitHeadAt(root) {
   return execFileSync("git", ["rev-parse", "HEAD"], {
     cwd: root,
@@ -6914,7 +6969,7 @@ function gitHeadAt(root) {
   }).trim();
 }
 
-function gitIndexStateForReviewPath(root, relPath) {
+function gitIndexStateForReviewPath(root, relPath, { knownBytes = null } = {}) {
   const repositoryRoot = gitTopLevelRoot(root);
   if (!repositoryRoot) return null;
   const normalized = normalizeRelPath(relPath);
@@ -6934,13 +6989,22 @@ function gitIndexStateForReviewPath(root, relPath) {
       return { mode: match[1], oid: match[2], stage: Number(match[3]) };
     });
     let headOutput = Buffer.alloc(0);
+    const headOid = fastGitHeadOid(repositoryRoot);
+    const headTreeArgs = ["ls-tree", "-z", headOid || "HEAD", "--", gitLiteralPathspec(treePath)];
     try {
-      headOutput = execFileSync("git", ["ls-tree", "-z", "HEAD", "--", gitLiteralPathspec(treePath)], {
-        cwd: repositoryRoot,
-        encoding: null,
-        stdio: ["ignore", "pipe", "pipe"],
-        maxBuffer: 1_000_000,
-      });
+      headOutput = headOid
+        ? Buffer.from(stableGitAnswer(repositoryRoot, headTreeArgs, "bytes", () => execFileSync("git", headTreeArgs, {
+            cwd: repositoryRoot,
+            encoding: null,
+            stdio: ["ignore", "pipe", "pipe"],
+            maxBuffer: 1_000_000,
+          })))
+        : execFileSync("git", headTreeArgs, {
+            cwd: repositoryRoot,
+            encoding: null,
+            stdio: ["ignore", "pipe", "pipe"],
+            maxBuffer: 1_000_000,
+          });
     } catch (error) {
       if (error?.status !== 128) throw error;
       let headRef = "";
@@ -6977,12 +7041,32 @@ function gitIndexStateForReviewPath(root, relPath) {
       || Boolean(stageZero && head && (stageZero.mode !== head.mode || stageZero.oid !== head.oid));
     let stagedContentHash = null;
     if (stageZero) {
-      const bytes = Buffer.from(execFileSync("git", ["cat-file", "blob", stageZero.oid], {
-        cwd: repositoryRoot,
-        encoding: null,
-        stdio: ["ignore", "pipe", "pipe"],
-        maxBuffer: (isDocumentAssetPath(normalized) ? 20 * 1024 * 1024 : MAX_FILE_BYTES) + 64_000,
-      }));
+      const maxBlobBytes = isDocumentAssetPath(normalized) ? 20 * 1024 * 1024 : MAX_FILE_BYTES;
+      const blobAlgorithm = stageZero.oid.length === 64 ? "sha256" : "sha1";
+      const matchesBlobOid = (candidate) => Buffer.isBuffer(candidate)
+        && candidate.length <= maxBlobBytes
+        && createHash(blobAlgorithm).update(`blob ${candidate.length}\0`).update(candidate).digest("hex") === stageZero.oid;
+      let bytes = null;
+      if (matchesBlobOid(knownBytes)) {
+        bytes = knownBytes;
+      } else {
+        try {
+          const abs = path.join(path.resolve(root), normalized);
+          const stats = fs.lstatSync(abs);
+          if (stats.isFile() && stats.size <= maxBlobBytes) {
+            const diskBytes = fs.readFileSync(abs);
+            if (matchesBlobOid(diskBytes)) bytes = diskBytes;
+          }
+        } catch {}
+      }
+      if (!bytes) {
+        bytes = Buffer.from(stableGitAnswer(repositoryRoot, ["cat-file", "blob", stageZero.oid], `bytes:${maxBlobBytes}`, () => execFileSync("git", ["cat-file", "blob", stageZero.oid], {
+          cwd: repositoryRoot,
+          encoding: null,
+          stdio: ["ignore", "pipe", "pipe"],
+          maxBuffer: maxBlobBytes + 64_000,
+        })));
+      }
       if (!isDocumentAssetPath(normalized)) decodeGitUtf8(bytes, "git staged blob");
       stagedContentHash = createHash("sha256").update(bytes).digest("hex");
     }
@@ -14308,9 +14392,77 @@ function gitReviewQueueItem(root, file, { settings, reviewState, globalReviewLed
 // More old versions than this to compare with one file: the whole queue compares them once for every file.
 const MAX_QUEUE_ITEM_RENAME_CANDIDATES = 50;
 
+// Resolves one project file's listMemoryFiles metadata entry without walking the entire repository.
+function singleListedMemoryFile(root, filePath, settings, canonicalRoot = undefined) {
+  const normalized = normalizeRelPath(filePath);
+  if (!normalized || resolveExternalPath(normalized) || !isAllowedMemoryPath(normalized, settings)) return null;
+  const abs = path.join(root, normalized);
+  let stats = null;
+  try { stats = fs.lstatSync(abs); } catch { return null; }
+  if (!stats.isFile()) {
+    // CORE_FILES and explicit file entries in allowedPaths follow statSync; walked directory entries require a regular file.
+    if (!CORE_FILES.some((file) => file.path === normalized) && !(settings.allowedPaths || ALLOWED_PREFIXES).some((prefix) => normalizeRelPath(prefix).replace(/\/$/, "") === normalized)) {
+      return null;
+    }
+    try { stats = fs.statSync(abs); } catch { return null; }
+    if (!stats.isFile()) return null;
+  }
+  if (settings.projectOnly && !projectPathIsContained(root, abs, { canonicalRoot, exists: true })) return null;
+  const core = CORE_FILES.find((file) => file.path === normalized) || null;
+  let matched = Boolean(core);
+  if (!matched) {
+    for (const prefix of settings.allowedPaths || ALLOWED_PREFIXES) {
+      const rawPrefix = normalizeRelPath(prefix);
+      if (!rawPrefix || resolveExternalPath(rawPrefix)) continue;
+      const clean = rawPrefix.replace(/\/$/, "");
+      if (normalized === clean) { matched = true; break; }
+      if (!normalized.startsWith(clean + "/")) continue;
+      const prefixAbs = path.join(root, clean);
+      try {
+        if (!fs.statSync(prefixAbs).isDirectory()) continue;
+      } catch { continue; }
+      const tailSegments = normalized.slice(clean.length + 1).split("/");
+      if (tailSegments.some((segment) => !segment || segment.startsWith(".") || SKIP_DIRS.has(segment))) continue;
+      if (settings.projectOnly) {
+        let dir = prefixAbs;
+        let ok = projectPathIsContained(root, dir, { canonicalRoot, exists: true });
+        for (let index = 0; ok && index < tailSegments.length - 1; index += 1) {
+          dir = path.join(dir, tailSegments[index]);
+          ok = projectPathIsContained(root, dir, { canonicalRoot, exists: true });
+        }
+        if (!ok) continue;
+      }
+      matched = true;
+      break;
+    }
+  }
+  if (!matched) return null;
+  return {
+    ...(core || { path: normalized, label: path.basename(normalized), category: categoryForPath(normalized) }),
+    exists: true,
+    bytes: stats.size,
+    chars: 0,
+    updatedAt: stats.mtime.toISOString(),
+    kind: fileKindForPath(normalized),
+    summary: "",
+    readOnly: isReadOnlyMemoryPath(normalized, settings),
+  };
+}
+
+function isCurrentMemoryPath(root, filePath, settings, canonicalRoot = undefined) {
+  const normalized = normalizeRelPath(filePath);
+  if (!normalized || resolveExternalPath(normalized) || !isAllowedMemoryPath(normalized, settings)) return false;
+  if (CORE_FILES.some((file) => file.path === normalized)) {
+    if (!settings.projectOnly) return true;
+    const abs = path.join(root, normalized);
+    return !pathEntryExists(abs) || projectPathIsContained(root, abs, { canonicalRoot, exists: true });
+  }
+  return Boolean(singleListedMemoryFile(root, normalized, settings, canonicalRoot));
+}
+
 /**
  * The place of one project file in the review queue: `{ queue }` with the item that buildDocQaReport gives for it, or an
- * empty queue when nothing of it waits. The other files are listed, not read.
+ * empty queue when nothing of it waits. Neither the other files nor the rest of the directory tree are walked.
  * Null when only the whole queue can tell: a deletion, a rename, a dependency, a file outside the project, a Shared review.
  */
 export function buildReviewQueueForFile(root, requestedPath) {
@@ -14319,14 +14471,25 @@ export function buildReviewQueueForFile(root, requestedPath) {
     if (!filePath || resolveExternalPath(filePath) || fs.existsSync(path.join(path.resolve(root), SHARED_REVIEW_CONFIG))) return null;
     const settings = effectiveMemoryWebappSettings(root, { readOnly: true });
     if (settings.integrations?.hermes || !isWatchedPath(filePath, settings)) return null;
-    const files = listMemoryFiles(root, { settings, readOnly: true, metadataOnly: true });
-    const listed = files.find((file) => file.path === filePath);
+    let canonicalRoot;
+    if (settings.projectOnly) {
+      try { canonicalRoot = fs.realpathSync(root); } catch {}
+    }
+    const listed = singleListedMemoryFile(root, filePath, settings, canonicalRoot);
     if (!listed?.exists) return null;
     const abs = path.join(root, filePath);
     const content = listed.bytes <= MAX_FILE_BYTES ? fs.readFileSync(abs, "utf8") : "";
     if (parseDocMetadata(content, filePath).dependsOn?.length) return null;
 
-    const gitStatuses = readGitStatusEntries(root);
+    const readOffLoop = gitStatusReadOffLoop(root);
+    let gitStatuses = readOffLoop ? copyGitStatusResult(readOffLoop).statuses : null;
+    if (!gitStatuses) {
+      const targetEntry = readTargetGitStatusEntry(root, filePath);
+      const targetStatus = targetEntry?.status || "";
+      gitStatuses = (targetStatus === "??" || targetStatus.includes("A"))
+        ? readGitStatusEntries(root)
+        : new Map(targetEntry ? [[filePath, targetEntry]] : []);
+    }
     const reviewState = readDocReviewState(root, { readOnly: true });
     const status = gitStatuses.get(filePath)?.status || "";
     if (status.includes("D") || isUnmergedGitStatus(status)) return null;
@@ -14335,8 +14498,11 @@ export function buildReviewQueueForFile(root, requestedPath) {
     const goneNames = (names) => names.filter((name) => path.extname(name).toLowerCase() === extension && isWatchedPath(name, settings));
     const added = status === "??" || status.includes("A");
     const deleted = added ? goneNames([...gitStatuses.values()].filter((entry) => entry.status.includes("D") && !entry.status.includes("R") && !isUnmergedGitStatus(entry.status)).map((entry) => entry.path)) : [];
-    const currentPaths = new Set(files.map((file) => file.path));
-    const reviewed = goneNames(Object.keys(reviewState.reviews || {}).filter((name) => normalizeRelPath(name) && !currentPaths.has(normalizeRelPath(name))));
+    const reviewed = goneNames(Object.keys(reviewState.reviews || {}))
+      .filter((name) => {
+        const clean = normalizeRelPath(name);
+        return clean && !isCurrentMemoryPath(root, clean, settings, canonicalRoot);
+      });
     if (deleted.length + reviewed.length > MAX_QUEUE_ITEM_RENAME_CANDIDATES) return null;
     if (deleted.length || reviewed.length) {
       const signature = renameSimilaritySignature(content);
@@ -17807,6 +17973,25 @@ function readGitStatusEntriesResult(root, { paths = [] } = {}) {
   }
 }
 
+function readTargetGitStatusEntryAsync(root, filePath) {
+  const target = normalizeRelPath(filePath);
+  if (!gitTopLevelRoot(root)) return Promise.resolve({ statuses: new Map(), available: false });
+  return new Promise((resolve, reject) => {
+    execFile("git", gitStatusArguments([target]), {
+      cwd: root,
+      encoding: "buffer",
+      maxBuffer: MAX_GIT_COMMAND_OUTPUT_BYTES,
+    }, (error, stdout) => {
+      if (error) { reject(error); return; }
+      try {
+        resolve({ statuses: parseGitPorcelainV1Z(stdout, gitRepoPrefixForRoot(root)), available: true });
+      } catch (parseError) {
+        reject(parseError);
+      }
+    });
+  });
+}
+
 function readTargetGitStatusEntry(root, normalized) {
   const target = normalizeRelPath(normalized);
   const result = readGitStatusEntriesResult(root, { paths: [target] });
@@ -18563,16 +18748,28 @@ const reviewIndexGenerations = new Map();
 const documentChecksRuns = new Map();
 const documentChecksLanes = new Map();
 const documentChecksIdleTimers = new Map();
-function documentChecksRun(root, { path: rel = "", proposal = "" } = {}) {
+function documentChecksRun(root, { path: rel = "", proposal = "", immediate = false } = {}) {
   const rootKey = path.resolve(root);
   const task = proposal ? "local-proposal-checks" : "review-checks";
   const generation = reviewIndexGenerations.get(rootKey) || 0;
   const key = `${rootKey}\0${task}\0${proposal}\0${normalizeRelPath(rel)}\0${generation}`;
-  if (documentChecksRuns.has(key)) return documentChecksRuns.get(key);
+  if (documentChecksRuns.has(key)) {
+    const existing = documentChecksRuns.get(key);
+    if (immediate) existing.wake?.();
+    return existing.promise;
+  }
   const laneKey = `${rootKey}\0${task}`;
   const lane = documentChecksLanes.get(laneKey) || { busy: false, waiting: null };
   documentChecksLanes.set(laneKey, lane);
-  const run = new Promise((resolve) => {
+  let wakeTimer = null;
+  let wakeResolve = null;
+  let woke = immediate;
+  const wake = () => {
+    woke = true;
+    if (wakeTimer) { clearTimeout(wakeTimer); wakeTimer = null; }
+    if (wakeResolve) { const go = wakeResolve; wakeResolve = null; go(); }
+  };
+  const promise = new Promise((resolve) => {
     const start = () => {
       lane.busy = true;
       clearTimeout(documentChecksIdleTimers.get(rootKey));
@@ -18582,8 +18779,14 @@ function documentChecksRun(root, { path: rel = "", proposal = "" } = {}) {
           documentChecksTestMs("CONTEXT_ROOM_TEST_DOCUMENT_CHECKS_TIMEOUT_MS", 20_000));
         timer.unref?.();
       });
-      // Checks that need a new worker cannot be ready with the file: it starts after the file is sent, not before (T-vitesse).
-      const started = backgroundWorkerPools.has(backgroundWorkerKey(rootKey, "checks")) ? Promise.resolve() : new Promise((go) => setTimeout(go, DOCUMENT_CHECKS_START_MS));
+      // Checks that need a new worker start after the file is sent, or immediately once /api/docqa/document-checks asks.
+      const started = woke || backgroundWorkerPools.has(backgroundWorkerKey(rootKey, "checks"))
+        ? Promise.resolve()
+        : new Promise((go) => {
+            wakeResolve = go;
+            wakeTimer = setTimeout(() => { wakeTimer = null; wakeResolve = null; go(); }, DOCUMENT_CHECKS_START_MS);
+            wakeTimer.unref?.();
+          });
       // The page just read this file: its checks take the same reading, not a second one by Git.
       const read = proposal ? null : readBackgroundFileTask("review-base", rootKey, { path: rel }).then((review) => ({ review }), () => ({}));
       Promise.race([started.then(async () => runBackgroundTask(task, rootKey, { path: rel, proposal, generation, ...await read })), timeout])
@@ -18594,6 +18797,8 @@ function documentChecksRun(root, { path: rel = "", proposal = "" } = {}) {
         })
         .then((result) => {
           clearTimeout(timer);
+          if (wakeTimer) { clearTimeout(wakeTimer); wakeTimer = null; }
+          wakeResolve = null;
           resolve(result);
           lane.busy = false;
           const next = lane.waiting;
@@ -18608,8 +18813,8 @@ function documentChecksRun(root, { path: rel = "", proposal = "" } = {}) {
       lane.waiting = { start, drop: () => resolve({ documentChecks: [], documentChecksSuperseded: true }) };
     }
   }).finally(() => documentChecksRuns.delete(key));
-  documentChecksRuns.set(key, run);
-  return run;
+  documentChecksRuns.set(key, { promise, wake });
+  return promise;
 }
 // Test seam: the background worker groups alive for a project.
 export function backgroundWorkerGroupsForRoot(root) {
@@ -18922,8 +19127,15 @@ const reportsAnswerKey = (root) => `${path.resolve(root)}\0reports`;
 async function readReviewQueueForFile(root, filePath, { expectedRootIdentity = null } = {}) {
   const key = path.resolve(root);
   assertManagedProjectRootIdentity(key, expectedRootIdentity);
-  const status = await readGitStatusEntriesResultAsync(key).catch(() => null);
+  const normalized = normalizeRelPath(filePath);
+  if (!normalized || resolveExternalPath(normalized)) return null;
+  let status = await readTargetGitStatusEntryAsync(key, normalized).catch(() => null);
   if (!status) return null;
+  const entryStatus = status.statuses.get(normalized)?.status || "";
+  if (entryStatus === "??" || entryStatus.includes("A")) {
+    status = await readGitStatusEntriesResultAsync(key).catch(() => null);
+    if (!status) return null;
+  }
   const answer = await runBackgroundTask("review-queue-file", key, { path: filePath, gitStatus: { statuses: status.statuses, available: status.available } }).catch(() => null);
   assertManagedProjectRootIdentity(key, expectedRootIdentity);
   return answer;
@@ -28575,9 +28787,10 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
   if (req.method === "GET" && url.pathname === "/api/file/review-base") {
     const relPath = url.searchParams.get("path") || "";
     if (!relPath) throw sharedRequestError("path is required", 400, "file_path_required");
-    const checks = documentChecksRun(root, { path: relPath });
+    const wantChecks = url.searchParams.get("checks") !== "0";
+    const checks = wantChecks ? documentChecksRun(root, { path: relPath }) : null;
     const review = maskedAgentConfigReview(await readBackgroundFileTask("review-base", root, { path: relPath }, { expectedRootIdentity }));
-    const reviewable = review?.available && review.changeKind !== "deleted" && /\.md$/i.test(review.path || "");
+    const reviewable = wantChecks && review?.available && review.changeKind !== "deleted" && /\.md$/i.test(review.path || "");
     sendJson(res, 200, reviewable ? { ...review, ...await documentChecksWithinGrace(checks) } : review);
     return;
   }
@@ -28585,7 +28798,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const relPath = url.searchParams.get("path") || "";
     if (!relPath) throw sharedRequestError("path is required", 400, "file_path_required");
     assertManagedProjectRootIdentity(path.resolve(root), expectedRootIdentity);
-    sendJson(res, 200, { path: relPath, ...await documentChecksRun(root, { path: relPath, proposal: url.searchParams.get("proposal") || "" }) });
+    sendJson(res, 200, { path: relPath, ...await documentChecksRun(root, { path: relPath, proposal: url.searchParams.get("proposal") || "", immediate: true }) });
     return;
   }
   if (req.method === "POST" && url.pathname === "/api/file/revert") {
