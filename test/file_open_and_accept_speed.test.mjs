@@ -349,3 +349,65 @@ test("HTTP review writes run on the review-write worker without stalling the Hub
   assert.equal(decision.receipt?.undo?.available, true);
   assert.equal(readDocReviewState(root, { readOnly: true }).reviews["docs/a.md"]?.contentHash, q.currentHash);
 });
+
+test("juice Hub view deduplicates localReviews and buildReviewQueueForFile detects deleted reviewed rename candidates via dir batch", async (t) => {
+  const base = makeSandbox(t, "juice-hub-slim");
+  const root = path.join(base, "project");
+  const files = { "AGENTS.md": "# Rules\n" };
+  for (let i = 0; i < 20; i += 1) files[`docs/g-${i % 4}/doc-${i}.md`] = `# Doc ${i}\n\nUnique body ${i} text.\n`;
+  initGitProject(root, files);
+  for (let i = 0; i < 20; i += 1) {
+    writeDocReviewDecision(root, `docs/g-${i % 4}/doc-${i}.md`, { status: "verified" });
+  }
+  // Modify one and add one untracked file (no deletions -> single-file queue succeeds).
+  fs.appendFileSync(path.join(root, "docs/g-0/doc-0.md"), "\nEdit.\n", "utf8");
+  fs.writeFileSync(path.join(root, "docs/g-0/brand-new.md"), "# Brand New\n\nCompletely different.\n", "utf8");
+  const modOne = buildReviewQueueForFile(root, "docs/g-0/doc-0.md");
+  const newOne = buildReviewQueueForFile(root, "docs/g-0/brand-new.md");
+  assert.equal(modOne?.queue?.length, 1);
+  assert.equal(newOne?.queue?.length, 1);
+
+  // Rename a reviewed file -> dir-batched missing check must still detect the deleted reviewed path and defer to full queue (null).
+  const body1 = fs.readFileSync(path.join(root, "docs/g-1/doc-1.md"), "utf8");
+  fs.unlinkSync(path.join(root, "docs/g-1/doc-1.md"));
+  fs.writeFileSync(path.join(root, "docs/g-1/doc-1-renamed.md"), body1, "utf8");
+  assert.equal(buildReviewQueueForFile(root, "docs/g-1/doc-1-renamed.md"), null, "renamed reviewed file defers to full queue");
+
+  // Verify x-context-room-hub-view: juice drops redundant project.localReviews while keeping item.reviews complete.
+  const reg = registerContextHubProject(root, { title: "Slim Demo" });
+  const hostRoot = contextHubHostRoot();
+  fs.mkdirSync(hostRoot, { recursive: true });
+  initializeContextRoomProject(hostRoot, { title: "Hub", allowedPaths: [], watchAllow: [] });
+  const { server } = createMemoryServer({ root: hostRoot, port: 0, registerInHub: false, landOnHubHome: true });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const boot = await fetch(`${origin}/?hub=1`);
+  const nonce = /<meta name="context-room-owner-nonce" content="([^"]+)"/.exec(await boot.text())?.[1] || "";
+  const hubProject = boot.headers.get("x-context-room-project") || "";
+  await fetch(`${origin}/api/context-hub/refresh`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-context-room-owner-nonce": nonce, "x-context-room-project": hubProject },
+    body: "{}",
+  });
+  const fullText = await (await fetch(`${origin}/api/context-hub`)).text();
+  const slimText = await (await fetch(`${origin}/api/context-hub`, { headers: { "x-context-room-hub-view": "juice" } })).text();
+  const fullRes = JSON.parse(fullText);
+  const slimRes = JSON.parse(slimText);
+  const fullProject = fullRes.projects.find((p) => p.id === reg.id);
+  const slimProject = slimRes.projects.find((p) => p.id === reg.id);
+  assert.ok(fullProject && slimProject);
+  assert.ok(fullProject.localReviewCount >= 2);
+  assert.equal("localReviews" in fullProject, true);
+  assert.equal("localReviews" in slimProject, false);
+  assert.equal("localReviewFiles" in slimProject, false);
+  const slimItem = slimRes.items.find((item) => item.type === "local" && item.projectId === reg.id);
+  assert.ok(slimItem && Array.isArray(slimItem.reviews));
+  assert.equal(slimItem.reviews.length, fullProject.localReviews.length);
+  assert.equal("files" in slimItem, false);
+  assert.ok(slimText.length < fullText.length, `expected slim payload (${slimText.length}) < full payload (${fullText.length})`);
+});

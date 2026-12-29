@@ -171,7 +171,10 @@ let unread = 0, unreadTimer = 0;
 export const refreshHub = single(async () => {
   let counting = false;
   try {
-    const value = await api('/api/context-hub'), other = hub.known && hubProject && known('of') !== hubProject;
+    const value = await api('/api/context-hub', { headers: { 'x-context-room-hub-view': 'juice' } }), other = hub.known && hubProject && known('of') !== hubProject;
+    // Hydrate project.localReviews from local items so the wire payload sends each pending file once.
+    const reviewsByProject = new Map((value.items || []).filter(item => item.type === 'local' && Array.isArray(item.reviews)).map(item => [item.projectKey, item.reviews]));
+    for (const p of value.projects || []) if (!p.localReviews) p.localReviews = reviewsByProject.get(keyOf(p)) || [];
     counting = value.projects.some(p => p.available && p.localReviewCount === null);
     hub.short = counting && unread < 10 && (hub.known || hub.short) ? await listing().then(module => module.fill(value, hub.value), () => false) : false;
     if (other) { forget(); reloadWhenFree(); }

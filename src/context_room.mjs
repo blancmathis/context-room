@@ -1188,45 +1188,66 @@ export function listMemoryFiles(root = process.cwd(), {
     }
   }
 
-  // During a single scan the root is fixed. Resolve it once, while
-  // still resolving every candidate separately (including symbolic links).
+  // During a single scan the root is fixed. Resolve it once, and cache parent
+  // directory containment for regular non-symlink files (symlinks still resolve directly).
   let canonicalRoot;
+  const containedDirs = settings.projectOnly ? new Map() : null;
   if (settings.projectOnly) {
     try { canonicalRoot = fs.realpathSync(root); } catch { /* containment below fails closed */ }
   }
-  return [...byPath.values()]
-    .filter((file) => {
-      if (!isAllowedMemoryPath(file.path, settings)) return false;
-      if (!settings.projectOnly || resolveExternalPath(file.path)) return true;
-      const abs = path.join(root, file.path);
-      return !pathEntryExists(abs) || projectPathIsContained(root, abs, { canonicalRoot, exists: true });
-    })
-    .map((file) => {
-      if (file._cronSnapshot) {
-        const { _cronSnapshot, ...snapshot } = file;
-        return { ...snapshot, readOnly: isReadOnlyMemoryPath(file.path, settings) };
+  const isDirContained = (dirAbs) => {
+    if (containedDirs.has(dirAbs)) return containedDirs.get(dirAbs);
+    const ok = projectPathIsContained(root, dirAbs, { canonicalRoot, exists: true });
+    containedDirs.set(dirAbs, ok);
+    return ok;
+  };
+  const listed = [];
+  for (const file of byPath.values()) {
+    if (!isAllowedMemoryPath(file.path, settings)) continue;
+    const externalAbs = resolveExternalPath(file.path);
+    const abs = externalAbs || path.join(root, file.path);
+    let lstat = null;
+    if (!file._cronSnapshot && !isCronJobVirtualPath(file.path) && !isCronJobMarkdownPath(file.path)) {
+      try { lstat = fs.lstatSync(abs); } catch {}
+    }
+    if (settings.projectOnly && !externalAbs) {
+      if (file._cronSnapshot || isCronJobVirtualPath(file.path) || isCronJobMarkdownPath(file.path)) {
+        if (pathEntryExists(abs) && !projectPathIsContained(root, abs, { canonicalRoot, exists: true })) continue;
+      } else if (lstat) {
+        const contained = lstat.isFile()
+          ? isDirContained(path.dirname(abs))
+          : projectPathIsContained(root, abs, { canonicalRoot, exists: true });
+        if (!contained) continue;
       }
-      if (isCronJobVirtualPath(file.path)) return cronJobVirtualMetadata(file);
-      if (isCronJobMarkdownPath(file.path)) return cronJobMarkdownMetadata(file);
-      const abs = resolveExternalPath(file.path) || path.join(root, file.path);
-      const exists = fs.existsSync(abs);
-      const stats = exists ? fs.statSync(abs) : null;
-      const content = !metadataOnly && exists && stats.isFile() && stats.size <= MAX_FILE_BYTES
-        ? fs.readFileSync(abs, "utf8")
-        : "";
-      return {
-        ...file,
-        exists,
-        bytes: stats?.size ?? 0,
-        chars: content.length,
-        ...(includeContent ? { content } : {}),
-        updatedAt: stats ? stats.mtime.toISOString() : null,
-        kind: fileKindForPath(file.path),
-        summary: summarizeContent(maskAgentConfigSecrets(file.path, content)),
-        readOnly: isReadOnlyMemoryPath(file.path, settings),
-      };
-    })
-    .sort((a, b) => categoryRank(a.category) - categoryRank(b.category) || FR_PATH_COLLATOR.compare(a.path, b.path));
+    }
+    if (file._cronSnapshot) {
+      const { _cronSnapshot, ...snapshot } = file;
+      listed.push({ ...snapshot, readOnly: isReadOnlyMemoryPath(file.path, settings) });
+      continue;
+    }
+    if (isCronJobVirtualPath(file.path)) { listed.push(cronJobVirtualMetadata(file)); continue; }
+    if (isCronJobMarkdownPath(file.path)) { listed.push(cronJobMarkdownMetadata(file)); continue; }
+    let stats = lstat;
+    if (lstat?.isSymbolicLink()) {
+      try { stats = fs.statSync(abs); } catch { stats = null; }
+    }
+    const exists = Boolean(stats);
+    const content = !metadataOnly && exists && stats.isFile() && stats.size <= MAX_FILE_BYTES
+      ? fs.readFileSync(abs, "utf8")
+      : "";
+    listed.push({
+      ...file,
+      exists,
+      bytes: stats?.size ?? 0,
+      chars: content.length,
+      ...(includeContent ? { content } : {}),
+      updatedAt: stats ? stats.mtime.toISOString() : null,
+      kind: fileKindForPath(file.path),
+      summary: content ? summarizeContent(maskAgentConfigSecrets(file.path, content)) : "",
+      readOnly: isReadOnlyMemoryPath(file.path, settings),
+    });
+  }
+  return listed.sort((a, b) => categoryRank(a.category) - categoryRank(b.category) || FR_PATH_COLLATOR.compare(a.path, b.path));
 }
 
 export function listExplorerFiles(root = process.cwd(), { externalRoots = [], showHiddenFiles = true, readOnly = false } = {}) {
@@ -6592,8 +6613,9 @@ function readReviewGitStatusEntry(root, normalized, providedGitEntries = null, {
 function enrichTargetReviewGitStatusEntry(root, normalized, directEntry, { readOnly = false } = {}) {
   if (!directEntry?.path) return null;
   if (directEntry.oldPath || (directEntry.status !== "??" && !directEntry.status.includes("A"))) return directEntry;
-  const gitStatus = readGitStatusEntriesResult(root);
+  const gitStatus = readGitStatusEntriesResult(root, { untracked: "no" });
   if (!gitStatus.available) return directEntry;
+  if (!gitStatus.statuses.has(normalized)) gitStatus.statuses.set(normalized, directEntry);
   return readReviewGitStatusEntry(root, normalized, gitStatus.statuses, { readOnly }) || directEntry;
 }
 
@@ -8368,21 +8390,30 @@ function buildAcceptedDependencyState(root, files = listMemoryFiles(root), revie
   readOnly = false,
 } = {}) {
   const byId = new Map();
+  const localReviews = reviewState.reviews || {};
   const globalLedger = globalReviewLedger || readGlobalReviewLedger(root, { readOnly });
+  const globalReviews = globalLedger.reviews || {};
+  const hasGlobalReviews = Object.keys(globalReviews).length > 0;
+  if (!Object.keys(localReviews).length && !hasGlobalReviews) return { byId };
   for (const file of files) {
     if (!file?.exists || !/\.(?:md|mdx|html?)$/i.test(file.path)) continue;
+    const localReview = localReviews[file.path];
+    const globalReview = hasGlobalReviews ? globalReviews[globalReviewKeyFor(root, file.path)] : null;
+    const review = localReview?.status === "verified" ? localReview : globalReview?.status === "verified" ? globalReview : null;
+    if (!review) continue;
     const abs = resolveExternalPath(file.path) || path.join(root, file.path);
     let currentContent = typeof file.content === "string" ? file.content : "";
     if (typeof file.content !== "string") {
       try {
-        if (!fs.statSync(abs).isFile() || fs.statSync(abs).size > MAX_FILE_BYTES) continue;
+        if (typeof file.bytes === "number") {
+          if (file.bytes > MAX_FILE_BYTES) continue;
+        } else {
+          const stats = fs.statSync(abs);
+          if (!stats.isFile() || stats.size > MAX_FILE_BYTES) continue;
+        }
         currentContent = fs.readFileSync(abs, "utf8");
       } catch { continue; }
     }
-    const localReview = reviewState.reviews?.[file.path];
-    const globalReview = globalLedger.reviews?.[globalReviewKeyFor(root, file.path)];
-    const review = localReview?.status === "verified" ? localReview : globalReview?.status === "verified" ? globalReview : null;
-    if (!review) continue;
     let acceptedContent = currentContent;
     if (review.contentHash !== hashContent(currentContent)) {
       const baseline = localReview ? readDocReviewBaseline(root, file.path, localReview) : null;
@@ -14474,7 +14505,8 @@ function gitReviewQueueItem(root, file, { settings, reviewState, globalReviewLed
   const riskScore = riskScoreFor({ classification, issues, gitStatus });
   const reviewReason = reviewReasonFor({ gitStatus, resourceState });
   const reviewRequired = reviewReason === "unverified-current";
-  return { path: file.path, oldPath: gitEntry?.oldPath || null, inferredRename: Boolean(gitEntry?.inferredRename), label: file.label, summary: file.summary, updatedAt: file.updatedAt, classification, metadata, gitStatus, reviewReason, reviewRequired, issues, riskScore, review, resourceState, resourceVersion, resourceMode: currentReviewResourceMode(root, file.path, resourceState), currentHash: hashContent(content), dependencyVersions, dependencyChanges };
+  const summary = file.summary || summarizeContent(maskAgentConfigSecrets(file.path, content));
+  return { path: file.path, oldPath: gitEntry?.oldPath || null, inferredRename: Boolean(gitEntry?.inferredRename), label: file.label, summary, updatedAt: file.updatedAt, classification, metadata, gitStatus, reviewReason, reviewRequired, issues, riskScore, review, resourceState, resourceVersion, resourceMode: currentReviewResourceMode(root, file.path, resourceState), currentHash: hashContent(content), dependencyVersions, dependencyChanges };
 }
 
 // More old versions than this to compare with one file: the whole queue compares them once for every file.
@@ -14563,6 +14595,69 @@ function isCurrentMemoryPath(root, filePath, settings, canonicalRoot = undefined
   return Boolean(singleListedMemoryFile(root, normalized, settings, canonicalRoot, containedDirs));
 }
 
+// Fast directory-batched existence check for reviewed paths: avoids O(N) lstat/realpath calls
+// when thousands of reviewed documents live across a modest number of directories.
+function missingWatchedReviewedPaths(root, reviewNames, extension, excludePath, settings, canonicalRoot, containedDirs) {
+  const byDir = new Map();
+  const corePaths = new Set(CORE_FILES.map((file) => file.path));
+  const rawAllowedPrefixes = (settings.allowedPaths || ALLOWED_PREFIXES)
+    .map((prefix) => normalizeRelPath(prefix))
+    .filter((prefix) => prefix && !resolveExternalPath(prefix));
+  const dirPrefixes = [];
+  const exactAllowed = new Set();
+  for (const prefix of rawAllowedPrefixes) {
+    const clean = prefix.replace(/\/$/, "");
+    exactAllowed.add(clean);
+    try {
+      if (fs.statSync(path.join(root, clean)).isDirectory()) dirPrefixes.push(clean + "/");
+    } catch {}
+  }
+  const hasHiddenOrSkipped = (rel, prefixLen) => rel.slice(prefixLen).split("/").some((segment) => !segment || segment.startsWith(".") || SKIP_DIRS.has(segment));
+  const matchesAllowedFast = (clean) => {
+    if (corePaths.has(clean) || exactAllowed.has(clean)) return true;
+    for (const prefix of dirPrefixes) {
+      if (clean.startsWith(prefix) && !hasHiddenOrSkipped(clean, prefix.length)) return true;
+    }
+    return false;
+  };
+  for (const rawName of reviewNames) {
+    if (path.extname(rawName).toLowerCase() !== extension) continue;
+    const clean = normalizeRelPath(rawName);
+    if (!clean || clean === excludePath) continue;
+    const dir = clean.includes("/") ? clean.slice(0, clean.lastIndexOf("/")) : "";
+    let list = byDir.get(dir);
+    if (!list) byDir.set(dir, list = []);
+    list.push({ rawName, clean });
+  }
+  const missing = [];
+  const isDirContained = (dirAbs) => {
+    if (!containedDirs) return projectPathIsContained(root, dirAbs, { canonicalRoot, exists: true });
+    if (containedDirs.has(dirAbs)) return containedDirs.get(dirAbs);
+    const ok = projectPathIsContained(root, dirAbs, { canonicalRoot, exists: true });
+    containedDirs.set(dirAbs, ok);
+    return ok;
+  };
+  for (const [dir, entries] of byDir) {
+    const dirAbs = dir ? path.join(root, dir) : path.resolve(root);
+    let dirents = null;
+    if (!settings.projectOnly || isDirContained(dirAbs)) {
+      try {
+        dirents = new Map(fs.readdirSync(dirAbs, { withFileTypes: true }).map((entry) => [entry.name, entry]));
+      } catch {}
+    }
+    for (const { rawName, clean } of entries) {
+      if (dirents && !resolveExternalPath(clean)) {
+        const base = dir ? clean.slice(dir.length + 1) : clean;
+        const dirent = dirents.get(base);
+        if (dirent?.isFile() && matchesAllowedFast(clean)) continue;
+      }
+      if (!isWatchedPath(rawName, settings)) continue;
+      if (!isCurrentMemoryPath(root, clean, settings, canonicalRoot, containedDirs)) missing.push(rawName);
+    }
+  }
+  return missing;
+}
+
 /**
  * The place of one project file in the review queue: `{ queue }` with the item that buildDocQaReport gives for it, or an
  * empty queue when nothing of it waits. Neither the other files nor the rest of the directory tree are walked.
@@ -14589,9 +14684,12 @@ export function buildReviewQueueForFile(root, requestedPath) {
   if (!gitStatuses) {
     const targetEntry = readTargetGitStatusEntry(root, filePath);
     const targetStatus = targetEntry?.status || "";
-    gitStatuses = (targetStatus === "??" || targetStatus.includes("A"))
-      ? readGitStatusEntries(root)
-      : new Map(targetEntry ? [[filePath, targetEntry]] : []);
+    if (targetStatus === "??" || targetStatus.includes("A")) {
+      gitStatuses = readGitStatusEntriesResult(root, { untracked: "no" }).statuses;
+      if (targetEntry && !gitStatuses.has(filePath)) gitStatuses.set(filePath, targetEntry);
+    } else {
+      gitStatuses = new Map(targetEntry ? [[filePath, targetEntry]] : []);
+    }
   }
   const reviewState = readDocReviewState(root, { readOnly: true });
   const status = gitStatuses.get(filePath)?.status || "";
@@ -14601,11 +14699,7 @@ export function buildReviewQueueForFile(root, requestedPath) {
   const goneNames = (names) => names.filter((name) => path.extname(name).toLowerCase() === extension && isWatchedPath(name, settings));
   const added = status === "??" || status.includes("A");
   const deleted = added ? goneNames([...gitStatuses.values()].filter((entry) => entry.status.includes("D") && !entry.status.includes("R") && !isUnmergedGitStatus(entry.status)).map((entry) => entry.path)) : [];
-  const reviewed = goneNames(Object.keys(reviewState.reviews || {}))
-    .filter((name) => {
-      const clean = normalizeRelPath(name);
-      return clean && clean !== filePath && !isCurrentMemoryPath(root, clean, settings, canonicalRoot, containedDirs);
-    });
+  const reviewed = missingWatchedReviewedPaths(root, Object.keys(reviewState.reviews || {}), extension, filePath, settings, canonicalRoot, containedDirs);
   if (deleted.length + reviewed.length > MAX_QUEUE_ITEM_RENAME_CANDIDATES) return null;
   if (deleted.length || reviewed.length) {
     const signature = renameSimilaritySignature(content);
@@ -14647,7 +14741,7 @@ function buildDocQaReportUnderLockInBatch(root, options) {
       };
     }
   } catch {}
-  const files = [...(options.files || listMemoryFiles(root, { settings, readOnly }))];
+  const files = [...(options.files || listMemoryFiles(root, { settings, readOnly, metadataOnly: true }))];
   if (sharedReviewMetadata) {
     const knownPaths = new Set(files.map((file) => file.path));
     for (const proposalPath of sharedReviewMetadata.proposalFiles || []) {
@@ -14897,6 +14991,8 @@ function inferReviewBaselineRenames(root, reviewState, gitStatuses, files, setti
   const exactBaselines = new Map();
   const candidateCountByExtension = new Map();
   const potentialBaselineCountByExtension = new Map();
+  if (!baselinesByExtension.size) return { inferredRenames, renamedDeletedPaths: usedOldPaths };
+
   for (const file of candidates) {
     const extension = path.extname(file.path).toLowerCase();
     candidateCountByExtension.set(extension, (candidateCountByExtension.get(extension) || 0) + 1);
@@ -14930,6 +15026,8 @@ function inferReviewBaselineRenames(root, reviewState, gitStatuses, files, setti
       appendExactRenameCandidate(exactBaselines, extension, candidate.signature.hash, candidate);
     }
   }
+
+  if (!baselinesByExtension.size) return { inferredRenames, renamedDeletedPaths: usedOldPaths };
 
   for (const file of candidates) {
     const currentAbs = resolveExternalPath(file.path) || path.join(root, file.path);
@@ -17972,8 +18070,8 @@ const watchedRootEvents = new Map();
 let watchedEventCount = 0;
 let gitStatusesReadOffLoop = null;
 
-function gitStatusArguments(paths = []) {
-  const args = ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"];
+function gitStatusArguments(paths = [], { untracked = "all" } = {}) {
+  const args = ["--no-optional-locks", "status", "--porcelain=v1", "-z", `--untracked-files=${untracked}`];
   const normalizedPaths = paths.map(normalizeRelPath).filter(Boolean);
   if (normalizedPaths.length) args.push("--", ...normalizedPaths.map(gitLiteralPathspec));
   return args;
@@ -18055,13 +18153,13 @@ export function withGitStatusRead(root, gitStatus, read) {
   try { return read(); } finally { gitStatusesReadOffLoop = previous; }
 }
 
-function readGitStatusEntriesResult(root, { paths = [] } = {}) {
+function readGitStatusEntriesResult(root, { paths = [], untracked = "all" } = {}) {
   const readOffLoop = paths.length ? null : gitStatusReadOffLoop(root);
   if (readOffLoop) return copyGitStatusResult(readOffLoop);
   const repositoryRoot = gitTopLevelRoot(root);
   if (!repositoryRoot) return { statuses: new Map(), available: false };
   try {
-    const args = gitStatusArguments(paths);
+    const args = gitStatusArguments(paths, { untracked });
     const output = execFileSync("git", args, {
       cwd: root,
       encoding: null,
@@ -18073,6 +18171,24 @@ function readGitStatusEntriesResult(root, { paths = [] } = {}) {
     if (error?.code === "git_status_unavailable") throw error;
     throw gitStatusUnavailable(error);
   }
+}
+
+function readTrackedGitStatusEntriesResultAsync(root) {
+  if (!gitTopLevelRoot(root)) return Promise.resolve({ statuses: new Map(), available: false });
+  return new Promise((resolve, reject) => {
+    execFile("git", gitStatusArguments([], { untracked: "no" }), {
+      cwd: root,
+      encoding: "buffer",
+      maxBuffer: MAX_GIT_COMMAND_OUTPUT_BYTES,
+    }, (error, stdout) => {
+      if (error) { reject(error); return; }
+      try {
+        resolve({ statuses: parseGitPorcelainV1Z(stdout, gitRepoPrefixForRoot(root)), available: true });
+      } catch (parseError) {
+        reject(parseError);
+      }
+    });
+  });
 }
 
 function readTargetGitStatusEntryAsync(root, filePath) {
@@ -19269,8 +19385,10 @@ async function readReviewQueueForFile(root, filePath, { expectedRootIdentity = n
   if (!status) return null;
   const entryStatus = status.statuses.get(normalized)?.status || "";
   if (entryStatus === "??" || entryStatus.includes("A")) {
-    status = await readGitStatusEntriesResultAsync(key).catch(() => null);
+    const targetEntry = status.statuses.get(normalized);
+    status = await readTrackedGitStatusEntriesResultAsync(key).catch(() => null);
     if (!status) return null;
+    if (targetEntry && !status.statuses.has(normalized)) status.statuses.set(normalized, targetEntry);
   }
   const answer = await runBackgroundTask("review-queue-file", key, { path: filePath, gitStatus: { statuses: status.statuses, available: status.available } }).catch(() => null);
   assertManagedProjectRootIdentity(key, expectedRootIdentity);
@@ -20188,7 +20306,6 @@ function contextHubLocalProjectSummary(project, currentRoot) {
       gitStatus: item.gitStatus || "",
       protected: item.protected === true,
       reviewReason: item.reviewReason || "",
-      resourceState: item.resourceState || "",
       resourceVersion: item.resourceVersion || "",
       resourceMode: item.resourceMode || "",
       currentHash: item.currentHash || "",
@@ -26856,11 +26973,43 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     sendJson(res, 200, { attention, unsnoozed: reviewIds.length });
     return;
   }
+function juiceContextHubPayload(state) {
+  if (!state || typeof state !== "object") return state;
+  return {
+    ...state,
+    projects: (state.projects || []).map(({ localReviews, localReviewFiles, hubSections, worktrees, ...project }) => ({
+      ...project,
+      ...(Array.isArray(worktrees) ? { worktrees: worktrees.map(({ hubSections: _wtSections, ...wt }) => wt) } : {}),
+    })),
+    items: (state.items || []).map((item) => {
+      if (item?.type !== "local") return item;
+      const { files: _files, reviews, ...rest } = item;
+      return {
+        ...rest,
+        reviews: (reviews || []).map((r) => ({
+          path: r.path,
+          worktreeId: r.worktreeId,
+          revisionToken: r.revisionToken,
+          ...(r.currentHash ? { currentHash: r.currentHash } : {}),
+          ...(r.reviewStatus ? { reviewStatus: r.reviewStatus } : {}),
+          ...(r.batchDeletion ? { batchDeletion: true } : {}),
+          ...(r.resourceState && r.resourceState !== "present" ? { resourceState: r.resourceState } : {}),
+          ...(r.oldPath ? { oldPath: r.oldPath } : {}),
+          ...(r.gitStatus ? { gitStatus: r.gitStatus } : {}),
+          ...(r.reviewReason ? { reviewReason: r.reviewReason } : {}),
+          ...(r.protected ? { protected: true } : {}),
+        })),
+      };
+    }),
+  };
+}
+
   if (req.method === "GET" && url.pathname === "/api/context-hub") {
     const startedAt = performance.now();
     const state = await readContextHubForRequest();
     scheduleContextHubRefresh();
-    sendJson(res, 200, state, { headers: { "server-timing": `hub-snapshot;dur=${(performance.now() - startedAt).toFixed(1)}` } });
+    const payload = req.headers["x-context-room-hub-view"] === "juice" ? juiceContextHubPayload(state) : state;
+    sendJson(res, 200, payload, { headers: { "server-timing": `hub-snapshot;dur=${(performance.now() - startedAt).toFixed(1)}` } });
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/context-hub/catalog") {

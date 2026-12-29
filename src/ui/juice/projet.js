@@ -5,10 +5,10 @@ import { $, act as run, api, assetsOf, byFolder, classic, closeMenu, copy, docLi
 const CHEVRON = size => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3,4.5 6,7.5 9,4.5"/></svg>';
 const LOUPE = (size, style = '') => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + style + '><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>';
 const SORTS = [['folder', 'By folder'], ['date', 'By date'], ['reading', 'Reading order']];
-const FEW = 12, MANY = 120;
+const FEW = 12, MANY = 120, STEP = 120, GROUPS = 60;
 /** The number of the next window: a new one each time it is used, or this page would be drawn again for nothing. */
 let other = crypto.randomUUID();
-let box, part, shown = '', spot = null, list = null, finding = false, query = '', folds = {}, all = new Set(), sort = 'folder', everyNotice = false, open = false;
+let box, part, shown = '', spot = null, list = null, finding = false, query = '', folds = {}, all = new Map(), sort = 'folder', everyNotice = false, open = false;
 
 export function mount(target) {
   open = true;
@@ -47,7 +47,7 @@ export function update() {
   spot = projectAt(at.project);
   const id = spot ? spot.tree.id : at.project;
   if (id !== shown) {
-    shown = id; finding = false; query = ''; all = new Set(); everyNotice = false;
+    shown = id; finding = false; query = ''; all = new Map(); everyNotice = false;
     folds = remember('folds ' + id) || {};
   }
   titled((spot ? spot.project.title + ' — ' : '') + 'Context Room');
@@ -223,7 +223,7 @@ function mark(text) {
 const docRow = (doc, tag) => '<div class="doc-row' + (doc.watched ? '' : ' is-unwatched') + '" data-path="' + esc(doc.path) + '"><a class="doc-row-main" href="' + esc(openUrl(doc.path)) + '"><span class="doc-title" title="' + esc(doc.title) + '">' + mark(doc.title) + '</span></a><div class="doc-row-right">'
   + (tag ? '<span class="doc-folder-tag">' + mark(doc.place) + '</span>' : '') + (doc.pending ? '<span class="pending-tag">Pending</span>' : '') + (doc.watched ? '' : '<span class="unwatched-tag">Not watched</span>')
   + '<time class="doc-date" datetime="' + esc(doc.at) + '">' + esc(when(doc.at)) + '</time><button type="button" class="row-more-btn" data-act="row" data-key="row ' + esc(doc.path) + '" aria-haspopup="menu" aria-expanded="false" aria-label="Document options: ' + esc(doc.title) + '">⋯</button></div></div>';
-const cut = (docs, id) => all.has(id) || docs.length <= FEW ? [docs, 0] : [docs.slice(0, FEW), docs.length - FEW];
+const cut = (docs, id, base = FEW) => { const n = all.get(id) || base; return docs.length <= n ? [docs, 0] : [docs.slice(0, n), docs.length - n]; };
 const more = (id, n) => n ? '<button type="button" class="folder-more-btn" data-all="' + esc(id) + '" data-key="all ' + esc(id) + '">+ ' + n + ' more</button>' : '';
 
 /** A folder that was made here and holds no document yet: shown as long as it is on the disk. */
@@ -262,14 +262,19 @@ function drawList() {
     + choices.map(([id, name]) => '<button type="button" class="menu-item" role="menuitemradio" aria-checked="' + (id === by) + '" data-sort="' + id + '"><span>' + name + '</span><span class="menu-check">' + (id === by ? '✓' : '') + '</span></button>').join('') + '</div></div></div>';
   if (!hits.length) html += card('No matches for “' + esc(query.trim()) + '”.');
   else if (by === 'folder' && !(finding && words)) {
-    html += [...byFolder(hits), ...madeFolders()].sort((a, b) => !a.folder - !b.folder || a.name.localeCompare(b.name, 'en')).map((group, i) =>
-      // A large project opens on its first folder and on those that wait for you.
-      folderGroup(group, folds[group.folder] ?? (list.length > MANY && i > 0 && !group.docs.some(d => d.pending)))).join('');
+    const groups = [...byFolder(hits), ...madeFolders()].sort((a, b) => !a.folder - !b.folder || a.name.localeCompare(b.name, 'en'));
+    const [shownGroups, restGroups] = cut(groups, ' folders', GROUPS);
+    let pendingOpen = 0;
+    html += shownGroups.map((group, i) => {
+      // A large project opens on its first folder and at most three waiting folders, keeping DOM bounded.
+      const openByDefault = list.length <= MANY || i === 0 || (pendingOpen < 3 && group.docs.some(d => d.pending) && ++pendingOpen);
+      return folderGroup(group, folds[group.folder] ?? !openByDefault);
+    }).join('') + more(' folders', restGroups);
   } else {
     const rank = d => order?.get(d.path) ?? Infinity;
     const sorted = [...hits].sort((a, b) => by === 'reading' ? (rank(a) === rank(b) ? a.path.localeCompare(b.path) : rank(a) - rank(b)) : by === 'date' ? String(b.at).localeCompare(String(a.at)) : 0);
-    const id = ' ' + by, most = all.has(id) ? sorted.length : 100;
-    html += '<div class="doc-list">' + sorted.slice(0, most).map(d => docRow(d, true)).join('') + more(id, Math.max(0, sorted.length - most)) + '</div>';
+    const id = ' ' + by, [shownDocs, restDocs] = cut(sorted, id, 100);
+    html += '<div class="doc-list">' + shownDocs.map(d => docRow(d, true)).join('') + more(id, restDocs) + '</div>';
   }
   paint(part('list'), html);
 }
@@ -293,6 +298,7 @@ export function arrive({ search, folder }) {
   }
   if (sort !== 'folder') { sort = 'folder'; drawList(); }
   let head = [...box.querySelectorAll('.folder-head')].find(node => node.dataset.folder === dir) || [...box.querySelectorAll('.folder-head')].find(node => node.dataset.folder.startsWith(dir + '/'));
+  if (!head && byFolder(list).length > (all.get(' folders') || GROUPS)) { all.set(' folders', Infinity); drawList(); head = [...box.querySelectorAll('.folder-head')].find(node => node.dataset.folder === dir) || [...box.querySelectorAll('.folder-head')].find(node => node.dataset.folder.startsWith(dir + '/')); }
   if (!head) return false;
   if (head.getAttribute('aria-expanded') !== 'true') { folds[head.dataset.folder] = false; drawList(); head = [...box.querySelectorAll('.folder-head')].find(node => node.dataset.folder === head.dataset.folder); }
   head.scrollIntoView({ block: 'start' });
@@ -413,6 +419,6 @@ function onClick(event) {
   else if (act === 'delete') removeHere(menuPath, dir);
   else if (pin !== undefined) movePin(menuPath, Number(pin));
   else if (next) { sort = next; remember('sort', next); drawList(); }
-  else if (every !== undefined) { all.add(every); drawList(); }
+  else if (every !== undefined) { all.set(every, (all.get(every) || (every === ' folders' ? GROUPS : every[0] === ' ' ? 100 : FEW)) + STEP); drawList(); }
   else if (folder !== undefined) { folds[folder] = button.getAttribute('aria-expanded') === 'true'; remember('folds ' + shown, folds); drawList(); }
 }
