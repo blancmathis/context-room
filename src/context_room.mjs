@@ -14994,7 +14994,7 @@ function inferReviewBaselineRenames(root, reviewState, gitStatuses, files, setti
   const exactBaselines = new Map();
   const candidateCountByExtension = new Map();
   const potentialBaselineCountByExtension = new Map();
-  if (!baselinesByExtension.size) return { inferredRenames, renamedDeletedPaths: usedOldPaths };
+  if (!candidates.length) return { inferredRenames, renamedDeletedPaths: usedOldPaths };
 
   for (const file of candidates) {
     const extension = path.extname(file.path).toLowerCase();
@@ -15007,6 +15007,7 @@ function inferReviewBaselineRenames(root, reviewState, gitStatuses, files, setti
     const extension = path.extname(normalizedOldPath).toLowerCase();
     potentialBaselineCountByExtension.set(extension, (potentialBaselineCountByExtension.get(extension) || 0) + 1);
   }
+  if (!potentialBaselineCountByExtension.size) return { inferredRenames, renamedDeletedPaths: usedOldPaths };
   const fuzzyAllowedByExtension = new Map([...potentialBaselineCountByExtension].map(([extension, count]) => [
     extension,
     count * (candidateCountByExtension.get(extension) || 0) <= MAX_RENAME_SIMILARITY_COMPARISONS,
