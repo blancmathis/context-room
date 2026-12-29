@@ -22836,8 +22836,8 @@ export function createMemoryServer({
   sharedReviewServerListen = listenContextRoomServer,
   sharedReviewDocQaTask = buildSharedReviewDocQaReport,
   freeReviewSpace = freeSpaceForReviews,
-  // Off until the owner of the Hub agrees: it deletes folders under ~/.context-room.
-  removeOldReviewRooms = process.env.CONTEXT_ROOM_REMOVE_OLD_REVIEWS === "1",
+  // It deletes folders under ~/.context-room. The owner agreed on 2026-12-29; "0" stops it.
+  removeOldReviewRooms = process.env.CONTEXT_ROOM_REMOVE_OLD_REVIEWS !== "0",
   deviceService = null,
   assistantOptions = {},
 } = {}) {
