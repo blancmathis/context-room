@@ -172,7 +172,7 @@ function withinRoot(candidate, root) {
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }
 
-export function extractDocumentMetadata({ content = "", relPath = "", root = "", absolutePath = "", readFile = fs.readFileSync } = {}) {
+export function extractDocumentMetadata({ content = "", relPath = "", root = "", absolutePath = "", readFile = fs.readFileSync, dirEntries = null } = {}) {
   const normalized = unixPath(relPath);
   const sources = [];
   const block = metadataBlock(content, normalized);
@@ -182,7 +182,17 @@ export function extractDocumentMetadata({ content = "", relPath = "", root = "",
   }
   const resolvedFile = absolutePath || (root && normalized ? path.resolve(root, normalized) : "");
   if (resolvedFile && root && withinRoot(resolvedFile, root)) {
+    let siblings = null;
+    if (dirEntries instanceof Map) {
+      const directory = path.dirname(resolvedFile);
+      if (!dirEntries.has(directory)) {
+        try { dirEntries.set(directory, new Set(fs.readdirSync(directory))); }
+        catch { dirEntries.set(directory, new Set()); }
+      }
+      siblings = dirEntries.get(directory);
+    }
     for (const candidate of sidecarCandidates(resolvedFile)) {
+      if (siblings && !siblings.has(path.basename(candidate))) continue;
       if (!withinRoot(candidate, root) || !fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) continue;
       const raw = readFile(candidate, "utf8");
       sources.push(parseMetadataSource(raw, { format: /\.json$/i.test(candidate) ? "json" : "yaml", source: unixPath(path.relative(root, candidate)) }));
@@ -209,8 +219,12 @@ export function valueAtPath(value, dottedPath = "") {
   return String(dottedPath).split(".").reduce((current, segment) => current == null ? undefined : current[segment], value);
 }
 
+const globRegexCache = new Map();
+
 function globToRegExp(glob = "") {
   const source = unixPath(glob);
+  const cached = globRegexCache.get(source);
+  if (cached) return cached;
   let expression = "";
   for (let index = 0; index < source.length; index += 1) {
     const character = source[index];
@@ -224,7 +238,10 @@ function globToRegExp(glob = "") {
     else if (character === "?") expression += "[^/]";
     else expression += character.replace(/[.+^${}()|[\]\\]/g, "\\$&");
   }
-  return new RegExp(`^${expression}$`, "i");
+  const regex = new RegExp(`^${expression}$`, "i");
+  if (globRegexCache.size >= 500) globRegexCache.clear();
+  globRegexCache.set(source, regex);
+  return regex;
 }
 
 export function metadataProfileMatches(profile, relPath = "") {
@@ -394,7 +411,7 @@ function evaluateProfileLintRules(envelope, profiles) {
 }
 
 export function inspectDocumentMetadata(input = {}, options = {}) {
-  const envelope = extractDocumentMetadata(input);
+  const envelope = extractDocumentMetadata(options.dirEntries ? { ...input, dirEntries: options.dirEntries } : input);
   const loaded = options.profileSet || loadMetadataProfiles({ root: input.root, sharedProfiles: options.sharedProfiles, pluginProfiles: options.pluginProfiles });
   const interpreted = interpretDocumentMetadata(envelope, loaded.profiles);
   return {

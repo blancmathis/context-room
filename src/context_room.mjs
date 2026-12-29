@@ -1181,10 +1181,10 @@ export function listMemoryFiles(root = process.cwd(), {
     }
   }
 
-  // During a single metadata scan the root is fixed. Resolve it once, while
+  // During a single scan the root is fixed. Resolve it once, while
   // still resolving every candidate separately (including symbolic links).
   let canonicalRoot;
-  if (metadataOnly && settings.projectOnly) {
+  if (settings.projectOnly) {
     try { canonicalRoot = fs.realpathSync(root); } catch { /* containment below fails closed */ }
   }
   return [...byPath.values()]
@@ -13411,7 +13411,7 @@ function startupRelPathsForRoot(root, startupFiles = []) {
 export function buildDocumentationGraph(root = process.cwd(), options = {}) {
   const readOnly = options.readOnly === true;
   const settings = options.settings || effectiveMemoryWebappSettings(root, { readOnly });
-  const files = options.files || listMemoryFiles(root, { settings, readOnly });
+  const files = options.files || listMemoryFiles(root, { settings, readOnly, includeContent: true });
   const gitStatuses = options.gitStatuses || readGitStatuses(root);
   const startupFiles = options.startupFiles || listStartupContextFiles(root, settings);
   const startupHooks = options.startupHooks || listStartupHookFiles(root, settings);
@@ -13456,6 +13456,7 @@ export function buildDocumentationGraph(root = process.cwd(), options = {}) {
     });
   }
 
+  const dirEntries = new Map();
   for (const file of graphFiles) {
     if (!file.exists || sidecarPattern.test(file.path) || !["markdown", "html", "json", "yaml", "diagram-source", "image"].includes(file.kind) && !/\.(?:md|mdx|html?|jsonc?|ya?ml|mmd|mermaid|puml|plantuml|dot|gv|drawio|png|jpe?g|gif|webp|avif|svg)$/i.test(file.path)) continue;
     const abs = resolveExternalPath(file.path) || path.join(root, file.path);
@@ -13465,7 +13466,7 @@ export function buildDocumentationGraph(root = process.cwd(), options = {}) {
       : typeof file.content === "string"
         ? file.content
         : fs.existsSync(abs) && fs.statSync(abs).isFile() && fs.statSync(abs).size <= MAX_FILE_BYTES ? fs.readFileSync(abs, "utf8") : "";
-    const inspection = inspectDocumentMetadata({ content, relPath: file.path, root, absolutePath: abs }, { profileSet });
+    const inspection = inspectDocumentMetadata({ content, relPath: file.path, root, absolutePath: abs }, { profileSet, dirEntries });
     const metadata = effectiveDocumentationMetadataForPath(parseDocMetadata(content, file.path), file.path);
     metadata.generic = inspection.metadata;
     metadata.interpretations = inspection.profiles;
@@ -24154,34 +24155,8 @@ function documentGraphListParam(url, key, fallback = []) {
   return normalized.length ? normalized : fallback;
 }
 
-function documentationGraphForRelations(root) {
-  const graph = buildDocumentationGraph(root, { readOnly: true });
-  const existing = new Set(graph.nodes.map((node) => node.path));
-  const nodes = [...graph.nodes];
-  const edges = [...graph.edges];
-  for (const file of listMemoryFiles(root, { readOnly: true })) {
-    if (!file.exists || file.kind !== "html" || existing.has(file.path)) continue;
-    const abs = resolveExternalPath(file.path) || path.join(root, file.path);
-    const content = fs.existsSync(abs) && fs.statSync(abs).size <= MAX_FILE_BYTES ? fs.readFileSync(abs, "utf8") : "";
-    const references = collectInlinePathReferences(content);
-    nodes.push({
-      id: `doc:${file.path}`,
-      type: "doc",
-      path: file.path,
-      label: file.label || path.basename(file.path),
-      summary: file.summary || summarizeContent(content),
-      updatedAt: file.updatedAt,
-      gitStatus: "",
-      watched: isWatchedPath(file.path, readMemoryWebappSettings(root)),
-      inHub: false,
-      startup: false,
-      metadata: effectiveDocumentationMetadataForPath(parseDocMetadata(content, file.path), file.path),
-      references,
-      health: [],
-    });
-    for (const reference of references) edges.push({ from: `doc:${file.path}`, to: `reference:${reference}`, type: "references", source: reference });
-  }
-  return { ...graph, nodes, edges, summary: { ...graph.summary, docs: nodes.length } };
+function documentationGraphForRelations(root, options = {}) {
+  return buildDocumentationGraph(root, { readOnly: true, ...options });
 }
 
 function sharedDocumentationGraphForRelations(target) {
