@@ -63,9 +63,9 @@ async function hub(t, hubRoot, env = {}) {
   };
   return {
     origin, stats, get,
-    // Every GET that a project page waits for.
+    // Every GET that a project page or document open waits for.
     page: (id) => Promise.all([
-      ...["project-agents?provider=codex", "project-agents?provider=claude-code", "project-inspection?provider=codex", "project-inspection?provider=claude-code", "project-docs?", "project-tools?"].map((url) => get(`/api/context-hub/${url}&projectId=${id}`)),
+      ...["project-agents?provider=codex", "project-agents?provider=claude-code", "project-inspection?provider=codex", "project-inspection?provider=claude-code", "project-docs?", "project-tools?", `document-inspect?path=${encodeURIComponent(DOC)}&locationId=${id}`].map((url) => get(`/api/context-hub/${url}&projectId=${id}`)),
       ...["/api/docqa", "/api/docs/navigation", "/api/startup-skills/switch"].map((url) => get(url, id)),
     ]),
     pending: async (id) => (await get("/api/docqa", id)).pendingPaths.includes(DOC),

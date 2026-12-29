@@ -6358,15 +6358,12 @@ function readFileDiffSnapshot(root, relPath, headRevision = "HEAD", { readOnly =
 function withFileDiffRevision(root, normalized, diff, { readOnly = false } = {}) {
   const current = readMemoryFile(root, normalized, { readOnly });
   let mode = null;
-  let knownBytes = null;
   let currentByteHash = createHash("sha256").update(Buffer.from(current.content || "", "utf8")).digest("hex");
   try {
     const abs = resolveMemoryPath(root, normalized, { readOnly });
     if (fs.existsSync(abs)) {
       mode = fs.statSync(abs).mode & 0o777;
-      const snapshot = readDeletionFileSnapshot(abs, normalized);
-      currentByteHash = snapshot.contentHash;
-      knownBytes = snapshot.bytes;
+      currentByteHash = readDeletionFileSnapshot(abs, normalized).contentHash;
     }
   } catch {}
   const gitIndexVersion = resolveExternalPath(normalized) ? null : gitIndexStateForReviewPath(root, normalized, { versionOnly: true })?.version || null;
@@ -20723,6 +20720,7 @@ async function prepareProjectAnswers(hubRoot, project, showHiddenFiles) {
     () => readDocumentationNavigation(project.root, ahead),
     () => readProjectTools(project.root, ahead),
     () => readSkillSwitches(project.root, ahead),
+    () => readProjectDocumentRelationsBase(contextApiTarget(hubRoot, providers[0]), ahead),
     ...providers.map((url) => () => projectAgentContextOffLoop(hubRoot, url, ahead)),
   ]) {
     try { await read(); } catch {}
