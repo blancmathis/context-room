@@ -24,10 +24,18 @@ export function scanner(text, path) {
 }
 const OPTIONS = { renderMermaid: true, semantic: true, interactiveLinks: true, reader: true, figureLines: true };
 const mono = lines => '<pre class="plain-text">' + esc(lines.join('\n')) + '</pre>';
+const renderCalm = (part, from) => {
+  if (part.length <= 120) return engine.renderMarkdownLines(part.join('\n'), { ...OPTIONS, lineOffset: from });
+  let out = '';
+  for (let i = 0; i < part.length; i += 100) {
+    out += '<section class="markdown-section">' + engine.renderMarkdownLines(part.slice(i, i + 100).join('\n'), { ...OPTIONS, lineOffset: from + i }) + '</section>';
+  }
+  return out;
+};
 /** Lines without a change. A part that starts inside a block of code stays code. */
 export function calm(lines, scan) {
   let html = '', part = [], from = scan.at;
-  const kind = scan.kind, close = () => { if (part.length) html += scan.plain || kindNow !== 'text' ? mono(part) : '<div class="calm-text">' + engine.renderMarkdownLines(part.join('\n'), { ...OPTIONS, lineOffset: from }) + '</div>'; part = []; from = scan.at; };
+  const kind = scan.kind, close = () => { if (part.length) html += scan.plain || kindNow !== 'text' ? mono(part) : '<div class="calm-text">' + renderCalm(part, from) + '</div>'; part = []; from = scan.at; };
   // The header is one piece when no change cuts it.
   let kindNow = kind === 'text' && !scan.at && scan.front > 0 && lines.length <= scan.front ? 'front' : kind;
   for (const line of lines) {

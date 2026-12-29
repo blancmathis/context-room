@@ -109,6 +109,7 @@ export function dress(root, title) {
   for (const item of root.querySelectorAll('li.markdown-line')) {
     const marker = $('.markdown-marker', item), deep = marker ? Math.min(5, Math.floor((marker.textContent.match(/^\s*/)[0].replace(/\t/g, '    ').length + 1) / 2)) : 0;
     if (deep) item.style.setProperty('--deep', deep);
+    if (!item.textContent.includes('[')) continue;
     const words = document.createTreeWalker(item, NodeFilter.SHOW_TEXT, node => node.parentElement.closest('.markdown-marker') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT).nextNode();
     const [all, done] = words?.data.match(/^\s*\[([ xX])\]\s+/) || [];
     if (!all) continue;
@@ -179,9 +180,10 @@ async function diagrams(root) {
 
 /** A wide table or code block can be scrolled with the keyboard. */
 export function reach(root) {
-  for (const node of root.querySelectorAll('.table-wrap, .code-block, .mermaid-render')) {
-    const wide = node.scrollWidth > node.clientWidth + 1;
-    if (wide) { node.tabIndex = 0; node.setAttribute('role', 'region'); node.setAttribute('aria-label', node.classList.contains('table-wrap') ? 'Table' : node.classList.contains('code-block') ? 'Code' : 'Diagram'); }
+  const nodes = [...root.querySelectorAll('.table-wrap, .code-block, .mermaid-render')];
+  const wide = nodes.map(node => node.scrollWidth > node.clientWidth + 1);
+  nodes.forEach((node, i) => {
+    if (wide[i]) { node.tabIndex = 0; node.setAttribute('role', 'region'); node.setAttribute('aria-label', node.classList.contains('table-wrap') ? 'Table' : node.classList.contains('code-block') ? 'Code' : 'Diagram'); }
     else for (const name of ['tabindex', 'role', 'aria-label']) node.removeAttribute(name);
-  }
+  });
 }

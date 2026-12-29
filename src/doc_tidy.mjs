@@ -78,9 +78,12 @@ function markdownLinks(content = "") {
   const { body, offsetLines } = stripFrontMatter(content);
   const masked = maskCode(body);
   const links = [];
+  let line = 1;
+  let pos = 0;
   for (const match of masked.matchAll(/!?\[[^\]\n]*\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)/g)) {
     if (match[0].startsWith("!")) continue;
-    links.push({ target: match[1], line: lineAt(masked, match.index) + offsetLines });
+    for (; pos < match.index; pos += 1) if (masked.charCodeAt(pos) === 10) line += 1;
+    links.push({ target: match[1], line: line + offsetLines });
   }
   return links;
 }
@@ -113,15 +116,23 @@ function blocks(content = "") {
   const { body, offsetLines } = stripFrontMatter(content);
   const masked = maskCode(body);
   const result = [];
-  let start = 0;
-  for (const part of masked.split(/\n[ \t]*\n/)) {
-    const line = lineAt(masked, start) + offsetLines;
-    start += part.length + 2;
-    const trimmed = part.trim();
-    if (!trimmed || /^#{1,6}\s/.test(trimmed) || /^\|/.test(trimmed)) continue;
+  let line = 1;
+  let pos = 0;
+  const separator = /\n[ \t]*\n/g;
+  let match;
+  const pushPart = (partStart, partEnd) => {
+    for (; pos < partStart; pos += 1) if (masked.charCodeAt(pos) === 10) line += 1;
+    const trimmed = masked.slice(partStart, partEnd).trim();
+    if (!trimmed || /^#{1,6}\s/.test(trimmed) || /^\|/.test(trimmed)) return;
     const normalized = trimmed.toLowerCase().replace(/\s+/g, " ");
-    if (normalized.length >= DOC_TIDY_LIMITS.duplicateBlockMinChars) result.push({ normalized, line });
+    if (normalized.length >= DOC_TIDY_LIMITS.duplicateBlockMinChars) result.push({ normalized, line: line + offsetLines });
+  };
+  let start = 0;
+  while ((match = separator.exec(masked))) {
+    pushPart(start, match.index);
+    start = match.index + match[0].length;
   }
+  pushPart(start, masked.length);
   return result;
 }
 
@@ -171,7 +182,12 @@ export function documentShingles(content = "") {
   const set = new Set();
   for (let index = 0; index + 2 < words.length; index += 1) {
     let hash = 0x811c9dc5;
-    for (const char of words[index] + " " + words[index + 1] + " " + words[index + 2]) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
+    const w0 = words[index], w1 = words[index + 1], w2 = words[index + 2];
+    for (let i = 0; i < w0.length; i += 1) hash = Math.imul(hash ^ w0.charCodeAt(i), 0x01000193);
+    hash = Math.imul(hash ^ 32, 0x01000193);
+    for (let i = 0; i < w1.length; i += 1) hash = Math.imul(hash ^ w1.charCodeAt(i), 0x01000193);
+    hash = Math.imul(hash ^ 32, 0x01000193);
+    for (let i = 0; i < w2.length; i += 1) hash = Math.imul(hash ^ w2.charCodeAt(i), 0x01000193);
     set.add(hash >>> 0);
   }
   return Uint32Array.from(set).sort();
@@ -274,6 +290,55 @@ function finding(type, docPath, line, evidence, message, severity = "low") {
   return { type, severity, path: docPath, line, rule: DOC_TIDY_RULES[type], evidence, message };
 }
 
+function collectDeadLinks({
+  root,
+  docPath,
+  content,
+  metadataPresent = false,
+  exists,
+  textFor,
+  limit = DOC_TIDY_LIMITS.findingsPerDocument,
+  existsCache = new Map(),
+  slugsCache = new Map(),
+}) {
+  const findings = [];
+  const checkExists = (target) => {
+    if (existsCache.has(target)) return existsCache.get(target);
+    const ok = Boolean(exists(target));
+    existsCache.set(target, ok);
+    return ok;
+  };
+  const slugsFor = (target) => {
+    if (slugsCache.has(target)) return slugsCache.get(target);
+    const slugs = headingSlugs(textFor(target));
+    slugsCache.set(target, slugs);
+    return slugs;
+  };
+  const docDir = path.posix.dirname(docPath);
+  for (const link of markdownLinks(content)) {
+    if (findings.length >= limit) break;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(link.target) || link.target.startsWith("//")) continue;
+    const [rawFile, anchor = ""] = link.target.split("#", 2);
+    let file = safeDecode(rawFile.split("?", 1)[0]);
+    if (path.isAbsolute(file)) {
+      // Absolute links are checked only inside this project.
+      const relative = path.relative(root, file).replaceAll("\\", "/");
+      if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) continue;
+      file = "/" + relative;
+    }
+    const target = !file ? docPath : file.startsWith("/") ? normalizeRel(file.slice(1)) : normalizeRel(path.posix.join(docDir, file));
+    if (target.startsWith("../")) continue;
+    if (file && !checkExists(target)) {
+      if (!metadataPresent) findings.push(finding("dead_link", docPath, link.line, link.target, "Dead link: " + link.target + " does not exist.", "medium"));
+      continue;
+    }
+    if (anchor && /\.md$/i.test(target) && !slugsFor(target).has(safeDecode(anchor).toLowerCase())) {
+      findings.push(finding("dead_link", docPath, link.line, link.target, "Dead anchor: " + link.target + " has no matching heading.", "medium"));
+    }
+  }
+  return findings;
+}
+
 // docs: [{ path, content, metadataPresent? }]; exists(relPath) and history(relPath) are injectable.
 export function analyzeDocumentTidiness({
   root = process.cwd(),
@@ -298,6 +363,8 @@ export function analyzeDocumentTidiness({
     if (byPath.has(relPath)) return byPath.get(relPath).content;
     try { return readText(relPath); } catch { return ""; }
   };
+  const existsCache = new Map();
+  const slugsCache = new Map();
   let historyAvailable = null;
 
   // Map: docs/index.md, root agent files, and indexes they list (one level).
@@ -323,26 +390,17 @@ export function analyzeDocumentTidiness({
     if (hasMap && doc.path.startsWith("docs/") && !mapped.has(doc.path)) {
       add(finding("doc_not_in_map", doc.path, 1, "docs/index.md", "Not listed in docs/index.md. Add one line for it, or move it out of docs/."));
     }
-    for (const link of markdownLinks(doc.content)) {
-      if (/^[a-z][a-z0-9+.-]*:/i.test(link.target) || link.target.startsWith("//")) continue;
-      const [rawFile, anchor = ""] = link.target.split("#", 2);
-      let file = safeDecode(rawFile.split("?", 1)[0]);
-      if (path.isAbsolute(file)) {
-        // Absolute links are checked only inside this project.
-        const relative = path.relative(root, file).replaceAll("\\", "/");
-        if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) continue;
-        file = "/" + relative;
-      }
-      const target = !file ? doc.path : file.startsWith("/") ? normalizeRel(file.slice(1)) : normalizeRel(path.posix.join(path.posix.dirname(doc.path), file));
-      if (target.startsWith("../")) continue;
-      if (file && !exists(target)) {
-        if (!doc.metadataPresent) add(finding("dead_link", doc.path, link.line, link.target, "Dead link: " + link.target + " does not exist.", "medium"));
-        continue;
-      }
-      if (anchor && /\.md$/i.test(target) && !headingSlugs(textFor(target)).has(safeDecode(anchor).toLowerCase())) {
-        add(finding("dead_link", doc.path, link.line, link.target, "Dead anchor: " + link.target + " has no matching heading.", "medium"));
-      }
-    }
+    for (const item of collectDeadLinks({
+      root,
+      docPath: doc.path,
+      content: doc.content,
+      metadataPresent: Boolean(doc.metadataPresent),
+      exists,
+      textFor,
+      limit: Math.max(0, DOC_TIDY_LIMITS.findingsPerDocument - (counts.get(doc.path) || 0)),
+      existsCache,
+      slugsCache,
+    })) add(item);
     const duplicates = new Map();
     for (const block of blocks(doc.content)) {
       const owner = blockOwners.get(block.normalized);
@@ -398,13 +456,30 @@ export function preReviewDocumentChecks(options = {}) {
 // While a human reviews one version of a document: the dead links this version adds
 // (compared with the version it replaces) and a likely duplicate among the other documents.
 // others: iterable of { path, content } or { path, hashes } (documentShingles). Advisory only: it never blocks or decides a review.
-export function reviewVersionChecks({ root = process.cwd(), path: docPath = "", before = null, after = null, others = [], exists, readText } = {}) {
+export function reviewVersionChecks({
+  root = process.cwd(),
+  path: docPath = "",
+  before = null,
+  after = null,
+  others = [],
+  exists = (relPath) => fs.existsSync(path.join(root, relPath)),
+  readText = (relPath) => fs.readFileSync(path.join(root, relPath), "utf8"),
+} = {}) {
   const rel = normalizeRel(docPath);
   if (!/\.md$/i.test(rel) || typeof after !== "string") return [];
-  const options = { root, history: () => null, ...(exists ? { exists } : {}), ...(readText ? { readText } : {}) };
-  const deadLinks = (content) => typeof content === "string"
-    ? analyzeDocumentTidiness({ ...options, docs: [{ path: rel, content }] }).findings.filter((item) => item.type === "dead_link" && item.path === rel)
-    : [];
+  const existsCache = new Map();
+  const externalSlugsCache = new Map();
+  const deadLinks = (content) => {
+    if (typeof content !== "string") return [];
+    const slugsCache = new Map(externalSlugsCache);
+    const textFor = (target) => {
+      if (target === rel) return content;
+      try { return readText(target); } catch { return ""; }
+    };
+    const found = collectDeadLinks({ root, docPath: rel, content, exists, textFor, existsCache, slugsCache });
+    for (const [target, slugs] of slugsCache) if (target !== rel) externalSlugsCache.set(target, slugs);
+    return found;
+  };
   const previous = new Map();
   for (const item of deadLinks(before)) previous.set(item.message, (previous.get(item.message) || 0) + 1);
   const added = deadLinks(after).filter((item) => {

@@ -5,7 +5,7 @@ import { acceptKeepsDisk, buildExternalReviewBlocks, createReviewSaves, reviewDe
 import { $, act, api, ASSET, classic, cue, docUrl, emit, esc, follow, go, gone, href, hub, isLocal, keyOf, nameOf, NOTEBOOK, notLoaded, paint, partLost, place, plural, problemOf, projectAt, refreshHub, reviewUrl, settle, sheet, talking, TALKS, toast, tools, titled } from './socle.js';
 import { hide, isDone, queue, series } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, replace, risks, stepIn, verdictOf, words } from './passages.js';
-import { about, dress, prose, reach } from './texte.js';
+import { about, dress, engine, prose, reach } from './texte.js';
 
 const HERE = 'The file stays in the review queue.';
 /** What the server refused with its own reason: the person reads it, the bar has no room for it. */
@@ -480,7 +480,7 @@ function draw() {
   if (isPage(item.path)) { void drawPage(); return; }
   const now = item.id + '\n' + data.hash, first = drawn !== now, done = decided(item.id), removed = data.away && !Object.values(partsOf()).includes('reject') && !(done && flow.choice[item.id] === 'rejected'), whole = data.kind === 'added' && data.changes && !done;
   // The title is written once: the one of the text, when it starts with a title.
-  const head = MARKDOWN.test(item.path) && prose(data.after || data.before).outline[0], title = head?.level === 1 && head.text.length < 200 ? head.text : item.title;
+  const head = MARKDOWN.test(item.path) && engine.markdownOutline(data.after || data.before)[0], title = head?.level === 1 && head.text.length < 200 ? head.text : item.title;
   // What is said after the decision names the file as the text on screen does.
   if (title !== item.title && !item.title.includes(' · ')) { item.title = title; titled(title + ' — Review — ' + item.projectTitle + ' — Context Room'); }
   const page = $('[data-part="page"]', box);

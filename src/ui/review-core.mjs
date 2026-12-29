@@ -80,7 +80,6 @@ function buildSimpleTextDiffRows(leftText, rightText) {
 
 /** A long text: its common start and end are set apart, then the lines found once on each side hold the two together and each gap is compared alone. */
 function buildLineDiffRows(left, right) {
-  if ((left.length + 1) * (right.length + 1) <= 700000) return buildLcsTextDiffRows(left, right);
   const rows = [], most = Math.min(left.length, right.length);
   const add = (list) => { for (const row of list) rows.push(row); };
   const same = (i, j, count) => { for (let k = 0; k < count; k += 1) add(diffAlignedRows(left[i + k], right[j + k])); };
@@ -93,6 +92,7 @@ function buildLineDiffRows(left, right) {
     same(left.length - end, right.length - end, end);
     return rows;
   }
+  if ((left.length + 1) * (right.length + 1) <= 700000) return buildLcsTextDiffRows(left, right);
   let i = 0, j = 0;
   for (const [a, b] of commonLineAnchors(left, right)) {
     add(buildLineDiffRows(left.slice(i, a), right.slice(j, b)));
@@ -354,19 +354,25 @@ function reviewRiskItems(text) {
   let fence = false;
   String(text || "").split("\n").forEach((line, index) => {
     const lineNumber = index + 1;
-    for (const match of line.matchAll(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu)) {
-      if (index === 0 && match.index === 0 && match[0] === "\uFEFF") continue;
-      const code = match[0].codePointAt(0).toString(16).toUpperCase().padStart(4, "0");
-      const name = REVIEW_INVISIBLE_NAMES[code] || (code.startsWith("E00") ? "tag character" : "bidirectional control");
-      items.push({ kind: "invisible", key: "U+" + code, label: "U+" + code + " (" + name + ")", line: lineNumber });
+    if (/[^\x20-\x7e\t\r]/.test(line)) {
+      for (const match of line.matchAll(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu)) {
+        if (index === 0 && match.index === 0 && match[0] === "\uFEFF") continue;
+        const code = match[0].codePointAt(0).toString(16).toUpperCase().padStart(4, "0");
+        const name = REVIEW_INVISIBLE_NAMES[code] || (code.startsWith("E00") ? "tag character" : "bidirectional control");
+        items.push({ kind: "invisible", key: "U+" + code, label: "U+" + code + " (" + name + ")", line: lineNumber });
+      }
     }
-    for (const match of line.matchAll(/\b(?:https?|ftp|wss?):\/\/[^\s<>"'\x60)\]]+/gi)) {
-      const url = match[0].replace(/[.,;:!?]+$/, "");
-      items.push({ kind: "url", key: url, label: url, line: lineNumber });
+    if (line.includes("://")) {
+      for (const match of line.matchAll(/\b(?:https?|ftp|wss?):\/\/[^\s<>"'\x60)\]]+/gi)) {
+        const url = match[0].replace(/[.,;:!?]+$/, "");
+        items.push({ kind: "url", key: url, label: url, line: lineNumber });
+      }
     }
-    for (const match of line.matchAll(/\$\{?([A-Z][A-Z0-9_]+)\b|process\.env\.([A-Za-z_][A-Za-z0-9_]*)|process\.env\[["']([^"']+)["']\]|%([A-Z][A-Z0-9_]+)%|\bexport\s+([A-Za-z_][A-Za-z0-9_]*)=|\$env:([A-Za-z_][A-Za-z0-9_]*)/g)) {
-      const name = match.slice(1).find(Boolean);
-      items.push({ kind: "env", key: name, label: name, line: lineNumber });
+    if (/[$%]|process\.env|export\s/.test(line)) {
+      for (const match of line.matchAll(/\$\{?([A-Z][A-Z0-9_]+)\b|process\.env\.([A-Za-z_][A-Za-z0-9_]*)|process\.env\[["']([^"']+)["']\]|%([A-Z][A-Z0-9_]+)%|\bexport\s+([A-Za-z_][A-Za-z0-9_]*)=|\$env:([A-Za-z_][A-Za-z0-9_]*)/g)) {
+        const name = match.slice(1).find(Boolean);
+        items.push({ kind: "env", key: name, label: name, line: lineNumber });
+      }
     }
     if (REVIEW_FENCE.test(line)) {
       if (fence) { fence = false; shellFence = false; }

@@ -6,7 +6,7 @@ import { bytesOf, extensionOf, isDiagram, isOpaque, lineEndingOf, permissionsOf,
 import { $, act, classic, closeMenu, emit, esc, follow, go, href, nameOf, notLoaded, paint, partLost, place, plural, projectAt, refreshHub, hub, settle, sheet, talking, TALKS, toast, waitsAt, waitsWith, when } from './socle.js';
 import { hide, tick } from './revue.js';
 import { MARKDOWN, LOADING, PARTS, aside, banner, button, card, docChecks, gestures, isPage, lateChecks, line, link, noChange, openUnder, pieces, replace, risks, stepIn, verdictOf, words } from './passages.js';
-import { about, dress, prose, reach } from './texte.js';
+import { about, dress, engine, prose, reach } from './texte.js';
 import { about as subjectNotes, asideList, canLeave, gather, leaves, leaving as question, ofTeam, subjectLine } from './proposition-locale.js';
 import { choose, conclude, doubtful, full, join, loose, newest, open as teamSource, openAll, parts as branches, pickFile, put, ready as sendable, real, recover, stop, subjectId, together, unreview, unsent, verifyAll, went } from './proposition-partagee.js';
 
@@ -703,7 +703,7 @@ export function draw() {
     const made = words({ before: d.before, after: now(), decisions: partsOf(), path: file }, () => ({ verdicts: correctable() ? VERDICTS : [], names: namesOf(), correct: correctable() }));
     places = made.places; body = made.html;
   }
-  const head = MARKDOWN.test(file) && prose(kept ?? (d.kind === 'deleted' ? d.before : now())).outline[0], title = head?.level === 1 && head.text.length < 200 ? head.text : nameOf(file), sum = summarizeExternalReviewBlocks(buildExternalReviewBlocks(d.before, now()));
+  const head = MARKDOWN.test(file) && engine.markdownOutline(kept ?? (d.kind === 'deleted' ? d.before : now()))[0], title = head?.level === 1 && head.text.length < 200 ? head.text : nameOf(file), sum = summarizeExternalReviewBlocks(buildExternalReviewBlocks(d.before, now()));
   frame('<article class="md-doc"><div class="md-eyebrow">' + eyebrow() + '</div><h1 class="md-h1">' + esc(title) + '</h1><div class="md-meta-line"><span class="md-path">' + esc(shown(file)).replaceAll('/', '/<wbr>') + '</span>' + (result ? '' : '<span class="md-dot">·</span>') + (d.kind === 'modified' ? '<button type="button" class="md-changes-link" id="jumpFirstChangeBtn" data-act="nextpassage" hidden></button>' : '')
     + (result ? '' : d.kind === 'added' ? '<span class="md-new">This file is new</span>' : '<span class="md-stats">' + (d.kind === 'deleted' ? '' : '<span class="is-plus">+' + sum.additions + '</span> ') + '<span class="is-minus">−' + sum.deletions + '</span></span>')
     + button('quiet-icon-btn md-mobile-more', 'more', '⋯', ' aria-label="More options" aria-haspopup="menu" aria-expanded="false"') + '</div><div data-part="checks"></div><div class="prose' + kind + '" id="reviewProse">' + body + '</div>' + (isDiagram(extensionOf(file)) && !result ? '<div data-part="diagram"></div>' : '') + '</article>');

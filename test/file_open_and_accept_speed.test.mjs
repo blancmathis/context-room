@@ -20,9 +20,11 @@ import {
   writeDocReviewDecision,
 } from "../src/context_room.mjs";
 import { contextHubHostRoot, registerContextHubProject } from "../src/context_hub.mjs";
+import { reviewVersionChecks } from "../src/doc_tidy.mjs";
 import { gitConfigSignature } from "../src/git_config_signature.mjs";
 import { reviewAuthorityStateDigest } from "../src/review_authority.mjs";
 import { sourceHolds, sourceSignature } from "../src/source_trace.mjs";
+import { buildExternalReviewBlocks, reviewRiskSignals } from "../src/ui/review-core.mjs";
 
 const GIT_ENV = {
   GIT_AUTHOR_NAME: "Test",
@@ -410,4 +412,35 @@ test("juice Hub view deduplicates localReviews and buildReviewQueueForFile detec
   assert.equal(slimItem.reviews.length, fullProject.localReviews.length);
   assert.equal("files" in slimItem, false);
   assert.ok(slimText.length < fullText.length, `expected slim payload (${slimText.length}) < full payload (${fullText.length})`);
+});
+
+test("large document checks, diff trimming, and risk guards preserve exact diagnostics without quadratic work", (t) => {
+  const base = makeSandbox(t, "large-doc-checks");
+  const root = path.join(base, "project");
+  const parts = ["# Large Spec\n"];
+  for (let i = 0; i < 600; i += 1) {
+    parts.push(`\n## Section ${i}\n\nLine ${i} links to [section 0](#section-0) and [guide](guide.md).\n`);
+  }
+  const before = `${parts.join("")}\nExisting [broken](missing-old.md) and https://old.example and process.env.OLD_TOKEN\u200b.\n`;
+  const after = before
+    .replace("Line 10 ", "Line 10 UPDATED [new-dead](missing-new.md) ")
+    .replace("Line 580 ", "Line 580 UPDATED https://new.example process.env.NEW_TOKEN\u200b `rm -rf /tmp/x` ");
+  initGitProject(root, { "AGENTS.md": "# Rules\n", "docs/guide.md": "# Guide\n", "docs/large.md": before });
+
+  const checks = reviewVersionChecks({ root, path: "docs/large.md", before, after, others: [] });
+  assert.equal(checks.length, 1, "only newly added dead link is reported");
+  assert.equal(checks[0].type, "dead_link");
+  assert.equal(checks[0].evidence, "missing-new.md");
+
+  const blocks = buildExternalReviewBlocks(before, after, { kind: "markdown" });
+  const changed = blocks.filter((b) => b.kind === "change");
+  assert.equal(changed.length, 2, "prefix/suffix trim keeps exact 2 changed blocks");
+  assert.match(changed[0].rows.map((r) => r.line).join("\n"), /Line 10 UPDATED/);
+  assert.match(changed[1].rows.map((r) => r.line).join("\n"), /Line 580 UPDATED/);
+
+  const riskText = JSON.stringify(reviewRiskSignals(before, after));
+  assert.match(riskText, /new\.example/, "detects newly added URL");
+  assert.match(riskText, /NEW_TOKEN/, "detects newly added env var");
+  assert.match(riskText, /200B|zero.width/i, "detects newly added invisible char");
+  assert.doesNotMatch(riskText, /old\.example/, "ignores pre-existing URL");
 });

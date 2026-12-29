@@ -6380,7 +6380,7 @@ function readFileDiffSnapshot(root, relPath, headRevision = "HEAD", { readOnly =
 function withFileDiffRevision(root, normalized, diff, { readOnly = false } = {}) {
   const current = readMemoryFile(root, normalized, { readOnly });
   let mode = null;
-  let currentByteHash = createHash("sha256").update(Buffer.from(current.content || "", "utf8")).digest("hex");
+  let currentByteHash = null;
   try {
     const abs = resolveMemoryPath(root, normalized, { readOnly });
     if (fs.existsSync(abs)) {
@@ -6388,6 +6388,9 @@ function withFileDiffRevision(root, normalized, diff, { readOnly = false } = {})
       currentByteHash = readDeletionFileSnapshot(abs, normalized).contentHash;
     }
   } catch {}
+  if (currentByteHash === null) {
+    currentByteHash = createHash("sha256").update(Buffer.from(current.content || "", "utf8")).digest("hex");
+  }
   const gitIndexVersion = resolveExternalPath(normalized) ? null : gitIndexStateForReviewPath(root, normalized, { versionOnly: true })?.version || null;
   const revision = hashContent(JSON.stringify({
     path: normalized,
