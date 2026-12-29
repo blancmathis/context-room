@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -20,6 +21,7 @@ import {
 } from "../src/context_room.mjs";
 import { contextHubHostRoot, registerContextHubProject } from "../src/context_hub.mjs";
 import { gitConfigSignature } from "../src/git_config_signature.mjs";
+import { reviewAuthorityStateDigest } from "../src/review_authority.mjs";
 import { sourceHolds, sourceSignature } from "../src/source_trace.mjs";
 
 const GIT_ENV = {
@@ -256,4 +258,94 @@ test("accept flow reuses verified baseline, reduces fsyncs, and preserves Undo r
   undoDocReviewAcceptance(root, { receiptId: decision.receipt.id });
   const afterUndo = readDocReviewState(root, { readOnly: true });
   assert.equal(afterUndo.reviews["docs/guide.md"]?.contentHash, v1Hash);
+});
+
+test("streaming reviewAuthorityStateDigest matches stable JSON and review-state cache catches same-size tampering", (t) => {
+  const stableClone = (value) => {
+    if (Array.isArray(value)) return value.map(stableClone);
+    if (!value || typeof value !== "object") return value;
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableClone(value[key])]));
+  };
+  const samples = [
+    { z: 1, a: [true, false, null, undefined, NaN, Infinity, -0, "quote\"\\\n\u2028"], nested: { b: undefined, a: "ok", c: {} } },
+    { version: 2, reviews: { "docs/b.md": { status: "verified", dependencyVersions: { d2: "2", d1: "1" } }, "docs/a.md": { status: "verified" } } },
+  ];
+  for (const sample of samples) {
+    const expected = createHash("sha256").update(JSON.stringify(stableClone(sample))).digest("hex");
+    assert.equal(reviewAuthorityStateDigest(sample), expected);
+  }
+
+  const base = makeSandbox(t, "state-cache-tamper");
+  const root = path.join(base, "project");
+  initGitProject(root, { "AGENTS.md": "# Rules\n", "docs/guide.md": "# Guide\n\nBody.\n" });
+  writeDocReviewDecision(root, "docs/guide.md", { status: "verified" });
+  const statePath = path.join(root, ".context-room", "review-state.json");
+  const raw = fs.readFileSync(statePath, "utf8");
+  assert.equal(raw.trim().includes("\n"), false, "review-state.json is written compactly");
+
+  const first = readDocReviewState(root, { readOnly: true });
+  const second = readDocReviewState(root, { readOnly: true });
+  assert.equal(first.authorityViolation, undefined);
+  assert.equal(second.reviews["docs/guide.md"]?.status, "verified");
+
+  // Same-size in-place tamper: content-SHA256 cache must immediately miss and fail closed.
+  const tampered = raw.replace("verified", "tampered");
+  assert.equal(tampered.length, raw.length);
+  fs.writeFileSync(statePath, tampered, "utf8");
+  const afterTamper = readDocReviewState(root, { readOnly: true });
+  assert.ok(afterTamper.authorityViolation, "same-size in-place tamper must trigger authorityViolation");
+});
+
+test("HTTP review writes run on the review-write worker without stalling the Hub loop", async (t) => {
+  const base = makeSandbox(t, "review-write-worker");
+  const root = path.join(base, "project");
+  initGitProject(root, { "AGENTS.md": "# Rules\n", "docs/a.md": "# A\n\nOne.\n", "docs/b.md": "# B\n\nTwo.\n" });
+  writeDocReviewDecision(root, "docs/a.md", { status: "verified" });
+  fs.writeFileSync(path.join(root, "docs/a.md"), "# A\n\nOne updated.\n", "utf8");
+  const q = buildReviewQueueForFile(root, "docs/a.md").queue[0];
+
+  const { server } = createMemoryServer({ root, port: 0, registerInHub: false });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const boot = await fetch(`${origin}/?hub=1`);
+  const html = await boot.text();
+  const projectHeader = boot.headers.get("x-context-room-project") || "";
+  const nonce = /<meta name="context-room-owner-nonce" content="([^"]+)"/.exec(html)?.[1] || "";
+  assert.ok(nonce, "owner mutation nonce present");
+
+  const headers = {
+    "content-type": "application/json",
+    "x-context-room-owner-nonce": nonce,
+    ...(projectHeader ? { "x-context-room-project": projectHeader } : {}),
+  };
+  const baseRes = await fetch(`${origin}/api/docqa/review-baseline`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ path: "docs/a.md", note: "inline", expectedContentHash: q.currentHash }),
+  });
+  assert.equal(baseRes.status, 200);
+  const revRes = await fetch(`${origin}/api/docqa/review`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      path: "docs/a.md",
+      status: "verified",
+      note: "verified",
+      expectedContentHash: q.currentHash,
+      expectedResourceState: q.resourceState,
+      expectedResourceVersion: q.resourceVersion,
+      expectedDependencyVersions: q.dependencyVersions,
+      requestId: "worker-accept-req-1",
+    }),
+  });
+  assert.equal(revRes.status, 200);
+  const decision = await revRes.json();
+  assert.equal(decision.status, "verified");
+  assert.equal(decision.receipt?.undo?.available, true);
+  assert.equal(readDocReviewState(root, { readOnly: true }).reviews["docs/a.md"]?.contentHash, q.currentHash);
 });

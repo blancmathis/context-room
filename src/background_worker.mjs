@@ -20,6 +20,8 @@ import {
   readReviewBaseFile,
   refreshReviewDocumentIndexes,
   withReviewDocumentChecks,
+  writeDocReviewBaseline,
+  writeDocReviewDecision,
 } from "./context_room.mjs";
 import { buildDocumentationNavigation } from "./documentation.mjs";
 import { readLocalProposalFile } from "./local_proposals.mjs";
@@ -55,6 +57,8 @@ function runTask(task, root, payload = {}) {
   if (task === "file-diff") return readFileDiff(root, payload.path || "", { readOnly: true });
   if (task === "interactive-html") return readInteractiveHtmlFile(root, payload.path);
   if (task === "review-base") return readReviewBaseFile(root, payload.path || "", { readOnly: true });
+  if (task === "write-review-decision") return writeDocReviewDecision(root, payload.path || "", payload.options || {});
+  if (task === "write-review-baseline") return writeDocReviewBaseline(root, payload.path || "", payload.options || {});
   // Advisory documentation checks: only the "checks" worker builds and keeps the document index.
   if (task === "review-checks") {
     // Test seam: a run that hangs (the Hub must time it out).

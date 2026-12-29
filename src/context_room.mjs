@@ -208,6 +208,7 @@ import {
   ownerReviewAuthorityLockPaths,
   ownerWatchRemovals,
   ownerReviewScopeSaveBase,
+  reviewAuthorityStateDigest,
   signWithAuthorityKey,
   witnessOwnerReviewScope,
 } from "./review_authority.mjs";
@@ -8056,25 +8057,73 @@ function atomicWriteReviewControlFile(root, relPath, content, { syncDirectory = 
   }
 }
 
+const verifiedReviewJsonCache = new Map();
+const VERIFIED_REVIEW_JSON_CACHE_MAX = 24;
+
+function readReviewControlJsonCached(filePath, { readOnly = false } = {}) {
+  if (!fs.existsSync(filePath)) return { exists: false, state: { version: 2, reviews: {} }, stateHash: null };
+  let bytes;
+  try {
+    bytes = fs.readFileSync(filePath);
+  } catch {
+    return { exists: false, state: { version: 2, reviews: {} }, stateHash: null };
+  }
+  const rawSha = createHash("sha256").update(bytes).digest("hex");
+  const cached = verifiedReviewJsonCache.get(rawSha);
+  if (cached) {
+    verifiedReviewJsonCache.delete(rawSha);
+    verifiedReviewJsonCache.set(rawSha, cached);
+    if (readOnly) {
+      return { exists: true, state: { version: 2, reviews: cached.reviews }, stateHash: cached.stateHash };
+    }
+    try {
+      const parsed = JSON.parse(bytes.toString("utf8"));
+      return {
+        exists: true,
+        state: { version: 2, reviews: parsed?.reviews && typeof parsed.reviews === "object" ? parsed.reviews : {} },
+        stateHash: cached.stateHash,
+      };
+    } catch {
+      return { exists: true, state: { version: 2, reviews: {} }, stateHash: null };
+    }
+  }
+  let state = { version: 2, reviews: {} };
+  let validJson = false;
+  try {
+    const parsed = JSON.parse(bytes.toString("utf8"));
+    state = { version: 2, reviews: parsed?.reviews && typeof parsed.reviews === "object" ? parsed.reviews : {} };
+    validJson = true;
+  } catch {}
+  const stateHash = reviewAuthorityStateDigest(state);
+  if (validJson) {
+    if (verifiedReviewJsonCache.size >= VERIFIED_REVIEW_JSON_CACHE_MAX) {
+      verifiedReviewJsonCache.delete(verifiedReviewJsonCache.keys().next().value);
+    }
+    const cachedReviews = readOnly ? state.reviews : (JSON.parse(bytes.toString("utf8"))?.reviews || {});
+    verifiedReviewJsonCache.set(rawSha, { reviews: typeof cachedReviews === "object" && cachedReviews ? cachedReviews : {}, stateHash });
+  }
+  return { exists: true, state, stateHash };
+}
+
+function cachedReviewStateHashFromBytes(bytes) {
+  if (!bytes || !bytes.length) return null;
+  const rawSha = createHash("sha256").update(bytes).digest("hex");
+  return verifiedReviewJsonCache.get(rawSha)?.stateHash || null;
+}
+
 export function readDocReviewState(root = process.cwd(), { readOnly = false } = {}) {
   const statePath = path.join(root, DOCQA_REVIEW_STATE);
   assertManagedProjectPath(root, statePath, DOCQA_REVIEW_STATE);
   const pending = pendingDocReviewJournalState(root, statePath, "review-state");
   if (pending) return pending;
-  let state = { version: 2, reviews: {} };
-  try {
-    if (fs.existsSync(statePath)) {
-      const parsed = JSON.parse(fs.readFileSync(statePath, "utf8"));
-      state = { version: 2, reviews: parsed.reviews && typeof parsed.reviews === "object" ? parsed.reviews : {} };
-    }
-  } catch {}
-  let authority = inspectOwnerTrustedState(root, "review-state", state, { readOnly });
+  const { exists, state, stateHash } = readReviewControlJsonCached(statePath, { readOnly });
+  let authority = inspectOwnerTrustedState(root, "review-state", state, { readOnly, knownStateHash: stateHash });
   if (!readOnly && !authority.configured && authority.integrity === "missing") {
     authorizeOwnerTrustedState(root, "review-state", state, { actor: "legacy-bootstrap" });
-    authority = inspectOwnerTrustedState(root, "review-state", state);
+    authority = inspectOwnerTrustedState(root, "review-state", state, { knownStateHash: stateHash });
   }
   // A read-only reader of a never-written project (no file, no authority yet) claims nothing: it is empty, not tampered.
-  if (readOnly && !authority.configured && authority.integrity === "missing" && !fs.existsSync(statePath)) return { version: 2, reviews: {} };
+  if (readOnly && !authority.configured && authority.integrity === "missing" && !exists) return { version: 2, reviews: {} };
   if (!authority.trusted) {
     return { version: 2, reviews: {}, authorityViolation: { kind: "review-state", ...authority } };
   }
@@ -8090,7 +8139,7 @@ function writeDocReviewState(root, state, { syncDirectory = true } = {}) {
   assertManagedProjectPath(root, statePath, DOCQA_REVIEW_STATE);
   const normalized = { version: 2, reviews: state.reviews || {} };
   return withDocReviewControlRollback(root, [statePath], "context-room-review-state-rollback", () => {
-    atomicWriteReviewControlFile(root, DOCQA_REVIEW_STATE, JSON.stringify(normalized, null, 2) + "\n", { syncDirectory });
+    atomicWriteReviewControlFile(root, DOCQA_REVIEW_STATE, JSON.stringify(normalized) + "\n", { syncDirectory });
     assertDocReviewEvidenceLockHeld(root);
     authorizeOwnerTrustedState(root, "review-state", normalized, { actor: "context-room-review-write" });
   });
@@ -8102,20 +8151,14 @@ export function readGlobalReviewLedger(root = process.cwd(), { readOnly = false 
   assertManagedProjectPath(ledgerRoot, ledgerPath, DOCQA_GLOBAL_REVIEW_LEDGER);
   const pending = pendingDocReviewJournalState(root, ledgerPath, "review-ledger");
   if (pending) return pending;
-  let ledger = { version: 2, reviews: {} };
-  try {
-    if (fs.existsSync(ledgerPath)) {
-      const parsed = JSON.parse(fs.readFileSync(ledgerPath, "utf8"));
-      ledger = { version: 2, reviews: parsed.reviews && typeof parsed.reviews === "object" ? parsed.reviews : {} };
-    }
-  } catch {}
-  let authority = inspectOwnerTrustedState(ledgerRoot, "review-ledger", ledger, { readOnly });
+  const { exists, state: ledger, stateHash } = readReviewControlJsonCached(ledgerPath, { readOnly });
+  let authority = inspectOwnerTrustedState(ledgerRoot, "review-ledger", ledger, { readOnly, knownStateHash: stateHash });
   if (!readOnly && !authority.configured && authority.integrity === "missing") {
     authorizeOwnerTrustedState(ledgerRoot, "review-ledger", ledger, { actor: "legacy-bootstrap" });
-    authority = inspectOwnerTrustedState(ledgerRoot, "review-ledger", ledger);
+    authority = inspectOwnerTrustedState(ledgerRoot, "review-ledger", ledger, { knownStateHash: stateHash });
   }
   // A read-only reader of a never-written project (no file, no authority yet) claims nothing: it is empty, not tampered.
-  if (readOnly && !authority.configured && authority.integrity === "missing" && !fs.existsSync(ledgerPath)) return { version: 2, reviews: {} };
+  if (readOnly && !authority.configured && authority.integrity === "missing" && !exists) return { version: 2, reviews: {} };
   if (!authority.trusted) {
     return { version: 2, reviews: {}, authorityViolation: { kind: "review-ledger", ...authority } };
   }
@@ -8132,7 +8175,7 @@ function writeGlobalReviewLedger(root, ledger) {
   assertManagedProjectPath(ledgerRoot, ledgerPath, DOCQA_GLOBAL_REVIEW_LEDGER);
   const normalized = { version: 2, reviews: ledger.reviews || {} };
   return withDocReviewControlRollback(root, [ledgerPath], "context-room-review-ledger-rollback", () => {
-    atomicWriteReviewControlFile(ledgerRoot, DOCQA_GLOBAL_REVIEW_LEDGER, JSON.stringify(normalized, null, 2) + "\n");
+    atomicWriteReviewControlFile(ledgerRoot, DOCQA_GLOBAL_REVIEW_LEDGER, JSON.stringify(normalized) + "\n");
     assertDocReviewEvidenceLockHeld(root);
     authorizeOwnerTrustedState(ledgerRoot, "review-ledger", normalized, { actor: "context-room-review-write" });
   });
@@ -9715,10 +9758,11 @@ function docReviewReceiptStore(root) {
 function serializeDocReviewSnapshot(root, filePath, snapshot) {
   const resolvedRoot = path.resolve(root);
   let trusted = null;
+  const knownStateHash = snapshot.exists ? cachedReviewStateHashFromBytes(snapshot.content) : null;
   if (filePath === path.join(resolvedRoot, DOCQA_REVIEW_STATE)) {
-    trusted = reviewSnapshotTrusted(inspectOwnerTrustedState(resolvedRoot, "review-state", reviewControlStateFromSnapshot(snapshot), { readOnly: true }));
+    trusted = reviewSnapshotTrusted(inspectOwnerTrustedState(resolvedRoot, "review-state", knownStateHash ? null : reviewControlStateFromSnapshot(snapshot), { readOnly: true, knownStateHash }));
   } else if (filePath === globalReviewLedgerPath(resolvedRoot)) {
-    trusted = reviewSnapshotTrusted(inspectOwnerTrustedState(globalReviewLedgerRoot(resolvedRoot), "review-ledger", reviewControlStateFromSnapshot(snapshot), { readOnly: true }));
+    trusted = reviewSnapshotTrusted(inspectOwnerTrustedState(globalReviewLedgerRoot(resolvedRoot), "review-ledger", knownStateHash ? null : reviewControlStateFromSnapshot(snapshot), { readOnly: true, knownStateHash }));
   }
   return {
     root: resolvedRoot,
@@ -9769,7 +9813,7 @@ function openDocReviewJournal(active, root, snapshots) {
         startedAt: journal.startedAt,
         pid: process.pid,
         files: [...journal.files.values()],
-      }));
+      }), { compact: true });
       journal.written = true;
     } catch (error) {
       if (opened) active.reviewJournal = null;
@@ -18118,6 +18162,7 @@ function backgroundWorkerGroup(task, payload = {}) {
   if (task === "local-attention") return "attention";
   if (task === "shared-reviews" || task === "shared-review-ahead") return "shared-reviews";
   if (task === "project-docs") return "docs";
+  if (task === "write-review-decision" || task === "write-review-baseline") return "review-write";
   if (task === "hosted-shared-repository") return hostedSharedBackgroundWorkerGroup(payload.repositoryId);
   if (DOCUMENT_CHECK_TASKS.has(task)) return "checks";
   return "files";
@@ -28722,7 +28767,7 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       sendJson(res, 200, rejectDirectDocumentationChange(root, body.path, { expectedContentHash: body.expectedContentHash, expectedResourceVersion: body.expectedResourceVersion, expectedResourceMode: body.expectedResourceMode, expectedRootIdentity }));
       return;
     }
-    const decision = writeDocReviewDecision(root, body.path, {
+    const decisionOptions = {
       status: body.status,
       note: body.note,
       expectedResourceState: body.expectedResourceState,
@@ -28732,7 +28777,13 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
       expectedRootIdentity,
       receiptSource: "file-review",
       requestId: typeof body.requestId === "string" && body.requestId ? body.requestId.slice(0, 100) : null,
-    });
+    };
+    const decision = await runBackgroundTask("write-review-decision", root, { path: body.path, options: decisionOptions })
+      .catch((error) => {
+        if (!lockUnsupervised(error) && error?.code !== "background_worker_closing") throw error;
+        return writeDocReviewDecision(root, body.path, decisionOptions);
+      });
+    closeWorkerWhenIdle(root, "review-write");
     if (decision?.status === "verified" && decision?.resourceState === "present" && decision?.path) {
       req[HTTP_INVALIDATED_REVIEW_PATH] = decision.path;
     }
@@ -28852,7 +28903,13 @@ async function routeRequest(req, res, root, globalPreferencesPath = null, {
     const body = await readJsonBody(req);
     // The base is the version the reviewer saw: without its hash, a newer agent write could become it.
     if (typeof body.expectedContentHash !== "string" || !body.expectedContentHash) throw sharedRequestError("expectedContentHash is required: the version you reviewed", 400, "review_revision_required");
-    const saved = writeDocReviewBaseline(root, body.path, { note: body.note, expectedContentHash: body.expectedContentHash, expectedRootIdentity });
+    const baselineOptions = { note: body.note, expectedContentHash: body.expectedContentHash, expectedRootIdentity };
+    const saved = await runBackgroundTask("write-review-baseline", root, { path: body.path, options: baselineOptions })
+      .catch((error) => {
+        if (!lockUnsupervised(error) && error?.code !== "background_worker_closing") throw error;
+        return writeDocReviewBaseline(root, body.path, baselineOptions);
+      });
+    closeWorkerWhenIdle(root, "review-write");
     if (saved?.resourceState === "present" && saved?.path) {
       req[HTTP_INVALIDATED_REVIEW_PATH] = saved.path;
     }

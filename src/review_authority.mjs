@@ -289,6 +289,54 @@ export function createVerifiedAcceptanceFlashStore({
   };
 }
 
+function appendCanonicalJson(chunks, value, flush) {
+  if (value === null || typeof value === "boolean") {
+    chunks.push(String(value));
+  } else if (typeof value === "number") {
+    chunks.push(Number.isFinite(value) ? String(value) : "null");
+  } else if (typeof value === "string") {
+    chunks.push(JSON.stringify(value));
+  } else if (Array.isArray(value)) {
+    chunks.push("[");
+    for (let index = 0; index < value.length; index += 1) {
+      if (index > 0) chunks.push(",");
+      const item = value[index];
+      if (item === undefined || typeof item === "function" || typeof item === "symbol") chunks.push("null");
+      else appendCanonicalJson(chunks, item, flush);
+    }
+    chunks.push("]");
+  } else if (typeof value === "object") {
+    chunks.push("{");
+    const keys = Object.keys(value).sort();
+    let written = 0;
+    for (let index = 0; index < keys.length; index += 1) {
+      const key = keys[index];
+      const item = value[key];
+      if (item === undefined || typeof item === "function" || typeof item === "symbol") continue;
+      if (written > 0) chunks.push(",");
+      written += 1;
+      chunks.push(JSON.stringify(key), ":");
+      appendCanonicalJson(chunks, item, flush);
+    }
+    chunks.push("}");
+  } else {
+    chunks.push("null");
+  }
+  if (chunks.length >= 2048) flush();
+}
+
+function hashCanonicalJson(hash, value) {
+  const chunks = [];
+  const flush = () => {
+    if (!chunks.length) return;
+    hash.update(chunks.join(""));
+    chunks.length = 0;
+  };
+  appendCanonicalJson(chunks, value, flush);
+  flush();
+  return hash.digest("hex");
+}
+
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
   if (!value || typeof value !== "object") return value;
@@ -637,7 +685,7 @@ export function ensureAuthorityKey(paths) {
 }
 
 function authoritySignature(key, payload) {
-  return createHmac("sha256", key).update(JSON.stringify(stableValue(payload))).digest("hex");
+  return hashCanonicalJson(createHmac("sha256", key), payload);
 }
 
 /** Signs a private file of the Hub that holds no decision. `purpose` keeps its signature apart from theirs. Without a key: "", and none is made. */
@@ -647,12 +695,12 @@ export function signWithAuthorityKey(purpose, bytes, options = {}) {
   return key.length < 32 ? "" : createHmac("sha256", key).update(`${purpose}\0`).update(bytes).digest("hex");
 }
 
-function signedStateBytes(state) {
-  return Buffer.from(JSON.stringify(state, null, 2) + "\n", "utf8");
+function signedStateBytes(state, { compact = false } = {}) {
+  return Buffer.from((compact ? JSON.stringify(state) : JSON.stringify(state, null, 2)) + "\n", "utf8");
 }
 
 function signedStateDigest(state) {
-  return createHash("sha256").update(JSON.stringify(stableValue(state))).digest("hex");
+  return hashCanonicalJson(createHash("sha256"), state);
 }
 
 function signedStateIsVerified(state, key) {
@@ -1306,8 +1354,12 @@ function rootStateIdentityMatches(record, field, canonicalRoot) {
   return record.legacy === true && recordedRootMatchesCanonical(record.state?.[field], canonicalRoot);
 }
 
+export function reviewAuthorityStateDigest(value) {
+  return hashCanonicalJson(createHash("sha256"), value);
+}
+
 function stateDigest(value) {
-  return createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex");
+  return reviewAuthorityStateDigest(value);
 }
 
 // Private signed records of local review decisions: receipts, their index and the
@@ -1357,7 +1409,7 @@ export function createReviewReceiptStore(domainKey, options = {}) {
       }
     },
     writeJson(name, record, options) {
-      writePrivateFileAtomic(safeName(name), signedStateBytes(record), options);
+      writePrivateFileAtomic(safeName(name), signedStateBytes(record, options), options);
     },
     writeBytes(name, bytes, options) {
       writePrivateFileAtomic(safeName(name), Buffer.from(bytes), options);
@@ -1402,7 +1454,10 @@ export function inspectOwnerTrustedState(root, kind, value, options = {}) {
     return { configured: record.integrity !== "missing", trusted: false, integrity: record.integrity, recoveredFrom: record.recoveredFrom || "", authorityPath: record.paths.state };
   }
   const identityMatches = rootStateIdentityMatches(record, "resourceRoot", canonicalRoot) && record.state?.kind === String(kind);
-  const hashMatches = record.state?.stateHash === stateDigest(value);
+  const expectedDigest = typeof options.knownStateHash === "string" && /^[a-f0-9]{64}$/.test(options.knownStateHash)
+    ? options.knownStateHash
+    : stateDigest(value);
+  const hashMatches = record.state?.stateHash === expectedDigest;
   return {
     configured: true,
     trusted: identityMatches && hashMatches,
