@@ -601,6 +601,7 @@ const BACKGROUND_WATCH_IGNORED_PATHS = new Set([
   COLLAB_AGENT_COMMAND,
   COLLAB_AGENT_ANNOTATIONS,
 ]);
+const FR_PATH_COLLATOR = new Intl.Collator("fr");
 const gitTopLevelCache = new Map();
 const backgroundSharedProfilesCache = new Map();
 const documentGraphCache = new Map();
@@ -1224,7 +1225,7 @@ export function listMemoryFiles(root = process.cwd(), {
         readOnly: isReadOnlyMemoryPath(file.path, settings),
       };
     })
-    .sort((a, b) => categoryRank(a.category) - categoryRank(b.category) || a.path.localeCompare(b.path, "fr"));
+    .sort((a, b) => categoryRank(a.category) - categoryRank(b.category) || FR_PATH_COLLATOR.compare(a.path, b.path));
 }
 
 export function listExplorerFiles(root = process.cwd(), { externalRoots = [], showHiddenFiles = true, readOnly = false } = {}) {
@@ -1269,7 +1270,7 @@ export function listExplorerFiles(root = process.cwd(), { externalRoots = [], sh
   }
   const files = [...byPath.values()]
     .filter((file) => showHiddenFiles || !isHiddenProjectPath(file.path))
-    .sort((a, b) => categoryRank(a.category) - categoryRank(b.category) || a.path.localeCompare(b.path, "fr"));
+    .sort((a, b) => categoryRank(a.category) - categoryRank(b.category) || FR_PATH_COLLATOR.compare(a.path, b.path));
   return walked.truncated ? Object.assign(files, { truncated: true }) : files;
 }
 
@@ -6368,7 +6369,7 @@ function withFileDiffRevision(root, normalized, diff, { readOnly = false } = {})
       knownBytes = snapshot.bytes;
     }
   } catch {}
-  const gitIndexVersion = resolveExternalPath(normalized) ? null : gitIndexStateForReviewPath(root, normalized, { knownBytes })?.version || null;
+  const gitIndexVersion = resolveExternalPath(normalized) ? null : gitIndexStateForReviewPath(root, normalized, { versionOnly: true })?.version || null;
   const revision = hashContent(JSON.stringify({
     path: normalized,
     exists: current.exists,
@@ -6971,7 +6972,7 @@ function gitHeadAt(root) {
   }).trim();
 }
 
-function gitIndexStateForReviewPath(root, relPath, { knownBytes = null } = {}) {
+function gitIndexStateForReviewPath(root, relPath, { knownBytes = null, versionOnly = false } = {}) {
   const repositoryRoot = gitTopLevelRoot(root);
   if (!repositoryRoot) return null;
   const normalized = normalizeRelPath(relPath);
@@ -6990,6 +6991,19 @@ function gitIndexStateForReviewPath(root, relPath, { knownBytes = null } = {}) {
       if (!match || entryPath !== treePath) throw new Error("Git index returned an unexpected exact-path entry");
       return { mode: match[1], oid: match[2], stage: Number(match[3]) };
     });
+    if (versionOnly) {
+      const stageZero = entries.length === 1 && entries[0].stage === 0 ? entries[0] : null;
+      const unmerged = entries.some((entry) => entry.stage !== 0);
+      return {
+        version: `git-index:${hashContent(JSON.stringify(entries))}`,
+        entries,
+        head: null,
+        stageZero,
+        stagedContentHash: null,
+        stagedAgainstHead: false,
+        unmerged,
+      };
+    }
     let headOutput = Buffer.alloc(0);
     const headOid = fastGitHeadOid(repositoryRoot);
     const headTreeArgs = ["ls-tree", "-z", headOid || "HEAD", "--", gitLiteralPathspec(treePath)];
@@ -7042,7 +7056,7 @@ function gitIndexStateForReviewPath(root, relPath, { knownBytes = null } = {}) {
       || Boolean(stageZero) !== Boolean(head)
       || Boolean(stageZero && head && (stageZero.mode !== head.mode || stageZero.oid !== head.oid));
     let stagedContentHash = null;
-    if (stageZero) {
+    if (stageZero && stagedAgainstHead) {
       const maxBlobBytes = isDocumentAssetPath(normalized) ? 20 * 1024 * 1024 : MAX_FILE_BYTES;
       const blobAlgorithm = stageZero.oid.length === 64 ? "sha256" : "sha1";
       const matchesBlobOid = (candidate) => Buffer.isBuffer(candidate)
@@ -7280,7 +7294,7 @@ function plainGitIndexStatesForReviewPaths(root, relPaths) {
   return states;
 }
 
-function scopedGitIndexStateForReviewPath(root, reviews, relPath) {
+function scopedGitIndexStateForReviewPath(root, reviews, relPath, options = undefined) {
   const scope = gitIndexStateScope;
   if (scope && scope.root === path.resolve(root) && reviews) {
     if (scope.reviews !== reviews) {
@@ -7294,7 +7308,7 @@ function scopedGitIndexStateForReviewPath(root, reviews, relPath) {
     const normalized = normalizeRelPath(relPath);
     if (scope.states?.has(normalized)) return scope.states.get(normalized);
   }
-  return gitIndexStateForReviewPath(root, relPath);
+  return gitIndexStateForReviewPath(root, relPath, options);
 }
 
 function gitIndexStateMatchesReviewedResource(indexState, { contentHash, resourceState, resourceMode }) {
@@ -12599,7 +12613,9 @@ function currentReviewFor(root, reviews, relPath, content, resourceState = "pres
     const baseline = readDocReviewBaseline(root, relPath, review);
     const baselineReviewHash = review.baselineReviewHash || baseline?.reviewHash || null;
     const resourceMode = currentReviewResourceMode(root, relPath, resourceState);
-    const gitIndexState = scopedGitIndexStateForReviewPath(root, reviews, relPath);
+    const gitIndexState = scopedGitIndexStateForReviewPath(root, reviews, relPath, {
+      knownBytes: resourceState === "present" ? Buffer.from(content || "", "utf8") : null,
+    });
     const gitIndexVersion = gitIndexState?.version || null;
     const resourceCurrent = reviewResourceIdentityMatches(review, resourceState, resourceVersion)
       && reviewResourceModeMatches(review, resourceMode, { root, relPath, resourceState })
@@ -14425,13 +14441,16 @@ function gitReviewQueueItem(root, file, { settings, reviewState, globalReviewLed
 const MAX_QUEUE_ITEM_RENAME_CANDIDATES = 50;
 
 // Resolves one project file's listMemoryFiles metadata entry without walking the entire repository.
-function singleListedMemoryFile(root, filePath, settings, canonicalRoot = undefined) {
+function singleListedMemoryFile(root, filePath, settings, canonicalRoot = undefined, containedDirs = null) {
   const normalized = normalizeRelPath(filePath);
   if (!normalized || resolveExternalPath(normalized) || !isAllowedMemoryPath(normalized, settings)) return null;
   const abs = path.join(root, normalized);
   let stats = null;
+  let regularDirect = false;
   try { stats = fs.lstatSync(abs); } catch { return null; }
-  if (!stats.isFile()) {
+  if (stats.isFile()) {
+    regularDirect = true;
+  } else {
     // CORE_FILES and explicit file entries in allowedPaths follow statSync; walked directory entries require a regular file.
     if (!CORE_FILES.some((file) => file.path === normalized) && !(settings.allowedPaths || ALLOWED_PREFIXES).some((prefix) => normalizeRelPath(prefix).replace(/\/$/, "") === normalized)) {
       return null;
@@ -14439,7 +14458,19 @@ function singleListedMemoryFile(root, filePath, settings, canonicalRoot = undefi
     try { stats = fs.statSync(abs); } catch { return null; }
     if (!stats.isFile()) return null;
   }
-  if (settings.projectOnly && !projectPathIsContained(root, abs, { canonicalRoot, exists: true })) return null;
+  const isDirContained = (dirAbs) => {
+    if (!containedDirs) return projectPathIsContained(root, dirAbs, { canonicalRoot, exists: true });
+    if (containedDirs.has(dirAbs)) return containedDirs.get(dirAbs);
+    const ok = projectPathIsContained(root, dirAbs, { canonicalRoot, exists: true });
+    containedDirs.set(dirAbs, ok);
+    return ok;
+  };
+  if (settings.projectOnly) {
+    const contained = regularDirect
+      ? isDirContained(path.dirname(abs))
+      : projectPathIsContained(root, abs, { canonicalRoot, exists: true });
+    if (!contained) return null;
+  }
   const core = CORE_FILES.find((file) => file.path === normalized) || null;
   let matched = Boolean(core);
   if (!matched) {
@@ -14457,10 +14488,10 @@ function singleListedMemoryFile(root, filePath, settings, canonicalRoot = undefi
       if (tailSegments.some((segment) => !segment || segment.startsWith(".") || SKIP_DIRS.has(segment))) continue;
       if (settings.projectOnly) {
         let dir = prefixAbs;
-        let ok = projectPathIsContained(root, dir, { canonicalRoot, exists: true });
+        let ok = isDirContained(dir);
         for (let index = 0; ok && index < tailSegments.length - 1; index += 1) {
           dir = path.join(dir, tailSegments[index]);
-          ok = projectPathIsContained(root, dir, { canonicalRoot, exists: true });
+          ok = isDirContained(dir);
         }
         if (!ok) continue;
       }
@@ -14481,7 +14512,7 @@ function singleListedMemoryFile(root, filePath, settings, canonicalRoot = undefi
   };
 }
 
-function isCurrentMemoryPath(root, filePath, settings, canonicalRoot = undefined) {
+function isCurrentMemoryPath(root, filePath, settings, canonicalRoot = undefined, containedDirs = null) {
   const normalized = normalizeRelPath(filePath);
   if (!normalized || resolveExternalPath(normalized) || !isAllowedMemoryPath(normalized, settings)) return false;
   if (CORE_FILES.some((file) => file.path === normalized)) {
@@ -14489,7 +14520,7 @@ function isCurrentMemoryPath(root, filePath, settings, canonicalRoot = undefined
     const abs = path.join(root, normalized);
     return !pathEntryExists(abs) || projectPathIsContained(root, abs, { canonicalRoot, exists: true });
   }
-  return Boolean(singleListedMemoryFile(root, normalized, settings, canonicalRoot));
+  return Boolean(singleListedMemoryFile(root, normalized, settings, canonicalRoot, containedDirs));
 }
 
 /**
@@ -14498,62 +14529,61 @@ function isCurrentMemoryPath(root, filePath, settings, canonicalRoot = undefined
  * Null when only the whole queue can tell: a deletion, a rename, a dependency, a file outside the project, a Shared review.
  */
 export function buildReviewQueueForFile(root, requestedPath) {
-  return withGitIndexStateScope(root, () => {
-    const filePath = normalizeRelPath(requestedPath);
-    if (!filePath || resolveExternalPath(filePath) || fs.existsSync(path.join(path.resolve(root), SHARED_REVIEW_CONFIG))) return null;
-    const settings = effectiveMemoryWebappSettings(root, { readOnly: true });
-    if (settings.integrations?.hermes || !isWatchedPath(filePath, settings)) return null;
-    let canonicalRoot;
-    if (settings.projectOnly) {
-      try { canonicalRoot = fs.realpathSync(root); } catch {}
-    }
-    const listed = singleListedMemoryFile(root, filePath, settings, canonicalRoot);
-    if (!listed?.exists) return null;
-    const abs = path.join(root, filePath);
-    const content = listed.bytes <= MAX_FILE_BYTES ? fs.readFileSync(abs, "utf8") : "";
-    if (parseDocMetadata(content, filePath).dependsOn?.length) return null;
+  const filePath = normalizeRelPath(requestedPath);
+  if (!filePath || resolveExternalPath(filePath) || fs.existsSync(path.join(path.resolve(root), SHARED_REVIEW_CONFIG))) return null;
+  const settings = effectiveMemoryWebappSettings(root, { readOnly: true });
+  if (settings.integrations?.hermes || !isWatchedPath(filePath, settings)) return null;
+  let canonicalRoot;
+  if (settings.projectOnly) {
+    try { canonicalRoot = fs.realpathSync(root); } catch {}
+  }
+  const containedDirs = settings.projectOnly ? new Map() : null;
+  const listed = singleListedMemoryFile(root, filePath, settings, canonicalRoot, containedDirs);
+  if (!listed?.exists) return null;
+  const abs = path.join(root, filePath);
+  const content = listed.bytes <= MAX_FILE_BYTES ? fs.readFileSync(abs, "utf8") : "";
+  if (parseDocMetadata(content, filePath).dependsOn?.length) return null;
 
-    const readOffLoop = gitStatusReadOffLoop(root);
-    let gitStatuses = readOffLoop ? copyGitStatusResult(readOffLoop).statuses : null;
-    if (!gitStatuses) {
-      const targetEntry = readTargetGitStatusEntry(root, filePath);
-      const targetStatus = targetEntry?.status || "";
-      gitStatuses = (targetStatus === "??" || targetStatus.includes("A"))
-        ? readGitStatusEntries(root)
-        : new Map(targetEntry ? [[filePath, targetEntry]] : []);
-    }
-    const reviewState = readDocReviewState(root, { readOnly: true });
-    const status = gitStatuses.get(filePath)?.status || "";
-    if (status.includes("D") || isUnmergedGitStatus(status)) return null;
-    // The same questions as inferGitRenames and inferReviewBaselineRenames: is this the new name of a file that is gone?
-    const extension = path.extname(filePath).toLowerCase();
-    const goneNames = (names) => names.filter((name) => path.extname(name).toLowerCase() === extension && isWatchedPath(name, settings));
-    const added = status === "??" || status.includes("A");
-    const deleted = added ? goneNames([...gitStatuses.values()].filter((entry) => entry.status.includes("D") && !entry.status.includes("R") && !isUnmergedGitStatus(entry.status)).map((entry) => entry.path)) : [];
-    const reviewed = goneNames(Object.keys(reviewState.reviews || {}))
-      .filter((name) => {
-        const clean = normalizeRelPath(name);
-        return clean && !isCurrentMemoryPath(root, clean, settings, canonicalRoot);
-      });
-    if (deleted.length + reviewed.length > MAX_QUEUE_ITEM_RENAME_CANDIDATES) return null;
-    if (deleted.length || reviewed.length) {
-      const signature = renameSimilaritySignature(content);
-      const maybeRenamed = (oldPath, oldContent) => {
-        if (!oldContent) return false;
-        const old = renameSimilaritySignature(oldContent);
-        return old.hash === signature.hash || renameSimilarityLengthsCanMatch(old, signature) && renameSimilarityScoreFromSignatures(old, signature, oldPath, filePath) >= MIN_RENAME_SIMILARITY;
-      };
-      if (deleted.some((name) => maybeRenamed(name, readGitHeadFileContent(root, name)))) return null;
-      if (reviewed.some((name) => maybeRenamed(normalizeRelPath(name), readDocReviewBaseline(root, normalizeRelPath(name), reviewState.reviews[name])?.content))) return null;
-    }
-    const item = gitReviewQueueItem(root, {
-      ...listed, content, chars: content.length, summary: summarizeContent(maskAgentConfigSecrets(filePath, content)),
-    }, {
-      settings, reviewState, globalReviewLedger: readGlobalReviewLedger(root, { readOnly: true }), readOnly: true, gitHeadContents: null,
-      acceptedDependencyIds: new Map(), gitEntryOf: (name) => gitStatuses.get(name) || null,
+  const readOffLoop = gitStatusReadOffLoop(root);
+  let gitStatuses = readOffLoop ? copyGitStatusResult(readOffLoop).statuses : null;
+  if (!gitStatuses) {
+    const targetEntry = readTargetGitStatusEntry(root, filePath);
+    const targetStatus = targetEntry?.status || "";
+    gitStatuses = (targetStatus === "??" || targetStatus.includes("A"))
+      ? readGitStatusEntries(root)
+      : new Map(targetEntry ? [[filePath, targetEntry]] : []);
+  }
+  const reviewState = readDocReviewState(root, { readOnly: true });
+  const status = gitStatuses.get(filePath)?.status || "";
+  if (status.includes("D") || isUnmergedGitStatus(status)) return null;
+  // The same questions as inferGitRenames and inferReviewBaselineRenames: is this the new name of a file that is gone?
+  const extension = path.extname(filePath).toLowerCase();
+  const goneNames = (names) => names.filter((name) => path.extname(name).toLowerCase() === extension && isWatchedPath(name, settings));
+  const added = status === "??" || status.includes("A");
+  const deleted = added ? goneNames([...gitStatuses.values()].filter((entry) => entry.status.includes("D") && !entry.status.includes("R") && !isUnmergedGitStatus(entry.status)).map((entry) => entry.path)) : [];
+  const reviewed = goneNames(Object.keys(reviewState.reviews || {}))
+    .filter((name) => {
+      const clean = normalizeRelPath(name);
+      return clean && clean !== filePath && !isCurrentMemoryPath(root, clean, settings, canonicalRoot, containedDirs);
     });
-    return { queue: item ? [item] : [] };
+  if (deleted.length + reviewed.length > MAX_QUEUE_ITEM_RENAME_CANDIDATES) return null;
+  if (deleted.length || reviewed.length) {
+    const signature = renameSimilaritySignature(content);
+    const maybeRenamed = (oldPath, oldContent) => {
+      if (!oldContent) return false;
+      const old = renameSimilaritySignature(oldContent);
+      return old.hash === signature.hash || renameSimilarityLengthsCanMatch(old, signature) && renameSimilarityScoreFromSignatures(old, signature, oldPath, filePath) >= MIN_RENAME_SIMILARITY;
+    };
+    if (deleted.some((name) => maybeRenamed(name, readGitHeadFileContent(root, name)))) return null;
+    if (reviewed.some((name) => maybeRenamed(normalizeRelPath(name), readDocReviewBaseline(root, normalizeRelPath(name), reviewState.reviews[name])?.content))) return null;
+  }
+  const item = gitReviewQueueItem(root, {
+    ...listed, content, chars: content.length, summary: summarizeContent(maskAgentConfigSecrets(filePath, content)),
+  }, {
+    settings, reviewState, globalReviewLedger: readGlobalReviewLedger(root, { readOnly: true }), readOnly: true, gitHeadContents: null,
+    acceptedDependencyIds: new Map(), gitEntryOf: (name) => gitStatuses.get(name) || null,
   });
+  return { queue: item ? [item] : [] };
 }
 
 function buildDocQaReportUnderLockInBatch(root, options) {
