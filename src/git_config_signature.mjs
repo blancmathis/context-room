@@ -13,6 +13,7 @@ const GIT_ENVIRONMENT = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CEIL
 function fileStamp(filePath) {
   try {
     const stats = fs.statSync(filePath, { bigint: true });
+    if (filePath === os.devNull && stats.isCharacterDevice()) return `${filePath}:null:${stats.dev}:${stats.ino}`;
     return `${filePath}:${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`;
   } catch (error) {
     return error?.code === "ENOENT" || error?.code === "ENOTDIR" ? `${filePath}:-` : null;

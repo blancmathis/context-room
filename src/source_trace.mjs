@@ -53,6 +53,7 @@ export function sourceSignature(kind, file, now = 0n, seen = null) {
   if (!stats) return link + "-";
   const type = stats.isDirectory() ? "d" : stats.isFile() ? "f" : "o";
   if (kind === "presence") return link + type;
+  if (file === os.devNull && stats.isCharacterDevice()) return `${link}null:${stats.dev}:${stats.ino}`;
   if (type === "d" && kind !== "folder") return `${link}d:${stats.dev}:${stats.ino}:${stats.mode}`;
   // No stamp can tell it: only its bytes and its rights will.
   if (now && now - stats.ctimeNs < RACY_NS) return `${link}${type}:::${stats.mode}:~::`;
