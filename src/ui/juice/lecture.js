@@ -165,7 +165,8 @@ async function load() {
   if (text.error || text.exists === false) return;
   void later(ask('/api/agent/annotations' + q).then(async value => { if (value.error) return notes; const left = (value.annotations || []).filter(note => !note.resolved); if (left.length) await point(); return left; }).catch(() => notes), value => { notes = value; });
   if (asset) return;
-  void later(ask('/api/file/diff' + q), value => { diff = value.error ? false : value; });
+  if (review.gitUnchanged) diff = { path: file, changed: false, additions: 0, deletions: 0, patch: '', available: true };
+  else void later(ask('/api/file/diff' + q), value => { diff = value.error ? false : value; });
   void later(ask('/api/context-hub/document-inspect?' + new URLSearchParams({ path: file, projectId: id, locationId: id })), value => { facts = value; });
 }
 

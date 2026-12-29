@@ -6536,7 +6536,7 @@ function readGitReviewBaseFile(root, normalized, current, { readOnly = false } =
       return { path: normalized, oldPath: gitEntry.oldPath, baseContent, currentContent: current.content, currentHash: current.contentHash, changeKind: "renamed", available: true, baseline: "review", baselineHash: baseline?.contentHash || hashContent(baseContent) };
     }
     if (!directEntry) {
-      return { path: normalized, baseContent: current.content, currentContent: current.content, currentHash: current.contentHash, changeKind: "unchanged", available: true };
+      return { path: normalized, baseContent: current.content, currentContent: current.content, currentHash: current.contentHash, changeKind: "unchanged", available: true, gitUnchanged: true };
     }
     if (directEntry.status === "??" && !gitEntry?.oldPath) {
       return { path: normalized, baseContent: "", currentContent: current.content, currentHash: current.contentHash, changeKind: "added", available: true };
