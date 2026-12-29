@@ -58,6 +58,19 @@ function readLine(stream) {
   });
 }
 
+async function stopProcess(child, { graceful = false } = {}) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  try { child.kill(graceful ? "SIGTERM" : "SIGKILL"); } catch {}
+  if (graceful) {
+    await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 2000))]);
+    if (child.exitCode === null && child.signalCode === null) {
+      try { child.kill("SIGKILL"); } catch {}
+    }
+  }
+  await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 2000))]);
+}
+
 async function startSwitchableGitRemote(basePath) {
   const child = spawn(process.execPath, ["--input-type=module", "--eval", REMOTE_SCRIPT, basePath], { stdio: ["pipe", "pipe", "inherit"] });
   child.stdout.setEncoding("utf8");
@@ -69,7 +82,7 @@ async function startSwitchableGitRemote(basePath) {
       child.stdin.write("mute\n");
       await muted;
     },
-    close() { child.kill("SIGKILL"); },
+    close() { return stopProcess(child); },
   };
 }
 
@@ -99,14 +112,18 @@ test("a stalled Shared remote does not freeze the Hub during a Shared refresh", 
   };
   const previous = Object.fromEntries(["HOME", "CONTEXT_ROOM_HUB_HOME", "CONTEXT_ROOM_SHARED_HOME"].map((key) => [key, process.env[key]]));
   Object.assign(process.env, { HOME: env.HOME, CONTEXT_ROOM_HUB_HOME: env.CONTEXT_ROOM_HUB_HOME, CONTEXT_ROOM_SHARED_HOME: env.CONTEXT_ROOM_SHARED_HOME });
-  t.after(() => {
+  let gitRemote = null;
+  let hub = null;
+  // Single cleanup hook so processes exit before removing their temp directory (node:test runs t.after FIFO).
+  t.after(async () => {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+    try { await stopProcess(hub, { graceful: true }); } catch {}
+    try { await gitRemote?.close(); } catch {}
+    removeWritableTree(base);
   });
-  // Registered early so it runs last: the Hub and the remote are stopped first.
-  t.after(() => removeWritableTree(base));
 
   const remote = path.join(base, "remote.git");
   const seed = path.join(base, "seed");
@@ -130,8 +147,7 @@ test("a stalled Shared remote does not freeze the Hub during a Shared refresh", 
   git(root, ["add", "."]);
   git(root, ["commit", "-m", "Initial"]);
 
-  const gitRemote = await startSwitchableGitRemote(base);
-  t.after(() => gitRemote.close());
+  gitRemote = await startSwitchableGitRemote(base);
   connectSharedContext(root, { repository: `git://127.0.0.1:${gitRemote.port}/remote.git`, projectId: "demo" });
   await gitRemote.mute();
 
@@ -143,10 +159,12 @@ test("a stalled Shared remote does not freeze the Hub during a Shared refresh", 
     room.server.listen(0, "127.0.0.1", () => {
       process.stdout.write(JSON.stringify({ port: room.server.address().port, projectId: room.projectId, nonce: room.ownerMutationNonce }) + "\\n");
     });
-    process.on("SIGTERM", () => process.exit(0));
+    process.on("SIGTERM", () => {
+      room.server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 1500).unref();
+    });
   `;
-  const hub = spawn(process.execPath, ["--input-type=module", "--eval", hubScript], { cwd: repoRoot, env, stdio: ["ignore", "pipe", "inherit"] });
-  t.after(() => hub.kill("SIGKILL"));
+  hub = spawn(process.execPath, ["--input-type=module", "--eval", hubScript], { cwd: repoRoot, env, stdio: ["ignore", "pipe", "inherit"] });
   const ready = await new Promise((resolve, reject) => {
     let buffer = "";
     hub.stdout.on("data", (chunk) => {
