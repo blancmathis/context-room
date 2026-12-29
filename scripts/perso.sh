@@ -74,7 +74,8 @@ build() {
   DEST=$REL/$sha
   if [ -f "$DEST/perso.json" ]; then echo "perso: release $sha already built"; return; fi
   mkdir -p "$REL"; local stage="$REL/.build-$sha" src; rm -rf "$stage" "$stage.src"; mkdir "$stage.src"
-  git archive "$full" | tar -x -C "$stage.src"
+  # Through a file: tar can close a pipe before Git has written its last block, and the build then stops with 141.
+  git archive -o "$stage.tar" "$full"; tar -xf "$stage.tar" -C "$stage.src"; rm -f "$stage.tar"
   local nodep wh md A; nodep=$(node_bin)
   wh=/opt/homebrew/bin/whisper-cli; md=$HOME/.context-room/assistant/models/ggml-large-v3-turbo-q5_0.bin
   A=(--source "$stage.src" --output "$stage" --node "$nodep" --port "$PORT"); [ -x "$wh" ] && A+=(--whisper "$wh"); [ -f "$md" ] && A+=(--model "$md")
